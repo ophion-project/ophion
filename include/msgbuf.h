@@ -1,6 +1,9 @@
 /*
- * charybdis - an advanced ircd.
- * Copyright (c) 2016 William Pitcock <nenolod@dereferenced.org>.
+ * ophion: next-generation ircd.
+ * msgbuf.h: IRC message buffer types and inline helpers.
+ *
+ * Copyright (c) 2016 William Pitcock <nenolod@dereferenced.org>
+ * Copyright (c) 2025 ophion development team
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -19,118 +22,154 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#ifndef CHARYBDIS__MSGBUF_H
-#define CHARYBDIS__MSGBUF_H
+#ifndef OPHION_MSGBUF_H
+#define OPHION_MSGBUF_H
 
-#define MAXPARA		(15)
+/* Maximum number of message parameters (including the command verb). */
+#define MAXPARA 15
 
-/* a key-value structure for each message tag. */
+/* -------------------------------------------------------------------------
+ * Core message types
+ * ---------------------------------------------------------------------- */
+
+/* One IRCv3 message tag key=value pair. */
 struct MsgTag {
-	const char *key;		/* the key of the tag (must be set) */
-	const char *value;		/* the value of the tag or NULL */
-	unsigned int capmask;		/* the capability mask this tag belongs to (used only when sending) */
+	const char  *key;      /* tag name (must be non-NULL when sending) */
+	const char  *value;    /* tag value, or NULL for a boolean tag */
+	unsigned int capmask;  /* client caps required to receive this tag */
 };
 
+/*
+ * MsgBuf - a parsed or to-be-serialised IRC message.
+ *
+ * Parsing fills every field; for outbound messages only origin, cmd/target,
+ * and the tags array need to be populated before calling msgbuf_unparse_*.
+ */
 struct MsgBuf {
-	size_t n_tags;			/* the number of tags in the MsgBuf */
-	struct MsgTag tags[MAXPARA];	/* the tags themselves, upto MAXPARA tags available */
+	/* IRCv3 message tags */
+	size_t        n_tags;          /* number of populated tag slots */
+	struct MsgTag tags[MAXPARA];   /* tag storage (up to MAXPARA tags) */
 
-	const char *origin;		/* the origin of the message (or NULL) */
-	const char *target;		/* the target of the message (either NULL, or custom defined) */
-	const char *cmd;		/* the cmd/verb of the message (either NULL, or para[0]) */
-	char *endp;			/* one past the end of the original array */
+	/* Prefix fields */
+	const char   *origin;  /* ":nick!user@host" origin, or NULL → me.name */
+	const char   *target;  /* optional secondary target field, or NULL */
+	const char   *cmd;     /* command verb (== para[0] after parsing) */
+	char         *endp;    /* one-past-end of the mutable parameter region */
 
-	size_t n_para;			/* the number of parameters (always at least 1 if a full message) */
-	const char *para[MAXPARA];	/* parameters vector (starting with cmd as para[0]) */
+	/* Parameters */
+	size_t        n_para;          /* total parameter count (≥1 for a valid message) */
+	const char   *para[MAXPARA];   /* para[0] == cmd; subsequent entries follow */
 };
 
-struct MsgBuf_str_data {
-	const struct MsgBuf *msgbuf;
-	unsigned int caps;
-};
+/* -------------------------------------------------------------------------
+ * Capability-keyed linebuf cache
+ *
+ * A single outbound message may need different wire representations for
+ * clients with different IRCv3 capability sets.  MsgBuf_cache memoises up
+ * to MSGBUF_CACHE_SIZE variants in a fixed-size LRU list so each variant
+ * is built at most once per flush cycle.
+ * ---------------------------------------------------------------------- */
 
 #define MSGBUF_CACHE_SIZE 32
 
 struct MsgBuf_cache_entry {
-	unsigned int caps;
-	buf_head_t linebuf;
-	struct MsgBuf_cache_entry *next;
+	unsigned int              caps;    /* the capability bitmask this entry was built for */
+	buf_head_t                linebuf; /* the serialised wire data */
+	struct MsgBuf_cache_entry *next;   /* LRU list link */
 };
 
 struct MsgBuf_cache {
-	const struct MsgBuf *msgbuf;
-	char message[DATALEN + 1];
-	unsigned int overall_capmask;
+	const struct MsgBuf       *msgbuf;           /* tag source (borrowed, not owned) */
+	char                       message[DATALEN + 1]; /* pre-rendered body (no tags) */
+	unsigned int               overall_capmask;  /* OR of all tag capmaskes */
 
-	/* Fixed maximum size linked list, new entries are allocated at the end
-	 * of the array but are accessed through the "next" pointers.
-	 *
-	 * This does not use rb dlink to avoid unnecessary individual allocations.
-	 */
-	struct MsgBuf_cache_entry entry[MSGBUF_CACHE_SIZE];
-	struct MsgBuf_cache_entry *head; /* LRU cache head */
+	/* Fixed-size backing array; elements are accessed via the linked list.
+	 * Avoids per-entry heap allocations while supporting O(1) promotion. */
+	struct MsgBuf_cache_entry  entry[MSGBUF_CACHE_SIZE];
+	struct MsgBuf_cache_entry *head; /* MRU end of the LRU list */
 };
+
+/* Passed through the rb_strf_t function-callback mechanism to convey
+ * which MsgBuf and client capability mask to use when rendering tags. */
+struct MsgBuf_str_data {
+	const struct MsgBuf *msgbuf;
+	unsigned int         caps;
+};
+
+/* -------------------------------------------------------------------------
+ * Parse result codes
+ * ---------------------------------------------------------------------- */
 
 enum parse_result {
-	PARSE_SUCCESS = 0,
-	PARSE_UNTERMINATED_TAGS = 1,
-	PARSE_NO_COMMAND = 2,
-	PARSE_NO_PARAMS = 3,
-	PARSE_UNTERMINATED_ORIGIN = 4,
+	PARSE_SUCCESS            = 0,
+	PARSE_UNTERMINATED_TAGS  = 1, /* '@...' block has no trailing space */
+	PARSE_NO_COMMAND         = 2, /* message has no command verb */
+	PARSE_NO_PARAMS          = 3, /* rb_string_to_array returned 0 tokens */
+	PARSE_UNTERMINATED_ORIGIN = 4, /* ':origin' has no trailing space */
 };
 
-/*
- * parse a message into a MsgBuf.
- * returns PARSE_SUCCESS on success, or another parse_result value on error.
- */
-int msgbuf_parse(struct MsgBuf *msgbuf, char *line);
+/* -------------------------------------------------------------------------
+ * Inline helpers
+ * ---------------------------------------------------------------------- */
 
-/*
- * Unparse the tail of a msgbuf perfectly, preserving framing details
- * msgbuf->para[n] will reach to the end of the line
- */
-void msgbuf_reconstruct_tail(struct MsgBuf *msgbuf, size_t n);
-
-/*
- * unparse a pure MsgBuf into a buffer.
- * if origin is NULL, me.name will be used.
- * cmd may not be NULL.
- * returns 0 on success, 1 on error.
- */
-int msgbuf_unparse(char *buf, size_t buflen, const struct MsgBuf *msgbuf, unsigned int capmask);
-
-/*
- * unparse a MsgBuf header plus payload into a buffer.
- * if origin is NULL, me.name will be used.
- * cmd may not be NULL.
- * returns 0 on success, 1 on error.
- */
-int msgbuf_unparse_fmt(char *buf, size_t buflen, const struct MsgBuf *head, unsigned int capmask, const char *fmt, ...) AFP(5, 6);
-int msgbuf_vunparse_fmt(char *buf, size_t buflen, const struct MsgBuf *head, unsigned int capmask, const char *fmt, va_list va);
-
-int msgbuf_unparse_linebuf_tags(char *buf, size_t buflen, void *data);
-int msgbuf_unparse_prefix(char *buf, size_t *buflen, const struct MsgBuf *msgbuf, unsigned int capmask);
-
-void msgbuf_cache_init(struct MsgBuf_cache *cache, const struct MsgBuf *msgbuf, const rb_strf_t *message);
-void msgbuf_cache_initf(struct MsgBuf_cache *cache, const struct MsgBuf *msgbuf, const rb_strf_t *message, const char *format, ...) AFP(4, 5);
-buf_head_t *msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps);
-void msgbuf_cache_free(struct MsgBuf_cache *cache);
-
+/* Zero-initialise a MsgBuf. */
 static inline void
 msgbuf_init(struct MsgBuf *msgbuf)
 {
 	memset(msgbuf, 0, sizeof(*msgbuf));
 }
 
+/*
+ * msgbuf_append_tag - add an IRCv3 tag to a MsgBuf.
+ *
+ * No-ops silently when the tag array is full.  `key` must not be NULL.
+ * `value` may be NULL for a boolean tag.  `capmask` controls which client
+ * capability bits are required for the tag to appear in outbound messages.
+ */
 static inline void
-msgbuf_append_tag(struct MsgBuf *msgbuf, const char *key, const char *value, unsigned int capmask)
+msgbuf_append_tag(struct MsgBuf *msgbuf, const char *key,
+		  const char *value, unsigned int capmask)
 {
-	if (msgbuf->n_tags < MAXPARA) {
-		msgbuf->tags[msgbuf->n_tags].key = key;
-		msgbuf->tags[msgbuf->n_tags].value = value;
+	if(msgbuf->n_tags < MAXPARA) {
+		msgbuf->tags[msgbuf->n_tags].key     = key;
+		msgbuf->tags[msgbuf->n_tags].value   = value;
 		msgbuf->tags[msgbuf->n_tags].capmask = capmask;
 		msgbuf->n_tags++;
 	}
 }
 
-#endif
+/* -------------------------------------------------------------------------
+ * Function declarations
+ * ---------------------------------------------------------------------- */
+
+/* Parsing */
+int  msgbuf_parse(struct MsgBuf *msgbuf, char *line);
+void msgbuf_reconstruct_tail(struct MsgBuf *msgbuf, size_t n);
+
+/* Unparsing */
+int  msgbuf_unparse(char *buf, size_t buflen,
+		    const struct MsgBuf *msgbuf, unsigned int capmask);
+int  msgbuf_unparse_prefix(char *buf, size_t *buflen,
+			   const struct MsgBuf *msgbuf, unsigned int capmask);
+int  msgbuf_unparse_fmt(char *buf, size_t buflen,
+			const struct MsgBuf *head, unsigned int capmask,
+			const char *fmt, ...) AFP(5, 6);
+int  msgbuf_vunparse_fmt(char *buf, size_t buflen,
+			 const struct MsgBuf *head, unsigned int capmask,
+			 const char *fmt, va_list va);
+
+/* Linebuf callback (called by the rb_strf_t chain mechanism in send.c). */
+int  msgbuf_unparse_linebuf_tags(char *buf, size_t buflen, void *data);
+
+/* Cache lifecycle */
+void       msgbuf_cache_init(struct MsgBuf_cache *cache,
+			     const struct MsgBuf *msgbuf,
+			     const rb_strf_t *message);
+void       msgbuf_cache_initf(struct MsgBuf_cache *cache,
+			      const struct MsgBuf *msgbuf,
+			      const rb_strf_t *message,
+			      const char *format, ...) AFP(4, 5);
+buf_head_t *msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps);
+void        msgbuf_cache_free(struct MsgBuf_cache *cache);
+
+#endif /* OPHION_MSGBUF_H */

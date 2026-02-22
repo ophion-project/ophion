@@ -1,6 +1,9 @@
 /*
- * charybdis - an advanced ircd.
- * Copyright (c) 2016 William Pitcock <nenolod@dereferenced.org>.
+ * ophion: next-generation ircd.
+ * msgbuf.c: IRC message buffer parsing and serialisation.
+ *
+ * Copyright (c) 2016 William Pitcock <nenolod@dereferenced.org>
+ * Copyright (c) 2025 ophion development team
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -25,6 +28,24 @@
 #include "client.h"
 #include "ircd.h"
 
+/* -------------------------------------------------------------------------
+ * IRCv3 tag value escape tables
+ *
+ * tag_escape_table[c]:   c → escape char to write after backslash (0 = no escape)
+ * tag_unescape_table[c]: escape char after '\' → decoded byte (0 = literal)
+ *
+ * IRCv3 spec: https://ircv3.net/specs/extensions/message-tags
+ *
+ *   Escape  Decoded value
+ *   ------  -------------
+ *   \:      ;   (0x3B)
+ *   \s      ' ' (0x20)
+ *   \\      \   (0x5C)
+ *   \r      CR  (0x0D)
+ *   \n      LF  (0x0A)
+ * ---------------------------------------------------------------------- */
+
+/* Characters that must be escaped when writing a tag value. */
 static const char tag_escape_table[256] = {
 	/*        x0   x1   x2   x3   x4   x5   x6   x7   x8   x9   xA   xB   xC   xD   xE   xF */
 	/* 0x */   0,   0,   0,   0,   0,   0,   0,   0,   0,   0, 'n',   0,   0, 'r',   0,   0,
@@ -35,6 +56,7 @@ static const char tag_escape_table[256] = {
 	/* 5x */   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,'\\',   0,   0,   0,
 };
 
+/* Escape characters to decoded bytes when reading a tag value. */
 static const char tag_unescape_table[256] = {
 	/*        x0   x1   x2   x3   x4   x5   x6   x7   x8   x9   xA   xB   xC   xD   xE   xF */
 	/* 0x */   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
@@ -44,119 +66,134 @@ static const char tag_unescape_table[256] = {
 	/* 4x */   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
 	/* 5x */   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,'\\',   0,   0,   0,
 	/* 6x */   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,'\n',   0,
-	/* 7x */   0,   0,'\r', ' ',   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
+	/* 7x */   0,   0,'\r',' ',   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
 };
 
+/* -------------------------------------------------------------------------
+ * Parsing
+ * ---------------------------------------------------------------------- */
+
+/*
+ * msgbuf_unescape_value - decode IRCv3 tag value escapes in-place.
+ *
+ * Walks the value string, replacing each "\X" sequence with its decoded
+ * byte.  Unknown escapes are passed through as the literal character.
+ * A trailing lone backslash is dropped (spec: undefined, consume silently).
+ */
 static void
 msgbuf_unescape_value(char *value)
 {
-	char *in = value;
-	char *out = value;
-
-	if (value == NULL)
+	if(value == NULL)
 		return;
 
-	while (*in != '\0') {
-		if (*in == '\\') {
-			const char unescape = tag_unescape_table[(unsigned char)*++in];
+	const char *in  = value;
+	char       *out = value;
 
-			/* "\\\0" is unescaped to the character itself, "\0" */
-			if (*in == '\0')
-				break;
-
-			if (unescape) {
-				*out++ = unescape;
-				in++;
-			} else {
-				*out++ = *in++;
-			}
-		} else {
+	while(*in != '\0') {
+		if(*in != '\\') {
 			*out++ = *in++;
+			continue;
 		}
+
+		/* Consume the backslash and peek at the next character. */
+		in++;
+		if(*in == '\0')
+			break; /* trailing lone backslash: drop it */
+
+		const char decoded = tag_unescape_table[(unsigned char)*in];
+		*out++ = decoded ? decoded : *in;
+		in++;
 	}
 
-	/* copy final '\0' */
-	*out = *in;
+	*out = '\0';
 }
 
 /*
- * parse a message into a MsgBuf.
- * returns 0 on success, 1 on error.
+ * msgbuf_parse - parse an IRC message line into a MsgBuf.
+ *
+ * `line` is modified in-place (NUL bytes are inserted to separate tokens).
+ * Returns PARSE_SUCCESS on success, or a PARSE_* error code on failure.
  */
 int
 msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 {
-	char *ch = line;
-
 	msgbuf_init(msgbuf);
 
-	if (*ch == '@') {
-		char *t = ch + 1;
+	char *ch = line;
 
+	/* --- IRCv3 message tags (@...) ---------------------------------- */
+	if(*ch == '@') {
+		char *tags_start = ch + 1;
+
+		/* Find the space that terminates the tags block. */
 		ch = strchr(ch, ' ');
 
-		/* truncate tags if they're too long */
-		if ((ch != NULL && (ch - line) + 1 > TAGSLEN) || (ch == NULL && strlen(line) >= TAGSLEN)) {
+		/* Enforce the maximum tags length, truncating if needed. */
+		const bool tags_overlong =
+			(ch != NULL && (size_t)(ch - line) + 1 > TAGSLEN) ||
+			(ch == NULL && strlen(line) >= TAGSLEN);
+
+		if(tags_overlong)
 			ch = &line[TAGSLEN - 1];
-		}
 
-		if (ch != NULL) {
-			/* NULL terminate the tags string */
-			*ch++ = '\0';
-
-			while (1) {
-				char *next = strchr(t, ';');
-				char *eq = strchr(t, '=');
-
-				if (next != NULL) {
-					*next = '\0';
-
-					if (eq > next)
-						eq = NULL;
-				}
-
-				if (eq != NULL)
-					*eq++ = '\0';
-
-				if (*t != '\0') {
-					msgbuf_unescape_value(eq);
-					msgbuf_append_tag(msgbuf, t, eq, 0);
-				}
-
-				if (next != NULL) {
-					t = next + 1;
-				} else {
-					break;
-				}
-			}
-		} else {
+		if(ch == NULL)
 			return PARSE_UNTERMINATED_TAGS;
+
+		/* NUL-terminate the tags block and advance past the space. */
+		*ch++ = '\0';
+
+		/* Parse each semicolon-separated tag. */
+		char *t = tags_start;
+		for(;;) {
+			char *next = strchr(t, ';');
+			char *eq   = strchr(t, '=');
+
+			if(next != NULL) {
+				*next = '\0';
+				/* Don't treat an '=' in the next tag as our value. */
+				if(eq > next)
+					eq = NULL;
+			}
+
+			if(eq != NULL)
+				*eq++ = '\0'; /* split key from value */
+
+			if(*t != '\0') {
+				msgbuf_unescape_value(eq);
+				msgbuf_append_tag(msgbuf, t, eq, 0);
+			}
+
+			if(next == NULL)
+				break;
+			t = next + 1;
 		}
 	}
 
-	/* truncate message if it's too long */
-	if (strlen(ch) > DATALEN) {
+	/* --- Enforce maximum data length -------------------------------- */
+	if(strlen(ch) > DATALEN)
 		ch[DATALEN] = '\0';
-	}
 
-	if (*ch == ':') {
+	/* --- Origin prefix (:nick!user@host or :server) ----------------- */
+	if(*ch == ':') {
 		ch++;
 		msgbuf->origin = ch;
 
 		char *end = strchr(ch, ' ');
-		if (end == NULL)
+		if(end == NULL)
 			return PARSE_UNTERMINATED_ORIGIN;
 
 		*end = '\0';
 		ch = end + 1;
 	}
 
-	if (*ch == '\0')
+	if(*ch == '\0')
 		return PARSE_NO_COMMAND;
 
-	msgbuf->endp = &ch[strlen(ch)];
+	/* --- Command and parameters ------------------------------------- */
+	msgbuf->endp   = ch + strlen(ch);
 	msgbuf->n_para = rb_string_to_array(ch, (char **)msgbuf->para, MAXPARA);
-	if (msgbuf->n_para == 0)
+
+	if(msgbuf->n_para == 0)
 		return PARSE_NO_PARAMS;
 
 	msgbuf->cmd = msgbuf->para[0];
@@ -164,198 +201,209 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 }
 
 /*
- * Unparse the tail of a msgbuf perfectly, preserving framing details
- * msgbuf->para[n] will reach to the end of the line
+ * msgbuf_reconstruct_tail - restore NUL separators to spaces from para[n]
+ * onward, so that msgbuf->para[n] spans to msgbuf->endp as a single string.
+ *
+ * Used when a handler needs the trailing parameters as one unsplit blob
+ * (e.g. for passing to an external parser).
  */
-
 void
 msgbuf_reconstruct_tail(struct MsgBuf *msgbuf, size_t n)
 {
-	if (msgbuf->endp == NULL || n > msgbuf->n_para)
+	if(msgbuf->endp == NULL || n > msgbuf->n_para)
 		return;
 
-	char *c;
-	const char *c_;
+	/* Find where para[n] should begin. */
+	const char *start = (n == 0)
+		? msgbuf->para[0]
+		: msgbuf->para[n - 1] + strlen(msgbuf->para[n - 1]) + 1;
 
-	if (n == 0)
-		c_ = msgbuf->para[n];
-	else
-		c_ = msgbuf->para[n-1] + strlen(msgbuf->para[n-1]) + 1;
-
-	if (n == msgbuf->n_para && c_ == msgbuf->endp)
+	/* Already spans to the end — nothing to do. */
+	if(n == msgbuf->n_para && start == msgbuf->endp)
 		return;
 
-	msgbuf->para[n] = c_;
-	/* promote to non-const. msgbuf->endp witnesses that this is allowed */
-	c = msgbuf->endp - (msgbuf->endp - c_);
+	msgbuf->para[n] = start;
 
-	for ( ; c < msgbuf->endp; c++)
-	{
-		if (*c == '\0')
-			*c = ' ';
+	/* Restore internal NUL separators to spaces.
+	 * Cast away const: safe because msgbuf->endp witnesses the buffer is mutable. */
+	for(char *p = (char *)start; p < msgbuf->endp; p++) {
+		if(*p == '\0')
+			*p = ' ';
 	}
 }
 
+/* -------------------------------------------------------------------------
+ * Unparsing
+ * ---------------------------------------------------------------------- */
 
 /*
- * Unparse msgbuf tags into a buffer
- * returns the length of the tags written
+ * msgbuf_unparse_tags - serialise message tags into `buf`.
+ *
+ * Writes "@tag1[=val1];tag2[=val2] " (including the trailing space) for
+ * every tag whose capmask has at least one bit in common with `capmask`.
+ * Tags or values that would overflow the buffer are silently dropped; the
+ * output is always a well-formed (possibly truncated) tags block.
+ *
+ * Returns the number of bytes written (0 if no applicable tags exist).
  */
 static size_t
-msgbuf_unparse_tags(char *buf, size_t buflen, const struct MsgBuf *msgbuf, unsigned int capmask)
+msgbuf_unparse_tags(char *buf, size_t buflen,
+		    const struct MsgBuf *msgbuf, unsigned int capmask)
 {
-	bool has_tags = false;
-	char *commit = buf;
-	char *output = buf;
-	const char * const end = &buf[buflen - 2]; /* this is where the final ' ' goes */
+	/* Reserve two bytes at the end: one for the trailing ' ', one for NUL. */
+	const char *const end = &buf[buflen - 2];
+	char *output  = buf;
+	char *commit  = buf; /* last confirmed complete tag */
+	bool  has_tags = false;
 
-	for (size_t i = 0; i < msgbuf->n_tags; i++) {
-		size_t len;
+	for(size_t i = 0; i < msgbuf->n_tags; i++) {
+		const struct MsgTag *tag = &msgbuf->tags[i];
 
-		if ((msgbuf->tags[i].capmask & capmask) == 0)
+		if((tag->capmask & capmask) == 0)
 			continue;
 
-		if (has_tags) {
-			if (output >= end)
-				break;
-			*output++ = ';';
-		} else {
-			if (output >= end)
-				break;
-			*output++ = '@';
-		}
-
-		if (msgbuf->tags[i].key == NULL)
+		/* Skip tags with missing or empty keys rather than emitting a
+		 * dangling '@' or ';' that we might not be able to complete. */
+		if(tag->key == NULL)
+			continue;
+		const size_t keylen = strlen(tag->key);
+		if(keylen == 0)
 			continue;
 
-		len = strlen(msgbuf->tags[i].key);
-		if (len == 0)
-			continue;
-
-		if (output + len > end)
+		/* Separator: '@' for the first tag, ';' for subsequent ones. */
+		if(output >= end)
 			break;
-		strcat(output, msgbuf->tags[i].key);
-		output += len;
+		*output++ = has_tags ? ';' : '@';
 
-		if (msgbuf->tags[i].value != NULL) {
-			if (output >= end)
+		/* Key. */
+		if(output + keylen > end)
+			break;
+		memcpy(output, tag->key, keylen);
+		output += keylen;
+
+		/* Optional "=<escaped-value>". */
+		if(tag->value != NULL) {
+			if(output >= end)
 				break;
 			*output++ = '=';
 
-			len = strlen(msgbuf->tags[i].value);
-			/* this only checks the unescaped length,
-			 * but the escaped length could be longer
-			 */
-			if (output + len > end)
+			const char *v    = tag->value;
+			const size_t vlen = strlen(v);
+
+			/* Guard on the unescaped length first; the escaping loop
+			 * re-checks per character for escaped pairs. */
+			if(output + vlen > end)
 				break;
 
-			for (size_t n = 0; n < len; n++) {
-				const unsigned char c = msgbuf->tags[i].value[n];
-				const char escape = tag_escape_table[c];
+			bool overflow = false;
+			for(size_t n = 0; n < vlen; n++) {
+				const unsigned char c      = (unsigned char)v[n];
+				const char          escape = tag_escape_table[c];
 
-				if (escape) {
-					if (output + 2 > end)
-						break;
-
+				if(escape) {
+					if(output + 2 > end) { overflow = true; break; }
 					*output++ = '\\';
 					*output++ = escape;
 				} else {
-					if (output >= end)
-						break;
-
+					if(output >= end)  { overflow = true; break; }
 					*output++ = c;
 				}
 			}
+			if(overflow)
+				break;
 		}
 
+		/* Tag written successfully — advance the commit checkpoint. */
 		has_tags = true;
-		commit = output;
+		commit   = output;
 	}
 
-	if (has_tags)
+	if(has_tags)
 		*commit++ = ' ';
 
-	*commit = 0;
-	return commit - buf;
+	*commit = '\0';
+	return (size_t)(commit - buf);
 }
 
+/*
+ * msgbuf_unparse_linebuf_tags - linebuf callback wrapper for msgbuf_unparse_tags.
+ *
+ * The rb_linebuf system calls this to fill the tags prefix of an outbound
+ * message.  `data` must point to a MsgBuf_str_data.
+ */
 int
 msgbuf_unparse_linebuf_tags(char *buf, size_t buflen, void *data)
 {
-	struct MsgBuf_str_data *str_data = data;
-
-	return msgbuf_unparse_tags(buf, buflen, str_data->msgbuf, str_data->caps);
+	const struct MsgBuf_str_data *str_data = data;
+	return (int)msgbuf_unparse_tags(buf, buflen, str_data->msgbuf, str_data->caps);
 }
 
 /*
- * unparse a MsgBuf and message prefix into a buffer
- * if origin is NULL, me.name will be used.
- * cmd should not be NULL.
- * updates buflen to correctly allow remaining message data to be added
+ * msgbuf_unparse_prefix - write the tags + origin prefix into `buf`.
+ *
+ * Adjusts *buflen so that the caller knows how much space remains for the
+ * message body.  Returns the number of bytes written.
  */
 int
-msgbuf_unparse_prefix(char *buf, size_t *buflen, const struct MsgBuf *msgbuf, unsigned int capmask)
+msgbuf_unparse_prefix(char *buf, size_t *buflen,
+		      const struct MsgBuf *msgbuf, unsigned int capmask)
 {
-	size_t tags_buflen;
-	size_t used = 0;
-	int ret;
-
 	memset(buf, 0, *buflen);
 
-	tags_buflen = *buflen;
-	if (tags_buflen > TAGSLEN + 1)
-		tags_buflen = TAGSLEN + 1;
+	/* Tags occupy at most TAGSLEN + 1 bytes. */
+	size_t tags_buflen = (*buflen > TAGSLEN + 1) ? TAGSLEN + 1 : *buflen;
+	size_t used = 0;
 
-	if (msgbuf->n_tags > 0)
+	if(msgbuf->n_tags > 0)
 		used = msgbuf_unparse_tags(buf, tags_buflen, msgbuf, capmask);
 
-	const size_t data_bufmax = (used + DATALEN + 1);
-	if (*buflen > data_bufmax)
+	/* Cap *buflen to tags + data so callers don't write past the wire limit. */
+	const size_t data_bufmax = used + DATALEN + 1;
+	if(*buflen > data_bufmax)
 		*buflen = data_bufmax;
 
-	ret = rb_snprintf_append(buf, *buflen, ":%s ", msgbuf->origin != NULL ? msgbuf->origin : me.name);
-	if (ret > 0)
-		used += ret;
+	int ret;
+	const char *origin = msgbuf->origin ? msgbuf->origin : me.name;
 
-	if (msgbuf->cmd != NULL) {
+	ret = rb_snprintf_append(buf, *buflen, ":%s ", origin);
+	if(ret > 0) used += ret;
+
+	if(msgbuf->cmd != NULL) {
 		ret = rb_snprintf_append(buf, *buflen, "%s ", msgbuf->cmd);
-		if (ret > 0)
-			used += ret;
+		if(ret > 0) used += ret;
 	}
 
-	if (msgbuf->target != NULL) {
+	if(msgbuf->target != NULL) {
 		ret = rb_snprintf_append(buf, *buflen, "%s ", msgbuf->target);
-		if (ret > 0)
-			used += ret;
+		if(ret > 0) used += ret;
 	}
 
-	if (used > data_bufmax - 1)
+	if(used > data_bufmax - 1)
 		used = data_bufmax - 1;
 
-	return used;
+	return (int)used;
 }
 
 /*
- * unparse a pure MsgBuf into a buffer.
- * if origin is NULL, me.name will be used.
- * cmd should not be NULL.
- * returns 0 on success, 1 on error.
+ * msgbuf_unparse - serialise a complete MsgBuf (tags + origin + params) into `buf`.
+ *
+ * The last parameter is colon-quoted if it contains spaces.
+ * Returns 0 on success.
  */
 int
-msgbuf_unparse(char *buf, size_t buflen, const struct MsgBuf *msgbuf, unsigned int capmask)
+msgbuf_unparse(char *buf, size_t buflen,
+	       const struct MsgBuf *msgbuf, unsigned int capmask)
 {
 	size_t buflen_copy = buflen;
-
 	msgbuf_unparse_prefix(buf, &buflen_copy, msgbuf, capmask);
 
-	for (size_t i = 0; i < msgbuf->n_para; i++) {
-		const char *fmt;
-
-		if (i == (msgbuf->n_para - 1) && strchr(msgbuf->para[i], ' ') != NULL) {
-			fmt = (i == 0) ? ":%s" : " :%s";
-		} else {
-			fmt = (i == 0) ? "%s" : " %s";
-		}
+	for(size_t i = 0; i < msgbuf->n_para; i++) {
+		const bool last_with_spaces =
+			(i == msgbuf->n_para - 1) &&
+			strchr(msgbuf->para[i], ' ') != NULL;
+		const char *fmt = last_with_spaces
+			? (i == 0 ? ":%s"  : " :%s")
+			: (i == 0 ? "%s"   : " %s");
 
 		rb_snprintf_append(buf, buflen_copy, fmt, msgbuf->para[i]);
 	}
@@ -364,58 +412,65 @@ msgbuf_unparse(char *buf, size_t buflen, const struct MsgBuf *msgbuf, unsigned i
 }
 
 /*
- * unparse a MsgBuf stem + format string into a buffer
- * if origin is NULL, me.name will be used.
- * cmd may not be NULL.
- * returns 0 on success, 1 on error.
+ * msgbuf_vunparse_fmt - serialise tags + origin prefix, then vsnprintf the body.
+ *
+ * Writes "[@tags] :<origin> <cmd> [<target>] <fmt...>" into `buf`.
+ * Returns 0 on success.
  */
 int
-msgbuf_vunparse_fmt(char *buf, size_t buflen, const struct MsgBuf *head, unsigned int capmask, const char *fmt, va_list va)
+msgbuf_vunparse_fmt(char *buf, size_t buflen,
+		    const struct MsgBuf *head, unsigned int capmask,
+		    const char *fmt, va_list va)
 {
 	size_t buflen_copy = buflen;
-	char *ws;
-	size_t prefixlen;
-
 	msgbuf_unparse_prefix(buf, &buflen_copy, head, capmask);
-	prefixlen = strlen(buf);
 
-	ws = buf + prefixlen;
-	vsnprintf(ws, buflen_copy - prefixlen, fmt, va);
-
+	const size_t prefixlen = strlen(buf);
+	vsnprintf(buf + prefixlen, buflen_copy - prefixlen, fmt, va);
 	return 0;
 }
 
-/*
- * unparse a MsgBuf stem + format string into a buffer (with va_list handling)
- * if origin is NULL, me.name will be used.
- * cmd may not be NULL.
- * returns 0 on success, 1 on error.
- */
+/* msgbuf_unparse_fmt - varargs wrapper around msgbuf_vunparse_fmt. */
 int
-msgbuf_unparse_fmt(char *buf, size_t buflen, const struct MsgBuf *head, unsigned int capmask, const char *fmt, ...)
+msgbuf_unparse_fmt(char *buf, size_t buflen,
+		   const struct MsgBuf *head, unsigned int capmask,
+		   const char *fmt, ...)
 {
 	va_list va;
-	int res;
-
 	va_start(va, fmt);
-	res = msgbuf_vunparse_fmt(buf, buflen, head, capmask, fmt, va);
+	const int res = msgbuf_vunparse_fmt(buf, buflen, head, capmask, fmt, va);
 	va_end(va);
-
 	return res;
 }
 
+/* -------------------------------------------------------------------------
+ * MsgBuf_cache — per-send capability-keyed linebuf cache
+ *
+ * A single outbound message may need to be formatted differently for each
+ * unique set of IRCv3 capabilities held by the receiving clients (e.g. one
+ * variant with message-tags, one without).  MsgBuf_cache memoises those
+ * variants in a small fixed-size LRU list so they are built at most once
+ * per flush cycle.
+ * ---------------------------------------------------------------------- */
+
+/*
+ * msgbuf_cache_init - initialise a cache with a pre-formatted message body.
+ *
+ * `message` is an rb_strf_t chain that is rendered once into cache->message.
+ * Tags are taken from `msgbuf` and rendered on demand per capability set.
+ */
 void
-msgbuf_cache_init(struct MsgBuf_cache *cache, const struct MsgBuf *msgbuf, const rb_strf_t *message)
+msgbuf_cache_init(struct MsgBuf_cache *cache,
+		  const struct MsgBuf *msgbuf, const rb_strf_t *message)
 {
 	cache->msgbuf = msgbuf;
-	cache->head = NULL;
+	cache->head   = NULL;
 	cache->overall_capmask = 0;
 
-	for (size_t i = 0; i < msgbuf->n_tags; i++) {
+	for(size_t i = 0; i < msgbuf->n_tags; i++)
 		cache->overall_capmask |= msgbuf->tags[i].capmask;
-	}
 
-	for (int i = 0; i < MSGBUF_CACHE_SIZE; i++) {
+	for(int i = 0; i < MSGBUF_CACHE_SIZE; i++) {
 		cache->entry[i].caps = 0;
 		cache->entry[i].next = NULL;
 	}
@@ -423,8 +478,11 @@ msgbuf_cache_init(struct MsgBuf_cache *cache, const struct MsgBuf *msgbuf, const
 	rb_fsnprint(cache->message, sizeof(cache->message), message);
 }
 
+/* msgbuf_cache_initf - like msgbuf_cache_init but with a printf-style prefix. */
 void
-msgbuf_cache_initf(struct MsgBuf_cache *cache, const struct MsgBuf *msgbuf, const rb_strf_t *message, const char *format, ...)
+msgbuf_cache_initf(struct MsgBuf_cache *cache,
+		   const struct MsgBuf *msgbuf, const rb_strf_t *message,
+		   const char *format, ...)
 {
 	va_list va;
 	rb_strf_t strings = { .format = format, .format_args = &va, .next = message };
@@ -434,76 +492,104 @@ msgbuf_cache_initf(struct MsgBuf_cache *cache, const struct MsgBuf *msgbuf, cons
 	va_end(va);
 }
 
-buf_head_t*
+/*
+ * msgbuf_cache_get - return the linebuf for a given capability set.
+ *
+ * Looks up `caps` in the LRU list.  On a hit the entry is promoted to the
+ * front.  On a miss a new linebuf is built; if all MSGBUF_CACHE_SIZE slots
+ * are occupied the least-recently-used entry is evicted and recycled.
+ *
+ * The returned pointer is valid until msgbuf_cache_free() is called.
+ */
+buf_head_t *
 msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 {
-	struct MsgBuf_cache_entry *entry = cache->head;
+	/*
+	 * Walk the LRU list looking for a matching entry.
+	 *
+	 * After the loop:
+	 *   hit   — the matched entry, or NULL on a miss
+	 *   prev  — the entry immediately before `hit` (or before the tail)
+	 *   ante  — the entry before `prev` (needed to unlink the tail on eviction)
+	 *   n     — number of entries visited
+	 */
+	struct MsgBuf_cache_entry *hit  = NULL;
 	struct MsgBuf_cache_entry *prev = NULL;
-	struct MsgBuf_cache_entry *result = NULL;
-	struct MsgBuf_cache_entry *tail = NULL;
+	struct MsgBuf_cache_entry *ante = NULL;
+	struct MsgBuf_cache_entry *cur  = cache->head;
 	int n = 0;
 
-	while (entry != NULL) {
-		if (entry->caps == caps) {
-			/* Cache hit */
-			result = entry;
+	while(cur != NULL) {
+		if(cur->caps == caps) {
+			hit = cur;
 			break;
 		}
-
-		tail = prev;
-		prev = entry;
-		entry = entry->next;
+		ante = prev;
+		prev = cur;
+		cur  = cur->next;
 		n++;
 	}
 
-	if (result == NULL) {
-		if (n < MSGBUF_CACHE_SIZE) {
-			/* Cache miss, allocate a new entry */
-			result = &cache->entry[n];
+	if(hit == NULL) {
+		if(n < MSGBUF_CACHE_SIZE) {
+			/* Use the next unused array slot. */
+			hit  = &cache->entry[n];
 			prev = NULL;
 		} else {
-			/* Cache full, replace the last entry */
-			result = prev;
-			if (tail != NULL)
-				tail->next = NULL;
-			prev = NULL;
-
-			rb_linebuf_donebuf(&result->linebuf);
+			/* All slots used — evict the LRU tail (prev). */
+			hit = prev;
+			if(ante != NULL)
+				ante->next = NULL; /* unlink tail from predecessor */
+			prev = NULL; /* reset so the move-to-head step is clean */
+			rb_linebuf_donebuf(&hit->linebuf);
 		}
 
-		/* Construct the line using the tags followed by the no tags line */
-		struct MsgBuf_str_data msgbuf_str_data = { .msgbuf = cache->msgbuf, .caps = caps };
+		/* Build the linebuf for the new entry. */
+		struct MsgBuf_str_data str_data = {
+			.msgbuf = cache->msgbuf,
+			.caps   = caps,
+		};
 		rb_strf_t strings[2] = {
-			{ .func = msgbuf_unparse_linebuf_tags, .func_args = &msgbuf_str_data, .length = TAGSLEN + 1, .next = &strings[1] },
-			{ .format = cache->message, .length = DATALEN + 1, .next = NULL }
+			{
+				.func      = msgbuf_unparse_linebuf_tags,
+				.func_args = &str_data,
+				.length    = TAGSLEN + 1,
+				.next      = &strings[1],
+			},
+			{
+				.format = cache->message,
+				.length = DATALEN + 1,
+				.next   = NULL,
+			},
 		};
 
-		result->caps = caps;
-		rb_linebuf_newbuf(&result->linebuf);
-		rb_linebuf_put(&result->linebuf, &strings[0]);
+		hit->caps = caps;
+		rb_linebuf_newbuf(&hit->linebuf);
+		rb_linebuf_put(&hit->linebuf, &strings[0]);
 	}
 
-	/* Move it to the top */
-	if (cache->head != result) {
-		if (prev != NULL) {
-			prev->next = result->next;
-		}
-		result->next = cache->head;
-		cache->head = result;
+	/* Promote the hit entry to the front of the LRU list. */
+	if(cache->head != hit) {
+		if(prev != NULL)
+			prev->next = hit->next;
+		hit->next   = cache->head;
+		cache->head = hit;
 	}
 
-	return &result->linebuf;
+	return &hit->linebuf;
 }
 
+/*
+ * msgbuf_cache_free - release all linebuf resources held by the cache.
+ *
+ * Must be called after the enclosing send operation completes.  The cache
+ * struct itself is caller-managed (typically stack-allocated).
+ */
 void
 msgbuf_cache_free(struct MsgBuf_cache *cache)
 {
-	struct MsgBuf_cache_entry *entry = cache->head;
-
-	while (entry != NULL) {
-		rb_linebuf_donebuf(&entry->linebuf);
-		entry = entry->next;
-	}
+	for(struct MsgBuf_cache_entry *e = cache->head; e != NULL; e = e->next)
+		rb_linebuf_donebuf(&e->linebuf);
 
 	cache->head = NULL;
 }
