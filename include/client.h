@@ -6,7 +6,7 @@
  * Copyright (C) 1996-2002 Hybrid Development Team
  * Copyright (C) 2002-2004 ircd-ratbox development team
  * Copyright (C) 2005      William Pitcock and Jilles Tjoelker
- * Copyright (C) 2025      ophion development team
+ * Copyright (C) 2025-2026 ophion development team
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -210,6 +210,8 @@ struct LocalUser
 	char *cipher_string;/* TLS cipher suite string */
 
 	int       caps;           /* IRCv3 client capability bitmask */
+	uint8_t   cap_bucket;     /* index into per-channel wire[] capability bucket */
+	uint8_t   _pad[3];        /* alignment padding */
 	op_fde_t *F;              /* socket descriptor */
 
 	time_t chal_time;         /* CHALLENGE expiry */

@@ -5,7 +5,7 @@
  * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  * Copyright (C) 1996-2002 Hybrid Development Team
  * Copyright (C) 2002-2004 ircd-ratbox development team
- * Copyright (C) 2025      ophion development team
+ * Copyright (C) 2025-2026 ophion development team
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -42,6 +42,21 @@
 
 struct Client;
 struct matchset;
+struct membership;   /* defined below struct Channel */
+
+/* -------------------------------------------------------------------------
+ * Hot (broadcast-path) membership data
+ *
+ * A flat array of these structs mirrors chptr->locmembers for local members,
+ * enabling sequential (cache-prefetchable) access in the broadcast hot path
+ * instead of chasing the locmembers dlink list.
+ *
+ * 16 bytes per entry → 4 entries per 64-byte cache line.
+ * ---------------------------------------------------------------------- */
+typedef struct {
+	struct Client     *client_p; /* 8 bytes */
+	struct membership *msptr;    /* 8 bytes — authoritative flags & state */
+} membership_hot_t;
 
 /* -------------------------------------------------------------------------
  * Core channel structures
@@ -69,6 +84,14 @@ struct Channel {
 
 	op_dlink_list  members;        /* all members (remote + local) */
 	op_dlink_list  locmembers;     /* local members only */
+
+	/* Flat array for local-member broadcast (hot path).
+	 * local_hot[0..local_count) mirrors locmembers but is contiguous in
+	 * memory, enabling prefetch-friendly linear access.  Allocated with
+	 * op_malloc/op_realloc; freed in destroy_channel(). */
+	membership_hot_t *local_hot;   /* heap-allocated hot-member array */
+	uint32_t          local_count; /* used slots */
+	uint32_t          local_cap;   /* allocated capacity */
 
 	op_dlink_list  invites;        /* clients holding an /INVITE */
 	op_dlink_list  banlist;        /* +b ban list */
@@ -312,6 +335,7 @@ void add_user_to_channel(struct Channel *chptr, struct Client *client_p,
 void remove_user_from_channel(struct membership *msptr);
 void remove_user_from_channels(struct Client *client_p);
 void invalidate_bancache_user(struct Client *client_p);
+
 
 /* -------------------------------------------------------------------------
  * Function declarations — JOIN broadcast

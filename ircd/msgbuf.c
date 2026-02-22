@@ -3,7 +3,7 @@
  * msgbuf.c: IRC message buffer parsing and serialisation.
  *
  * Copyright (c) 2016 William Pitcock <nenolod@dereferenced.org>
- * Copyright (c) 2025 ophion development team
+ * Copyright (c) 2025-2026 ophion development team
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -111,6 +111,10 @@ msgbuf_unescape_value(char *value)
 /*
  * msgbuf_parse - parse an IRC message line into a MsgBuf.
  *
+ * Single-pass design: one forward scan through the input builds the tag index,
+ * locates the origin prefix, and splits command/parameters — without calling
+ * strchr() multiple times on the same region.
+ *
  * `line` is modified in-place (NUL bytes are inserted to separate tokens).
  * Returns PARSE_SUCCESS on success, or a PARSE_* error code on failure.
  */
@@ -124,66 +128,85 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 	/* --- IRCv3 message tags (@...) ---------------------------------- */
 	if(*ch == '@') {
 		char *tags_start = ch + 1;
+		char *tags_end   = NULL;
 
-		/* Find the space that terminates the tags block. */
-		ch = strchr(ch, ' ');
+		/* Single forward scan: locate end-of-tags space and enforce limit. */
+		char *p = tags_start;
+		while(*p != '\0' && *p != ' ') {
+			if((size_t)(p - line) >= TAGSLEN - 1) {
+				/* Truncate overlong tags block. */
+				*p = '\0';
+				tags_end = p;
+				break;
+			}
+			p++;
+		}
 
-		/* Enforce the maximum tags length, truncating if needed. */
-		const bool tags_overlong =
-			(ch != NULL && (size_t)(ch - line) + 1 > TAGSLEN) ||
-			(ch == NULL && strlen(line) >= TAGSLEN);
-
-		if(tags_overlong)
-			ch = &line[TAGSLEN - 1];
-
-		if(ch == NULL)
-			return PARSE_UNTERMINATED_TAGS;
+		if(tags_end == NULL) {
+			if(*p == '\0')
+				return PARSE_UNTERMINATED_TAGS;
+			tags_end = p;
+		}
 
 		/* NUL-terminate the tags block and advance past the space. */
-		*ch++ = '\0';
+		*tags_end = '\0';
+		ch = tags_end + 1;
 
-		/* Parse each semicolon-separated tag. */
+		/* Single-pass tag tokeniser: scan for ';' and '=' simultaneously. */
 		char *t = tags_start;
-		for(;;) {
-			char *next = strchr(t, ';');
-			char *eq   = strchr(t, '=');
+		while(*t != '\0') {
+			char *key   = t;
+			char *value = NULL;
 
-			if(next != NULL) {
-				*next = '\0';
-				/* Don't treat an '=' in the next tag as our value. */
-				if(eq > next)
-					eq = NULL;
+			/* Scan to ';' or end, watching for '=' to split key/value. */
+			while(*t != '\0' && *t != ';') {
+				if(*t == '=' && value == NULL) {
+					*t  = '\0'; /* NUL-terminate key */
+					value = t + 1;
+				}
+				t++;
 			}
 
-			if(eq != NULL)
-				*eq++ = '\0'; /* split key from value */
+			bool has_next = (*t == ';');
+			if(has_next)
+				*t++ = '\0'; /* NUL-terminate value (or key if no '=') */
 
-			if(*t != '\0') {
-				msgbuf_unescape_value(eq);
-				msgbuf_append_tag(msgbuf, t, eq, 0);
+			if(*key != '\0') {
+				msgbuf_unescape_value(value);
+				msgbuf_append_tag(msgbuf, key, value, 0);
 			}
 
-			if(next == NULL)
+			if(!has_next)
 				break;
-			t = next + 1;
 		}
 	}
 
-	/* --- Enforce maximum data length -------------------------------- */
-	if(strlen(ch) > DATALEN)
-		ch[DATALEN] = '\0';
+	/* --- Enforce maximum data length (single strlen pass) ----------- */
+	{
+		size_t dlen = 0;
+		char  *p    = ch;
+		while(*p != '\0' && dlen < DATALEN) {
+			p++;
+			dlen++;
+		}
+		if(*p != '\0')
+			*p = '\0'; /* truncate */
+	}
 
 	/* --- Origin prefix (:nick!user@host or :server) ----------------- */
 	if(*ch == ':') {
 		ch++;
 		msgbuf->origin = ch;
 
-		char *end = strchr(ch, ' ');
-		if(end == NULL)
+		/* Scan forward for the separating space. */
+		char *end = ch;
+		while(*end != '\0' && *end != ' ')
+			end++;
+		if(*end == '\0')
 			return PARSE_UNTERMINATED_ORIGIN;
 
 		*end = '\0';
-		ch = end + 1;
+		ch   = end + 1;
 	}
 
 	if(*ch == '\0')

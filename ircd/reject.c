@@ -4,6 +4,7 @@
  *
  *  Copyright (C) 2003 Aaron Sethman <androsyn@ratbox.org>
  *  Copyright (C) 2003-2005 ircd-ratbox development team
+ *  Copyright (C) 2026 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -37,9 +38,64 @@
 static op_patricia_tree_t *reject_tree;
 static op_dlink_list delay_exit;
 static op_dlink_list reject_list;
-static op_dlink_list throttle_list;
-static op_patricia_tree_t *throttle_tree;
 static void throttle_expires(void *unused);
+
+/* -------------------------------------------------------------------------
+ * Throttle: generational O(1) hash table
+ *
+ * Replaces the old patricia-tree + dlink-list throttle with a fixed-size
+ * open-addressing hash table.  Every THROTTLE_GEN_TTL seconds the entire
+ * table is zeroed ("new generation"), so entries never need individual
+ * deletion — expired entries are evicted implicitly by the generation roll.
+ *
+ * Lookup and insert are O(1) with low constant: ~1–2 cache misses for
+ * typical load factors (<5% of the 65536-entry table).
+ * ---------------------------------------------------------------------- */
+
+#define THROTTLE_HTAB_BITS  16
+#define THROTTLE_HTAB_SIZE  (1u << THROTTLE_HTAB_BITS)   /* 65 536 */
+#define THROTTLE_HTAB_MASK  (THROTTLE_HTAB_SIZE - 1)
+#define THROTTLE_MAX_PROBE  16   /* give up after this many consecutive misses */
+
+typedef struct {
+	uint8_t  addr[16];  /* raw address bytes (first 4 for IPv4, all 16 for IPv6) */
+	uint8_t  addrlen;   /* 4 = IPv4, 16 = IPv6; 0 = empty slot */
+	uint8_t  count;     /* connection count this generation (saturates at 255) */
+	uint16_t _pad;      /* reserved, zeroed */
+} throttle_entry_t;
+
+/* One entry = 20 bytes; entire table = 20 * 65536 = 1 310 720 bytes (~1.25 MB).
+ * That fits in L3 cache on any modern server, so scanning all entries on
+ * generation rollover is fast (~1 ms). */
+static throttle_entry_t throttle_htab[THROTTLE_HTAB_SIZE];
+static time_t throttle_gen_start = 0; /* when the current generation began */
+
+static inline uint32_t
+throttle_hash(const struct sockaddr *addr)
+{
+	uint32_t h;
+	if(addr->sa_family == AF_INET) {
+		uint32_t v4 = ((const struct sockaddr_in *)addr)->sin_addr.s_addr;
+		/* Fibonacci/Knuth multiplicative hash */
+		h = v4 * UINT32_C(2654435761);
+	} else {
+		const uint8_t *b = ((const struct sockaddr_in6 *)addr)->sin6_addr.s6_addr;
+		h = UINT32_C(2166136261);
+		for(int i = 0; i < 16; i++)
+			h = (h ^ b[i]) * UINT32_C(16777619);
+	}
+	return (h >> (32 - THROTTLE_HTAB_BITS)) & THROTTLE_HTAB_MASK;
+}
+
+static inline bool
+throttle_entry_matches(const throttle_entry_t *e, const struct sockaddr *addr)
+{
+	if(addr->sa_family == AF_INET)
+		return e->addrlen == 4 &&
+		       memcmp(e->addr, &((const struct sockaddr_in *)addr)->sin_addr, 4) == 0;
+	return e->addrlen == 16 &&
+	       memcmp(e->addr, ((const struct sockaddr_in6 *)addr)->sin6_addr.s6_addr, 16) == 0;
+}
 
 
 typedef struct _reject_data
@@ -147,7 +203,7 @@ void
 init_reject(void)
 {
 	reject_tree = op_new_patricia(PATRICIA_BITS);
-	throttle_tree = op_new_patricia(PATRICIA_BITS);
+	throttle_gen_start = op_current_time();
 	op_event_add("reject_exit", reject_exit, NULL, DELAYED_EXIT_TIME);
 	op_event_add("reject_expires", reject_expires, NULL, 60);
 	op_event_add("throttle_expires", throttle_expires, NULL, 10);
@@ -156,20 +212,12 @@ init_reject(void)
 unsigned long
 throttle_size(void)
 {
-	unsigned long count;
-	op_dlink_node *ptr;
-	op_patricia_node_t *pnode;
-	throttle_t *t;
-
-	count = 0;
-	OP_DLINK_FOREACH(ptr, throttle_list.head)
-	{
-		pnode = ptr->data;
-		t = pnode->data;
-		if (t->count > ConfigFileEntry.throttle_count)
+	unsigned long count = 0;
+	for(uint32_t i = 0; i < THROTTLE_HTAB_SIZE; i++) {
+		if(throttle_htab[i].addrlen != 0 &&
+		   throttle_htab[i].count > (uint8_t)ConfigFileEntry.throttle_count)
 			count++;
 	}
-
 	return count;
 }
 
@@ -374,51 +422,80 @@ remove_reject_mask(const char *mask1, const char *mask2)
 int
 throttle_add(struct sockaddr *addr)
 {
-	throttle_t *t;
-	op_patricia_node_t *pnode;
+	time_t now = op_current_time();
 
-	if((pnode = op_match_ip(throttle_tree, addr)) != NULL)
-	{
-		t = pnode->data;
+	/* Roll to a new generation if the current one has expired. */
+	if(now - throttle_gen_start >= (time_t)ConfigFileEntry.throttle_duration) {
+		memset(throttle_htab, 0, sizeof(throttle_htab));
+		throttle_gen_start = now;
+	}
 
-		if(t->count > ConfigFileEntry.throttle_count)
-		{
+	uint32_t h = throttle_hash(addr);
+
+	/* Linear probe: scan up to THROTTLE_MAX_PROBE slots. */
+	for(int probe = 0; probe < THROTTLE_MAX_PROBE; probe++) {
+		uint32_t idx = (h + (uint32_t)probe) & THROTTLE_HTAB_MASK;
+		throttle_entry_t *e = &throttle_htab[idx];
+
+		if(e->addrlen == 0) {
+			/* Empty slot — claim it for this address. */
+			memset(e, 0, sizeof(*e));
+			if(addr->sa_family == AF_INET) {
+				memcpy(e->addr,
+				       &((struct sockaddr_in *)addr)->sin_addr, 4);
+				e->addrlen = 4;
+			} else {
+				memcpy(e->addr,
+				       ((struct sockaddr_in6 *)addr)->sin6_addr.s6_addr, 16);
+				e->addrlen = 16;
+			}
+			e->count = 1;
+			return 0;
+		}
+
+		if(!throttle_entry_matches(e, addr))
+			continue; /* different address, keep probing */
+
+		/* Found the entry for this address. */
+		if(e->count > (uint8_t)ConfigFileEntry.throttle_count) {
 			ServerStats.is_thr++;
 			return 1;
 		}
-		/* Stop penalizing them after they've been throttled */
-		t->last = op_current_time();
-		t->count++;
-
-	} else {
-		int bitlen = 32;
-		if(GET_SS_FAMILY(addr) == AF_INET6)
-			bitlen = 128;
-		t = op_malloc(sizeof(throttle_t));
-		t->last = op_current_time();
-		t->count = 1;
-		pnode = make_and_lookup_ip(throttle_tree, addr, bitlen);
-		pnode->data = t;
-		op_dlinkAdd(pnode, &t->node, &throttle_list);
+		/* Increment count (stop penalising once throttled). */
+		if(e->count < 255)
+			e->count++;
+		return 0;
 	}
+
+	/* Probe limit exceeded (table extremely full) — accept without throttle. */
 	return 0;
 }
 
 int
 is_throttle_ip(struct sockaddr *addr)
 {
-	throttle_t *t;
-	op_patricia_node_t *pnode;
-	int duration;
+	time_t now = op_current_time();
 
-	if((pnode = op_match_ip(throttle_tree, addr)) != NULL)
-	{
-		t = pnode->data;
-		if(t->count > ConfigFileEntry.throttle_count)
-		{
-			duration = t->last + ConfigFileEntry.throttle_duration - op_current_time();
+	/* If the generation has rolled, no one is throttled. */
+	if(now - throttle_gen_start >= (time_t)ConfigFileEntry.throttle_duration)
+		return 0;
+
+	uint32_t h = throttle_hash(addr);
+	for(int probe = 0; probe < THROTTLE_MAX_PROBE; probe++) {
+		uint32_t idx = (h + (uint32_t)probe) & THROTTLE_HTAB_MASK;
+		const throttle_entry_t *e = &throttle_htab[idx];
+
+		if(e->addrlen == 0)
+			return 0; /* empty slot means not throttled */
+		if(!throttle_entry_matches(e, addr))
+			continue;
+
+		if(e->count > (uint8_t)ConfigFileEntry.throttle_count) {
+			int duration = (int)(throttle_gen_start +
+				       ConfigFileEntry.throttle_duration - now);
 			return duration > 0 ? duration : 1;
 		}
+		return 0;
 	}
 	return 0;
 }
@@ -426,39 +503,18 @@ is_throttle_ip(struct sockaddr *addr)
 void
 flush_throttle(void)
 {
-	op_dlink_node *ptr, *next;
-	op_patricia_node_t *pnode;
-	throttle_t *t;
-
-	OP_DLINK_FOREACH_SAFE(ptr, next, throttle_list.head)
-	{
-		pnode = ptr->data;
-		t = pnode->data;
-
-		op_dlinkDelete(ptr, &throttle_list);
-		op_free(t);
-		op_patricia_remove(throttle_tree, pnode);
-	}
+	memset(throttle_htab, 0, sizeof(throttle_htab));
+	throttle_gen_start = op_current_time();
 }
 
 static void
 throttle_expires(void *unused)
 {
-	op_dlink_node *ptr, *next;
-	op_patricia_node_t *pnode;
-	throttle_t *t;
-
-	OP_DLINK_FOREACH_SAFE(ptr, next, throttle_list.head)
-	{
-		pnode = ptr->data;
-		t = pnode->data;
-
-		if(t->last + ConfigFileEntry.throttle_duration > op_current_time())
-			continue;
-
-		op_dlinkDelete(ptr, &throttle_list);
-		op_free(t);
-		op_patricia_remove(throttle_tree, pnode);
+	time_t now = op_current_time();
+	/* Roll to a new generation if the throttle window has elapsed. */
+	if(now - throttle_gen_start >= (time_t)ConfigFileEntry.throttle_duration) {
+		memset(throttle_htab, 0, sizeof(throttle_htab));
+		throttle_gen_start = now;
 	}
 }
 

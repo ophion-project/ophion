@@ -5,6 +5,7 @@
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  *  Copyright (C) 1996-2002 Hybrid Development Team
  *  Copyright (C) 2002-2005 ircd-ratbox development team
+ *  Copyright (C) 2026 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -38,6 +39,13 @@
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
+
+/* Maximum number of connections accepted per event-loop iteration per
+ * listener.  After this many successive accept4() calls we yield back to
+ * the event loop so that existing-client I/O (reads, writes, timers) gets
+ * a turn before we drain the next batch.  64 is enough to absorb typical
+ * connection bursts without starving connected clients.               */
+#define ACCEPT_BATCH_MAX 64
 
 
 struct timeout_data
@@ -501,9 +509,21 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 	op_fde_t *new_F;
 	op_socklen_t addrlen;
 	int new_fd;
+	unsigned int batch = 0;
 
 	while(1)
 	{
+		/* Batch cap: after ACCEPT_BATCH_MAX accepts, yield to the event
+		 * loop so existing clients get to send/receive before we process
+		 * more new connections.  The accept interest is re-registered so
+		 * we'll be woken again on the very next event-loop tick if the
+		 * backlog still has pending connections.                        */
+		if(batch >= ACCEPT_BATCH_MAX)
+		{
+			op_setselect(F, OP_SELECT_ACCEPT, op_accept_tryaccept, NULL);
+			return;
+		}
+
 		memset(&st, 0, sizeof(st));
 		addrlen = sizeof(st);
 
@@ -521,6 +541,8 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 			op_setselect(F, OP_SELECT_ACCEPT, op_accept_tryaccept, NULL);
 			return;
 		}
+
+		batch++;
 
 		new_F = op_open(new_fd, OP_FD_SOCKET | (F->type & OP_FD_INHERIT_TYPES), "Incoming Connection");
 
