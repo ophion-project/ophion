@@ -5,7 +5,7 @@
  * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  * Copyright (C) 1996-2002 Hybrid Development Team
  * Copyright (C) 2002-2005 ircd-ratbox development team
- * Copyright (C) 2025      ophion development team
+ * Copyright (C) 2025-2026 ophion development team
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -674,7 +674,9 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
  * Local channel sends
  * ---------------------------------------------------------------------- */
 
-/* Shared implementation for sendto_channel_local and _priv variants. */
+/* Shared implementation for sendto_channel_local and _priv variants.
+ * Iterates the flat local_hot array for cache-prefetchable sequential access
+ * instead of chasing the locmembers dlink list. */
 static void
 _sendto_channel_local(struct Client *source_p, int type, const char *priv,
 		      struct Channel *chptr, const char *pattern, va_list *args)
@@ -686,10 +688,10 @@ _sendto_channel_local(struct Client *source_p, int type, const char *priv,
 	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
-	op_dlink_node *ptr, *next_ptr;
-	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
-		struct membership *msptr = ptr->data;
-		struct Client *target_p = msptr->client_p;
+	const uint32_t n = chptr->local_count;
+	for(uint32_t i = 0; i < n; i++) {
+		struct Client     *target_p = chptr->local_hot[i].client_p;
+		struct membership *msptr    = chptr->local_hot[i].msptr;
 
 		if(IsIOError(target_p))
 			continue;
@@ -728,7 +730,8 @@ sendto_channel_local(struct Client *source_p, int type,
 	va_end(args);
 }
 
-/* Shared implementation for the capability-filtered local channel senders. */
+/* Shared implementation for the capability-filtered local channel senders.
+ * Uses the flat local_hot array for cache-friendly sequential access. */
 static void
 _sendto_channel_local_with_capability_butone(struct Client *source_p, struct Client *one,
 					     int type, int caps, int negcaps,
@@ -742,10 +745,10 @@ _sendto_channel_local_with_capability_butone(struct Client *source_p, struct Cli
 	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
-	op_dlink_node *ptr, *next_ptr;
-	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
-		struct membership *msptr = ptr->data;
-		struct Client *target_p = msptr->client_p;
+	const uint32_t n = chptr->local_count;
+	for(uint32_t i = 0; i < n; i++) {
+		struct Client     *target_p = chptr->local_hot[i].client_p;
+		struct membership *msptr    = chptr->local_hot[i].msptr;
 
 		if(target_p == one)
 			continue;
@@ -794,7 +797,8 @@ sendto_channel_local_with_capability_butone(struct Client *one, int type,
 	va_end(args);
 }
 
-/* Send to all local channel members with `type` flags, skipping `one`. */
+/* Send to all local channel members with `type` flags, skipping `one`.
+ * Uses the flat local_hot array for cache-friendly sequential access. */
 void
 sendto_channel_local_butone(struct Client *one, int type,
 			    struct Channel *chptr, const char *pattern, ...)
@@ -810,10 +814,10 @@ sendto_channel_local_butone(struct Client *one, int type,
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 	va_end(args);
 
-	op_dlink_node *ptr, *next_ptr;
-	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
-		struct membership *msptr = ptr->data;
-		struct Client *target_p = msptr->client_p;
+	const uint32_t n = chptr->local_count;
+	for(uint32_t i = 0; i < n; i++) {
+		struct Client     *target_p = chptr->local_hot[i].client_p;
+		struct membership *msptr    = chptr->local_hot[i].msptr;
 
 		if(target_p == one)
 			continue;

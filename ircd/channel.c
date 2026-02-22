@@ -5,7 +5,7 @@
  * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  * Copyright (C) 1996-2002 Hybrid Development Team
  * Copyright (C) 2002-2005 ircd-ratbox development team
- * Copyright (C) 2025      ophion development team
+ * Copyright (C) 2025-2026 ophion development team
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -210,10 +210,17 @@ destroy_channel(struct Channel *chptr)
 	channel_access_clear(chptr);
 	free_topic(chptr);
 
+	/* Release the flat hot-member array. */
+	op_free(chptr->local_hot);
+	chptr->local_hot   = NULL;
+	chptr->local_count = 0;
+	chptr->local_cap   = 0;
+
 	op_dlinkDelete(&chptr->node, &global_channel_list);
 	del_from_channel_hash(chptr->chname, chptr);
 	free_channel(chptr);
 }
+
 
 /* -------------------------------------------------------------------------
  * Membership management
@@ -278,8 +285,32 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 	op_dlinkAdd(msptr, &msptr->hashnode,
 		    &membership_hash[membership_hash_fn(chptr, client_p)]);
 
-	if(MyClient(client_p))
+	if(MyClient(client_p)) {
 		op_dlinkAdd(msptr, &msptr->locchannode, &chptr->locmembers);
+
+		/* Maintain the flat hot array for cache-friendly broadcast. */
+		if(chptr->local_count >= chptr->local_cap) {
+			uint32_t new_cap = chptr->local_cap ? chptr->local_cap * 2 : 8;
+			chptr->local_hot = op_realloc(chptr->local_hot,
+						      new_cap * sizeof(membership_hot_t));
+			chptr->local_cap = new_cap;
+		}
+		chptr->local_hot[chptr->local_count].client_p = client_p;
+		chptr->local_hot[chptr->local_count].msptr    = msptr;
+		chptr->local_count++;
+	}
+}
+
+/* Remove a client from the channel's flat hot array (swap-with-last). */
+static void
+remove_from_local_hot(struct Channel *chptr, const struct Client *client_p)
+{
+	for(uint32_t i = 0; i < chptr->local_count; i++) {
+		if(chptr->local_hot[i].client_p == client_p) {
+			chptr->local_hot[i] = chptr->local_hot[--chptr->local_count];
+			return;
+		}
+	}
 }
 
 /* Unlink a membership record and destroy the channel if it becomes empty. */
@@ -298,8 +329,10 @@ remove_user_from_channel(struct membership *msptr)
 	op_dlinkDelete(&msptr->hashnode,
 		       &membership_hash[membership_hash_fn(chptr, client_p)]);
 
-	if(client_p->servptr == &me)
+	if(client_p->servptr == &me) {
 		op_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
+		remove_from_local_hot(chptr, client_p);
+	}
 
 	if(!(chptr->mode.mode & MODE_PERMANENT) &&
 	   op_dlink_list_length(&chptr->members) == 0)
@@ -315,6 +348,8 @@ remove_user_from_channels(struct Client *client_p)
 	if(client_p == NULL)
 		return;
 
+	bool is_local = (client_p->servptr == &me);
+
 	op_dlink_node *ptr, *next_ptr;
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->user->channel.head) {
 		struct membership *msptr = ptr->data;
@@ -324,8 +359,10 @@ remove_user_from_channels(struct Client *client_p)
 		op_dlinkDelete(&msptr->hashnode,
 			       &membership_hash[membership_hash_fn(chptr, client_p)]);
 
-		if(client_p->servptr == &me)
+		if(is_local) {
 			op_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
+			remove_from_local_hot(chptr, client_p);
+		}
 
 		if(!(chptr->mode.mode & MODE_PERMANENT) &&
 		   op_dlink_list_length(&chptr->members) == 0)
