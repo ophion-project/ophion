@@ -6,3 +6,11 @@ test_uring = executable('test_uring',
 )
 
 test('uring', test_uring)
+
+test_htab = executable('test_htab',
+  'test_htab.c',
+  link_with: libop_lib,
+  include_directories: [libop_inc],
+)
+
+test('htab', test_htab)
