@@ -1,317 +1,452 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  channel.h: The ircd channel header.
+ * ophion: next-generation ircd.
+ * channel.h: Channel structures, flags, predicates, and function declarations.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2004 ircd-ratbox development team
+ * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
+ * Copyright (C) 1996-2002 Hybrid Development Team
+ * Copyright (C) 2002-2004 ircd-ratbox development team
+ * Copyright (C) 2025      ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#ifndef INCLUDED_channel_h
-#define INCLUDED_channel_h
-
-#define MODEBUFLEN      200
-
-/* Maximum mode changes allowed per client, per server is different */
-#define MAXMODEPARAMS   4
-#define MAXMODEPARAMSSERV 10
+#ifndef OPHION_CHANNEL_H
+#define OPHION_CHANNEL_H
 
 #include <setup.h>
 
+/* -------------------------------------------------------------------------
+ * Buffer and parameter limits
+ * ---------------------------------------------------------------------- */
+
+#define MODEBUFLEN          200
+
+#define MAXMODEPARAMS       4   /* max mode params per client MODE command */
+#define MAXMODEPARAMSSERV   10  /* max mode params per server TMODE line */
+
+/* -------------------------------------------------------------------------
+ * Forward declarations
+ * ---------------------------------------------------------------------- */
+
 struct Client;
+struct matchset;
 
-/* mode structure for channels */
-struct Mode
-{
-	unsigned int mode;
-	int limit;
-	char key[KEYLEN];
-	unsigned int join_num;
-	unsigned int join_time;
-	char forward[LOC_CHANNELLEN + 1];
+/* -------------------------------------------------------------------------
+ * Core channel structures
+ * ---------------------------------------------------------------------- */
+
+/* Per-channel mode flags and parameters. */
+struct Mode {
+	unsigned int mode;               /* bitmask of MODE_* flags */
+	int          limit;              /* +l user limit (0 = unset) */
+	char         key[KEYLEN];        /* +k channel key */
+	unsigned int join_num;           /* +j: max joins per join_time window */
+	unsigned int join_time;          /* +j: window length in seconds */
+	char         forward[LOC_CHANNELLEN + 1]; /* +y: forward-to channel */
 };
 
-/* channel structure */
-struct Channel
-{
-	rb_dlink_node node;
-	struct Mode mode;
-	char *mode_lock;
-	char *topic;
-	char *topic_info;
-	time_t topic_time;
-	time_t last_knock;	/* don't allow knock to flood */
+/* A channel on the network. */
+struct Channel {
+	rb_dlink_node  node;           /* link in global_channel_list */
+	struct Mode    mode;
+	char          *mode_lock;      /* MLOCK string, or NULL */
+	char          *topic;          /* current topic text, or NULL */
+	char          *topic_info;     /* "setter!user@host", or NULL */
+	time_t         topic_time;     /* TS of the last topic set */
+	time_t         last_knock;     /* TS of last KNOCK (flood guard) */
 
-	rb_dlink_list members;	/* channel members */
-	rb_dlink_list locmembers;	/* local channel members */
+	rb_dlink_list  members;        /* all members (remote + local) */
+	rb_dlink_list  locmembers;     /* local members only */
 
-	rb_dlink_list invites;
-	rb_dlink_list banlist;
-	rb_dlink_list exceptlist;
-	rb_dlink_list invexlist;
-	rb_dlink_list quietlist;	/* +Z: users can join but cannot speak */
+	rb_dlink_list  invites;        /* clients holding an /INVITE */
+	rb_dlink_list  banlist;        /* +b ban list */
+	rb_dlink_list  exceptlist;     /* +e exception list */
+	rb_dlink_list  invexlist;      /* +I invite-exception list */
+	rb_dlink_list  quietlist;      /* +Z quiet list */
 
-	time_t first_received_message_time;	/* channel flood control */
-	int received_number_of_privmsgs;
-	int flood_noticed;
+	/* Flood control (leaky bucket). */
+	time_t         first_received_message_time;
+	int            received_number_of_privmsgs;
+	int            flood_noticed;
 
-	unsigned int join_count;  /* joins within delta */
-	unsigned int join_delta;  /* last ts of join */
+	/* +j join-throttle state. */
+	unsigned int   join_count;     /* joins within the current window */
+	unsigned int   join_delta;     /* timestamp of the window start */
 
-	time_t bants;
-	time_t channelts;
-	char *chname;
+	time_t         bants;          /* ban-cache invalidation stamp */
+	time_t         channelts;      /* channel creation TS */
+	char          *chname;         /* channel name (heap-allocated) */
 
+	/* Cache for the last can_send / access check. */
 	struct Client *last_checked_client;
-	time_t last_checked_ts;
-	unsigned int last_checked_type;
-	int last_checked_result;
+	time_t         last_checked_ts;
+	unsigned int   last_checked_type;
+	int            last_checked_result;
 
-	rb_dlink_list prop_list;
-	rb_dlink_list access_list;
+	rb_dlink_list  prop_list;      /* channel properties (PROP) */
+	rb_dlink_list  access_list;    /* channel access list (ACL) */
 };
 
-struct membership
-{
-	rb_dlink_node channode;
-	rb_dlink_node locchannode;
-	rb_dlink_node usernode;
-	rb_dlink_node hashnode;
+/* Per-user membership record linking a client to a channel. */
+struct membership {
+	rb_dlink_node  channode;       /* link in chptr->members */
+	rb_dlink_node  locchannode;    /* link in chptr->locmembers (local only) */
+	rb_dlink_node  usernode;       /* link in client_p->user->channel */
+	rb_dlink_node  hashnode;       /* link in membership_hash bucket */
 
 	struct Channel *chptr;
-	struct Client *client_p;
-	unsigned int flags;
+	struct Client  *client_p;
+	unsigned int    flags;         /* CHFL_* membership flags */
 
-	time_t bants;   /* invalidation stamp for ban cache (CHFL_BANNED) */
-	time_t qbants;  /* invalidation stamp for quiet cache (CHFL_QUIETED) */
+	time_t          bants;         /* stamp for ban cache (CHFL_BANNED) */
+	time_t          qbants;        /* stamp for quiet cache (CHFL_QUIETED) */
 
-	/* Per-membership flood counters (channel PROP overrides server limit if stricter) */
-	time_t flood_kick_time;
-	int    flood_kick_count;
-	time_t flood_mode_time;
-	int    flood_mode_count;
-	time_t flood_prop_time;
-	int    flood_prop_count;
+	/* Per-membership flood counters (PROP override). */
+	time_t          flood_kick_time;
+	int             flood_kick_count;
+	time_t          flood_mode_time;
+	int             flood_mode_count;
+	time_t          flood_prop_time;
+	int             flood_prop_count;
 };
 
 #define BANLEN 195
-struct Ban
-{
-	char *banstr;
-	char *who;
-	time_t when;
-	char *forward;
-	rb_dlink_node node;
+
+/* A ban, exception, invite-exception, or quiet-list entry. */
+struct Ban {
+	char          *banstr;   /* the mask string */
+	char          *who;      /* setter nick!user@host */
+	time_t         when;     /* timestamp when set */
+	char          *forward;  /* forward channel for this ban, or NULL */
+	rb_dlink_node  node;
 };
 
-struct AccessEntry
-{
-	char *mask;
-	char *who;
-
-	time_t when;
-	unsigned int flags;
-
-	rb_dlink_node node;
+/* A channel access-list entry. */
+struct AccessEntry {
+	char          *mask;
+	char          *who;
+	time_t         when;
+	unsigned int   flags;
+	rb_dlink_node  node;
 };
 
-struct mode_letter
-{
-	int mode;
+/* -------------------------------------------------------------------------
+ * Channel mode table types
+ * ---------------------------------------------------------------------- */
+
+struct mode_letter {
+	int  mode;
 	char letter;
 };
 
-struct ChModeChange
-{
-	char letter;
-	const char *arg;
-	const char *id;
-	int dir;
-	int mems;
+/* One mode-change record, built by set_channel_mode and consumed by
+ * send_cap_mode_changes. */
+struct ChModeChange {
+	char        letter;
+	const char *arg;  /* parameter string (nick or mask) */
+	const char *id;   /* UID form of arg, used for server propagation */
+	int         dir;  /* MODE_ADD or MODE_DEL */
+	int         mems; /* membership class this change applies to */
 };
 
 typedef void (*ChannelModeFunc)(struct Client *source_p, struct Channel *chptr,
-		int alevel, int parc, int *parn,
-		const char **parv, int *errors, int dir, char c, long mode_type);
+				int alevel, int parc, int *parn,
+				const char **parv, int *errors,
+				int dir, char c, long mode_type);
 
-struct ChannelMode
-{
+struct ChannelMode {
 	ChannelModeFunc set_func;
-	long mode_type;
+	long            mode_type;
 };
 
 typedef int (*ExtbanFunc)(const char *data, struct Client *client_p,
-		struct Channel *chptr, long mode_type);
+			  struct Channel *chptr, long mode_type);
 
-/* can_send results */
-#define CAN_SEND_NO	0
-#define CAN_SEND_NONOP  1
-#define CAN_SEND_OPV	2
+/* -------------------------------------------------------------------------
+ * can_send() return values
+ * ---------------------------------------------------------------------- */
 
-/* channel status flags */
-#define CHFL_PEON		0x0000	/* normal member of channel */
-#define CHFL_VOICE      	0x0001	/* the power to speak */
-#define CHFL_CHANOP	     	0x0002	/* Channel operator */
-#define CHFL_ADMIN		0x0004	/* channel owner (IRCX ~, legacy name kept for compatibility) */
-#define CHFL_OWNER		CHFL_ADMIN	/* preferred alias for channel owner */
+#define CAN_SEND_NO    0  /* blocked (banned, quieted, +m without voice, …) */
+#define CAN_SEND_NONOP 1  /* allowed as a regular member */
+#define CAN_SEND_OPV   2  /* allowed as op or voiced (bypasses +m) */
 
-#define CHFL_BANNED		0x0008  /* cached as banned */
-#define CHFL_QUIETED		0x0010  /* cached as quieted (+Z) */
-#define ONLY_SERVERS		0x0020
-#define ONLY_OPERS		0x0040
-#define ALL_MEMBERS		CHFL_PEON
-#define ONLY_CHANOPS		(CHFL_CHANOP|CHFL_ADMIN)
-#define ONLY_CHANOPSVOICED	(ONLY_CHANOPS|CHFL_VOICE)
+/* -------------------------------------------------------------------------
+ * Membership status flags (CHFL_*)
+ * ---------------------------------------------------------------------- */
 
-#define is_admin(x)	((x) && (x)->flags & CHFL_ADMIN)
-#define is_owner(x)	((x) && (x)->flags & CHFL_OWNER)	/* preferred alias for is_admin */
-#define is_chanop(x)	((x) && (x)->flags & CHFL_CHANOP)
-#define is_voiced(x)	((x) && (x)->flags & CHFL_VOICE)
-#define is_chanop_voiced(x) ((x) && (x)->flags & (CHFL_CHANOP|CHFL_VOICE|CHFL_ADMIN))
-#define can_send_banned(x)  ((x) && (x)->flags & (CHFL_BANNED))
-#define can_send_quieted(x) ((x) && (x)->flags & (CHFL_QUIETED))
+#define CHFL_PEON        0x0000  /* ordinary channel member */
+#define CHFL_VOICE       0x0001  /* +v: the power to speak in +m channels */
+#define CHFL_CHANOP      0x0002  /* +o: channel operator */
+#define CHFL_ADMIN       0x0004  /* +a: channel owner (legacy name retained) */
+#define CHFL_OWNER       CHFL_ADMIN  /* preferred alias */
 
-/* channel modes ONLY */
-#define MODE_PRIVATE    0x0001
-#define MODE_SECRET     0x0002
-#define MODE_MODERATED  0x0004
-#define MODE_TOPICLIMIT 0x0008
-#define MODE_INVITEONLY 0x0010
-#define MODE_NOPRIVMSGS 0x0020
-#define MODE_EXLIMIT	0x0100  /* exempt from list limits, +b/+e/+I/+q */
-#define MODE_PERMANENT  0x0200  /* permanant channel, +P */
-#define MODE_OPMODERATE 0x0400  /* send rejected messages to ops */
-#define MODE_FREEINVITE 0x0800  /* allow free use of /invite */
-#define MODE_FREETARGET 0x1000  /* can be forwarded to without authorization */
-#define MODE_DISFORWARD 0x2000  /* disable channel forwarding */
+/* Cached permission bits (not wire flags). */
+#define CHFL_BANNED      0x0008  /* cached: user is +b banned */
+#define CHFL_QUIETED     0x0010  /* cached: user is +Z quieted */
 
-#define CHFL_BAN        0x10000000	/* ban channel flag */
-#define CHFL_EXCEPTION  0x20000000	/* exception to ban channel flag */
-#define CHFL_INVEX      0x40000000
-#define CHFL_QUIET      0x08000000	/* quiet/mute ban-list flag (+Z) */
+/* Membership-class selectors (used by sendto_channel_*). */
+#define ONLY_SERVERS          0x0020
+#define ONLY_OPERS            0x0040
+#define ALL_MEMBERS           CHFL_PEON
+#define ONLY_CHANOPS          (CHFL_CHANOP | CHFL_ADMIN)
+#define ONLY_CHANOPSVOICED    (ONLY_CHANOPS | CHFL_VOICE)
 
-#define CHFL_ACL	(CHFL_EXCEPTION | CHFL_INVEX)
+/* Ban-list mode type flags (used in extban matching). */
+#define CHFL_BAN         0x10000000
+#define CHFL_EXCEPTION   0x20000000
+#define CHFL_INVEX       0x40000000
+#define CHFL_QUIET       0x08000000
 
-/* mode flags for direction indication */
-#define MODE_QUERY     0
-#define MODE_ADD       1
-#define MODE_DEL       -1
+#define CHFL_ACL         (CHFL_EXCEPTION | CHFL_INVEX)
 
-#define SecretChannel(x)        ((x) && ((x)->mode.mode & MODE_SECRET))
-#define HiddenChannel(x)        ((x) && ((x)->mode.mode & MODE_PRIVATE))
-#define PubChannel(x)           ((!x) || ((x)->mode.mode &\
-                                 (MODE_PRIVATE | MODE_SECRET)) == 0)
+/* -------------------------------------------------------------------------
+ * Channel mode flags (Mode.mode bitmask)
+ * ---------------------------------------------------------------------- */
 
-/* channel visible */
-#define ShowChannel(v,c)        (PubChannel(c) || IsMember((v),(c)))
+#define MODE_PRIVATE    0x0001  /* +p: private channel */
+#define MODE_SECRET     0x0002  /* +s: secret channel */
+#define MODE_MODERATED  0x0004  /* +m: only voiced/ops may speak */
+#define MODE_TOPICLIMIT 0x0008  /* +t: only ops may set topic */
+#define MODE_INVITEONLY 0x0010  /* +i: invite-only */
+#define MODE_NOPRIVMSGS 0x0020  /* +n: no external messages */
+#define MODE_EXLIMIT    0x0100  /* +E: exempt from ban/exception list limits */
+#define MODE_PERMANENT  0x0200  /* +P: channel persists when empty */
+#define MODE_OPMODERATE 0x0400  /* +z: rejected messages forwarded to ops */
+#define MODE_FREEINVITE 0x0800  /* +g: any member may /INVITE */
+#define MODE_FREETARGET 0x1000  /* +F: may be forwarded to without auth */
+#define MODE_DISFORWARD 0x2000  /* +Q: disable channel forwarding */
 
-#define IsMember(who, chan) ((who && who->user && \
-                find_channel_membership(chan, who)) ? 1 : 0)
+/* -------------------------------------------------------------------------
+ * Mode-change direction
+ * ---------------------------------------------------------------------- */
 
-#define IsChannelName(name) ((name) && (IsChanPrefix(*(name))))
+#define MODE_QUERY   0
+#define MODE_ADD     1
+#define MODE_DEL    -1
 
-/* extban function results */
-#define EXTBAN_INVALID -1  /* invalid mask, false even if negated */
-#define EXTBAN_NOMATCH  0  /* valid mask, no match */
-#define EXTBAN_MATCH    1  /* matches */
+/* -------------------------------------------------------------------------
+ * Extban result codes
+ * ---------------------------------------------------------------------- */
+
+#define EXTBAN_INVALID  -1  /* invalid mask — false even when negated */
+#define EXTBAN_NOMATCH   0  /* valid mask, no match */
+#define EXTBAN_MATCH     1  /* matches */
+
+/* -------------------------------------------------------------------------
+ * Channel predicates
+ * ---------------------------------------------------------------------- */
+
+#define SecretChannel(x)    ((x) && ((x)->mode.mode & MODE_SECRET))
+#define HiddenChannel(x)    ((x) && ((x)->mode.mode & MODE_PRIVATE))
+#define PubChannel(x)       (!(x) || ((x)->mode.mode & (MODE_PRIVATE | MODE_SECRET)) == 0)
+#define ShowChannel(v, c)   (PubChannel(c) || IsMember((v), (c)))
+
+#define IsMember(who, chan) \
+	((who) && (who)->user && find_channel_membership((chan), (who)) ? 1 : 0)
+
+#define IsChannelName(name) ((name) && IsChanPrefix(*(name)))
+
+/* -------------------------------------------------------------------------
+ * Membership predicates
+ * ---------------------------------------------------------------------- */
+
+#define is_admin(x)          ((x) && (x)->flags & CHFL_ADMIN)
+#define is_owner(x)          ((x) && (x)->flags & CHFL_OWNER)
+#define is_chanop(x)         ((x) && (x)->flags & CHFL_CHANOP)
+#define is_voiced(x)         ((x) && (x)->flags & CHFL_VOICE)
+#define is_chanop_voiced(x)  ((x) && (x)->flags & (CHFL_CHANOP | CHFL_VOICE | CHFL_ADMIN))
+#define can_send_banned(x)   ((x) && (x)->flags & CHFL_BANNED)
+#define can_send_quieted(x)  ((x) && (x)->flags & CHFL_QUIETED)
+
+/* -------------------------------------------------------------------------
+ * Global channel list
+ * ---------------------------------------------------------------------- */
 
 extern rb_dlink_list global_channel_list;
+
+/* -------------------------------------------------------------------------
+ * Function declarations — initialisation
+ * ---------------------------------------------------------------------- */
+
 void init_channels(void);
 
+/* -------------------------------------------------------------------------
+ * Function declarations — allocation
+ * ---------------------------------------------------------------------- */
+
 struct Channel *allocate_channel(const char *chname);
-void free_channel(struct Channel *chptr);
-struct Ban *allocate_ban(const char *, const char *, const char *);
-void free_ban(struct Ban *bptr);
+void            free_channel(struct Channel *chptr);
 
+struct Ban *allocate_ban(const char *banstr, const char *who, const char *forward);
+void        free_ban(struct Ban *bptr);
 
-extern void destroy_channel(struct Channel *);
+/* -------------------------------------------------------------------------
+ * Function declarations — channel lifecycle
+ * ---------------------------------------------------------------------- */
 
-extern int can_send(struct Channel *chptr, struct Client *who,
-		    struct membership *);
-extern bool flood_attack_channel(int p_or_n, struct Client *source_p,
-				struct Channel *chptr);
-struct matchset;
-extern int is_banned(struct Channel *chptr, struct Client *who,
-                     struct membership *msptr, const struct matchset *ms,
-                     const char **);
-extern int is_quieted(struct Channel *chptr, struct Client *who,
-                      struct membership *msptr);
-extern int can_join(struct Client *source_p, struct Channel *chptr,
-		    const char *key, const char **forward);
+void destroy_channel(struct Channel *chptr);
+void free_channel_list(rb_dlink_list *list);
 
-extern struct membership *find_channel_membership(struct Channel *, struct Client *);
-extern const char *find_channel_status(struct membership *msptr, int combine);
-extern void add_user_to_channel(struct Channel *, struct Client *, int flags);
-extern void remove_user_from_channel(struct membership *);
-extern void remove_user_from_channels(struct Client *);
-extern void invalidate_bancache_user(struct Client *);
+/* -------------------------------------------------------------------------
+ * Function declarations — membership
+ * ---------------------------------------------------------------------- */
 
-extern void free_channel_list(rb_dlink_list *);
+struct membership *find_channel_membership(struct Channel *chptr,
+					   struct Client  *client_p);
+const char        *find_channel_status(struct membership *msptr, int combine);
 
-extern bool check_channel_name(const char *name);
+void add_user_to_channel(struct Channel *chptr, struct Client *client_p,
+			 int flags);
+void remove_user_from_channel(struct membership *msptr);
+void remove_user_from_channels(struct Client *client_p);
+void invalidate_bancache_user(struct Client *client_p);
 
-extern void channel_member_names(struct Channel *chptr, struct Client *,
-				 int show_eon);
+/* -------------------------------------------------------------------------
+ * Function declarations — JOIN broadcast
+ * ---------------------------------------------------------------------- */
 
-extern void del_invite(struct Channel *chptr, struct Client *who);
+void send_channel_join(struct Channel *chptr, struct Client *client_p);
 
-const char *channel_modes(struct Channel *chptr, struct Client *who);
+/* -------------------------------------------------------------------------
+ * Function declarations — validation
+ * ---------------------------------------------------------------------- */
 
-extern struct Channel *find_bannickchange_channel(struct Client *client_p);
+bool check_channel_name(const char *name);
 
-extern void check_spambot_warning(struct Client *source_p, const char *name);
+/* -------------------------------------------------------------------------
+ * Function declarations — invites
+ * ---------------------------------------------------------------------- */
 
-extern void check_splitmode(void *);
+void del_invite(struct Channel *chptr, struct Client *who);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — ban / quiet checking
+ * ---------------------------------------------------------------------- */
+
+int is_banned(struct Channel *chptr, struct Client *who,
+	      struct membership *msptr, const struct matchset *ms,
+	      const char **forward);
+
+int is_quieted(struct Channel *chptr, struct Client *who,
+	       struct membership *msptr);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — join / send permission
+ * ---------------------------------------------------------------------- */
+
+int can_join(struct Client *source_p, struct Channel *chptr,
+	     const char *key, const char **forward);
+
+int can_send(struct Channel *chptr, struct Client *who,
+	     struct membership *msptr);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — flood control
+ * ---------------------------------------------------------------------- */
+
+bool flood_attack_channel(int p_or_n, struct Client *source_p,
+			  struct Channel *chptr);
+
+struct Channel *find_bannickchange_channel(struct Client *client_p);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — NAMES reply
+ * ---------------------------------------------------------------------- */
+
+void channel_member_names(struct Channel *chptr, struct Client *client_p,
+			  int show_eon);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — topic
+ * ---------------------------------------------------------------------- */
 
 void set_channel_topic(struct Channel *chptr, const char *topic,
 		       const char *topic_info, time_t topicts);
 
-extern void init_chcap_usage_counts(void);
-extern void set_chcap_usage_counts(struct Client *serv_p);
-extern void unset_chcap_usage_counts(struct Client *serv_p);
-extern void send_cap_mode_changes(struct Client *client_p, struct Client *source_p,
-				  struct Channel *chptr, struct ChModeChange foo[], int);
+/* -------------------------------------------------------------------------
+ * Function declarations — mode serialisation
+ * ---------------------------------------------------------------------- */
+
+const char *channel_modes(struct Channel *chptr, struct Client *who);
+
+void send_cap_mode_changes(struct Client *client_p, struct Client *source_p,
+			   struct Channel *chptr,
+			   struct ChModeChange mode_changes[], int mode_count);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — splitmode / spambot
+ * ---------------------------------------------------------------------- */
+
+void check_spambot_warning(struct Client *source_p, const char *name);
+void check_splitmode(void *unused);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — RESV
+ * ---------------------------------------------------------------------- */
 
 void resv_chan_forcepart(const char *name, const char *reason, int temp_time);
 
-extern void set_channel_mode(struct Client *client_p, struct Client *source_p,
-            	struct Channel *chptr, struct membership *msptr, int parc, const char *parv[]);
-extern void set_channel_mlock(struct Client *client_p, struct Client *source_p,
-            	struct Channel *chptr, const char *newmlock, bool propagate);
+/* -------------------------------------------------------------------------
+ * Function declarations — mode engine (chmode.c)
+ * ---------------------------------------------------------------------- */
 
 extern struct ChannelMode chmode_table[256];
 
-extern bool add_id(struct Client *source_p, struct Channel *chptr, const char *banid,
-	const char *forward, rb_dlink_list * list, long mode_type);
+void set_channel_mode(struct Client *client_p, struct Client *source_p,
+		      struct Channel *chptr, struct membership *msptr,
+		      int parc, const char *parv[]);
+void set_channel_mlock(struct Client *client_p, struct Client *source_p,
+		       struct Channel *chptr, const char *newmlock,
+		       bool propagate);
 
-extern struct Ban * del_id(struct Channel *chptr, const char *banid, rb_dlink_list * list,
-	long mode_type);
+bool add_id(struct Client *source_p, struct Channel *chptr,
+	    const char *banid, const char *forward,
+	    rb_dlink_list *list, long mode_type);
+
+struct Ban *del_id(struct Channel *chptr, const char *banid,
+		   rb_dlink_list *list, long mode_type);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — extbans
+ * ---------------------------------------------------------------------- */
 
 extern ExtbanFunc extban_table[256];
 
-extern int match_extban(const char *banstr, struct Client *client_p, struct Channel *chptr, long mode_type);
-extern int valid_extban(const char *banstr, struct Client *client_p, struct Channel *chptr, long mode_type);
-const char * get_extban_string(void);
-extern void extban_init(void);
-extern int extban_is_enabled(unsigned char type_char);
+int         match_extban(const char *banstr, struct Client *client_p,
+			 struct Channel *chptr, long mode_type);
+int         valid_extban(const char *banstr, struct Client *client_p,
+			 struct Channel *chptr, long mode_type);
+const char *get_extban_string(void);
+void        extban_init(void);
+int         extban_is_enabled(unsigned char type_char);
 
-extern int get_channel_access(struct Client *source_p, struct Channel *chptr, struct membership *msptr, int dir, const char *modestr);
+/* -------------------------------------------------------------------------
+ * Function declarations — channel access
+ * ---------------------------------------------------------------------- */
 
-extern void send_channel_join(struct Channel *chptr, struct Client *client_p);
+int get_channel_access(struct Client *source_p, struct Channel *chptr,
+		       struct membership *msptr, int dir, const char *modestr);
 
-#endif /* INCLUDED_channel_h */
+extern int h_get_channel_access;
+
+/* -------------------------------------------------------------------------
+ * Function declarations — capability tracking (capab.c)
+ * ---------------------------------------------------------------------- */
+
+extern void init_chcap_usage_counts(void);
+extern void set_chcap_usage_counts(struct Client *serv_p);
+extern void unset_chcap_usage_counts(struct Client *serv_p);
+
+#endif /* OPHION_CHANNEL_H */

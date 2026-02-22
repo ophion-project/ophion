@@ -1,25 +1,25 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  channel.c: Controls channels.
+ * ophion: next-generation ircd.
+ * channel.c: Channel management — membership, bans, modes, flood control.
  *
  * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  * Copyright (C) 1996-2002 Hybrid Development Team
  * Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2025      ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
 #include "stdinc.h"
@@ -31,30 +31,38 @@
 #include "match.h"
 #include "ircd.h"
 #include "numeric.h"
-#include "s_serv.h"		/* captab */
+#include "s_serv.h"
 #include "s_user.h"
 #include "send.h"
 #include "whowas.h"
-#include "s_conf.h"		/* ConfigFileEntry, ConfigChannel */
+#include "s_conf.h"
 #include "s_newconf.h"
 #include "logger.h"
 #include "s_assert.h"
 #include "propertyset.h"
 #include "channel_access.h"
 
+/* -------------------------------------------------------------------------
+ * Globals and block heaps
+ * ---------------------------------------------------------------------- */
+
 struct config_channel_entry ConfigChannel;
 rb_dlink_list global_channel_list;
+
 static rb_bh *channel_heap;
 static rb_bh *ban_heap;
 static rb_bh *topic_heap;
 static rb_bh *member_heap;
 
-/*
- * Membership hash: O(1) lookup for find_channel_membership().
- * Keyed on (channel pointer, client pointer) via pointer bit mixing.
- */
+/* -------------------------------------------------------------------------
+ * Membership hash — O(1) lookup for find_channel_membership()
+ *
+ * Keyed on (channel pointer, client pointer) via pointer-bit mixing.
+ * The hash avoids scanning per-channel or per-user lists on every message.
+ * ---------------------------------------------------------------------- */
+
 #define MEMBERSHIP_HASH_BITS 14
-#define MEMBERSHIP_HASH_SIZE (1 << MEMBERSHIP_HASH_BITS) /* 16384 */
+#define MEMBERSHIP_HASH_SIZE (1u << MEMBERSHIP_HASH_BITS) /* 16 384 buckets */
 
 static rb_dlink_list membership_hash[MEMBERSHIP_HASH_SIZE];
 
@@ -63,46 +71,51 @@ membership_hash_fn(const struct Channel *chptr, const struct Client *client_p)
 {
 	uintptr_t a = (uintptr_t)chptr;
 	uintptr_t b = (uintptr_t)client_p;
-	uint32_t h = (uint32_t)(a ^ (b >> 3) ^ (b << 13));
+	uint32_t  h = (uint32_t)(a ^ (b >> 3) ^ (b << 13));
+
 	h ^= h >> 16;
-	h *= 0x45d9f3b;
+	h *= UINT32_C(0x45d9f3b);
 	h ^= h >> 16;
 	return h & (MEMBERSHIP_HASH_SIZE - 1);
 }
 
-static void free_topic(struct Channel *chptr);
+/* -------------------------------------------------------------------------
+ * Hook handles
+ * ---------------------------------------------------------------------- */
 
 static int h_can_join;
 static int h_can_send;
-int h_get_channel_access;
+int        h_get_channel_access;
 
-/* init_channels()
- *
- * input	-
- * output	-
- * side effects - initialises the various blockheaps
- */
+/* -------------------------------------------------------------------------
+ * Initialisation
+ * ---------------------------------------------------------------------- */
+
 void
 init_channels(void)
 {
-	channel_heap = rb_bh_create(sizeof(struct Channel), CHANNEL_HEAP_SIZE, "channel_heap");
-	ban_heap = rb_bh_create(sizeof(struct Ban), BAN_HEAP_SIZE, "ban_heap");
-	topic_heap = rb_bh_create(TOPICLEN + 1 + USERHOST_REPLYLEN, TOPIC_HEAP_SIZE, "topic_heap");
-	member_heap = rb_bh_create(sizeof(struct membership), MEMBER_HEAP_SIZE, "member_heap");
+	channel_heap = rb_bh_create(sizeof(struct Channel),
+				    CHANNEL_HEAP_SIZE, "channel_heap");
+	ban_heap     = rb_bh_create(sizeof(struct Ban),
+				    BAN_HEAP_SIZE,     "ban_heap");
+	topic_heap   = rb_bh_create(TOPICLEN + 1 + USERHOST_REPLYLEN,
+				    TOPIC_HEAP_SIZE,   "topic_heap");
+	member_heap  = rb_bh_create(sizeof(struct membership),
+				    MEMBER_HEAP_SIZE,  "member_heap");
 
-	h_can_join = register_hook("can_join");
-	h_can_send = register_hook("can_send");
+	h_can_join          = register_hook("can_join");
+	h_can_send          = register_hook("can_send");
 	h_get_channel_access = register_hook("get_channel_access");
 }
 
-/*
- * allocate_channel - Allocates a channel
- */
+/* -------------------------------------------------------------------------
+ * Channel and ban allocation
+ * ---------------------------------------------------------------------- */
+
 struct Channel *
 allocate_channel(const char *chname)
 {
-	struct Channel *chptr;
-	chptr = rb_bh_alloc(channel_heap);
+	struct Channel *chptr = rb_bh_alloc(channel_heap);
 	chptr->chname = rb_strdup(chname);
 	return chptr;
 }
@@ -118,12 +131,10 @@ free_channel(struct Channel *chptr)
 struct Ban *
 allocate_ban(const char *banstr, const char *who, const char *forward)
 {
-	struct Ban *bptr;
-	bptr = rb_bh_alloc(ban_heap);
-	bptr->banstr = rb_strdup(banstr);
-	bptr->who = rb_strdup(who);
+	struct Ban *bptr = rb_bh_alloc(ban_heap);
+	bptr->banstr  = rb_strdup(banstr);
+	bptr->who     = rb_strdup(who);
 	bptr->forward = forward ? rb_strdup(forward) : NULL;
-
 	return bptr;
 }
 
@@ -136,79 +147,89 @@ free_ban(struct Ban *bptr)
 	rb_bh_free(ban_heap, bptr);
 }
 
-/*
- * send_channel_join()
+/* -------------------------------------------------------------------------
+ * Topic allocation (internal)
  *
- * input        - channel to join, client joining.
- * output       - none
- * side effects - none
- */
-void
-send_channel_join(struct Channel *chptr, struct Client *client_p)
+ * topic and topic_info share one block-heap allocation to keep them
+ * adjacent and reduce allocator overhead.
+ * ---------------------------------------------------------------------- */
+
+static void
+allocate_topic(struct Channel *chptr)
 {
-	if (!IsClient(client_p))
+	if(chptr == NULL)
 		return;
 
-	/*
-	 * Auditorium mode (+x): only ops see JOIN from non-ops.
-	 * The joining user always sees their own JOIN.
-	 */
-	int audience = ALL_MEMBERS;
-	struct membership *msptr = find_channel_membership(chptr, client_p);
-	if (chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
-	    msptr != NULL && !is_chanop_voiced(msptr))
-		audience = ONLY_CHANOPS;
-
-	sendto_channel_local_with_capability(client_p, audience, NOCAPS, CLICAP_EXTENDED_JOIN, chptr, ":%s!%s@%s JOIN %s",
-					     client_p->name, client_p->username, client_p->host, chptr->chname);
-
-	sendto_channel_local_with_capability(client_p, audience, CLICAP_EXTENDED_JOIN, NOCAPS, chptr, ":%s!%s@%s JOIN %s %s :%s",
-					     client_p->name, client_p->username, client_p->host, chptr->chname,
-					     EmptyString(client_p->user->suser) ? "*" : client_p->user->suser,
-					     client_p->info);
-
-	/* The joining user must always see their own JOIN. */
-	if (audience != ALL_MEMBERS && MyClient(client_p))
-	{
-		if (IsCapable(client_p, CLICAP_EXTENDED_JOIN))
-			sendto_one(client_p, ":%s!%s@%s JOIN %s %s :%s",
-				   client_p->name, client_p->username, client_p->host, chptr->chname,
-				   EmptyString(client_p->user->suser) ? "*" : client_p->user->suser,
-				   client_p->info);
-		else
-			sendto_one(client_p, ":%s!%s@%s JOIN %s",
-				   client_p->name, client_p->username, client_p->host, chptr->chname);
-	}
-
-	/* Send away message to away-notify enabled clients. */
-	if (client_p->user->away)
-		sendto_channel_local_with_capability_butone(client_p, audience, CLICAP_AWAY_NOTIFY, NOCAPS, chptr,
-							    ":%s!%s@%s AWAY :%s", client_p->name, client_p->username,
-							    client_p->host, client_p->user->away);
+	char *mem = rb_bh_alloc(topic_heap);
+	chptr->topic      = mem;
+	chptr->topic_info = mem + TOPICLEN + 1;
+	*chptr->topic      = '\0';
+	*chptr->topic_info = '\0';
 }
 
-/* find_channel_membership()
- *
- * input	- channel to find them in, client to find
- * output	- membership of client in channel, else NULL
- * side effects	-
- *
- * Uses the membership hash table for O(1) average-case lookup
- * instead of scanning channel member or user channel lists.
- */
+static void
+free_topic(struct Channel *chptr)
+{
+	if(chptr == NULL || chptr->topic == NULL)
+		return;
+
+	rb_bh_free(topic_heap, chptr->topic);
+	chptr->topic      = NULL;
+	chptr->topic_info = NULL;
+}
+
+/* -------------------------------------------------------------------------
+ * Channel destruction
+ * ---------------------------------------------------------------------- */
+
+/* Release all bans in a ban/exception/invex/quiet list. */
+void
+free_channel_list(rb_dlink_list *list)
+{
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
+		free_ban(ptr->data);
+
+	list->head = list->tail = NULL;
+	list->length = 0;
+}
+
+/* Tear down a channel completely: invites, lists, topic, hash, heap. */
+void
+destroy_channel(struct Channel *chptr)
+{
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->invites.head)
+		del_invite(chptr, ptr->data);
+
+	free_channel_list(&chptr->banlist);
+	free_channel_list(&chptr->exceptlist);
+	free_channel_list(&chptr->invexlist);
+
+	propertyset_clear(&chptr->prop_list);
+	channel_access_clear(chptr);
+	free_topic(chptr);
+
+	rb_dlinkDelete(&chptr->node, &global_channel_list);
+	del_from_channel_hash(chptr->chname, chptr);
+	free_channel(chptr);
+}
+
+/* -------------------------------------------------------------------------
+ * Membership management
+ * ---------------------------------------------------------------------- */
+
+/* O(1) lookup for a client's membership in a channel via the hash table. */
 struct membership *
 find_channel_membership(struct Channel *chptr, struct Client *client_p)
 {
-	struct membership *msptr;
-	rb_dlink_node *ptr;
-
 	if(!IsClient(client_p))
 		return NULL;
 
-	RB_DLINK_FOREACH(ptr, membership_hash[membership_hash_fn(chptr, client_p)].head)
-	{
-		msptr = ptr->data;
-
+	unsigned int bucket = membership_hash_fn(chptr, client_p);
+	rb_dlink_node *ptr;
+	RB_DLINK_FOREACH(ptr, membership_hash[bucket].head) {
+		struct membership *msptr = ptr->data;
 		if(msptr->chptr == chptr && msptr->client_p == client_p)
 			return msptr;
 	}
@@ -216,34 +237,22 @@ find_channel_membership(struct Channel *chptr, struct Client *client_p)
 	return NULL;
 }
 
-/* find_channel_status()
- *
- * input	- membership to get status for, whether we can combine flags
- * output	- flags of user on channel
- * side effects -
- */
+/* Return the status prefix string for a membership (e.g. "@+", ".", "@"). */
 const char *
 find_channel_status(struct membership *msptr, int combine)
 {
+	/* NOTE: returns a pointer to a static buffer — not re-entrant. */
 	static char buffer[4];
-	char *p;
+	char *p = buffer;
 
-	p = buffer;
-
-	if(is_admin(msptr))
-	{
-		if(!combine)
-			return ".";
+	if(is_admin(msptr)) {
+		if(!combine) return ".";
 		*p++ = '.';
 	}
-
-	if(is_chanop(msptr))
-	{
-		if(!combine)
-			return "@";
+	if(is_chanop(msptr)) {
+		if(!combine) return "@";
 		*p++ = '@';
 	}
-
 	if(is_voiced(msptr))
 		*p++ = '+';
 
@@ -251,26 +260,18 @@ find_channel_status(struct membership *msptr, int combine)
 	return buffer;
 }
 
-/* add_user_to_channel()
- *
- * input	- channel to add client to, client to add, channel flags
- * output	-
- * side effects - user is added to channel
- */
+/* Link a client into a channel's membership lists and the hash table. */
 void
 add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 {
-	struct membership *msptr;
-
 	s_assert(client_p->user != NULL);
 	if(client_p->user == NULL)
 		return;
 
-	msptr = rb_bh_alloc(member_heap);
-
-	msptr->chptr = chptr;
+	struct membership *msptr = rb_bh_alloc(member_heap);
+	msptr->chptr    = chptr;
 	msptr->client_p = client_p;
-	msptr->flags = flags;
+	msptr->flags    = flags;
 
 	rb_dlinkAdd(msptr, &msptr->usernode, &client_p->user->channel);
 	rb_dlinkAdd(msptr, &msptr->channode, &chptr->members);
@@ -281,23 +282,16 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 		rb_dlinkAdd(msptr, &msptr->locchannode, &chptr->locmembers);
 }
 
-/* remove_user_from_channel()
- *
- * input	- membership pointer to remove from channel
- * output	-
- * side effects - membership (thus user) is removed from channel
- */
+/* Unlink a membership record and destroy the channel if it becomes empty. */
 void
 remove_user_from_channel(struct membership *msptr)
 {
-	struct Client *client_p;
-	struct Channel *chptr;
 	s_assert(msptr != NULL);
 	if(msptr == NULL)
 		return;
 
-	client_p = msptr->client_p;
-	chptr = msptr->chptr;
+	struct Client  *client_p = msptr->client_p;
+	struct Channel *chptr    = msptr->chptr;
 
 	rb_dlinkDelete(&msptr->usernode, &client_p->user->channel);
 	rb_dlinkDelete(&msptr->channode, &chptr->members);
@@ -307,33 +301,24 @@ remove_user_from_channel(struct membership *msptr)
 	if(client_p->servptr == &me)
 		rb_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
 
-	if(!(chptr->mode.mode & MODE_PERMANENT) && rb_dlink_list_length(&chptr->members) <= 0)
+	if(!(chptr->mode.mode & MODE_PERMANENT) &&
+	   rb_dlink_list_length(&chptr->members) == 0)
 		destroy_channel(chptr);
 
 	rb_bh_free(member_heap, msptr);
 }
 
-/* remove_user_from_channels()
- *
- * input        - user to remove from all channels
- * output       -
- * side effects - user is removed from all channels
- */
+/* Remove a client from every channel it is in (used on quit/kill). */
 void
 remove_user_from_channels(struct Client *client_p)
 {
-	struct Channel *chptr;
-	struct membership *msptr;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-
 	if(client_p == NULL)
 		return;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->user->channel.head)
-	{
-		msptr = ptr->data;
-		chptr = msptr->chptr;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->user->channel.head) {
+		struct membership *msptr = ptr->data;
+		struct Channel    *chptr = msptr->chptr;
 
 		rb_dlinkDelete(&msptr->channode, &chptr->members);
 		rb_dlinkDelete(&msptr->hashnode,
@@ -342,47 +327,101 @@ remove_user_from_channels(struct Client *client_p)
 		if(client_p->servptr == &me)
 			rb_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
 
-		if(!(chptr->mode.mode & MODE_PERMANENT) && rb_dlink_list_length(&chptr->members) <= 0)
+		if(!(chptr->mode.mode & MODE_PERMANENT) &&
+		   rb_dlink_list_length(&chptr->members) == 0)
 			destroy_channel(chptr);
 
 		rb_bh_free(member_heap, msptr);
 	}
 
-	client_p->user->channel.head = client_p->user->channel.tail = NULL;
+	client_p->user->channel.head   = NULL;
+	client_p->user->channel.tail   = NULL;
 	client_p->user->channel.length = 0;
 }
 
-/* invalidate_bancache_user()
- *
- * input	- user to invalidate ban cache for
- * output	-
- * side effects - ban cache is invalidated for all memberships of that user
- *                to be used after a nick change
- */
+/* Expire ban-cache stamps on all memberships of a client (after nick change). */
 void
 invalidate_bancache_user(struct Client *client_p)
 {
-	struct membership *msptr;
-	rb_dlink_node *ptr;
-
 	if(client_p == NULL)
 		return;
 
-	RB_DLINK_FOREACH(ptr, client_p->user->channel.head)
-	{
-		msptr = ptr->data;
-		msptr->bants = 0;
+	rb_dlink_node *ptr;
+	RB_DLINK_FOREACH(ptr, client_p->user->channel.head) {
+		struct membership *msptr = ptr->data;
+		msptr->bants  = 0;
 		msptr->qbants = 0;
 		msptr->flags &= ~(CHFL_BANNED | CHFL_QUIETED);
 	}
 }
 
-/* check_channel_name()
+/* -------------------------------------------------------------------------
+ * JOIN broadcast
+ * ---------------------------------------------------------------------- */
+
+/*
+ * send_channel_join - broadcast a JOIN to local channel members.
  *
- * input	- channel name
- * output	- true if valid channel name, else false
- * side effects -
+ * Auditorium (+x): non-op joining users are only visible to ops; the
+ * joining user always receives their own JOIN regardless.
+ * extended-join capable clients receive account name and real name.
+ * away-notify capable clients receive AWAY if the joiner is away.
  */
+void
+send_channel_join(struct Channel *chptr, struct Client *client_p)
+{
+	if(!IsClient(client_p))
+		return;
+
+	/* Auditorium: non-ops are hidden from regular members. */
+	int audience = ALL_MEMBERS;
+	struct membership *msptr = find_channel_membership(chptr, client_p);
+	if(chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
+	   msptr != NULL && !is_chanop_voiced(msptr))
+		audience = ONLY_CHANOPS;
+
+	const char *account = EmptyString(client_p->user->suser)
+		? "*" : client_p->user->suser;
+
+	sendto_channel_local_with_capability(client_p, audience,
+					     NOCAPS, CLICAP_EXTENDED_JOIN, chptr,
+					     ":%s!%s@%s JOIN %s",
+					     client_p->name, client_p->username,
+					     client_p->host, chptr->chname);
+
+	sendto_channel_local_with_capability(client_p, audience,
+					     CLICAP_EXTENDED_JOIN, NOCAPS, chptr,
+					     ":%s!%s@%s JOIN %s %s :%s",
+					     client_p->name, client_p->username,
+					     client_p->host, chptr->chname,
+					     account, client_p->info);
+
+	/* The joining user must always see their own JOIN (auditorium). */
+	if(audience != ALL_MEMBERS && MyClient(client_p)) {
+		if(IsCapable(client_p, CLICAP_EXTENDED_JOIN))
+			sendto_one(client_p, ":%s!%s@%s JOIN %s %s :%s",
+				   client_p->name, client_p->username,
+				   client_p->host, chptr->chname,
+				   account, client_p->info);
+		else
+			sendto_one(client_p, ":%s!%s@%s JOIN %s",
+				   client_p->name, client_p->username,
+				   client_p->host, chptr->chname);
+	}
+
+	/* Propagate away status to away-notify clients. */
+	if(client_p->user->away)
+		sendto_channel_local_with_capability_butone(client_p, audience,
+							    CLICAP_AWAY_NOTIFY, NOCAPS, chptr,
+							    ":%s!%s@%s AWAY :%s",
+							    client_p->name, client_p->username,
+							    client_p->host, client_p->user->away);
+}
+
+/* -------------------------------------------------------------------------
+ * Channel name validation
+ * ---------------------------------------------------------------------- */
+
 bool
 check_channel_name(const char *name)
 {
@@ -390,8 +429,7 @@ check_channel_name(const char *name)
 	if(name == NULL)
 		return false;
 
-	for (; *name; ++name)
-	{
+	for(; *name; name++) {
 		if(!IsChanChar(*name))
 			return false;
 	}
@@ -399,344 +437,140 @@ check_channel_name(const char *name)
 	return true;
 }
 
-/* free_channel_list()
- *
- * input	- rb_dlink list to free
- * output	-
- * side effects - list of b/e/I modes is cleared
- */
-void
-free_channel_list(rb_dlink_list * list)
-{
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-	struct Ban *actualBan;
+/* -------------------------------------------------------------------------
+ * Invite management
+ * ---------------------------------------------------------------------- */
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
-	{
-		actualBan = ptr->data;
-		free_ban(actualBan);
-	}
-
-	list->head = list->tail = NULL;
-	list->length = 0;
-}
-
-/* destroy_channel()
- *
- * input	- channel to destroy
- * output	-
- * side effects - channel is obliterated
- */
-void
-destroy_channel(struct Channel *chptr)
-{
-	rb_dlink_node *ptr, *next_ptr;
-
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->invites.head)
-	{
-		del_invite(chptr, ptr->data);
-	}
-
-	/* free all bans/exceptions/denies */
-	free_channel_list(&chptr->banlist);
-	free_channel_list(&chptr->exceptlist);
-	free_channel_list(&chptr->invexlist);
-
-	/* free properties */
-	propertyset_clear(&chptr->prop_list);
-
-	/* free access list */
-	channel_access_clear(chptr);
-
-	/* Free the topic */
-	free_topic(chptr);
-
-	rb_dlinkDelete(&chptr->node, &global_channel_list);
-	del_from_channel_hash(chptr->chname, chptr);
-	free_channel(chptr);
-}
-
-/* channel_pub_or_secret()
- *
- * input	- channel
- * output	- "=" if public, "@" if secret, else "*"
- * side effects	-
- */
-static const char *
-channel_pub_or_secret(struct Channel *chptr)
-{
-	if(PubChannel(chptr))
-		return "=";
-	else if(SecretChannel(chptr))
-		return "@";
-	return "*";
-}
-
-/* channel_member_names()
- *
- * input	- channel to list, client to list to, show endofnames
- * output	-
- * side effects - client is given list of users on channel
- */
-void
-channel_member_names(struct Channel *chptr, struct Client *client_p, int show_eon)
-{
-	struct membership *msptr;
-	struct Client *target_p;
-	rb_dlink_node *ptr;
-	char lbuf[BUFSIZE];
-	char *t;
-	int mlen;
-	int tlen;
-	int cur_len;
-	int is_member;
-	int stack = IsCapable(client_p, CLICAP_MULTI_PREFIX);
-
-	if(ShowChannel(client_p, chptr))
-	{
-		is_member = IsMember(client_p, chptr);
-
-		cur_len = mlen = sprintf(lbuf, form_str(RPL_NAMREPLY),
-					    me.name, client_p->name,
-					    channel_pub_or_secret(chptr), chptr->chname);
-
-		t = lbuf + cur_len;
-
-		/*
-		 * Auditorium mode (+x): non-ops only see ops and
-		 * themselves in the NAMES list.
-		 */
-		int auditorium = 0;
-		struct membership *my_msptr = NULL;
-		if (chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']))
-		{
-			my_msptr = find_channel_membership(chptr, client_p);
-			if (my_msptr != NULL && !is_chanop_voiced(my_msptr))
-				auditorium = 1;
-		}
-
-		RB_DLINK_FOREACH(ptr, chptr->members.head)
-		{
-			msptr = ptr->data;
-			target_p = msptr->client_p;
-
-			if(IsInvisible(target_p) && !is_member)
-				continue;
-
-			/* auditorium: non-ops only see ops and self */
-			if (auditorium && !is_chanop_voiced(msptr) && target_p != client_p)
-				continue;
-
-			if (IsCapable(client_p, CLICAP_USERHOST_IN_NAMES))
-			{
-				/* space, possible "@+" prefix */
-				if (cur_len + strlen(target_p->name) + strlen(target_p->username) + strlen(target_p->host) + 5 >= BUFSIZE - 5)
-				{
-					*(t - 1) = '\0';
-					sendto_one(client_p, "%s", lbuf);
-					cur_len = mlen;
-					t = lbuf + mlen;
-				}
-
-				tlen = sprintf(t, "%s%s!%s@%s ", find_channel_status(msptr, stack),
-						  target_p->name, target_p->username, target_p->host);
-			}
-			else
-			{
-				/* space, possible "@+" prefix */
-				if(cur_len + strlen(target_p->name) + 3 >= BUFSIZE - 3)
-				{
-					*(t - 1) = '\0';
-					sendto_one(client_p, "%s", lbuf);
-					cur_len = mlen;
-					t = lbuf + mlen;
-				}
-
-				tlen = sprintf(t, "%s%s ", find_channel_status(msptr, stack),
-						  target_p->name);
-			}
-
-			cur_len += tlen;
-			t += tlen;
-		}
-
-		/* The old behaviour here was to always output our buffer,
-		 * even if there are no clients we can show.  This happens
-		 * when a client does "NAMES" with no parameters, and all
-		 * the clients on a -sp channel are +i.  I dont see a good
-		 * reason for keeping that behaviour, as it just wastes
-		 * bandwidth.  --anfl
-		 */
-		if(cur_len != mlen)
-		{
-			*(t - 1) = '\0';
-			sendto_one(client_p, "%s", lbuf);
-		}
-	}
-
-	if(show_eon)
-		sendto_one(client_p, form_str(RPL_ENDOFNAMES),
-			   me.name, client_p->name, chptr->chname);
-}
-
-/* del_invite()
- *
- * input	- channel to remove invite from, client to remove
- * output	-
- * side effects - user is removed from invite list, if exists
- */
 void
 del_invite(struct Channel *chptr, struct Client *who)
 {
-	rb_dlinkFindDestroy(who, &chptr->invites);
+	rb_dlinkFindDestroy(who,   &chptr->invites);
 	rb_dlinkFindDestroy(chptr, &who->user->invited);
 }
 
-/* is_banned_list()
+/* -------------------------------------------------------------------------
+ * Ban checking
+ * ---------------------------------------------------------------------- */
+
+/*
+ * is_banned_list - check whether `who` is matched by any entry in `list`.
  *
- * input	- channel to check bans for, ban list (banlist or quietlist),
- *                user to check bans against, optional prebuilt buffers,
- *                optional forward channel pointer
- * output	- 1 if banned, else 0
- * side effects -
+ * If matched and ConfigChannel.use_except is set, the +e exception list is
+ * also checked; an exception match short-circuits the ban.
+ *
+ * When `msptr` is non-NULL the result is cached in msptr->bants / CHFL_BANNED
+ * so subsequent can_send() calls can skip the full list scan.
+ *
+ * When `forward` is non-NULL and a forwarding ban is hit, *forward is set to
+ * the ban's target channel name.
+ *
+ * Returns CHFL_BAN if banned (no exception), CHFL_EXCEPTION if excepted, 0
+ * if not matched.
  */
 static int
 is_banned_list(struct Channel *chptr, rb_dlink_list *list,
 	       struct Client *who, struct membership *msptr,
 	       const struct matchset *ms, const char **forward)
 {
-	struct matchset ms_;
-	rb_dlink_node *ptr;
-	struct Ban *actualBan = NULL;
-	struct Ban *actualExcept = NULL;
-
-	if (!MyClient(who))
+	if(!MyClient(who))
 		return 0;
 
-	if (ms == NULL)
-	{
+	struct matchset ms_;
+	if(ms == NULL) {
 		matchset_for_client(who, &ms_);
 		ms = &ms_;
 	}
 
-	RB_DLINK_FOREACH(ptr, list->head)
-	{
+	/* Scan the ban list. */
+	struct Ban *actualBan = NULL;
+	rb_dlink_node *ptr;
+	RB_DLINK_FOREACH(ptr, list->head) {
 		actualBan = ptr->data;
-		if (matches_mask(ms, actualBan->banstr))
-			break;
-		if (match_extban(actualBan->banstr, who, chptr, CHFL_BAN))
+		if(matches_mask(ms, actualBan->banstr) ||
+		   match_extban(actualBan->banstr, who, chptr, CHFL_BAN))
 			break;
 		actualBan = NULL;
 	}
 
-	if ((actualBan != NULL) && ConfigChannel.use_except)
-	{
-		RB_DLINK_FOREACH(ptr, chptr->exceptlist.head)
-		{
-			actualExcept = ptr->data;
-
-			/* theyre exempted.. */
-			if (matches_mask(ms, actualExcept->banstr) ||
-					match_extban(actualExcept->banstr, who, chptr, CHFL_BAN))
-			{
-				/* cache the fact theyre not banned */
-				if(msptr != NULL)
-				{
-					msptr->bants = chptr->bants;
+	/* If matched, check the exception list. */
+	if(actualBan != NULL && ConfigChannel.use_except) {
+		RB_DLINK_FOREACH(ptr, chptr->exceptlist.head) {
+			struct Ban *actualExcept = ptr->data;
+			if(matches_mask(ms, actualExcept->banstr) ||
+			   match_extban(actualExcept->banstr, who, chptr, CHFL_BAN)) {
+				/* Excepted: cache and return. */
+				if(msptr != NULL) {
+					msptr->bants  = chptr->bants;
 					msptr->flags &= ~CHFL_BANNED;
 				}
-
 				return CHFL_EXCEPTION;
 			}
 		}
 	}
 
-	/* cache the banned/not banned status */
-	if(msptr != NULL)
-	{
+	/* Cache the ban/not-banned status in the membership record. */
+	if(msptr != NULL) {
 		msptr->bants = chptr->bants;
-
-		if(actualBan != NULL)
-		{
+		if(actualBan != NULL) {
 			msptr->flags |= CHFL_BANNED;
 			return CHFL_BAN;
 		}
-		else
-		{
-			msptr->flags &= ~CHFL_BANNED;
-			return 0;
-		}
+		msptr->flags &= ~CHFL_BANNED;
+		return 0;
 	}
 
-	if (actualBan && actualBan->forward && forward)
+	/* Set the forward channel when applicable. */
+	if(actualBan != NULL && actualBan->forward != NULL && forward != NULL)
 		*forward = actualBan->forward;
 
-	return (actualBan ? CHFL_BAN : 0);
+	return actualBan != NULL ? CHFL_BAN : 0;
 }
 
-/* is_quieted()
+/*
+ * is_quieted - check whether `who` is matched by the +Z quiet list.
  *
- * input	- channel, user to check, optional membership
- * output	- CHFL_QUIET if the user matches the +Z quiet list and is not
- *                exempted by +e; 0 otherwise
- * side effects - caches result in msptr->qbants / CHFL_QUIETED when msptr
- *                is provided, mirroring the is_banned() / bants pattern.
+ * +e (ban exceptions) also lift a quiet restriction.
+ * Caches the result in msptr->qbants / CHFL_QUIETED when msptr is given.
  *
- * Like is_banned() but checks the quietlist instead of banlist.  Users on
- * the quiet list can still join the channel but cannot send messages.
- * +e (ban exceptions) also lift the quiet restriction.
- *
- * IRC operators / server admins bypass the quiet check when
- * oper_kick_protection is enabled — the can_send hook in m_ircx_oper_godmode
- * handles elevating CAN_SEND_NO to CAN_SEND_OPV for them.
+ * Returns CHFL_QUIET if quieted (no exception), 0 otherwise.
  */
 int
 is_quieted(struct Channel *chptr, struct Client *who, struct membership *msptr)
 {
-	struct matchset ms;
-	rb_dlink_node *ptr;
-	struct Ban *ban;
-	int result = 0;
-
-	if (!MyClient(who))
+	if(!MyClient(who))
 		return 0;
 
+	struct matchset ms;
 	matchset_for_client(who, &ms);
 
-	/* Check the quiet list. */
-	RB_DLINK_FOREACH(ptr, chptr->quietlist.head)
-	{
-		ban = ptr->data;
-		if (matches_mask(&ms, ban->banstr) ||
-		    match_extban(ban->banstr, who, chptr, CHFL_QUIET))
-		{
+	int result = 0;
+	rb_dlink_node *ptr;
+
+	RB_DLINK_FOREACH(ptr, chptr->quietlist.head) {
+		struct Ban *ban = ptr->data;
+		if(matches_mask(&ms, ban->banstr) ||
+		   match_extban(ban->banstr, who, chptr, CHFL_QUIET)) {
 			result = CHFL_QUIET;
 			break;
 		}
 	}
 
-	if (result == CHFL_QUIET && ConfigChannel.use_except)
-	{
-		/* +e (ban exceptions) also lift the quiet restriction. */
-		RB_DLINK_FOREACH(ptr, chptr->exceptlist.head)
-		{
-			ban = ptr->data;
-			if (matches_mask(&ms, ban->banstr) ||
-			    match_extban(ban->banstr, who, chptr, CHFL_EXCEPTION))
-			{
+	/* +e exceptions also lift quiet restrictions. */
+	if(result == CHFL_QUIET && ConfigChannel.use_except) {
+		RB_DLINK_FOREACH(ptr, chptr->exceptlist.head) {
+			struct Ban *ban = ptr->data;
+			if(matches_mask(&ms, ban->banstr) ||
+			   match_extban(ban->banstr, who, chptr, CHFL_EXCEPTION)) {
 				result = 0;
 				break;
 			}
 		}
 	}
 
-	/* Cache the quiet/not-quiet status in the membership, keyed by bants.
-	 * Mirrors the is_banned_list() / CHFL_BANNED caching pattern. */
-	if (msptr != NULL)
-	{
+	/* Cache the result keyed by bants, mirroring the ban-cache pattern. */
+	if(msptr != NULL) {
 		msptr->qbants = chptr->bants;
-		if (result == CHFL_QUIET)
+		if(result == CHFL_QUIET)
 			msptr->flags |= CHFL_QUIETED;
 		else
 			msptr->flags &= ~CHFL_QUIETED;
@@ -745,13 +579,7 @@ is_quieted(struct Channel *chptr, struct Client *who, struct membership *msptr)
 	return result;
 }
 
-/* is_banned()
- *
- * input	- channel to check bans for, user to check bans against
- *                optional prebuilt buffers, optional forward channel pointer
- * output	- 1 if banned, else 0
- * side effects -
- */
+/* Thin wrapper: check the channel ban list (not the quiet list). */
 int
 is_banned(struct Channel *chptr, struct Client *who, struct membership *msptr,
 	  const struct matchset *ms, const char **forward)
@@ -759,672 +587,704 @@ is_banned(struct Channel *chptr, struct Client *who, struct membership *msptr,
 	return is_banned_list(chptr, &chptr->banlist, who, msptr, ms, forward);
 }
 
-/* can_join()
+/* -------------------------------------------------------------------------
+ * Join permission check
+ * ---------------------------------------------------------------------- */
+
+/*
+ * can_join - determine whether `source_p` may join `chptr`.
  *
- * input	- client to check, channel to check for, key
- * output	- reason for not being able to join, else 0, channel name to forward to
- * side effects -
- * caveats      - this function should only be called on a local user.
+ * Checks (in order): ban, key, invite-only, invite-exception, limit,
+ * join throttle.  An active /INVITE overrides +l/+j/+r.  The h_can_join
+ * hook allows modules to add further checks or overrides.
+ *
+ * Returns 0 if the client may join, or an ERR_* numeric on failure.
+ * If `forward` is non-NULL and a forwarding condition is hit, *forward is
+ * set to the target channel name.
  */
 int
-can_join(struct Client *source_p, struct Channel *chptr, const char *key, const char **forward)
+can_join(struct Client *source_p, struct Channel *chptr,
+	 const char *key, const char **forward)
 {
-	rb_dlink_node *invite = NULL;
-	rb_dlink_node *ptr;
-	struct Ban *invex = NULL;
-	struct matchset ms;
-	int i = 0;
-	hook_data_channel moduledata;
-
 	s_assert(source_p->localClient != NULL);
 
-	moduledata.client = source_p;
-	moduledata.chptr = chptr;
-	moduledata.approved = 0;
+	hook_data_channel moduledata = {
+		.client   = source_p,
+		.chptr    = chptr,
+		.approved = 0,
+	};
 
+	struct matchset ms;
 	matchset_for_client(source_p, &ms);
 
-	if((is_banned(chptr, source_p, NULL, &ms, forward)) == CHFL_BAN)
-	{
-		moduledata.approved = ERR_BANNEDFROMCHAN;
-		goto finish_join_check;
-	}
-
-	if(*chptr->mode.key && (EmptyString(key) || irccmp(chptr->mode.key, key)))
-	{
-		moduledata.approved = ERR_BADCHANNELKEY;
-		goto finish_join_check;
-	}
-
-	/* All checks from this point on will forward... */
-	if(forward)
-		*forward = chptr->mode.forward;
-
-	if(chptr->mode.mode & MODE_INVITEONLY)
-	{
-		RB_DLINK_FOREACH(invite, source_p->user->invited.head)
-		{
-			if(invite->data == chptr)
-				break;
+	/*
+	 * Use do/while(false) as a structured early-exit so we always reach
+	 * the hook call at the bottom, even when we've already set an error.
+	 */
+	do {
+		/* --- Ban check ------------------------------------------ */
+		if(is_banned(chptr, source_p, NULL, &ms, forward) == CHFL_BAN) {
+			moduledata.approved = ERR_BANNEDFROMCHAN;
+			break;
 		}
-		if(invite == NULL)
-		{
-			if(!ConfigChannel.use_invex)
-				moduledata.approved = ERR_INVITEONLYCHAN;
-			RB_DLINK_FOREACH(ptr, chptr->invexlist.head)
-			{
-				invex = ptr->data;
-				if (matches_mask(&ms, invex->banstr) ||
-						match_extban(invex->banstr, source_p, chptr, CHFL_INVEX))
+
+		/* --- Key check ------------------------------------------ */
+		if(*chptr->mode.key &&
+		   (EmptyString(key) || irccmp(chptr->mode.key, key))) {
+			moduledata.approved = ERR_BADCHANNELKEY;
+			break;
+		}
+
+		/* From here on a failure may forward to another channel. */
+		if(forward)
+			*forward = chptr->mode.forward;
+
+		/* --- Invite-only (+i) ----------------------------------- */
+		rb_dlink_node *invite = NULL;
+
+		if(chptr->mode.mode & MODE_INVITEONLY) {
+			RB_DLINK_FOREACH(invite, source_p->user->invited.head) {
+				if(invite->data == chptr)
 					break;
 			}
-			if(ptr == NULL)
-				moduledata.approved = ERR_INVITEONLYCHAN;
+			if(invite == NULL) {
+				/* No explicit invite — check +I (invex) list. */
+				if(!ConfigChannel.use_invex) {
+					moduledata.approved = ERR_INVITEONLYCHAN;
+				} else {
+					rb_dlink_node *iptr;
+					RB_DLINK_FOREACH(iptr, chptr->invexlist.head) {
+						struct Ban *invex = iptr->data;
+						if(matches_mask(&ms, invex->banstr) ||
+						   match_extban(invex->banstr, source_p,
+								chptr, CHFL_INVEX))
+							break;
+					}
+					if(iptr == NULL)
+						moduledata.approved = ERR_INVITEONLYCHAN;
+				}
+			}
 		}
-	}
 
-	if(chptr->mode.limit &&
-	   rb_dlink_list_length(&chptr->members) >= (unsigned long) chptr->mode.limit)
-		i = ERR_CHANNELISFULL;
-	/* join throttling stuff --nenolod */
-	if(chptr->mode.join_num > 0 && chptr->mode.join_time > 0)
-	{
-		if ((rb_current_time() - chptr->join_delta <=
-			chptr->mode.join_time) && (chptr->join_count >=
-			chptr->mode.join_num))
-			i = ERR_THROTTLE;
-	}
+		/* --- Limit (+l) and join throttle (+j) ------------------ */
+		int limit_err = 0;
 
-	/* allow /invite to override +l/+r/+j also -- jilles */
-	if (i != 0 && invite == NULL)
-	{
-		RB_DLINK_FOREACH(invite, source_p->user->invited.head)
-		{
-			if(invite->data == chptr)
-				break;
+		if(chptr->mode.limit &&
+		   rb_dlink_list_length(&chptr->members) >=
+		   (unsigned long)chptr->mode.limit)
+			limit_err = ERR_CHANNELISFULL;
+
+		if(chptr->mode.join_num > 0 && chptr->mode.join_time > 0 &&
+		   (rb_current_time() - chptr->join_delta <= chptr->mode.join_time) &&
+		   chptr->join_count >= chptr->mode.join_num)
+			limit_err = ERR_THROTTLE;
+
+		/* An active /INVITE overrides +l and +j. */
+		if(limit_err != 0) {
+			if(invite == NULL) {
+				/* Scan invite list if we didn't already (non +i channel). */
+				RB_DLINK_FOREACH(invite, source_p->user->invited.head) {
+					if(invite->data == chptr)
+						break;
+				}
+			}
+			if(invite == NULL)
+				moduledata.approved = limit_err;
 		}
-		if (invite == NULL)
-			moduledata.approved = i;
-	}
+	} while(false);
 
-finish_join_check:
 	call_hook(h_can_join, &moduledata);
-
 	return moduledata.approved;
 }
 
-/* can_send()
+/* -------------------------------------------------------------------------
+ * Send permission check
+ * ---------------------------------------------------------------------- */
+
+/*
+ * can_send - determine whether `source_p` may send to `chptr`.
  *
- * input	- user to check in channel, membership pointer
- * output	- whether can explicitly send or not, else CAN_SEND_NONOP
- * side effects -
+ * Checks ban cache, quiet cache, +m, +n, resv.  Ops/voice always win.
+ * The h_can_send hook allows modules (e.g. oper godmode) to override.
+ *
+ * Returns CAN_SEND_OPV, CAN_SEND_NONOP, or CAN_SEND_NO.
  */
 int
 can_send(struct Channel *chptr, struct Client *source_p, struct membership *msptr)
 {
-	hook_data_channel_approval moduledata;
+	hook_data_channel_approval moduledata = {
+		.approved = CAN_SEND_NONOP,
+		.dir      = MODE_QUERY,
+	};
 
-	moduledata.approved = CAN_SEND_NONOP;
-	moduledata.dir = MODE_QUERY;
-
+	/* Servers and services always get full send permission. */
 	if(IsServer(source_p) || IsService(source_p))
 		return CAN_SEND_OPV;
 
+	/* RESV channels block non-exempt, non-oper local clients. */
 	if(MyClient(source_p) && hash_find_resv(chptr->chname) &&
 	   !IsOper(source_p) && !IsExemptResv(source_p))
 		moduledata.approved = CAN_SEND_NO;
 
-	if(msptr == NULL)
-	{
+	/* Resolve membership if not supplied by the caller. */
+	if(msptr == NULL) {
 		msptr = find_channel_membership(chptr, source_p);
-
-		if(msptr == NULL)
-		{
-			/* if its +m or +n and theyre not in the channel,
-			 * they cant send.  we dont check bans here because
-			 * theres no possibility of caching them --fl
-			 */
-			if(chptr->mode.mode & MODE_NOPRIVMSGS || chptr->mode.mode & MODE_MODERATED)
+		if(msptr == NULL) {
+			/* Non-member: check +m (moderated) and +n (no ext. msgs). */
+			if(chptr->mode.mode & (MODE_NOPRIVMSGS | MODE_MODERATED))
 				moduledata.approved = CAN_SEND_NO;
 			else
 				moduledata.approved = CAN_SEND_NONOP;
-
 			return moduledata.approved;
 		}
 	}
 
+	/* +m blocks everyone without op/voice. */
 	if(chptr->mode.mode & MODE_MODERATED)
 		moduledata.approved = CAN_SEND_NO;
 
-	if(MyClient(source_p))
-	{
-		/* cached can_send */
-		if(msptr->bants == chptr->bants)
-		{
+	if(MyClient(source_p)) {
+		/* Ban check: use cache if stamp is current, else recompute. */
+		if(msptr->bants == chptr->bants) {
 			if(can_send_banned(msptr))
 				moduledata.approved = CAN_SEND_NO;
-		}
-		else if(is_banned(chptr, source_p, msptr, NULL, NULL) == CHFL_BAN)
+		} else if(is_banned(chptr, source_p, msptr, NULL, NULL) == CHFL_BAN) {
 			moduledata.approved = CAN_SEND_NO;
+		}
 
-		/* +Z quiet mode: check cached result, recompute only if stale. */
-		if(msptr->qbants == chptr->bants)
-		{
+		/* Quiet check: same cache pattern. */
+		if(msptr->qbants == chptr->bants) {
 			if(can_send_quieted(msptr))
 				moduledata.approved = CAN_SEND_NO;
-		}
-		else if(is_quieted(chptr, source_p, msptr) == CHFL_QUIET)
+		} else if(is_quieted(chptr, source_p, msptr) == CHFL_QUIET) {
 			moduledata.approved = CAN_SEND_NO;
+		}
 	}
 
+	/* Ops/voiced members always win over +m/ban. */
 	if(is_chanop_voiced(msptr))
 		moduledata.approved = CAN_SEND_OPV;
 
-	moduledata.client = source_p;
-	moduledata.chptr = msptr->chptr;
-	moduledata.msptr = msptr;
-	moduledata.target = NULL;
-	moduledata.dir = (moduledata.approved == CAN_SEND_NO) ? MODE_ADD : MODE_QUERY;
+	moduledata.client  = source_p;
+	moduledata.chptr   = msptr->chptr;
+	moduledata.msptr   = msptr;
+	moduledata.target  = NULL;
+	moduledata.dir     = (moduledata.approved == CAN_SEND_NO) ? MODE_ADD : MODE_QUERY;
 
 	call_hook(h_can_send, &moduledata);
-
 	return moduledata.approved;
 }
 
+/* -------------------------------------------------------------------------
+ * Flood control
+ * ---------------------------------------------------------------------- */
+
 /*
- * flood_attack_channel
- * inputs       - flag 0 if PRIVMSG 1 if NOTICE. RFC
- *                says NOTICE must not auto reply
- *              - pointer to source Client
- *              - pointer to target channel
- * output       - true if target is under flood attack
- * side effects	- check for flood attack on target chptr
+ * flood_attack_channel - leaky-bucket flood detector for channel messages.
+ *
+ * p_or_n: 0 = PRIVMSG, 1 = NOTICE (NOTICEs must not trigger auto-replies).
+ * Returns true if the channel is under a flood attack and the message should
+ * be suppressed.
  */
 bool
 flood_attack_channel(int p_or_n, struct Client *source_p, struct Channel *chptr)
 {
-	int delta;
+	if(!GlobalSetOptions.floodcount || !MyClient(source_p))
+		return false;
 
-	if(GlobalSetOptions.floodcount && MyClient(source_p))
-	{
-		if((chptr->first_received_message_time + 1) < rb_current_time())
-		{
-			delta = rb_current_time() - chptr->first_received_message_time;
-			chptr->received_number_of_privmsgs -= delta;
-			chptr->first_received_message_time = rb_current_time();
-			if(chptr->received_number_of_privmsgs <= 0)
-			{
-				chptr->received_number_of_privmsgs = 0;
-				chptr->flood_noticed = 0;
-			}
+	time_t now = rb_current_time();
+
+	/* Decay the counter by the number of elapsed seconds. */
+	if(chptr->first_received_message_time + 1 < now) {
+		int delta = (int)(now - chptr->first_received_message_time);
+		chptr->received_number_of_privmsgs -= delta;
+		chptr->first_received_message_time  = now;
+		if(chptr->received_number_of_privmsgs <= 0) {
+			chptr->received_number_of_privmsgs = 0;
+			chptr->flood_noticed = 0;
 		}
-
-		if((chptr->received_number_of_privmsgs >= GlobalSetOptions.floodcount)
-		   || chptr->flood_noticed)
-		{
-			if(chptr->flood_noticed == 0)
-			{
-				sendto_realops_snomask(SNO_BOTS, *chptr->chname == '&' ? L_ALL : L_NETWIDE,
-						     "Possible Flooder %s[%s@%s] on %s target: %s",
-						     source_p->name, source_p->username,
-						     source_p->orighost,
-						     source_p->servptr->name, chptr->chname);
-				chptr->flood_noticed = 1;
-
-				/* Add a bit of penalty */
-				chptr->received_number_of_privmsgs += 2;
-			}
-			if(MyClient(source_p) && (p_or_n != 1))
-				sendto_one(source_p,
-					   ":%s NOTICE %s :*** Message to %s throttled due to flooding",
-					   me.name, source_p->name, chptr->chname);
-			return true;
-		}
-		else
-			chptr->received_number_of_privmsgs++;
 	}
 
+	/* Threshold exceeded — this channel is flooding. */
+	if(chptr->received_number_of_privmsgs >= GlobalSetOptions.floodcount ||
+	   chptr->flood_noticed) {
+		if(!chptr->flood_noticed) {
+			sendto_realops_snomask(SNO_BOTS,
+					       *chptr->chname == '&' ? L_ALL : L_NETWIDE,
+					       "Possible Flooder %s[%s@%s] on %s target: %s",
+					       source_p->name, source_p->username,
+					       source_p->orighost,
+					       source_p->servptr->name, chptr->chname);
+			chptr->flood_noticed = 1;
+			chptr->received_number_of_privmsgs += 2; /* penalty */
+		}
+
+		/* Notify the sender (PRIVMSG only — no auto-reply to NOTICE). */
+		if(p_or_n != 1)
+			sendto_one(source_p,
+				   ":%s NOTICE %s :*** Message to %s throttled due to flooding",
+				   me.name, source_p->name, chptr->chname);
+		return true;
+	}
+
+	chptr->received_number_of_privmsgs++;
 	return false;
 }
 
-/* find_bannickchange_channel()
- * Input: client to check
- * Output: channel preventing nick change
+/* -------------------------------------------------------------------------
+ * Nick-change ban check
+ * ---------------------------------------------------------------------- */
+
+/*
+ * find_bannickchange_channel - return the first channel that would ban
+ * `client_p` after a nick change, or NULL if none.
+ *
+ * Only checks op/voice-less memberships; ops are assumed to know what they're
+ * doing.  Uses the ban cache where possible.
  */
 struct Channel *
 find_bannickchange_channel(struct Client *client_p)
 {
-	struct Channel *chptr;
-	struct membership *msptr;
-	rb_dlink_node *ptr;
-	struct matchset ms;
-
-	if (!MyClient(client_p))
+	if(!MyClient(client_p))
 		return NULL;
 
+	struct matchset ms;
 	matchset_for_client(client_p, &ms);
 
-	RB_DLINK_FOREACH(ptr, client_p->user->channel.head)
-	{
-		msptr = ptr->data;
-		chptr = msptr->chptr;
-		if (is_chanop_voiced(msptr))
+	rb_dlink_node *ptr;
+	RB_DLINK_FOREACH(ptr, client_p->user->channel.head) {
+		struct membership *msptr = ptr->data;
+		struct Channel    *chptr = msptr->chptr;
+
+		if(is_chanop_voiced(msptr))
 			continue;
-		/* cached can_send */
-		if (msptr->bants == chptr->bants)
-		{
-			if (can_send_banned(msptr))
+
+		if(msptr->bants == chptr->bants) {
+			if(can_send_banned(msptr))
 				return chptr;
-		}
-		else if (is_banned(chptr, client_p, msptr, &ms, NULL) == CHFL_BAN)
+		} else if(is_banned(chptr, client_p, msptr, &ms, NULL) == CHFL_BAN) {
 			return chptr;
+		}
 	}
+
 	return NULL;
 }
 
-/* void check_spambot_warning(struct Client *source_p)
- * Input: Client to check, channel name or NULL if this is a part.
- * Output: none
- * Side-effects: Updates the client's oper_warn_count_down, warns the
- *    IRC operators if necessary, and updates join_leave_countdown as
- *    needed.
+/* -------------------------------------------------------------------------
+ * Spambot detection
+ * ---------------------------------------------------------------------- */
+
+/*
+ * check_spambot_warning - track rapid join/part cycles and warn opers.
+ *
+ * Called on JOIN (name != NULL) and PART/QUIT (name == NULL).
+ * Maintains per-client counters that decay over JOIN_LEAVE_COUNT_EXPIRE_TIME.
+ * When the counter hits GlobalSetOptions.spam_num the client is flagged;
+ * opers are notified at most once every OPER_SPAM_COUNTDOWN joins.
  */
 void
 check_spambot_warning(struct Client *source_p, const char *name)
 {
-	int t_delta;
-	int decrement_count;
-	if((GlobalSetOptions.spam_num &&
-	    (source_p->localClient->join_leave_count >= GlobalSetOptions.spam_num)))
-	{
-		if(source_p->localClient->oper_warn_count_down > 0)
-			source_p->localClient->oper_warn_count_down--;
-		else
-			source_p->localClient->oper_warn_count_down = 0;
-		if(source_p->localClient->oper_warn_count_down == 0 &&
-				name != NULL)
-		{
-			/* Its already known as a possible spambot */
+	struct LocalUser *lc = source_p->localClient;
+	time_t              now = rb_current_time();
+
+	/* Already flagged as a potential spambot. */
+	if(GlobalSetOptions.spam_num &&
+	   lc->join_leave_count >= GlobalSetOptions.spam_num) {
+		if(lc->oper_warn_count_down > 0)
+			lc->oper_warn_count_down--;
+
+		if(lc->oper_warn_count_down == 0 && name != NULL) {
 			sendto_realops_snomask(SNO_BOTS, L_NETWIDE,
-					     "User %s (%s@%s) trying to join %s is a possible spambot",
-					     source_p->name,
-					     source_p->username, source_p->orighost, name);
-			source_p->localClient->oper_warn_count_down = OPER_SPAM_COUNTDOWN;
+					       "User %s (%s@%s) trying to join %s is a possible spambot",
+					       source_p->name,
+					       source_p->username,
+					       source_p->orighost, name);
+			lc->oper_warn_count_down = OPER_SPAM_COUNTDOWN;
 		}
+		return;
 	}
+
+	/* Below threshold: update join/leave counters. */
+	int t_delta = (int)(now - lc->last_leave_time);
+
+	if(t_delta > JOIN_LEAVE_COUNT_EXPIRE_TIME) {
+		/* Enough time elapsed — decay the rapid-cycle counter. */
+		if(name == NULL) { /* on PART/QUIT */
+			int decay = t_delta / JOIN_LEAVE_COUNT_EXPIRE_TIME;
+			if(decay >= lc->join_leave_count)
+				lc->join_leave_count = 0;
+			else
+				lc->join_leave_count -= decay;
+		}
+	} else if(now - lc->last_join_time < GlobalSetOptions.spam_time) {
+		/* Rapid join→part within spam_time window: increment counter. */
+		lc->join_leave_count++;
+	}
+
+	if(name != NULL)
+		lc->last_join_time  = now;
 	else
-	{
-		if((t_delta =
-		    (rb_current_time() - source_p->localClient->last_leave_time)) >
-		   JOIN_LEAVE_COUNT_EXPIRE_TIME)
-		{
-			decrement_count = (t_delta / JOIN_LEAVE_COUNT_EXPIRE_TIME);
-			if(name == NULL)
-			{
-				if(decrement_count > source_p->localClient->join_leave_count)
-					source_p->localClient->join_leave_count = 0;
-				else
-					source_p->localClient->join_leave_count -= decrement_count;
-			}
-		}
-		else
-		{
-			if((rb_current_time() -
-			    (source_p->localClient->last_join_time)) < GlobalSetOptions.spam_time)
-			{
-				/* oh, its a possible spambot */
-				source_p->localClient->join_leave_count++;
-			}
-		}
-		if(name != NULL)
-			source_p->localClient->last_join_time = rb_current_time();
-		else
-			source_p->localClient->last_leave_time = rb_current_time();
-	}
+		lc->last_leave_time = now;
 }
 
-/* check_splitmode()
+/* -------------------------------------------------------------------------
+ * Split-mode
+ * ---------------------------------------------------------------------- */
+
+/*
+ * check_splitmode - compare server/user counts against split thresholds.
  *
- * input	-
- * output	-
- * side effects - compares usercount and servercount against their split
- *                values and adjusts splitmode accordingly
+ * Called periodically (rb_event) and on server disconnect.  Activates
+ * splitmode when the network appears partitioned, deactivates it once the
+ * counts recover.
  */
 void
 check_splitmode(void *unused)
 {
-	if(splitchecking && (ConfigChannel.no_join_on_split || ConfigChannel.no_create_on_split))
-	{
-		/* not split, we're being asked to check now because someone
-		 * has left
-		 */
-		if(!splitmode)
-		{
-			if(eob_count < split_servers || Count.total < split_users)
-			{
-				splitmode = 1;
-				sendto_realops_snomask(SNO_GENERAL, L_ALL,
-						     "Network split, activating splitmode");
-				check_splitmode_ev = rb_event_addish("check_splitmode", check_splitmode, NULL, 2);
-			}
-		}
-		/* in splitmode, check whether its finished */
-		else if(eob_count >= split_servers && Count.total >= split_users)
-		{
-			splitmode = 0;
+	(void)unused;
 
+	if(!splitchecking ||
+	   (!ConfigChannel.no_join_on_split && !ConfigChannel.no_create_on_split))
+		return;
+
+	if(!splitmode) {
+		if(eob_count < split_servers || Count.total < split_users) {
+			splitmode = 1;
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "Network rejoined, deactivating splitmode");
-
-			rb_event_delete(check_splitmode_ev);
-			check_splitmode_ev = NULL;
+					       "Network split, activating splitmode");
+			check_splitmode_ev = rb_event_addish("check_splitmode",
+							     check_splitmode, NULL, 2);
 		}
+	} else if(eob_count >= split_servers && Count.total >= split_users) {
+		splitmode = 0;
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				       "Network rejoined, deactivating splitmode");
+		rb_event_delete(check_splitmode_ev);
+		check_splitmode_ev = NULL;
 	}
 }
 
+/* -------------------------------------------------------------------------
+ * Topic management
+ * ---------------------------------------------------------------------- */
 
-/* allocate_topic()
- *
- * input	- channel to allocate topic for
- * output	- 1 on success, else 0
- * side effects - channel gets a topic allocated
- */
-static void
-allocate_topic(struct Channel *chptr)
-{
-	void *ptr;
-
-	if(chptr == NULL)
-		return;
-
-	ptr = rb_bh_alloc(topic_heap);
-
-	/* Basically we allocate one large block for the topic and
-	 * the topic info.  We then split it up into two and shove it
-	 * in the chptr
-	 */
-	chptr->topic = ptr;
-	chptr->topic_info = (char *) ptr + TOPICLEN + 1;
-	*chptr->topic = '\0';
-	*chptr->topic_info = '\0';
-}
-
-/* free_topic()
- *
- * input	- channel which has topic to free
- * output	-
- * side effects - channels topic is free'd
- */
-static void
-free_topic(struct Channel *chptr)
-{
-	void *ptr;
-
-	if(chptr == NULL || chptr->topic == NULL)
-		return;
-
-	/* This is safe for now - If you change allocate_topic you
-	 * MUST change this as well
-	 */
-	ptr = chptr->topic;
-	rb_bh_free(topic_heap, ptr);
-	chptr->topic = NULL;
-	chptr->topic_info = NULL;
-}
-
-/* set_channel_topic()
- *
- * input	- channel, topic to set, topic info and topic ts
- * output	-
- * side effects - channels topic, topic info and TS are set.
- */
 void
-set_channel_topic(struct Channel *chptr, const char *topic, const char *topic_info, time_t topicts)
+set_channel_topic(struct Channel *chptr, const char *topic,
+		  const char *topic_info, time_t topicts)
 {
-	if(*topic)
-	{
+	if(*topic) {
 		if(chptr->topic == NULL)
 			allocate_topic(chptr);
-		rb_strlcpy(chptr->topic, topic, TOPICLEN + 1);
+		rb_strlcpy(chptr->topic,      topic,      TOPICLEN + 1);
 		rb_strlcpy(chptr->topic_info, topic_info, USERHOST_REPLYLEN);
 		chptr->topic_time = topicts;
-	}
-	else
-	{
+	} else {
 		if(chptr->topic != NULL)
 			free_topic(chptr);
 		chptr->topic_time = 0;
 	}
 }
 
-/* channel_modes()
+/* -------------------------------------------------------------------------
+ * NAMES reply
+ * ---------------------------------------------------------------------- */
+
+/* Return "=", "@", or "*" for LIST/NAMES visibility marker. */
+static const char *
+channel_pub_or_secret(struct Channel *chptr)
+{
+	if(PubChannel(chptr))    return "=";
+	if(SecretChannel(chptr)) return "@";
+	return "*";
+}
+
+/*
+ * channel_member_names - send RPL_NAMREPLY lines to `client_p`.
  *
- * inputs       - pointer to channel
- *              - pointer to client
- * output       - string with simple modes
- * side effects - result from previous calls overwritten
+ * Builds the NAMES output in lbuf, flushing when it would overflow.
+ * Respects:
+ *   - +i: invisible non-members are hidden
+ *   - +x (auditorium): non-ops only see ops and themselves
+ *   - CLICAP_USERHOST_IN_NAMES: includes nick!user@host
+ *   - CLICAP_MULTI_PREFIX: all status prefixes, not just the highest
+ */
+void
+channel_member_names(struct Channel *chptr, struct Client *client_p,
+		     int show_eon)
+{
+	if(!ShowChannel(client_p, chptr))
+		goto end_of_names;
+
+	const bool is_member = IsMember(client_p, chptr) != 0;
+	const bool multi_pfx = IsCapable(client_p, CLICAP_MULTI_PREFIX) != 0;
+	const bool uhnames   = IsCapable(client_p, CLICAP_USERHOST_IN_NAMES) != 0;
+
+	/* Auditorium: non-op members only see ops and themselves. */
+	bool auditorium = false;
+	if(chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x'])) {
+		struct membership *my_msptr = find_channel_membership(chptr, client_p);
+		if(my_msptr != NULL && !is_chanop_voiced(my_msptr))
+			auditorium = true;
+	}
+
+	char lbuf[BUFSIZE];
+	int mlen = sprintf(lbuf, form_str(RPL_NAMREPLY),
+			   me.name, client_p->name,
+			   channel_pub_or_secret(chptr), chptr->chname);
+	int cur_len = mlen;
+	char *t = lbuf + mlen;
+
+	rb_dlink_node *ptr;
+	RB_DLINK_FOREACH(ptr, chptr->members.head) {
+		struct membership *msptr   = ptr->data;
+		struct Client     *target_p = msptr->client_p;
+
+		if(IsInvisible(target_p) && !is_member)
+			continue;
+		if(auditorium && !is_chanop_voiced(msptr) && target_p != client_p)
+			continue;
+
+		const char *status = find_channel_status(msptr, multi_pfx);
+		int tlen;
+
+		if(uhnames) {
+			/* Flush if the next entry would overflow. */
+			size_t needed = strlen(status) + strlen(target_p->name)
+				+ 1 /* ! */ + strlen(target_p->username)
+				+ 1 /* @ */ + strlen(target_p->host)
+				+ 1 /* ' ' */;
+			if((size_t)cur_len + needed >= BUFSIZE - 1) {
+				*(t - 1) = '\0';
+				sendto_one(client_p, "%s", lbuf);
+				cur_len = mlen;
+				t = lbuf + mlen;
+			}
+			tlen = sprintf(t, "%s%s!%s@%s ", status,
+				       target_p->name, target_p->username,
+				       target_p->host);
+		} else {
+			size_t needed = strlen(status) + strlen(target_p->name) + 1;
+			if((size_t)cur_len + needed >= BUFSIZE - 1) {
+				*(t - 1) = '\0';
+				sendto_one(client_p, "%s", lbuf);
+				cur_len = mlen;
+				t = lbuf + mlen;
+			}
+			tlen = sprintf(t, "%s%s ", status, target_p->name);
+		}
+
+		cur_len += tlen;
+		t       += tlen;
+	}
+
+	/* Flush only if we wrote at least one entry. */
+	if(cur_len != mlen) {
+		*(t - 1) = '\0';
+		sendto_one(client_p, "%s", lbuf);
+	}
+
+end_of_names:
+	if(show_eon)
+		sendto_one(client_p, form_str(RPL_ENDOFNAMES),
+			   me.name, client_p->name, chptr->chname);
+}
+
+/* -------------------------------------------------------------------------
+ * Mode serialisation
+ * ---------------------------------------------------------------------- */
+
+/*
+ * channel_modes - return a string of the channel's current mode and params.
+ *
+ * NOTE: returns a pointer to an internal static buffer — valid only until the
+ * next call to this function.  Callers must not store the pointer.
+ *
+ * Hidden modes (chm_hidden) are omitted unless the client has auspex:cmodes.
+ * Parameter values (+k, +l, +j, +y) are shown only to members and servers.
  */
 const char *
 channel_modes(struct Channel *chptr, struct Client *client_p)
 {
-	int i;
-	char buf1[BUFSIZE];
-	char buf2[BUFSIZE];
+	/* Returned pointer — lives until next call. */
 	static char final[BUFSIZE];
-	char *mbuf = buf1;
-	char *pbuf = buf2;
 
-	*mbuf++ = '+';
-	*pbuf = '\0';
+	char modes[BUFSIZE];
+	char params[BUFSIZE];
+	char *mp = modes;
+	char *pp = params;
 
-	for (i = 0; i < 256; i++)
-	{
-		if(chmode_table[i].set_func == chm_hidden && (!HasPrivilege(client_p, "auspex:cmodes") || !IsClient(client_p)))
+	*mp++ = '+';
+	*pp   = '\0';
+
+	/* Whether to include parameter values. */
+	const bool show_params = !IsClient(client_p) || IsMember(client_p, chptr);
+
+	for(int i = 0; i < 256; i++) {
+		if(chmode_table[i].set_func == chm_hidden &&
+		   (!HasPrivilege(client_p, "auspex:cmodes") || !IsClient(client_p)))
 			continue;
 		if(chptr->mode.mode & chmode_flags[i])
-			*mbuf++ = i;
+			*mp++ = (char)i;
 	}
 
-	if(chptr->mode.limit)
-	{
-		*mbuf++ = 'l';
-
-		if(!IsClient(client_p) || IsMember(client_p, chptr))
-			pbuf += sprintf(pbuf, " %d", chptr->mode.limit);
+	if(chptr->mode.limit) {
+		*mp++ = 'l';
+		if(show_params)
+			pp += sprintf(pp, " %d", chptr->mode.limit);
 	}
-
-	if(*chptr->mode.key)
-	{
-		*mbuf++ = 'k';
-
-		if(pbuf > buf2 || !IsClient(client_p) || IsMember(client_p, chptr))
-			pbuf += sprintf(pbuf, " %s", chptr->mode.key);
+	if(*chptr->mode.key) {
+		*mp++ = 'k';
+		if(show_params)
+			pp += sprintf(pp, " %s", chptr->mode.key);
 	}
-
-	if(chptr->mode.join_num)
-	{
-		*mbuf++ = 'j';
-
-		if(pbuf > buf2 || !IsClient(client_p) || IsMember(client_p, chptr))
-			pbuf += sprintf(pbuf, " %d:%d", chptr->mode.join_num,
-					   chptr->mode.join_time);
+	if(chptr->mode.join_num) {
+		*mp++ = 'j';
+		if(show_params)
+			pp += sprintf(pp, " %d:%d",
+				      chptr->mode.join_num, chptr->mode.join_time);
 	}
-
 	if(*chptr->mode.forward &&
-			(ConfigChannel.use_forward || !IsClient(client_p)))
-	{
-		*mbuf++ = 'y';
-
-		if(pbuf > buf2 || !IsClient(client_p) || IsMember(client_p, chptr))
-			pbuf += sprintf(pbuf, " %s", chptr->mode.forward);
+	   (ConfigChannel.use_forward || !IsClient(client_p))) {
+		*mp++ = 'y';
+		if(show_params)
+			pp += sprintf(pp, " %s", chptr->mode.forward);
 	}
 
-	*mbuf = '\0';
-
-	rb_strlcpy(final, buf1, sizeof final);
-	rb_strlcat(final, buf2, sizeof final);
+	*mp = '\0';
+	rb_strlcpy(final, modes,   sizeof final);
+	rb_strlcat(final, params,  sizeof final);
 	return final;
 }
 
-/* void send_cap_mode_changes(struct Client *client_p,
- *                        struct Client *source_p,
- *                        struct Channel *chptr, int cap, int nocap)
- * Input: The client sending(client_p), the source client(source_p),
- *        the channel to send mode changes for(chptr)
- * Output: None.
- * Side-effects: Sends the appropriate mode changes to capable servers.
+/*
+ * send_cap_mode_changes - relay mode changes to all linked servers.
  *
- * Reverted back to my original design, except that we now keep a count
- * of the number of servers which each combination as an optimisation, so
- * the capabs combinations which are not needed are not worked out. -A1kmm
- *
- * Removed most code here because we don't need to be compatible with ircd
- * 2.8.21+CSr and stuff.  --nenolod
+ * Builds TS6 TMODE lines in modebuf/parabuf, flushing when either the
+ * parameter count reaches MAXMODEPARAMSSERV or the line would overflow.
  */
 void
 send_cap_mode_changes(struct Client *client_p, struct Client *source_p,
-		      struct Channel *chptr, struct ChModeChange mode_changes[], int mode_count)
+		      struct Channel *chptr,
+		      struct ChModeChange mode_changes[], int mode_count)
 {
-	static char modebuf[BUFSIZE];
-	static char parabuf[BUFSIZE];
-	int i, mbl, pbl, nc, mc, preflen, len;
-	char *pbuf;
-	const char *arg;
-	int dir;
-	int arglen = 0;
+	char modebuf[BUFSIZE];
+	char parabuf[BUFSIZE];
 
-	/* Now send to servers... */
-	mc = 0;
-	nc = 0;
-	pbl = 0;
-	parabuf[0] = 0;
-	pbuf = parabuf;
-	dir = MODE_QUERY;
+	parabuf[0] = '\0';
+	char *pbuf = parabuf;
+	int   pbl  = 0;
+	int   dir  = MODE_QUERY;
+	int   nc   = 0; /* mode-letter count in current packet */
+	int   mc   = 0; /* parameter count in current packet */
 
-	mbl = preflen = sprintf(modebuf, ":%s TMODE %ld %s ",
-				   use_id(source_p), (long) chptr->channelts,
-				   chptr->chname);
+	int preflen = sprintf(modebuf, ":%s TMODE %ld %s ",
+			      use_id(source_p), (long)chptr->channelts,
+			      chptr->chname);
+	int mbl = preflen;
 
-	/* loop the list of - modes we have */
-	for (i = 0; i < mode_count; i++)
-	{
-		/* if they dont support the cap we need, or they do support a cap they
-		 * cant have, then dont add it to the modebuf.. that way they wont see
-		 * the mode
-		 */
-		if (mode_changes[i].letter == 0)
+	for(int i = 0; i < mode_count; i++) {
+		if(mode_changes[i].letter == 0)
 			continue;
 
-		if (!EmptyString(mode_changes[i].id))
-			arg = mode_changes[i].id;
-		else
-			arg = mode_changes[i].arg;
+		const char *arg = !EmptyString(mode_changes[i].id)
+			? mode_changes[i].id
+			: mode_changes[i].arg;
 
-		if(arg)
-		{
-			arglen = strlen(arg);
-
-			/* dont even think about it! --fl */
+		int arglen = 0;
+		if(arg) {
+			arglen = (int)strlen(arg);
 			if(arglen > MODEBUFLEN - 5)
-				continue;
+				continue; /* arg too long, skip */
 		}
 
-		/* if we're creeping past the buf size, we need to send it and make
-		 * another line for the other modes
-		 * XXX - this could give away server topology with uids being
-		 * different lengths, but not much we can do, except possibly break
-		 * them as if they were the longest of the nick or uid at all times,
-		 * which even then won't work as we don't always know the uid -A1kmm.
-		 */
-		if(arg && ((mc == MAXMODEPARAMSSERV) ||
-			   ((mbl + pbl + arglen + 4) > (BUFSIZE - 3))))
-		{
+		/* Flush if adding this arg would overflow. */
+		if(arg && (mc == MAXMODEPARAMSSERV ||
+			   mbl + pbl + arglen + 4 > BUFSIZE - 3)) {
 			if(nc != 0)
 				sendto_server(client_p, chptr, NOCAPS, NOCAPS,
 					      "%s %s", modebuf, parabuf);
-			nc = 0;
-			mc = 0;
-
+			nc = mc = pbl = 0;
 			mbl = preflen;
-			pbl = 0;
 			pbuf = parabuf;
-			parabuf[0] = 0;
+			parabuf[0] = '\0';
 			dir = MODE_QUERY;
 		}
 
-		if(dir != mode_changes[i].dir)
-		{
+		if(dir != mode_changes[i].dir) {
 			modebuf[mbl++] = (mode_changes[i].dir == MODE_ADD) ? '+' : '-';
 			dir = mode_changes[i].dir;
 		}
 
 		modebuf[mbl++] = mode_changes[i].letter;
-		modebuf[mbl] = 0;
+		modebuf[mbl]   = '\0';
 		nc++;
 
-		if(arg != NULL)
-		{
-			len = sprintf(pbuf, "%s ", arg);
+		if(arg != NULL) {
+			int len = sprintf(pbuf, "%s ", arg);
 			pbuf += len;
-			pbl += len;
+			pbl  += len;
 			mc++;
 		}
 	}
 
-	if(pbl && parabuf[pbl - 1] == ' ')
-		parabuf[pbl - 1] = 0;
+	/* Trim the trailing space from parabuf. */
+	if(pbl > 0 && parabuf[pbl - 1] == ' ')
+		parabuf[pbl - 1] = '\0';
 
 	if(nc != 0)
-		sendto_server(client_p, chptr, NOCAPS, NOCAPS, "%s %s", modebuf, parabuf);
+		sendto_server(client_p, chptr, NOCAPS, NOCAPS,
+			      "%s %s", modebuf, parabuf);
 }
 
+/* -------------------------------------------------------------------------
+ * RESV force-part
+ * ---------------------------------------------------------------------- */
+
+/*
+ * resv_chan_forcepart - PART all non-exempt local members from a newly-RESV'd
+ * channel and notify them with a reason.
+ */
 void
 resv_chan_forcepart(const char *name, const char *reason, int temp_time)
 {
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-	struct Channel *chptr;
-	struct membership *msptr;
-	struct Client *target_p;
-
 	if(!ConfigChannel.resv_forcepart)
 		return;
 
-	/* for each user on our server in the channel list
-	 * send them a PART, and notify opers.
-	 */
-	chptr = find_channel(name);
-	if(chptr != NULL)
-	{
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head)
-		{
-			msptr = ptr->data;
-			target_p = msptr->client_p;
+	struct Channel *chptr = find_channel(name);
+	if(chptr == NULL)
+		return;
 
-			if(IsExemptResv(target_p))
-				continue;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
+		struct membership *msptr   = ptr->data;
+		struct Client     *target_p = msptr->client_p;
 
-			sendto_server(target_p, chptr, CAP_TS6, NOCAPS,
-			              ":%s PART %s", target_p->id, chptr->chname);
+		if(IsExemptResv(target_p))
+			continue;
 
-			sendto_channel_local(target_p, ALL_MEMBERS, chptr, ":%s!%s@%s PART %s :%s",
-			                     target_p->name, target_p->username,
-			                     target_p->host, chptr->chname, target_p->name);
+		sendto_server(target_p, chptr, CAP_TS6, NOCAPS,
+			      ":%s PART %s", target_p->id, chptr->chname);
 
-			remove_user_from_channel(msptr);
+		sendto_channel_local(target_p, ALL_MEMBERS, chptr,
+				     ":%s!%s@%s PART %s :%s",
+				     target_p->name, target_p->username,
+				     target_p->host, chptr->chname, target_p->name);
 
-			/* notify opers & user they were removed from the channel */
-			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-			                     "Forced PART for %s!%s@%s from %s (%s)",
-			                     target_p->name, target_p->username,
-			                     target_p->host, name, reason);
+		remove_user_from_channel(msptr);
 
-			if(temp_time > 0)
-				sendto_one_notice(target_p, ":*** Channel %s is temporarily unavailable on this server.",
-				           name);
-			else
-				sendto_one_notice(target_p, ":*** Channel %s is no longer available on this server.",
-				           name);
-		}
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				       "Forced PART for %s!%s@%s from %s (%s)",
+				       target_p->name, target_p->username,
+				       target_p->host, name, reason);
+
+		if(temp_time > 0)
+			sendto_one_notice(target_p,
+					  ":*** Channel %s is temporarily unavailable on this server.",
+					  name);
+		else
+			sendto_one_notice(target_p,
+					  ":*** Channel %s is no longer available on this server.",
+					  name);
 	}
 }
