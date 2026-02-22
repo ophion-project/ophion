@@ -1,26 +1,26 @@
 /*
- *  charybdis: an advanced ircd.
- *  parse.c: The message parser.
+ * ophion: next-generation ircd.
+ * parse.c: IRC message parser and command dispatcher.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2005 ircd-ratbox development team
- *  Copyright (C) 2007-2016 William Pitcock
+ * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
+ * Copyright (C) 1996-2002 Hybrid Development Team
+ * Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2007-2016 William Pitcock
+ * Copyright (C) 2025      ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
 #include "stdinc.h"
@@ -41,43 +41,40 @@
 #include "packet.h"
 #include "s_assert.h"
 
-rb_dictionary *cmd_dict = NULL;
+/* -------------------------------------------------------------------------
+ * Command dictionaries
+ * ---------------------------------------------------------------------- */
+
+rb_dictionary *cmd_dict   = NULL;
 rb_dictionary *alias_dict = NULL;
 
-/* Client-initiated batch handler callback (set by modules like m_multiline) */
+/* Client-initiated batch handler callback (set by modules, e.g. m_multiline). */
 client_batch_handler_fn client_batch_handler = NULL;
 
-/* ---------- parse context ----------------------------------------------- *
+/* -------------------------------------------------------------------------
+ * Per-dispatch parse context
  *
- * These globals capture IRCv3 per-message state that is set before command
- * dispatch and cleared immediately after.  All three live here so that
- * parse.c owns the full dispatch context; they are declared extern in
- * parse.h (message-tags) and send.h (labeled-response) for use by send.c
- * and modules.
- */
+ * Set before each command dispatch and cleared immediately after.
+ * ---------------------------------------------------------------------- */
 
-/* Pointer to the current incoming client MsgBuf (message-tags). */
-const struct MsgBuf *g_client_msgbuf = NULL;
+const struct MsgBuf *g_client_msgbuf          = NULL;
+const char          *g_labeled_response_label  = NULL;
+struct Client       *g_labeled_response_client = NULL;
 
-/* Label and originating client for the current labeled-response round-trip. */
-const char *g_labeled_response_label  = NULL;
-struct Client *g_labeled_response_client = NULL;
-
-/* Set up parse context for one command dispatch. */
 static void
 parse_ctx_setup(struct Client *from, const struct MsgBuf *msgbuf)
 {
-	if(!MyClient(from) || !IsPerson(from))
+	if (!MyClient(from) || !IsPerson(from))
 		return;
 
-	if(IsCapable(from, CLICAP_MESSAGE_TAGS))
+	if (IsCapable(from, CLICAP_MESSAGE_TAGS))
 		g_client_msgbuf = msgbuf;
 
-	for(size_t i = 0; i < msgbuf->n_tags; i++)
+	for (size_t i = 0; i < msgbuf->n_tags; i++)
 	{
-		if(strcmp(msgbuf->tags[i].key, "label") == 0 &&
-		   msgbuf->tags[i].value != NULL &&
-		   IsCapable(from, CLICAP_LABELED_RESPONSE))
+		if (strcmp(msgbuf->tags[i].key, "label") == 0 &&
+		    msgbuf->tags[i].value != NULL &&
+		    IsCapable(from, CLICAP_LABELED_RESPONSE))
 		{
 			g_labeled_response_label  = msgbuf->tags[i].value;
 			g_labeled_response_client = from;
@@ -86,7 +83,6 @@ parse_ctx_setup(struct Client *from, const struct MsgBuf *msgbuf)
 	}
 }
 
-/* Clear parse context after command dispatch. */
 static void
 parse_ctx_clear(void)
 {
@@ -95,58 +91,62 @@ parse_ctx_clear(void)
 	g_labeled_response_client = NULL;
 }
 
-/* ---------- internal prototypes ----------------------------------------- */
+/* -------------------------------------------------------------------------
+ * Internal prototypes
+ * ---------------------------------------------------------------------- */
 
 static void cancel_clients(struct Client *, struct Client *);
 static void remove_unknown(struct Client *, const char *, char *);
 static void do_numeric(int, struct Client *, struct Client *, int, const char **);
 static int  handle_command(struct Message *, struct MsgBuf *, struct Client *, struct Client *);
 
-static char buffer[1024];
+/* -------------------------------------------------------------------------
+ * Public helpers
+ * ---------------------------------------------------------------------- */
 
-/* turn a string into a parc/parv pair */
-
-char *reconstruct_parv(int parc, const char *parv[])
+/*
+ * reconstruct_parv - rebuild a space-separated parameter string.
+ *
+ * Returns a pointer to an internal static buffer; the caller must
+ * consume the result before the next call to reconstruct_parv.
+ */
+char *
+reconstruct_parv(int parc, const char *parv[])
 {
-	static char tmpbuf[BUFSIZE]; int i;
+	static char tmpbuf[BUFSIZE];
 
 	rb_strlcpy(tmpbuf, parv[0], BUFSIZE);
-	for (i = 1; i < parc; i++)
+	for (int i = 1; i < parc; i++)
 	{
-		rb_strlcat(tmpbuf, " ", BUFSIZE);
+		rb_strlcat(tmpbuf, " ",    BUFSIZE);
 		rb_strlcat(tmpbuf, parv[i], BUFSIZE);
 	}
 	return tmpbuf;
 }
 
-/* parse()
- *
- * given a raw buffer, parses it and generates parv and parc
- */
+/* -------------------------------------------------------------------------
+ * parse() — main entry point from the packet layer
+ * ---------------------------------------------------------------------- */
+
 void
 parse(struct Client *client_p, char *pbuffer, char *bufend)
 {
 	struct Client *from = client_p;
-	char *end;
-	int res;
-	int numeric = 0;
-	struct Message *mptr;
-	struct MsgBuf msgbuf;
+	struct MsgBuf  msgbuf;
 
 	s_assert(MyConnect(client_p));
 	s_assert(client_p->localClient->F != NULL);
-	if(IsAnyDead(client_p))
+	if (IsAnyDead(client_p))
 		return;
 
-	end = bufend - 1;
-
-	/* XXX this should be done before parse() is called */
-	if(*end == '\n')
+	/* Strip trailing CR/LF (should be done before parse(), but be safe). */
+	char *end = bufend - 1;
+	if (*end == '\n')
 		*end-- = '\0';
-	if(*end == '\r')
+	if (*end == '\r')
 		*end = '\0';
 
-	res = msgbuf_parse(&msgbuf, pbuffer);
+	int res = msgbuf_parse(&msgbuf, pbuffer);
 	if (res)
 	{
 		ServerStats.is_empt++;
@@ -156,20 +156,17 @@ parse(struct Client *client_p, char *pbuffer, char *bufend)
 		return;
 	}
 
+	/* Resolve prefix to source client for server-originated messages. */
 	if (msgbuf.origin != NULL && IsServer(client_p))
 	{
 		from = find_client(msgbuf.origin);
-
-		/* didnt find any matching client, issue a kill */
-		if(from == NULL)
+		if (from == NULL)
 		{
 			ServerStats.is_unpf++;
 			remove_unknown(client_p, msgbuf.origin, pbuffer);
 			return;
 		}
-
-		/* fake direction, hmm. */
-		if(from->from != client_p)
+		if (from->from != client_p)
 		{
 			ServerStats.is_wrdi++;
 			cancel_clients(client_p, from);
@@ -177,55 +174,60 @@ parse(struct Client *client_p, char *pbuffer, char *bufend)
 		}
 	}
 
-	if(IsDigit(*msgbuf.cmd) && IsDigit(*(msgbuf.cmd + 1)) && IsDigit(*(msgbuf.cmd + 2)))
+	struct Message *mptr;
+	int numeric = 0;
+
+	if (IsDigit(*msgbuf.cmd) &&
+	    IsDigit(*(msgbuf.cmd + 1)) &&
+	    IsDigit(*(msgbuf.cmd + 2)))
 	{
-		mptr = NULL;
+		mptr    = NULL;
 		numeric = atoi(msgbuf.cmd);
 		ServerStats.is_num++;
 	}
 	else
 	{
 		mptr = rb_dictionary_retrieve(cmd_dict, msgbuf.cmd);
-
-		/* no command or its encap only, error */
-		if(!mptr || !mptr->cmd)
+		if (!mptr || !mptr->cmd)
 		{
-			if(IsPerson(from))
-			{
+			if (IsPerson(from))
 				sendto_one(from, form_str(ERR_UNKNOWNCOMMAND),
 					   me.name, from->name, msgbuf.cmd);
-			}
 			ServerStats.is_unco++;
 			return;
 		}
 	}
 
-	if(mptr == NULL)
+	if (mptr == NULL)
 	{
 		do_numeric(numeric, client_p, from, msgbuf.n_para, msgbuf.para);
 		return;
 	}
 
-	/* Populate the parse context (message-tags, labeled-response). */
+	/* Populate the per-dispatch parse context (message-tags, labeled-response). */
 	parse_ctx_setup(from, &msgbuf);
 
-	/* Client-initiated batch interception: check for @batch= tag or
-	 * BATCH command and let the handler consume the message if needed. */
-	if(client_batch_handler && MyClient(from) && IsPerson(from))
+	/*
+	 * Client-initiated batch interception: if a local user's message
+	 * carries a @batch= tag or is a BATCH command, hand it to the batch
+	 * handler first.  The handler returns 1 to consume the message, 0 to
+	 * fall through to normal dispatch.
+	 */
+	if (client_batch_handler && MyClient(from) && IsPerson(from))
 	{
-		int has_batch_tag = 0;
-		for(size_t i = 0; i < msgbuf.n_tags; i++)
+		bool has_batch_tag = false;
+		for (size_t i = 0; i < msgbuf.n_tags; i++)
 		{
-			if(strcmp(msgbuf.tags[i].key, "batch") == 0)
+			if (strcmp(msgbuf.tags[i].key, "batch") == 0)
 			{
-				has_batch_tag = 1;
+				has_batch_tag = true;
 				break;
 			}
 		}
 
-		if(has_batch_tag || strcasecmp(msgbuf.cmd, "BATCH") == 0)
+		if (has_batch_tag || strcasecmp(msgbuf.cmd, "BATCH") == 0)
 		{
-			if(client_batch_handler(&msgbuf, client_p, from))
+			if (client_batch_handler(&msgbuf, client_p, from))
 			{
 				parse_ctx_clear();
 				return;
@@ -235,360 +237,294 @@ parse(struct Client *client_p, char *pbuffer, char *bufend)
 
 	handle_command(mptr, &msgbuf, client_p, from);
 
-	/* Clear parse context — msgbuf is stack-local and must not outlive parse(). */
+	/* msgbuf is stack-local; clear context before it goes out of scope. */
 	parse_ctx_clear();
 }
 
-/*
- * handle_command
- *
- * inputs	- pointer to message block
- * 		- pointer to message buffer
- *		- pointer to client
- *		- pointer to client message is from
- * output	- -1 if error from server
- * side effects	-
- */
-static int
-handle_command(struct Message *mptr, struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *from)
-{
-	struct MessageEntry ehandler;
-	MessageHandler handler = 0;
-	char squitreason[80];
+/* -------------------------------------------------------------------------
+ * Command dispatch
+ * ---------------------------------------------------------------------- */
 
-	if(IsAnyDead(client_p))
+static int
+handle_command(struct Message *mptr, struct MsgBuf *msgbuf_p,
+	       struct Client *client_p, struct Client *from)
+{
+	if (IsAnyDead(client_p))
 		return -1;
 
-	if(IsServer(client_p))
+	if (IsServer(client_p))
 		mptr->rcount++;
-
 	mptr->count++;
 
-	ehandler = mptr->handlers[from->handler];
-	handler = ehandler.handler;
+	struct MessageEntry ehandler = mptr->handlers[from->handler];
+	MessageHandler handler = ehandler.handler;
 
-	/* check right amount of params is passed... --is */
-	if(msgbuf_p->n_para < ehandler.min_para ||
-	   (ehandler.min_para && EmptyString(msgbuf_p->para[ehandler.min_para - 1])))
+	/* Enforce minimum parameter count. */
+	if (msgbuf_p->n_para < ehandler.min_para ||
+	    (ehandler.min_para && EmptyString(msgbuf_p->para[ehandler.min_para - 1])))
 	{
-		if(!IsServer(client_p))
+		if (!IsServer(client_p))
 		{
 			sendto_one(client_p, form_str(ERR_NEEDMOREPARAMS),
 				   me.name,
 				   EmptyString(client_p->name) ? "*" : client_p->name,
 				   mptr->cmd);
-			if(MyClient(client_p))
-				return (1);
-			else
-				return (-1);
+			return MyClient(client_p) ? 1 : -1;
 		}
 
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Dropping server %s due to (invalid) command '%s'"
-				     " with only %zu arguments (expecting %zu).",
-				     client_p->name, mptr->cmd, msgbuf_p->n_para, ehandler.min_para);
+			"Dropping server %s due to (invalid) command '%s'"
+			" with only %zu arguments (expecting %zu).",
+			client_p->name, mptr->cmd,
+			msgbuf_p->n_para, ehandler.min_para);
 		ilog(L_SERVER,
-		     "Insufficient parameters (%zu < %zu) for command '%s' from %s.",
-		     msgbuf_p->n_para, ehandler.min_para, mptr->cmd, client_p->name);
+			"Insufficient parameters (%zu < %zu) for command '%s' from %s.",
+			msgbuf_p->n_para, ehandler.min_para, mptr->cmd, client_p->name);
+
+		char squitreason[80];
 		snprintf(squitreason, sizeof squitreason,
-				"Insufficient parameters (%zu < %zu) for command '%s'",
-				msgbuf_p->n_para, ehandler.min_para, mptr->cmd);
+			"Insufficient parameters (%zu < %zu) for command '%s'",
+			msgbuf_p->n_para, ehandler.min_para, mptr->cmd);
 		exit_client(client_p, client_p, client_p, squitreason);
-		return (-1);
+		return -1;
 	}
 
-	(*handler) (msgbuf_p, client_p, from, msgbuf_p->n_para, msgbuf_p->para);
-	return (1);
+	(*handler)(msgbuf_p, client_p, from, msgbuf_p->n_para, msgbuf_p->para);
+	return 1;
 }
 
 void
-handle_encap(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
-	     const char *command, int parc, const char *parv[])
+handle_encap(struct MsgBuf *msgbuf_p, struct Client *client_p,
+	     struct Client *source_p, const char *command,
+	     int parc, const char *parv[])
 {
-	struct Message *mptr;
-	struct MessageEntry ehandler;
-	MessageHandler handler = 0;
-
-	mptr = rb_dictionary_retrieve(cmd_dict, command);
-
-	if(mptr == NULL || mptr->cmd == NULL)
+	struct Message *mptr = rb_dictionary_retrieve(cmd_dict, command);
+	if (mptr == NULL || mptr->cmd == NULL)
 		return;
 
-	ehandler = mptr->handlers[ENCAP_HANDLER];
-	handler = ehandler.handler;
+	struct MessageEntry ehandler = mptr->handlers[ENCAP_HANDLER];
+	MessageHandler handler = ehandler.handler;
 
-	if((size_t)parc < ehandler.min_para ||
-	   (ehandler.min_para && EmptyString(parv[ehandler.min_para - 1])))
+	if ((size_t)parc < ehandler.min_para ||
+	    (ehandler.min_para && EmptyString(parv[ehandler.min_para - 1])))
 		return;
 
-	(*handler) (msgbuf_p, client_p, source_p, parc, parv);
+	(*handler)(msgbuf_p, client_p, source_p, parc, parv);
 }
 
-/*
- * clear_hash_parse()
- *
- * inputs       -
- * output       - NONE
- * side effects - MUST MUST be called at startup ONCE before
- *                any other keyword hash routine is used.
- */
+/* -------------------------------------------------------------------------
+ * Command registry
+ * ---------------------------------------------------------------------- */
+
 void
-clear_hash_parse()
+clear_hash_parse(void)
 {
 	cmd_dict = rb_dictionary_create("command", rb_strcasecmp);
 }
 
-/* mod_add_cmd
- *
- * inputs	- command name
- *		- pointer to struct Message
- * output	- none
- * side effects - load this one command name
- *		  msg->count msg->bytes is modified in place, in
- *		  modules address space. Might not want to do that...
- */
 void
 mod_add_cmd(struct Message *msg)
 {
 	s_assert(msg != NULL);
-	if(msg == NULL)
+	if (msg == NULL)
 		return;
 
-	if (rb_dictionary_find(cmd_dict, msg->cmd) != NULL) {
+	if (rb_dictionary_find(cmd_dict, msg->cmd) != NULL)
+	{
 		ilog(L_MAIN, "Add command: %s already exists", msg->cmd);
 		s_assert(0);
 		return;
 	}
 
-	msg->count = 0;
+	msg->count  = 0;
 	msg->rcount = 0;
-	msg->bytes = 0;
+	msg->bytes  = 0;
 
 	rb_dictionary_add(cmd_dict, msg->cmd, msg);
 }
 
-/* mod_del_cmd
- *
- * inputs	- command name
- * output	- none
- * side effects - unload this one command name
- */
 void
 mod_del_cmd(struct Message *msg)
 {
 	s_assert(msg != NULL);
-	if(msg == NULL)
+	if (msg == NULL)
 		return;
 
-	if (rb_dictionary_delete(cmd_dict, msg->cmd) == NULL) {
+	if (rb_dictionary_delete(cmd_dict, msg->cmd) == NULL)
+	{
 		ilog(L_MAIN, "Delete command: %s not found", msg->cmd);
 		s_assert(0);
 	}
 }
 
-/* cancel_clients()
- *
- * inputs	- client who sent us the message, client with fake
- *		  direction
- * outputs	- a given warning about the fake direction
- * side effects -
- */
+/* -------------------------------------------------------------------------
+ * Internal helpers
+ * ---------------------------------------------------------------------- */
+
 static void
 cancel_clients(struct Client *client_p, struct Client *source_p)
 {
-	/* ok, fake prefix happens naturally during a burst on a nick
-	 * collision with TS5, we cant kill them because one client has to
-	 * survive, so we just send an error.
+	/*
+	 * Fake prefix: can happen naturally during a burst on a nick
+	 * collision with TS5.  We don't kill anyone; just log it.
 	 */
-	if(IsServer(source_p) || IsMe(source_p))
+	if (IsServer(source_p) || IsMe(source_p))
 	{
 		sendto_realops_snomask(SNO_DEBUG, L_ALL,
-				     "Message for %s[%s] from %s",
-				     source_p->name, source_p->from->name,
-				     client_p->name);
+			"Message for %s[%s] from %s",
+			source_p->name, source_p->from->name,
+			client_p->name);
 	}
 	else
 	{
 		sendto_realops_snomask(SNO_DEBUG, L_ALL,
-				     "Message for %s[%s@%s!%s] from %s (TS, ignored)",
-				     source_p->name,
-				     source_p->username,
-				     source_p->host,
-				     source_p->from->name,
-				     client_p->name);
+			"Message for %s[%s@%s!%s] from %s (TS, ignored)",
+			source_p->name,
+			source_p->username,
+			source_p->host,
+			source_p->from->name,
+			client_p->name);
 	}
 }
 
-/* remove_unknown()
- *
- * inputs	- client who gave us message, supposed sender, buffer
- * output	-
- * side effects	- kills issued for clients, squits for servers
- */
 static void
 remove_unknown(struct Client *client_p, const char *lsender, char *lbuffer)
 {
 	int slen = strlen(lsender);
-	char sid[4];
-	struct Client *server;
 
-	/* meepfoo	is a nickname (ignore)
-	 * #XXXXXXXX	is a UID (KILL)
-	 * #XX		is a SID (SQUIT)
-	 * meep.foo	is a server (SQUIT)
+	/*
+	 * lsender classification:
+	 *   meepfoo     — nickname  (ignore)
+	 *   #XXXXXXXX   — UID (9 chars starting with digit) → KILL
+	 *   #XX         — SID (3 chars starting with digit) → SQUIT
+	 *   meep.foo    — server name (has dot)             → SQUIT
 	 */
-	if((IsDigit(lsender[0]) && slen == 3) ||
-	   (strchr(lsender, '.') != NULL))
+	if ((IsDigit(lsender[0]) && slen == 3) || strchr(lsender, '.') != NULL)
 	{
 		sendto_realops_snomask(SNO_DEBUG, L_ALL,
-				     "Unknown prefix (%s) from %s, Squitting %s",
-				     lbuffer, client_p->name, lsender);
-
+			"Unknown prefix (%s) from %s, Squitting %s",
+			lbuffer, client_p->name, lsender);
 		sendto_one(client_p,
-			   ":%s SQUIT %s :(Unknown prefix (%s) from %s)",
-			   get_id(&me, client_p), lsender,
-			   lbuffer, client_p->name);
+			":%s SQUIT %s :(Unknown prefix (%s) from %s)",
+			get_id(&me, client_p), lsender, lbuffer, client_p->name);
 	}
-	else if(!IsDigit(lsender[0]))
-		;
-	else if(slen != 9)
+	else if (!IsDigit(lsender[0]))
+	{
+		/* plain nickname — harmless, drop silently */
+	}
+	else if (slen != 9)
+	{
 		sendto_realops_snomask(SNO_DEBUG, L_ALL,
-				     "Invalid prefix (%s) from %s",
-				     lbuffer, client_p->name);
+			"Invalid prefix (%s) from %s",
+			lbuffer, client_p->name);
+	}
 	else
 	{
+		/* 9-char UID — look up the SID and KILL if reachable. */
+		char sid[4];
 		memcpy(sid, lsender, 3);
 		sid[3] = '\0';
-		server = find_server(NULL, sid);
+		struct Client *server = find_server(NULL, sid);
 		if (server != NULL && server->from == client_p)
 			sendto_one(client_p, ":%s KILL %s :%s (Unknown Client)",
-					get_id(&me, client_p), lsender, me.name);
+				get_id(&me, client_p), lsender, me.name);
 	}
 }
 
-
-
 /*
+ * do_numeric - route an inbound numeric reply to its target.
  *
- *      parc    number of arguments ('sender' counted as one!)
- *      parv[1]..parv[parc-1]
- *              pointers to additional parameters, this is a NULL
- *              terminated list (parv[parc] == NULL).
- *
- * *WARNING*
- *      Numerics are mostly error reports. If there is something
- *      wrong with the message, just *DROP* it! Don't even think of
- *      sending back a neat error message -- big danger of creating
- *      a ping pong error message...
+ * Numerics are mostly error reports; on any problem just drop silently.
  */
 static void
-do_numeric(int numeric, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+do_numeric(int numeric, struct Client *client_p, struct Client *source_p,
+	   int parc, const char *parv[])
 {
-	struct Client *target_p;
-	struct Channel *chptr;
-
-	if(parc < 2 || !IsServer(source_p))
+	if (parc < 2 || !IsServer(source_p))
 		return;
 
-	/* Remap low number numerics. */
-	if(numeric < 100)
+	/* Remap low-numbered numerics. */
+	if (numeric < 100)
 		numeric += 100;
 
 	/*
-	 * Prepare the parameter portion of the message into 'buffer'.
-	 * (Because the buffer is twice as large as the message buffer
-	 * for the socket, no overflow can occur here... ...on current
-	 * assumptions--bets are off, if these are changed --msa)
-	 * Note: if buffer is non-empty, it will begin with SPACE.
+	 * Build the parameter tail into a local buffer.
+	 * Parameters [2 .. parc-2] are space-separated; parv[parc-1] is
+	 * colon-prefixed.  A 1024-byte buffer is comfortably larger than any
+	 * single IRC message body.
 	 */
-	if(parc > 1)
+	char params[1024] = "";
+	if (parc > 1)
 	{
-		char *t = buffer;	/* Current position within the buffer */
-		int i;
-		int tl;		/* current length of presently being built string in t */
-		for (i = 2; i < (parc - 1); i++)
-		{
-			tl = sprintf(t, " %s", parv[i]);
-			t += tl;
-		}
+		char *t = params;
+		for (int i = 2; i < parc - 1; i++)
+			t += sprintf(t, " %s", parv[i]);
 		sprintf(t, " :%s", parv[parc - 1]);
 	}
 
-	if((target_p = find_client(parv[1])) != NULL)
+	struct Client  *target_p;
+	struct Channel *chptr;
+
+	if ((target_p = find_client(parv[1])) != NULL)
 	{
-		if(IsMe(target_p))
+		if (IsMe(target_p))
 		{
 			/*
-			 * We shouldn't get numerics sent to us,
-			 * any numerics we do get indicate a bug somewhere..
+			 * We shouldn't receive numerics addressed to us.
+			 * ERR_NOSUCHNICK and ERR_NOSUCHSERVER can occur
+			 * legitimately during nick-collision resolution.
 			 */
-			/* ugh.  this is here because of nick collisions.  when two servers
-			 * relink, they burst each other their nicks, then perform collides.
-			 * if there is a nick collision, BOTH servers will kill their own
-			 * nicks, and BOTH will kill the other servers nick, which wont exist,
-			 * because it will have been already killed by the local server.
-			 *
-			 * unfortunately, as we cant guarantee other servers will do the
-			 * "right thing" on a nick collision, we have to keep both kills.
-			 * ergo we need to ignore ERR_NOSUCHNICK. --fl_
-			 */
-			/* quick comment. This _was_ tried. i.e. assume the other servers
-			 * will do the "right thing" and kill a nick that is colliding.
-			 * unfortunately, it did not work. --Dianora
-			 */
-			/* note, now we send PING on server connect, we can
-			 * also get ERR_NOSUCHSERVER..
-			 */
-			if(numeric != ERR_NOSUCHNICK &&
-			   numeric != ERR_NOSUCHSERVER)
+			if (numeric != ERR_NOSUCHNICK &&
+			    numeric != ERR_NOSUCHSERVER)
 				sendto_realops_snomask(SNO_GENERAL, L_ADMIN,
-						     "*** %s(via %s) sent a %03d numeric to me: %s",
-						     source_p->name,
-						     client_p->name, numeric, buffer);
-			return;
-		}
-		else if(target_p->from == client_p)
-		{
-			/* This message changed direction (nick collision?)
-			 * ignore it.
-			 */
+					"*** %s(via %s) sent a %03d numeric to me: %s",
+					source_p->name, client_p->name, numeric, params);
 			return;
 		}
 
-		/* csircd will send out unknown umode flag for +a (admin), drop it here. */
-		if(numeric == ERR_UMODEUNKNOWNFLAG && MyClient(target_p))
+		if (target_p->from == client_p)
+			/* Direction changed (nick collision?) — drop. */
 			return;
 
-		/* Fake it for server hiding, if its our client */
+		/* Suppress unknown-umode flag errors from broken servers. */
+		if (numeric == ERR_UMODEUNKNOWNFLAG && MyClient(target_p))
+			return;
+
 		sendto_one(target_p, ":%s %03d %s%s",
 			   get_id(source_p, target_p), numeric,
-			   get_id(target_p, target_p), buffer);
-		return;
+			   get_id(target_p, target_p), params);
 	}
-	else if((chptr = find_channel(parv[1])) != NULL)
+	else if ((chptr = find_channel(parv[1])) != NULL)
+	{
 		sendto_channel_flags(client_p, ALL_MEMBERS, source_p, chptr,
-				     "%03d %s%s",
-				     numeric, chptr->chname, buffer);
+				     "%03d %s%s", numeric, chptr->chname, params);
+	}
 }
 
+/* -------------------------------------------------------------------------
+ * Standard message handler stubs
+ * ---------------------------------------------------------------------- */
+
 void
-m_not_oper(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+m_not_oper(struct MsgBuf *msgbuf_p, struct Client *client_p,
+	   struct Client *source_p, int parc, const char *parv[])
 {
 	sendto_one_numeric(source_p, ERR_NOPRIVILEGES, form_str(ERR_NOPRIVILEGES));
 }
 
 void
-m_unregistered(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+m_unregistered(struct MsgBuf *msgbuf_p, struct Client *client_p,
+	       struct Client *source_p, int parc, const char *parv[])
 {
-	if(IsAnyServer(client_p))
+	if (IsAnyServer(client_p))
 		return;
 
-	/* bit of a hack.
-	 * I don't =really= want to waste a bit in a flag
-	 * number_of_nick_changes is only really valid after the client
-	 * is fully registered..
+	/*
+	 * Use number_of_nick_changes as a one-shot flag to throttle the
+	 * ERR_NOTREGISTERED reply to once per unregistered connection.
+	 * (The field is only meaningful after full registration.)
 	 */
-	if(client_p->localClient->number_of_nick_changes == 0)
+	if (client_p->localClient->number_of_nick_changes == 0)
 	{
 		sendto_one(client_p, form_str(ERR_NOTREGISTERED), me.name);
 		client_p->localClient->number_of_nick_changes++;
@@ -596,13 +532,15 @@ m_unregistered(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 }
 
 void
-m_registered(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+m_registered(struct MsgBuf *msgbuf_p, struct Client *client_p,
+	     struct Client *source_p, int parc, const char *parv[])
 {
 	sendto_one(client_p, form_str(ERR_ALREADYREGISTRED), me.name, source_p->name);
 }
 
 void
-m_ignore(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+m_ignore(struct MsgBuf *msgbuf_p, struct Client *client_p,
+	 struct Client *source_p, int parc, const char *parv[])
 {
-	/* Does nothing */
+	/* Intentionally empty — silently discards the command. */
 }
