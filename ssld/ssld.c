@@ -82,27 +82,21 @@ typedef struct _conn
 	uint64_t plain_in;
 	uint64_t plain_out;
 	uint8_t flags;
-	void *stream;
 } conn_t;
 
 #define FLAG_SSL	0x01
-#define FLAG_ZIP	0x02
 #define FLAG_CORK	0x04
 #define FLAG_DEAD	0x08
 #define FLAG_SSL_W_WANTS_R 0x10	/* output needs to wait until input possible */
 #define FLAG_SSL_R_WANTS_W 0x20	/* input needs to wait until output possible */
-#define FLAG_ZIPSSL	0x40
 
 #define IsSSL(x) ((x)->flags & FLAG_SSL)
-#define IsZip(x) ((x)->flags & FLAG_ZIP)
 #define IsCork(x) ((x)->flags & FLAG_CORK)
 #define IsDead(x) ((x)->flags & FLAG_DEAD)
 #define IsSSLWWantsR(x) ((x)->flags & FLAG_SSL_W_WANTS_R)
 #define IsSSLRWantsW(x) ((x)->flags & FLAG_SSL_R_WANTS_W)
-#define IsZipSSL(x)	((x)->flags & FLAG_ZIPSSL)
 
 #define SetSSL(x) ((x)->flags |= FLAG_SSL)
-#define SetZip(x) ((x)->flags |= FLAG_ZIP)
 #define SetCork(x) ((x)->flags |= FLAG_CORK)
 #define SetDead(x) ((x)->flags |= FLAG_DEAD)
 #define SetSSLWWantsR(x) ((x)->flags |= FLAG_SSL_W_WANTS_R)
@@ -135,7 +129,6 @@ static void mod_cmd_write_queue(mod_ctl_t * ctl, const void *data, size_t len);
 static const char *remote_closed = "Remote host closed the connection";
 static bool ssld_ssl_ok;
 static int certfp_method = RB_SSL_CERTFP_METH_CERT_SHA1;
-static bool zlib_ok = false;
 
 
 static conn_t *
@@ -197,8 +190,7 @@ close_conn(conn_t * conn, int wait_plain, const char *fmt, ...)
 	rb_close(conn->mod_fd);
 	SetDead(conn);
 
-	if(!IsZipSSL(conn))
-		rb_dlinkDelete(&conn->node, connid_hash(conn->id));
+	rb_dlinkDelete(&conn->node, connid_hash(conn->id));
 
 	if(!wait_plain || fmt == NULL)
 	{
@@ -229,7 +221,6 @@ make_conn(mod_ctl_t * ctl, rb_fde_t *mod_fd, rb_fde_t *plain_fd)
 	conn->mod_fd = mod_fd;
 	conn->plain_fd = plain_fd;
 	conn->id = -1;
-	conn->stream = NULL;
 	rb_set_nb(mod_fd);
 	rb_set_nb(plain_fd);
 	return conn;
@@ -277,10 +268,13 @@ conn_mod_write_sendq(rb_fde_t *fd, void *data)
 	while((retlen = rb_rawbuf_flush(conn->modbuf_out, fd)) > 0)
 		conn->mod_out += retlen;
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	if(retlen == 0)
 	{
-		if(retlen == 0)
-			close_conn(conn, WAIT_PLAIN, "%s", remote_closed);
+		close_conn(conn, WAIT_PLAIN, "%s", remote_closed);
+		return;
+	}
+	if(retlen < 0 && !rb_ignore_errno(errno))
+	{
 		if(IsSSL(conn) && retlen == RB_RW_SSL_ERROR)
 			err = rb_get_ssl_strerror(conn->mod_fd);
 		else
@@ -595,7 +589,7 @@ ssl_process_accept_cb(rb_fde_t *F, int status, struct sockaddr *addr, rb_socklen
 		return;
 	}
 	/* ircd doesn't care about the reason for this */
-	close_conn(conn, NO_WAIT, 0);
+	close_conn(conn, NO_WAIT, NULL);
 	return;
 }
 
@@ -973,7 +967,7 @@ main(int argc, char **argv)
 	if(s_ctlfd == NULL || s_pipe == NULL || s_pid == NULL)
 	{
 		fprintf(stderr,
-			"This is the charybdis ssld for internal ircd use.\n");
+			"This is the ophion ssld for internal ircd use.\n");
 		fprintf(stderr,
 			"You aren't supposed to run me directly. Exiting.\n");
 		exit(1);
@@ -986,9 +980,9 @@ main(int argc, char **argv)
 #ifndef _WIN32
 	int x;
 
-	for(x = 3; x < maxfd; x++)
+	for(x = 0; x < maxfd; x++)
 	{
-		if(x != ctlfd && x != pipefd)
+		if(x != ctlfd && x != pipefd && x > 2)
 			close(x);
 	}
 
@@ -1022,19 +1016,17 @@ main(int argc, char **argv)
 	read_pipe_ctl(mod_ctl->F_pipe, NULL);
 	mod_read_ctl(mod_ctl->F, mod_ctl);
 	send_version(mod_ctl);
-	if(!zlib_ok && !ssld_ssl_ok)
+	if(!ssld_ssl_ok)
 	{
-		/* this is really useless... */
+		/* neither SSL nor zlib: completely useless */
 		send_i_am_useless(mod_ctl);
 		/* sleep until the ircd kills us */
 		rb_sleep(1 << 30, 0);
 		exit(1);
 	}
 
-	if(!zlib_ok)
-		send_nozlib_support(mod_ctl, NULL);
-	if(!ssld_ssl_ok)
-		send_nossl_support(mod_ctl, NULL);
+	/* zlib is never supported; always notify the ircd */
+	send_nozlib_support(mod_ctl, NULL);
 	rb_lib_loop(0);
 	return 0;
 }
@@ -1049,12 +1041,12 @@ dummy_handler(int sig)
 #endif
 
 static void
-setup_signals()
+setup_signals(void)
 {
 #ifndef _WIN32
 	struct sigaction act;
 
-	act.sa_flags = 0;
+	act.sa_flags = SA_RESTART;
 	act.sa_handler = SIG_IGN;
 	sigemptyset(&act.sa_mask);
 	sigaddset(&act.sa_mask, SIGPIPE);
