@@ -1,25 +1,25 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  send.c: Functions for sending messages.
+ * ophion: next-generation ircd.
+ * send.c: Functions for sending messages.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
+ * Copyright (C) 1996-2002 Hybrid Development Team
+ * Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2025      ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
 #include "stdinc.h"
@@ -40,83 +40,81 @@
 #include "msgbuf.h"
 #include "s_stats.h"
 
-/* send the message to the link the target is attached to */
-#define send_linebuf(a,b) _send_linebuf((a->from ? a->from : a) ,b)
+/* -------------------------------------------------------------------------
+ * Globals
+ * ---------------------------------------------------------------------- */
 
-#define CLIENT_CAPS_ONLY(x)	((IsClient((x)) && (x)->localClient) ? (x)->localClient->caps : 0)
+unsigned long  current_serial   = 0UL;
+struct Client *remote_rehash_oper_p = NULL;
+
+/* -------------------------------------------------------------------------
+ * Internal helpers
+ * ---------------------------------------------------------------------- */
 
 static void send_queued_write(rb_fde_t *F, void *data);
 
-unsigned long current_serial = 0L;
-
-struct Client *remote_rehash_oper_p;
-
-/* g_labeled_response_label and g_labeled_response_client are defined in parse.c
- * and declared in parse.h. send.c reads them when building outbound messages. */
-
-/* send_linebuf()
- *
- * inputs	- client to send to, linebuf to attach
- * outputs	-
- * side effects - linebuf is attached to client
+/*
+ * client_caps_only - return the IRCv3 capability mask for a local client,
+ * or 0 if the client is a server or not locally connected.
  */
-static int
-_send_linebuf(struct Client *to, buf_head_t *linebuf)
+static inline int
+client_caps_only(const struct Client *c)
 {
-	if(IsMe(to))
-	{
-		sendto_realops_snomask(SNO_GENERAL, L_ALL, "Trying to send message to myself!");
+	return (IsClient(c) && c->localClient) ? c->localClient->caps : 0;
+}
+
+/*
+ * send_linebuf - route linebuf to the local link that carries `to`.
+ * If to->from is set the client is remote; send via its uplink instead.
+ */
+static inline int
+send_linebuf(struct Client *to, buf_head_t *linebuf)
+{
+	struct Client *dest = to->from ? to->from : to;
+
+	if(IsMe(dest)) {
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				       "Trying to send message to myself!");
 		return 0;
 	}
 
-	if(!MyConnect(to) || IsIOError(to))
+	if(!MyConnect(dest) || IsIOError(dest))
 		return 0;
 
-	if(rb_sendbuf_len(&to->localClient->buf_sendq) > get_sendq(to))
-	{
-		if(IsServer(to))
-		{
+	if(rb_sendbuf_len(&dest->localClient->buf_sendq) > get_sendq(dest)) {
+		if(IsServer(dest)) {
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "Max SendQ limit exceeded for %s: %zu > %lu",
-					     to->name,
-					     rb_sendbuf_len(&to->localClient->buf_sendq),
-					     get_sendq(to));
-
-			ilog(L_SERVER, "Max SendQ limit exceeded for %s: %zu > %lu",
-			     log_client_name(to, SHOW_IP),
-			     rb_sendbuf_len(&to->localClient->buf_sendq),
-			     get_sendq(to));
+					       "Max SendQ limit exceeded for %s: %zu > %lu",
+					       dest->name,
+					       rb_sendbuf_len(&dest->localClient->buf_sendq),
+					       get_sendq(dest));
+			ilog(L_SERVER,
+			     "Max SendQ limit exceeded for %s: %zu > %lu",
+			     log_client_name(dest, SHOW_IP),
+			     rb_sendbuf_len(&dest->localClient->buf_sendq),
+			     get_sendq(dest));
 		}
-
-		dead_link(to, 1);
+		dead_link(dest, 1);
 		return -1;
 	}
 
-	/* Copy formatted message bytes into the client's byte-block send queue. */
-	if(rb_sendbuf_write_linebuf(&to->localClient->buf_sendq, linebuf) < 0)
-	{
-		/* Allocation failure — treat like sendq exceeded. */
-		dead_link(to, 1);
+	if(rb_sendbuf_write_linebuf(&dest->localClient->buf_sendq, linebuf) < 0) {
+		dead_link(dest, 1);
 		return -1;
 	}
 
-	/*
-	 ** Update statistics. The following is slightly incorrect
-	 ** because it counts messages even if queued, but bytes
-	 ** only really sent. Queued bytes get updated in SendQueued.
-	 */
-	to->localClient->sendM += 1;
-	me.localClient->sendM += 1;
-	if(rb_sendbuf_len(&to->localClient->buf_sendq) > 0)
-		send_queued(to);
+	dest->localClient->sendM++;
+	me.localClient->sendM++;
+
+	if(rb_sendbuf_len(&dest->localClient->buf_sendq) > 0)
+		send_queued(dest);
+
 	return 0;
 }
 
-/* send_linebuf_remote()
- *
- * inputs	- client to attach to, sender, linebuf
- * outputs	-
- * side effects - client has linebuf attached
+/*
+ * send_linebuf_remote - send linebuf toward a (potentially remote) client,
+ * resolving to its local uplink before queuing.
  */
 static void
 send_linebuf_remote(struct Client *to, struct Client *from, buf_head_t *linebuf)
@@ -124,74 +122,67 @@ send_linebuf_remote(struct Client *to, struct Client *from, buf_head_t *linebuf)
 	if(to->from)
 		to = to->from;
 
-	/* we assume the caller has already tested for fake direction */
-	_send_linebuf(to, linebuf);
+	/* caller is responsible for verifying direction is not looped */
+	send_linebuf(to, linebuf);
 }
 
-/* send_queued_write()
- *
- * inputs	- fd to have queue sent, client we're sending to
- * outputs	- contents of queue
- * side effects - write is rescheduled if queue isnt emptied
- */
+/* -------------------------------------------------------------------------
+ * Queue management
+ * ---------------------------------------------------------------------- */
+
+/* Flush the outbound send queue for a locally connected client. */
 void
 send_queued(struct Client *to)
 {
-	int retlen;
-
 	rb_fde_t *F = to->localClient->F;
-	if (!F)
+	if(!F)
 		return;
 
-	/* cant write anything to a dead socket. */
 	if(IsIOError(to))
 		return;
 
-	/* try to flush later when the write event resets this */
+	/* already waiting for the write event to clear */
 	if(IsFlush(to))
 		return;
 
-	if(rb_sendbuf_len(&to->localClient->buf_sendq))
-	{
-		while ((retlen =
-			rb_sendbuf_flush(&to->localClient->buf_sendq, F)) > 0)
-		{
-			/* We have some data written .. update counters */
-			ClearFlush(to);
+	if(rb_sendbuf_len(&to->localClient->buf_sendq) == 0)
+		return;
 
-			to->localClient->sendB += retlen;
-			me.localClient->sendB += retlen;
-			if(to->localClient->sendB > 1023)
-			{
-				to->localClient->sendK += (to->localClient->sendB >> 10);
-				to->localClient->sendB &= 0x03ff;	/* 2^10 = 1024, 3ff = 1023 */
-			}
-			else if(me.localClient->sendB > 1023)
-			{
-				me.localClient->sendK += (me.localClient->sendB >> 10);
-				me.localClient->sendB &= 0x03ff;
-			}
-		}
+	int retlen;
+	while((retlen = rb_sendbuf_flush(&to->localClient->buf_sendq, F)) > 0) {
+		ClearFlush(to);
 
-		if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
-		{
-			dead_link(to, 0);
-			return;
+		to->localClient->sendB += retlen;
+		me.localClient->sendB  += retlen;
+
+		if(to->localClient->sendB > 1023) {
+			to->localClient->sendK += (to->localClient->sendB >> 10);
+			to->localClient->sendB &= 0x03ff;
 		}
-		/* retlen < 0 && rb_ignore_errno: EAGAIN/EWOULDBLOCK — kernel TCP send buffer full */
-		ServerStats.is_sendq_eagain++;
+		if(me.localClient->sendB > 1023) {
+			me.localClient->sendK += (me.localClient->sendB >> 10);
+			me.localClient->sendB &= 0x03ff;
+		}
 	}
 
-	if(rb_sendbuf_len(&to->localClient->buf_sendq))
-	{
+	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno))) {
+		dead_link(to, 0);
+		return;
+	}
+
+	/* retlen < 0 && rb_ignore_errno: EAGAIN/EWOULDBLOCK */
+	ServerStats.is_sendq_eagain++;
+
+	if(rb_sendbuf_len(&to->localClient->buf_sendq)) {
 		SetFlush(to);
 		rb_setselect(to->localClient->F, RB_SELECT_WRITE,
-			       send_queued_write, to);
-	}
-	else
+			     send_queued_write, to);
+	} else {
 		ClearFlush(to);
+	}
 }
 
+/* Resolve to the local uplink and flush, used after queuing bursts. */
 void
 send_pop_queue(struct Client *to)
 {
@@ -203,39 +194,49 @@ send_pop_queue(struct Client *to)
 		send_queued(to);
 }
 
-/* send_queued_write()
- *
- * inputs	- fd to have queue sent, client we're sending to
- * outputs	- contents of queue
- * side effects - write is scheduled if queue isnt emptied
- */
+/* Write-ready callback: clear flush flag then re-enter send_queued. */
 static void
 send_queued_write(rb_fde_t *F, void *data)
 {
+	(void)F;
 	struct Client *to = data;
 	ClearFlush(to);
 	send_queued(to);
 }
 
-/*
- * linebuf_put_*
+/* -------------------------------------------------------------------------
+ * Line buffer builders
  *
- * inputs       - msgbuf header, linebuf object, capability mask, pattern, arguments
- * outputs      - none
- * side effects - the linebuf object is cleared, then populated
- */
+ * These helpers populate a buf_head_t using rb_strf_t chained formatting.
+ * The "tags" variants inject IRCv3 message tags for capable clients; the
+ * plain "msg" variants produce untagged output for server-to-server links.
+ * ---------------------------------------------------------------------- */
+
+/* Prepend IRCv3 tags then the message body into `linebuf`. */
 static void
-linebuf_put_tags(buf_head_t *linebuf, const struct MsgBuf *msgbuf, const struct Client *target_p, rb_strf_t *message)
+linebuf_put_tags(buf_head_t *linebuf, const struct MsgBuf *msgbuf,
+		 const struct Client *target_p, rb_strf_t *message)
 {
-	struct MsgBuf_str_data msgbuf_str_data = { .msgbuf = msgbuf, .caps = CLIENT_CAPS_ONLY(target_p) };
-	rb_strf_t strings = { .func = msgbuf_unparse_linebuf_tags, .func_args = &msgbuf_str_data, .length = TAGSLEN + 1, .next = message };
+	struct MsgBuf_str_data msgbuf_str_data = {
+		.msgbuf = msgbuf,
+		.caps   = client_caps_only(target_p),
+	};
+	rb_strf_t strings = {
+		.func      = msgbuf_unparse_linebuf_tags,
+		.func_args = &msgbuf_str_data,
+		.length    = TAGSLEN + 1,
+		.next      = message,
+	};
 
 	message->length = DATALEN + 1;
 	rb_linebuf_put(linebuf, &strings);
 }
 
+/* linebuf_put_tags with a printf-style prefix prepended before `message`. */
 static void
-linebuf_put_tagsf(buf_head_t *linebuf, const struct MsgBuf *msgbuf, const struct Client *target_p, const rb_strf_t *message, const char *format, ...)
+linebuf_put_tagsf(buf_head_t *linebuf, const struct MsgBuf *msgbuf,
+		  const struct Client *target_p, const rb_strf_t *message,
+		  const char *format, ...)
 {
 	va_list va;
 	rb_strf_t strings = { .format = format, .format_args = &va, .next = message };
@@ -245,6 +246,7 @@ linebuf_put_tagsf(buf_head_t *linebuf, const struct MsgBuf *msgbuf, const struct
 	va_end(va);
 }
 
+/* Write a plain (untagged) message chain into `linebuf`. */
 static void
 linebuf_put_msg(buf_head_t *linebuf, rb_strf_t *message)
 {
@@ -252,8 +254,10 @@ linebuf_put_msg(buf_head_t *linebuf, rb_strf_t *message)
 	rb_linebuf_put(linebuf, message);
 }
 
+/* linebuf_put_msg with a printf-style prefix prepended before `message`. */
 static void
-linebuf_put_msgf(buf_head_t *linebuf, const rb_strf_t *message, const char *format, ...)
+linebuf_put_msgf(buf_head_t *linebuf, const rb_strf_t *message,
+		 const char *format, ...)
 {
 	va_list va;
 	rb_strf_t strings = { .format = format, .format_args = &va, .next = message };
@@ -263,451 +267,402 @@ linebuf_put_msgf(buf_head_t *linebuf, const rb_strf_t *message, const char *form
 	va_end(va);
 }
 
-/* build_msgbuf_tags
- *
- * inputs       - msgbuf object, client the message is from
- * outputs      - none
- * side effects - a msgbuf object is populated with an origin and relevant tags
- * notes        - to make this reentrant, find a solution for `buf` below
- */
+/* Initialise a MsgBuf with the server origin and invoke outbound-tag hooks. */
 static void
 build_msgbuf_tags(struct MsgBuf *msgbuf, struct Client *from)
 {
-	hook_data hdata;
+	hook_data hdata = { .client = from, .arg1 = msgbuf };
 
 	msgbuf_init(msgbuf);
-
-	hdata.client = from;
-	hdata.arg1 = msgbuf;
-
 	call_hook(h_outbound_msgbuf, &hdata);
 }
 
-/* sendto_one()
+/* -------------------------------------------------------------------------
+ * IRCv3 labeled-response helper
  *
- * inputs	- client to send to, va_args
- * outputs	- client has message put into its queue
- * side effects -
- */
+ * Inject a "label" tag into msgbuf when replying to the labeled client.
+ * ---------------------------------------------------------------------- */
+
+static inline void
+maybe_inject_label(struct MsgBuf *msgbuf, const struct Client *dest_p,
+		   const struct Client *target_p)
+{
+	if(g_labeled_response_client == NULL || g_labeled_response_label == NULL)
+		return;
+	if(dest_p != g_labeled_response_client)
+		return;
+	if(!IsCapable(target_p, CLICAP_LABELED_RESPONSE))
+		return;
+
+	msgbuf_append_tag(msgbuf, "label", g_labeled_response_label,
+			  CLICAP_LABELED_RESPONSE);
+}
+
+/* -------------------------------------------------------------------------
+ * One-to-one sends
+ * ---------------------------------------------------------------------- */
+
+/* Send a fully-formatted message to one client (tags added automatically). */
 void
 sendto_one(struct Client *target_p, const char *pattern, ...)
 {
-	va_list args;
-	struct MsgBuf msgbuf;
-	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-
-	/* send remote if to->from non NULL */
 	if(target_p->from != NULL)
 		target_p = target_p->from;
 
 	if(IsIOError(target_p))
 		return;
 
-	rb_linebuf_newbuf(&linebuf);
-
+	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, &me);
+	maybe_inject_label(&msgbuf, target_p, target_p);
 
-	/* IRCv3 labeled-response: inject label when responding to the labeled client */
-	if (g_labeled_response_client != NULL && g_labeled_response_label != NULL &&
-	    target_p == g_labeled_response_client &&
-	    IsCapable(target_p, CLICAP_LABELED_RESPONSE))
-	{
-		msgbuf_append_tag(&msgbuf, "label", g_labeled_response_label, CLICAP_LABELED_RESPONSE);
-	}
+	va_list args;
+	buf_head_t linebuf;
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
+	rb_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tags(&linebuf, &msgbuf, target_p, &strings);
 	va_end(args);
 
-	_send_linebuf(target_p, &linebuf);
-
+	send_linebuf(target_p, &linebuf);
 	rb_linebuf_donebuf(&linebuf);
 }
 
-/* sendto_one_prefix()
- *
- * inputs	- client to send to, va_args
- * outputs	- client has message put into its queue
- * side effects - source(us)/target is chosen based on TS6 capability
- */
+/* Send ":<source_id> <command> <target_id> <args>" to target_p's uplink. */
 void
 sendto_one_prefix(struct Client *target_p, struct Client *source_p,
 		  const char *command, const char *pattern, ...)
 {
 	struct Client *dest_p = target_p->from;
-	va_list args;
-	struct MsgBuf msgbuf;
-	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
 	if(IsIOError(dest_p))
 		return;
 
-	if(IsMe(dest_p))
-	{
-		sendto_realops_snomask(SNO_GENERAL, L_ALL, "Trying to send to myself!");
+	if(IsMe(dest_p)) {
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				       "Trying to send to myself!");
 		return;
 	}
 
+	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
+	maybe_inject_label(&msgbuf, dest_p, target_p);
 
-	/* IRCv3 labeled-response: inject label when responding to the labeled client */
-	if (g_labeled_response_client != NULL && g_labeled_response_label != NULL &&
-	    dest_p == g_labeled_response_client &&
-	    IsCapable(target_p, CLICAP_LABELED_RESPONSE))
-	{
-		msgbuf_append_tag(&msgbuf, "label", g_labeled_response_label, CLICAP_LABELED_RESPONSE);
-	}
+	va_list args;
+	buf_head_t linebuf;
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
 	rb_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tagsf(&linebuf, &msgbuf, target_p, &strings,
-		":%s %s %s ", get_id(source_p, target_p),
-		command, get_id(target_p, target_p));
+			  ":%s %s %s ",
+			  get_id(source_p, target_p),
+			  command,
+			  get_id(target_p, target_p));
 	va_end(args);
 
-	_send_linebuf(dest_p, &linebuf);
+	send_linebuf(dest_p, &linebuf);
 	rb_linebuf_donebuf(&linebuf);
 }
 
-/* sendto_one_notice()
- *
- * inputs	- client to send to, va_args
- * outputs	- client has a NOTICE put into its queue
- * side effects - source(us)/target is chosen based on TS6 capability
- */
+/* Send a NOTICE from the server to target_p. */
 void
 sendto_one_notice(struct Client *target_p, const char *pattern, ...)
 {
 	struct Client *dest_p = target_p->from;
-	va_list args;
-	struct MsgBuf msgbuf;
-	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-	char *to;
 
 	if(IsIOError(dest_p))
 		return;
 
-	if(IsMe(dest_p))
-	{
-		sendto_realops_snomask(SNO_GENERAL, L_ALL, "Trying to send to myself!");
+	if(IsMe(dest_p)) {
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				       "Trying to send to myself!");
 		return;
 	}
 
+	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, &me);
+	maybe_inject_label(&msgbuf, dest_p, target_p);
 
-	/* IRCv3 labeled-response: inject label when responding to the labeled client */
-	if (g_labeled_response_client != NULL && g_labeled_response_label != NULL &&
-	    dest_p == g_labeled_response_client &&
-	    IsCapable(target_p, CLICAP_LABELED_RESPONSE))
-	{
-		msgbuf_append_tag(&msgbuf, "label", g_labeled_response_label, CLICAP_LABELED_RESPONSE);
-	}
+	va_list args;
+	buf_head_t linebuf;
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	const char *to = get_id(target_p, target_p);
 
 	rb_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tagsf(&linebuf, &msgbuf, target_p, &strings,
-		":%s NOTICE %s ", get_id(&me, target_p),
-		*(to = get_id(target_p, target_p)) != '\0' ? to : "*");
+			  ":%s NOTICE %s ",
+			  get_id(&me, target_p),
+			  *to != '\0' ? to : "*");
 	va_end(args);
 
-	_send_linebuf(dest_p, &linebuf);
+	send_linebuf(dest_p, &linebuf);
 	rb_linebuf_donebuf(&linebuf);
 }
 
-
-/* sendto_one_numeric()
- *
- * inputs	- client to send to, va_args
- * outputs	- client has message put into its queue
- * side effects - source/target is chosen based on TS6 capability
- */
+/* Send a numeric reply to target_p. */
 void
 sendto_one_numeric(struct Client *target_p, int numeric, const char *pattern, ...)
 {
 	struct Client *dest_p = target_p->from;
-	va_list args;
-	struct MsgBuf msgbuf;
-	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-	char *to;
 
 	if(IsIOError(dest_p))
 		return;
 
-	if(IsMe(dest_p))
-	{
-		sendto_realops_snomask(SNO_GENERAL, L_ALL, "Trying to send to myself!");
+	if(IsMe(dest_p)) {
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				       "Trying to send to myself!");
 		return;
 	}
 
+	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, &me);
+	maybe_inject_label(&msgbuf, dest_p, target_p);
 
-	/* IRCv3 labeled-response: inject label when responding to the labeled client */
-	if (g_labeled_response_client != NULL && g_labeled_response_label != NULL &&
-	    dest_p == g_labeled_response_client &&
-	    IsCapable(target_p, CLICAP_LABELED_RESPONSE))
-	{
-		msgbuf_append_tag(&msgbuf, "label", g_labeled_response_label, CLICAP_LABELED_RESPONSE);
-	}
+	va_list args;
+	buf_head_t linebuf;
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	const char *to = get_id(target_p, target_p);
 
 	rb_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tagsf(&linebuf, &msgbuf, target_p, &strings,
-		":%s %03d %s ", get_id(&me, target_p), numeric,
-		*(to = get_id(target_p, target_p)) != '\0' ? to : "*");
+			  ":%s %03d %s ",
+			  get_id(&me, target_p),
+			  numeric,
+			  *to != '\0' ? to : "*");
 	va_end(args);
 
-	_send_linebuf(dest_p, &linebuf);
+	send_linebuf(dest_p, &linebuf);
 	rb_linebuf_donebuf(&linebuf);
 }
 
+/* -------------------------------------------------------------------------
+ * Server fanout
+ * ---------------------------------------------------------------------- */
+
 /*
- * sendto_server
+ * sendto_server - fan a message out to all directly-linked servers.
  *
- * inputs       - pointer to client to NOT send to
- *              - caps or'd together which must ALL be present
- *              - caps or'd together which must ALL NOT be present
- *              - printf style format string
- *              - args to format string
- * output       - NONE
- * side effects - Send a message to all connected servers, except the
- *                client 'one' (if non-NULL), as long as the servers
- *                support ALL capabs in 'caps', and NO capabs in 'nocaps'.
- *
- * This function was written in an attempt to merge together the other
- * billion sendto_*serv*() functions, which sprung up with capabs, uids etc
- * -davidt
+ * Skips:
+ *   - the uplink of `one` (if non-NULL)
+ *   - servers missing any capability listed in `caps`
+ *   - servers that have any capability listed in `nocaps`
  */
 void
-sendto_server(struct Client *one, struct Channel *chptr, unsigned long caps,
-	      unsigned long nocaps, const char *format, ...)
+sendto_server(struct Client *one, struct Channel *chptr,
+	      unsigned long caps, unsigned long nocaps,
+	      const char *format, ...)
 {
-	va_list args;
-	struct Client *target_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-	buf_head_t linebuf;
-	rb_strf_t strings = { .format = format, .format_args = &args, .next = NULL };
-
-	/* noone to send to.. */
 	if(rb_dlink_list_length(&serv_list) == 0)
 		return;
 
+	/* only relay to standard #channels */
 	if(chptr != NULL && *chptr->chname != '#')
-			return;
+		return;
+
+	va_list args;
+	buf_head_t linebuf;
+	rb_strf_t strings = { .format = format, .format_args = &args, .next = NULL };
 
 	rb_linebuf_newbuf(&linebuf);
 	va_start(args, format);
 	linebuf_put_msg(&linebuf, &strings);
 	va_end(args);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, serv_list.head)
-	{
-		target_p = ptr->data;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, serv_list.head) {
+		struct Client *target_p = ptr->data;
 
-		/* check against 'one' */
-		if(one != NULL && (target_p == one->from))
+		if(one != NULL && target_p == one->from)
 			continue;
-
-		/* check we have required capabs */
 		if(!IsCapable(target_p, caps))
 			continue;
-
-		/* check we don't have any forbidden capabs */
 		if(!NotCapable(target_p, nocaps))
 			continue;
 
-		_send_linebuf(target_p, &linebuf);
+		send_linebuf(target_p, &linebuf);
 	}
 
 	rb_linebuf_donebuf(&linebuf);
 }
 
-/* sendto_channel_flags()
+/* -------------------------------------------------------------------------
+ * Channel sends
+ * ---------------------------------------------------------------------- */
+
+/*
+ * sendto_channel_flags - send to all channel members matching `type` flags.
  *
- * inputs	- server not to send to, flags needed, source, channel, va_args
- * outputs	- message is sent to channel members
- * side effects -
+ * Local members receive a tagged local-prefix copy; remote servers receive a
+ * single shared linebuf (deduplicated via current_serial).  When the source
+ * is local and has echo-message, the originating client also gets a copy.
  */
 void
 sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 		     struct Channel *chptr, const char *pattern, ...)
 {
-	static char buf[BUFSIZE];
+	char buf[BUFSIZE];
 	va_list args;
-	buf_head_t rb_linebuf_remote;
-	struct Client *target_p;
-	struct membership *msptr;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
-
-	rb_linebuf_newbuf(&rb_linebuf_remote);
-
-	current_serial++;
-
-	build_msgbuf_tags(&msgbuf, source_p);
 
 	va_start(args, pattern);
 	vsnprintf(buf, sizeof buf, pattern, args);
 	va_end(args);
 
-	linebuf_put_msgf(&rb_linebuf_remote, NULL, ":%s %s", use_id(source_p), buf);
-	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
-		IsPerson(source_p) ? ":%1$s!%2$s@%3$s " : ":%1$s ",
-		source_p->name, source_p->username, source_p->host);
+	struct MsgBuf msgbuf;
+	build_msgbuf_tags(&msgbuf, source_p);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head)
-	{
-		msptr = ptr->data;
-		target_p = msptr->client_p;
+	rb_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
+	buf_head_t rb_linebuf_remote;
+
+	rb_linebuf_newbuf(&rb_linebuf_remote);
+	linebuf_put_msgf(&rb_linebuf_remote, NULL, ":%s %s", use_id(source_p), buf);
+
+	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
+			   IsPerson(source_p) ? ":%1$s!%2$s@%3$s " : ":%1$s ",
+			   source_p->name, source_p->username, source_p->host);
+
+	current_serial++;
+
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
+		struct membership *msptr = ptr->data;
+		struct Client *target_p = msptr->client_p;
 
 		if(!MyClient(source_p) && (IsIOError(target_p->from) || target_p->from == one))
 			continue;
-
 		if(MyClient(source_p) && target_p == one)
 			continue;
-
-		if(type && ((msptr->flags & type) == 0))
+		if(type && (msptr->flags & type) == 0)
 			continue;
-
 		if(IsDeaf(target_p))
 			continue;
 
-		if(!MyClient(target_p))
-		{
-			/* if we've got a specific type, target must support
-			 * CHW.. --fl
-			 */
+		if(!MyClient(target_p)) {
+			/* type-restricted messages need CHW on the uplink */
 			if(type && NotCapable(target_p->from, CAP_CHW))
 				continue;
 
-			if(target_p->from->serial != current_serial)
-			{
+			if(target_p->from->serial != current_serial) {
 				send_linebuf_remote(target_p, source_p, &rb_linebuf_remote);
 				target_p->from->serial = current_serial;
 			}
-		}
-		else
-		{
-			_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+		} else {
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
 		}
 	}
 
-	/* source client may not be on the channel, send echo separately */
-	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE))
-	{
-		target_p = one;
-
-		_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+	/* echo-message: deliver a copy back to the originator */
+	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE)) {
+		struct Client *target_p = one;
+		send_linebuf(target_p,
+			     msgbuf_cache_get(&msgbuf_cache,
+					      client_caps_only(target_p)));
 	}
 
 	rb_linebuf_donebuf(&rb_linebuf_remote);
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
-/* sendto_channel_flags()
+/*
+ * sendto_channel_opmod - send an op-moderated message to channel ops.
  *
- * inputs	- server not to send to, flags needed, source, channel, va_args
- * outputs	- message is sent to channel members
- * side effects -
+ * Servers with CAP_EOPMOD receive ":<src> <cmd> =<chan> :<text>"; older
+ * servers receive either the moderated command or a server NOTICE fallback.
  */
 void
 sendto_channel_opmod(struct Client *one, struct Client *source_p,
 		     struct Channel *chptr, const char *command,
 		     const char *text)
 {
+	struct MsgBuf msgbuf;
+	build_msgbuf_tags(&msgbuf, source_p);
+
+	rb_strf_t strings = { .format = text, .format_args = NULL, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
 	buf_head_t rb_linebuf_old;
 	buf_head_t rb_linebuf_new;
-	struct Client *target_p;
-	struct membership *msptr;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = text, .format_args = NULL, .next = NULL };
 
 	rb_linebuf_newbuf(&rb_linebuf_old);
 	rb_linebuf_newbuf(&rb_linebuf_new);
 
-	build_msgbuf_tags(&msgbuf, source_p);
-
-	current_serial++;
-	const char *statusmsg_prefix = (ConfigChannel.opmod_send_statusmsg ? "@" : "");
+	const char *statusmsg_prefix = ConfigChannel.opmod_send_statusmsg ? "@" : "";
 
 	if(IsServer(source_p)) {
 		msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
-			       ":%s %s %s%s :",
-			       source_p->name, command, statusmsg_prefix, chptr->chname);
+				   ":%s %s %s%s :",
+				   source_p->name, command,
+				   statusmsg_prefix, chptr->chname);
 	} else {
 		msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
-			       ":%s!%s@%s %s %s%s :",
-			       source_p->name, source_p->username,
-			       source_p->host, command, statusmsg_prefix, chptr->chname);
+				   ":%s!%s@%s %s %s%s :",
+				   source_p->name, source_p->username,
+				   source_p->host, command,
+				   statusmsg_prefix, chptr->chname);
 	}
 
-	if (chptr->mode.mode & MODE_MODERATED) {
+	if(chptr->mode.mode & MODE_MODERATED) {
 		linebuf_put_msgf(&rb_linebuf_old, &strings,
-			       ":%s %s %s%s :",
-			       use_id(source_p), command, statusmsg_prefix, chptr->chname, text);
+				 ":%s %s %s%s :",
+				 use_id(source_p), command,
+				 statusmsg_prefix, chptr->chname);
 	} else {
 		linebuf_put_msgf(&rb_linebuf_old, &strings,
-			       ":%s NOTICE @%s :<%s:%s> ",
-			       use_id(source_p->servptr), chptr->chname,
-			       source_p->name, chptr->chname);
+				 ":%s NOTICE @%s :<%s:%s> ",
+				 use_id(source_p->servptr), chptr->chname,
+				 source_p->name, chptr->chname);
 	}
+
 	linebuf_put_msgf(&rb_linebuf_new, &strings,
-		       ":%s %s =%s :",
-		       use_id(source_p), command, chptr->chname);
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head)
-	{
-		msptr = ptr->data;
-		target_p = msptr->client_p;
+			 ":%s %s =%s :",
+			 use_id(source_p), command, chptr->chname);
+
+	current_serial++;
+
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
+		struct membership *msptr = ptr->data;
+		struct Client *target_p = msptr->client_p;
 
 		if(!MyClient(source_p) && (IsIOError(target_p->from) || target_p->from == one))
 			continue;
-
 		if(MyClient(source_p) && target_p == one)
 			continue;
-
 		if((msptr->flags & CHFL_CHANOP) == 0)
 			continue;
-
 		if(IsDeaf(target_p))
 			continue;
 
-		if(!MyClient(target_p))
-		{
-			/* if we've got a specific type, target must support
-			 * CHW.. --fl
-			 */
+		if(!MyClient(target_p)) {
 			if(NotCapable(target_p->from, CAP_CHW))
 				continue;
 
-			if(target_p->from->serial != current_serial)
-			{
-				if (IsCapable(target_p->from, CAP_EOPMOD))
+			if(target_p->from->serial != current_serial) {
+				if(IsCapable(target_p->from, CAP_EOPMOD))
 					send_linebuf_remote(target_p, source_p, &rb_linebuf_new);
 				else
 					send_linebuf_remote(target_p, source_p, &rb_linebuf_old);
+
 				target_p->from->serial = current_serial;
 			}
 		} else {
-			_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
 		}
 	}
 
-	/* source client may not be on the channel, send echo separately */
-	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE))
-	{
-		target_p = one;
-
-		_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+	/* echo-message: deliver a copy back to the originator */
+	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE)) {
+		struct Client *target_p = one;
+		send_linebuf(target_p,
+			     msgbuf_cache_get(&msgbuf_cache,
+					      client_caps_only(target_p)));
 	}
 
 	rb_linebuf_donebuf(&rb_linebuf_old);
@@ -715,55 +670,46 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
-/* _sendto_channel_local
- *
- * inputs	- source, flags to send to, privs to send to, channel to send to, va_args
- * outputs	- message to local channel members
- * side effects -
- */
-void
-_sendto_channel_local(struct Client *source_p, int type, const char *priv, struct Channel *chptr, const char *pattern, va_list *args)
-{
-	struct membership *msptr;
-	struct Client *target_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
+/* -------------------------------------------------------------------------
+ * Local channel sends
+ * ---------------------------------------------------------------------- */
 
+/* Shared implementation for sendto_channel_local and _priv variants. */
+static void
+_sendto_channel_local(struct Client *source_p, int type, const char *priv,
+		      struct Channel *chptr, const char *pattern, va_list *args)
+{
+	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
 
+	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head)
-	{
-		msptr = ptr->data;
-		target_p = msptr->client_p;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
+		struct membership *msptr = ptr->data;
+		struct Client *target_p = msptr->client_p;
 
-		if (IsIOError(target_p))
+		if(IsIOError(target_p))
+			continue;
+		if(type && (msptr->flags & type) == 0)
+			continue;
+		if(priv != NULL && !HasPrivilege(target_p, priv))
 			continue;
 
-		if (type && ((msptr->flags & type) == 0))
-			continue;
-
-		if (priv != NULL && !HasPrivilege(target_p, priv))
-			continue;
-
-		_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+		send_linebuf(target_p,
+			     msgbuf_cache_get(&msgbuf_cache,
+					      client_caps_only(target_p)));
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
-/* sendto_channel_local_priv()
- *
- * inputs	- source, flags to send to, privs to send to, channel to send to, va_args
- * outputs	- message to local channel members
- * side effects -
- */
+/* Send to local members with `type` membership flags and `priv` privilege. */
 void
-sendto_channel_local_priv(struct Client *source_p, int type, const char *priv, struct Channel *chptr, const char *pattern, ...)
+sendto_channel_local_priv(struct Client *source_p, int type, const char *priv,
+			  struct Channel *chptr, const char *pattern, ...)
 {
 	va_list args;
 	va_start(args, pattern);
@@ -771,14 +717,10 @@ sendto_channel_local_priv(struct Client *source_p, int type, const char *priv, s
 	va_end(args);
 }
 
-/* sendto_channel_local()
- *
- * inputs	- source, flags to send to, channel to send to, va_args
- * outputs	- message to local channel members
- * side effects -
- */
+/* Send to local members with `type` membership flags. */
 void
-sendto_channel_local(struct Client *source_p, int type, struct Channel *chptr, const char *pattern, ...)
+sendto_channel_local(struct Client *source_p, int type,
+		     struct Channel *chptr, const char *pattern, ...)
 {
 	va_list args;
 	va_start(args, pattern);
@@ -786,167 +728,146 @@ sendto_channel_local(struct Client *source_p, int type, struct Channel *chptr, c
 	va_end(args);
 }
 
-/*
- * _sendto_channel_local_with_capability_butone()
- *
- * Shared implementation of sendto_channel_local_with_capability and sendto_channel_local_with_capability_butone
- */
+/* Shared implementation for the capability-filtered local channel senders. */
 static void
-_sendto_channel_local_with_capability_butone(struct Client *source_p, struct Client *one, int type,
-	int caps, int negcaps, struct Channel *chptr, const char *pattern, va_list * args)
+_sendto_channel_local_with_capability_butone(struct Client *source_p, struct Client *one,
+					     int type, int caps, int negcaps,
+					     struct Channel *chptr,
+					     const char *pattern, va_list *args)
 {
-	struct membership *msptr;
-	struct Client *target_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
 	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
-
 	build_msgbuf_tags(&msgbuf, source_p);
-	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head)
-	{
-		msptr = ptr->data;
-		target_p = msptr->client_p;
-
-		if (target_p == one)
-			continue;
-
-		if(IsIOError(target_p) ||
-		   !IsCapable(target_p, caps) ||
- 		   !NotCapable(target_p, negcaps))
-			continue;
-
-		if(type && ((msptr->flags & type) == 0))
-			continue;
-
-		_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
-	}
-
-	msgbuf_cache_free(&msgbuf_cache);
-}
-
-/* sendto_channel_local_with_capability()
- *
- * inputs	- source, flags to send to, caps, negate caps, channel to send to, va_args
- * outputs	- message to local channel members
- * side effects -
- */
-void
-sendto_channel_local_with_capability(struct Client *source_p, int type, int caps, int negcaps, struct Channel *chptr, const char *pattern, ...)
-{
-	va_list args;
-
-	va_start(args, pattern);
-	_sendto_channel_local_with_capability_butone(source_p, NULL, type, caps, negcaps, chptr, pattern, &args);
-	va_end(args);
-}
-
-
-/* sendto_channel_local_with_capability()
- *
- * inputs	- source, flags to send to, caps, negate caps, channel to send to, va_args
- * outputs	- message to local channel members
- * side effects -
- */
-void
-sendto_channel_local_with_capability_butone(struct Client *one, int type,
-	int caps, int negcaps, struct Channel *chptr, const char *pattern, ...)
-{
-	va_list args;
-
-	va_start(args, pattern);
-	_sendto_channel_local_with_capability_butone(one, one, type, caps, negcaps, chptr, pattern, &args);
-	va_end(args);
-}
-
-
-/* sendto_channel_local_butone()
- *
- * inputs	- flags to send to, channel to send to, va_args
- *		- user to ignore when sending
- * outputs	- message to local channel members
- * side effects -
- */
-void
-sendto_channel_local_butone(struct Client *one, int type, struct Channel *chptr, const char *pattern, ...)
-{
-	va_list args;
-	struct membership *msptr;
-	struct Client *target_p;
-	struct MsgBuf msgbuf;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-
-	build_msgbuf_tags(&msgbuf, one);
-
-	va_start(args, pattern);
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
-	va_end(args);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head)
-	{
-		msptr = ptr->data;
-		target_p = msptr->client_p;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
+		struct membership *msptr = ptr->data;
+		struct Client *target_p = msptr->client_p;
 
 		if(target_p == one)
 			continue;
-
-		if(IsIOError(target_p))
+		if(IsIOError(target_p) ||
+		   !IsCapable(target_p, caps) ||
+		   !NotCapable(target_p, negcaps))
+			continue;
+		if(type && (msptr->flags & type) == 0)
 			continue;
 
-		if(type && ((msptr->flags & type) == 0))
-			continue;
-
-		/* attach the present linebuf to the target */
-		_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+		send_linebuf(target_p,
+			     msgbuf_cache_get(&msgbuf_cache,
+					      client_caps_only(target_p)));
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
-/* _sendto_common_channels_local()
+/* Send to local members with type flags and required/forbidden caps. */
+void
+sendto_channel_local_with_capability(struct Client *source_p, int type,
+				     int caps, int negcaps,
+				     struct Channel *chptr,
+				     const char *pattern, ...)
+{
+	va_list args;
+	va_start(args, pattern);
+	_sendto_channel_local_with_capability_butone(source_p, NULL, type,
+						     caps, negcaps, chptr,
+						     pattern, &args);
+	va_end(args);
+}
+
+/* As above, but skip `one`. */
+void
+sendto_channel_local_with_capability_butone(struct Client *one, int type,
+					    int caps, int negcaps,
+					    struct Channel *chptr,
+					    const char *pattern, ...)
+{
+	va_list args;
+	va_start(args, pattern);
+	_sendto_channel_local_with_capability_butone(one, one, type,
+						     caps, negcaps, chptr,
+						     pattern, &args);
+	va_end(args);
+}
+
+/* Send to all local channel members with `type` flags, skipping `one`. */
+void
+sendto_channel_local_butone(struct Client *one, int type,
+			    struct Channel *chptr, const char *pattern, ...)
+{
+	va_list args;
+	struct MsgBuf msgbuf;
+	build_msgbuf_tags(&msgbuf, one);
+
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
+
+	va_start(args, pattern);
+	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
+	va_end(args);
+
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
+		struct membership *msptr = ptr->data;
+		struct Client *target_p = msptr->client_p;
+
+		if(target_p == one)
+			continue;
+		if(IsIOError(target_p))
+			continue;
+		if(type && (msptr->flags & type) == 0)
+			continue;
+
+		send_linebuf(target_p,
+			     msgbuf_cache_get(&msgbuf_cache,
+					      client_caps_only(target_p)));
+	}
+
+	msgbuf_cache_free(&msgbuf_cache);
+}
+
+/* -------------------------------------------------------------------------
+ * Common-channel sends
+ * ---------------------------------------------------------------------- */
+
+/*
+ * _sendto_common_channels_local - walk every channel `user` is in and send
+ * to each unique local member that passes the cap filter.
  *
- * Shared implementation for sendto_common_channels_local[_butone].
- * When exclude_self is true the user's serial is pre-stamped so the inner
- * loop skips them; when false we send to the user after the loop if they
- * haven't been reached through a shared channel (e.g. nick change with no
- * common channels).
+ * exclude_self=true: stamp user's serial before iterating so they are
+ *   skipped (used by sendto_common_channels_local_butone).
+ * exclude_self=false: if user was not reached via any shared channel (e.g.
+ *   nick-change with no common channels), send directly to them afterwards.
  */
 static void
 _sendto_common_channels_local(struct Client *user, int cap, int negcap,
-			      bool exclude_self, const char *pattern, va_list *args)
+			      bool exclude_self,
+			      const char *pattern, va_list *args)
 {
-	rb_dlink_node *ptr, *next_ptr;
-	rb_dlink_node *uptr, *next_uptr;
-	struct Channel *chptr;
-	struct Client *target_p;
-	struct membership *msptr;
-	struct membership *mscptr;
 	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
-
 	build_msgbuf_tags(&msgbuf, user);
+
+	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
 	++current_serial;
 	if(exclude_self)
 		user->serial = current_serial;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, user->user->channel.head)
-	{
-		mscptr = ptr->data;
-		chptr = mscptr->chptr;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, user->user->channel.head) {
+		struct membership *mscptr = ptr->data;
+		struct Channel *chptr = mscptr->chptr;
 
-		RB_DLINK_FOREACH_SAFE(uptr, next_uptr, chptr->locmembers.head)
-		{
-			msptr = uptr->data;
-			target_p = msptr->client_p;
+		rb_dlink_node *uptr, *next_uptr;
+		RB_DLINK_FOREACH_SAFE(uptr, next_uptr, chptr->locmembers.head) {
+			struct membership *msptr = uptr->data;
+			struct Client *target_p = msptr->client_p;
 
 			if(IsIOError(target_p) ||
 			   target_p->serial == current_serial ||
@@ -955,33 +876,27 @@ _sendto_common_channels_local(struct Client *user, int cap, int negcap,
 				continue;
 
 			target_p->serial = current_serial;
-			send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
 		}
 	}
 
-	/* When not excluding self: send to the user if they weren't reached
-	 * through a shared channel (e.g. a nick change while in no channels). */
+	/* Deliver to `user` if they were never reached through a shared channel. */
 	if(!exclude_self && MyConnect(user) &&
 	   user->serial != current_serial &&
-	   IsCapable(user, cap) && NotCapable(user, negcap))
-	{
-		send_linebuf(user, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(user)));
+	   IsCapable(user, cap) && NotCapable(user, negcap)) {
+		send_linebuf(user,
+			     msgbuf_cache_get(&msgbuf_cache, client_caps_only(user)));
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
-/*
- * sendto_common_channels_local()
- *
- * inputs	- pointer to client, capability mask, negated capability mask, pattern
- * output	- NONE
- * side effects	- Sends a message to all local clients sharing a channel with
- *		  user, including user themselves if they match the cap filter.
- *		  Used by m_nick.c and exit_one_client.
- */
+/* Send to all local clients sharing a channel with `user`, including user. */
 void
-sendto_common_channels_local(struct Client *user, int cap, int negcap, const char *pattern, ...)
+sendto_common_channels_local(struct Client *user, int cap, int negcap,
+			     const char *pattern, ...)
 {
 	va_list args;
 	va_start(args, pattern);
@@ -989,15 +904,10 @@ sendto_common_channels_local(struct Client *user, int cap, int negcap, const cha
 	va_end(args);
 }
 
-/*
- * sendto_common_channels_local_butone()
- *
- * inputs	- pointer to client, capability mask, negated capability mask, pattern
- * output	- NONE
- * side effects	- As sendto_common_channels_local but skips user themselves.
- */
+/* As above, but skip `user` themselves. */
 void
-sendto_common_channels_local_butone(struct Client *user, int cap, int negcap, const char *pattern, ...)
+sendto_common_channels_local_butone(struct Client *user, int cap, int negcap,
+				    const char *pattern, ...)
 {
 	va_list args;
 	va_start(args, pattern);
@@ -1005,67 +915,66 @@ sendto_common_channels_local_butone(struct Client *user, int cap, int negcap, co
 	va_end(args);
 }
 
-/* sendto_match_butone()
+/* -------------------------------------------------------------------------
+ * Mask-based sends
+ * ---------------------------------------------------------------------- */
+
+/*
+ * sendto_match_butone - send to clients/servers matching a host or server mask.
  *
- * inputs	- server not to send to, source, mask, type of mask, va_args
- * output	-
- * side effects - message is sent to matching clients
+ * what=MATCH_HOST: send to local clients whose host matches `mask`.
+ * what=MATCH_SERVER: send to all local clients if our name matches `mask`,
+ *   then propagate to every linked server except `one`.
  */
 void
 sendto_match_butone(struct Client *one, struct Client *source_p,
 		    const char *mask, int what, const char *pattern, ...)
 {
-	static char buf[BUFSIZE];
+	char buf[BUFSIZE];
 	va_list args;
-	struct Client *target_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-	buf_head_t rb_linebuf_remote;
+
+	va_start(args, pattern);
+	vsnprintf(buf, sizeof buf, pattern, args);
+	va_end(args);
+
 	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
+	build_msgbuf_tags(&msgbuf, source_p);
+
 	rb_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
+	buf_head_t rb_linebuf_remote;
 
 	rb_linebuf_newbuf(&rb_linebuf_remote);
 
-	build_msgbuf_tags(&msgbuf, source_p);
-
-	va_start(args, pattern);
-	vsnprintf(buf, sizeof(buf), pattern, args);
-	va_end(args);
-
 	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
-		IsServer(source_p) ? ":%s " : ":%s!%s@%s ",
-		source_p->name, source_p->username, source_p->host);
-
+			   IsServer(source_p) ? ":%s " : ":%s!%s@%s ",
+			   source_p->name, source_p->username, source_p->host);
 	linebuf_put_msgf(&rb_linebuf_remote, &strings, ":%s ", use_id(source_p));
 
-	if(what == MATCH_HOST)
-	{
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
-		{
-			target_p = ptr->data;
-
+	rb_dlink_node *ptr, *next_ptr;
+	if(what == MATCH_HOST) {
+		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head) {
+			struct Client *target_p = ptr->data;
 			if(match(mask, target_p->host))
-				_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+				send_linebuf(target_p,
+					     msgbuf_cache_get(&msgbuf_cache,
+							      client_caps_only(target_p)));
 		}
-	}
-	/* what = MATCH_SERVER, if it doesnt match us, just send remote */
-	else if(match(mask, me.name))
-	{
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
-		{
-			target_p = ptr->data;
-			_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+	} else if(match(mask, me.name)) {
+		/* MATCH_SERVER and our name matches: send to all local clients */
+		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head) {
+			struct Client *target_p = ptr->data;
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
 		}
 	}
 
-	RB_DLINK_FOREACH(ptr, serv_list.head)
-	{
-		target_p = ptr->data;
-
+	/* propagate to all servers except `one` */
+	RB_DLINK_FOREACH(ptr, serv_list.head) {
+		struct Client *target_p = ptr->data;
 		if(target_p == one)
 			continue;
-
 		send_linebuf_remote(target_p, source_p, &rb_linebuf_remote);
 	}
 
@@ -1073,439 +982,397 @@ sendto_match_butone(struct Client *one, struct Client *source_p,
 	rb_linebuf_donebuf(&rb_linebuf_remote);
 }
 
-/* sendto_match_servs()
- *
- * inputs       - source, mask to send to, caps needed, va_args
- * outputs      -
- * side effects - message is sent to matching servers with caps.
+/*
+ * sendto_match_servs - send to all servers whose name matches `mask`,
+ * provided they have `cap` and lack `nocap`.  Deduplicates via current_serial.
  */
 void
-sendto_match_servs(struct Client *source_p, const char *mask, int cap,
-			int nocap, const char *pattern, ...)
+sendto_match_servs(struct Client *source_p, const char *mask,
+		   int cap, int nocap, const char *pattern, ...)
 {
-	static char buf[BUFSIZE];
-	va_list args;
-	rb_dlink_node *ptr;
-	struct Client *target_p;
-	buf_head_t rb_linebuf_id;
-	rb_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
-
 	if(EmptyString(mask))
 		return;
 
-	rb_linebuf_newbuf(&rb_linebuf_id);
+	char buf[BUFSIZE];
+	va_list args;
 
 	va_start(args, pattern);
-	vsnprintf(buf, sizeof(buf), pattern, args);
+	vsnprintf(buf, sizeof buf, pattern, args);
 	va_end(args);
 
+	rb_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
+	buf_head_t rb_linebuf_id;
+
+	rb_linebuf_newbuf(&rb_linebuf_id);
 	linebuf_put_msgf(&rb_linebuf_id, &strings, ":%s ", use_id(source_p));
 
 	current_serial++;
 
-	RB_DLINK_FOREACH(ptr, global_serv_list.head)
-	{
-		target_p = ptr->data;
+	rb_dlink_node *ptr;
+	RB_DLINK_FOREACH(ptr, global_serv_list.head) {
+		struct Client *target_p = ptr->data;
 
-		/* dont send to ourselves, or back to where it came from.. */
 		if(IsMe(target_p) || target_p->from == source_p->from)
 			continue;
-
 		if(target_p->from->serial == current_serial)
 			continue;
 
-		if(match(mask, target_p->name))
-		{
-			/* if we set the serial here, then we'll never do
-			 * a match() again if !IsCapable()
-			 */
+		if(match(mask, target_p->name)) {
+			/* stamp first so later entries via the same uplink are skipped */
 			target_p->from->serial = current_serial;
 
 			if(cap && !IsCapable(target_p->from, cap))
 				continue;
-
 			if(nocap && !NotCapable(target_p->from, nocap))
 				continue;
 
-			_send_linebuf(target_p->from, &rb_linebuf_id);
+			send_linebuf(target_p->from, &rb_linebuf_id);
 		}
 	}
 
 	rb_linebuf_donebuf(&rb_linebuf_id);
 }
 
-/* sendto_local_clients_with_capability()
- *
- * inputs       - caps needed, pattern, va_args
- * outputs      -
- * side effects - message is sent to matching local clients with caps.
- */
+/* Send to all local clients that have `cap`. */
 void
 sendto_local_clients_with_capability(int cap, const char *pattern, ...)
 {
 	va_list args;
-	rb_dlink_node *ptr;
-	struct Client *target_p;
 	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-
 	build_msgbuf_tags(&msgbuf, &me);
+
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
 
 	va_start(args, pattern);
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 	va_end(args);
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
-	{
-		target_p = ptr->data;
+	rb_dlink_node *ptr;
+	RB_DLINK_FOREACH(ptr, lclient_list.head) {
+		struct Client *target_p = ptr->data;
 
 		if(IsIOError(target_p) || !IsCapable(target_p, cap))
 			continue;
 
-		send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+		send_linebuf(target_p,
+			     msgbuf_cache_get(&msgbuf_cache,
+					      client_caps_only(target_p)));
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
-/* sendto_monitor()
- *
- * inputs	- monitor nick to send to, format, va_args
- * outputs	- message to local users monitoring the given nick
- * side effects -
- */
+/* -------------------------------------------------------------------------
+ * Monitor
+ * ---------------------------------------------------------------------- */
+
+/* Send to all local users watching `monptr`. */
 void
-sendto_monitor(struct Client *source_p, struct monitor *monptr, const char *pattern, ...)
+sendto_monitor(struct Client *source_p, struct monitor *monptr,
+	       const char *pattern, ...)
 {
 	va_list args;
-	struct Client *target_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
 	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-
 	build_msgbuf_tags(&msgbuf, source_p);
+
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
 
 	va_start(args, pattern);
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 	va_end(args);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, monptr->users.head)
-	{
-		target_p = ptr->data;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, monptr->users.head) {
+		struct Client *target_p = ptr->data;
 
 		if(IsIOError(target_p))
 			continue;
 
-		_send_linebuf(target_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(target_p)));
+		send_linebuf(target_p,
+			     msgbuf_cache_get(&msgbuf_cache,
+					      client_caps_only(target_p)));
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
-/* _sendto_anywhere()
+/* -------------------------------------------------------------------------
+ * Anywhere sends
+ * ---------------------------------------------------------------------- */
+
+/*
+ * _sendto_anywhere - route a message to `dest_p` regardless of locality.
  *
- * inputs	- real_target, target, source, va_args
- * outputs	-
- * side effects - client is sent message/own message with correct prefix.
+ * For local destinations: builds a full client prefix with tags.
+ * For remote destinations: uses TS6 UIDs and forwards via the uplink.
  */
 static void
 _sendto_anywhere(struct Client *dest_p, struct Client *target_p,
-		struct Client *source_p, const char *command,
-		const char *pattern, va_list *args)
+		 struct Client *source_p, const char *command,
+		 const char *pattern, va_list *args)
 {
 	buf_head_t linebuf;
 	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
 
 	rb_linebuf_newbuf(&linebuf);
 
-	if (MyClient(dest_p)) {
-		if (IsServer(source_p)) {
-			linebuf_put_msgf(&linebuf, &strings, ":%s %s %s ",
-				       source_p->name, command,
-				       target_p->name);
+	if(MyClient(dest_p)) {
+		if(IsServer(source_p)) {
+			linebuf_put_msgf(&linebuf, &strings,
+					 ":%s %s %s ",
+					 source_p->name, command, target_p->name);
 		} else {
 			struct MsgBuf msgbuf;
-
 			build_msgbuf_tags(&msgbuf, source_p);
-
 			linebuf_put_tagsf(&linebuf, &msgbuf, dest_p, &strings,
-				IsPerson(source_p) ? ":%1$s!%4$s@%5$s %2$s %3$s " : ":%1$s %2$s %3$s ",
-				source_p->name, command, target_p->name,
-				source_p->username, source_p->host);
+					  IsPerson(source_p)
+					  ? ":%1$s!%4$s@%5$s %2$s %3$s "
+					  : ":%1$s %2$s %3$s ",
+					  source_p->name, command, target_p->name,
+					  source_p->username, source_p->host);
 		}
-
-		_send_linebuf(dest_p, &linebuf);
+		send_linebuf(dest_p, &linebuf);
 	} else {
-		linebuf_put_msgf(&linebuf, &strings, ":%s %s %s ",
-			       get_id(source_p, target_p), command,
-			       get_id(target_p, target_p));
-
+		linebuf_put_msgf(&linebuf, &strings,
+				 ":%s %s %s ",
+				 get_id(source_p, target_p),
+				 command,
+				 get_id(target_p, target_p));
 		send_linebuf_remote(dest_p, source_p, &linebuf);
 	}
 
 	rb_linebuf_donebuf(&linebuf);
 }
 
-/* sendto_anywhere()
- *
- * inputs	- target, source, va_args
- * outputs	-
- * side effects - client is sent message with correct prefix.
- */
+/* Send to `target_p` from `source_p` with correct prefix, local or remote. */
 void
 sendto_anywhere(struct Client *target_p, struct Client *source_p,
 		const char *command, const char *pattern, ...)
 {
 	va_list args;
-
 	va_start(args, pattern);
 	_sendto_anywhere(target_p, target_p, source_p, command, pattern, &args);
 	va_end(args);
 }
 
-/* sendto_anywhere_echo()
- *
- * inputs	- target, source, va_args
- * outputs	-
- * side effects - client is sent own message with correct prefix.
- */
+/* Send an echo back to `source_p`, labelled as though sent to `target_p`. */
 void
 sendto_anywhere_echo(struct Client *target_p, struct Client *source_p,
-		const char *command, const char *pattern, ...)
+		     const char *command, const char *pattern, ...)
 {
-	va_list args;
-
 	s_assert(MyClient(source_p));
 	s_assert(!IsServer(source_p));
 
+	va_list args;
 	va_start(args, pattern);
 	_sendto_anywhere(source_p, target_p, source_p, command, pattern, &args);
 	va_end(args);
 }
 
-/* sendto_realops_snomask()
+/* -------------------------------------------------------------------------
+ * Oper notices
+ * ---------------------------------------------------------------------- */
+
+/*
+ * sendto_realops_snomask - deliver a server notice to opers with `flags` set.
  *
- * inputs	- snomask needed, level (opers/admin), va_args
- * output	-
- * side effects - message is sent to opers with matching snomasks
+ * level selects which opers receive the message:
+ *   L_ALL:   all opers (but admins are skipped when L_OPER, non-admins when L_ADMIN)
+ *   L_OPER:  non-admin opers only
+ *   L_ADMIN: admin opers only
+ * OR L_NETWIDE to additionally propagate via ENCAP SNOTE.
  */
 void
 sendto_realops_snomask(int flags, int level, const char *pattern, ...)
 {
-	static char buf[BUFSIZE];
-	char *snobuf;
-	struct Client *client_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	char buf[BUFSIZE];
 	va_list args;
-	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
 
-	build_msgbuf_tags(&msgbuf, &me);
-
-	/* rather a lot of copying around, oh well -- jilles */
 	va_start(args, pattern);
-	vsnprintf(buf, sizeof(buf), pattern, args);
+	vsnprintf(buf, sizeof buf, pattern, args);
 	va_end(args);
 
-	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, NULL,
-		":%s NOTICE * :*** Notice -- %s", me.name, buf);
+	struct MsgBuf msgbuf;
+	build_msgbuf_tags(&msgbuf, &me);
 
-	/* Be very sure not to do things like "Trying to send to myself"
-	 * L_NETWIDE, otherwise infinite recursion may result! -- jilles */
-	if (level & L_NETWIDE && ConfigFileEntry.global_snotices)
-	{
-		snobuf = construct_snobuf(flags);
-		if (snobuf[1] != '\0')
-			sendto_server(NULL, NULL, CAP_ENCAP|CAP_TS6, NOCAPS,
-					":%s ENCAP * SNOTE %c :%s",
-					me.id, snobuf[1], buf);
-	}
-	else if (remote_rehash_oper_p != NULL)
-	{
+	struct MsgBuf_cache msgbuf_cache;
+	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, NULL,
+			   ":%s NOTICE * :*** Notice -- %s", me.name, buf);
+
+	if((level & L_NETWIDE) && ConfigFileEntry.global_snotices) {
+		const char *snobuf = construct_snobuf(flags);
+		if(snobuf[1] != '\0')
+			sendto_server(NULL, NULL, CAP_ENCAP | CAP_TS6, NOCAPS,
+				      ":%s ENCAP * SNOTE %c :%s",
+				      me.id, snobuf[1], buf);
+	} else if(remote_rehash_oper_p != NULL) {
 		sendto_one_notice(remote_rehash_oper_p, ":*** Notice -- %s", buf);
 	}
+
 	level &= ~L_NETWIDE;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, local_oper_list.head)
-	{
-		client_p = ptr->data;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, local_oper_list.head) {
+		struct Client *client_p = ptr->data;
 
-		/* If we're sending it to opers and theyre an admin, skip.
-		 * If we're sending it to admins, and theyre not, skip.
-		 */
-		if(((level == L_ADMIN) && !IsOperAdmin(client_p)) ||
-		   ((level == L_OPER) && IsOperAdmin(client_p)))
+		if((level == L_ADMIN && !IsOperAdmin(client_p)) ||
+		   (level == L_OPER  &&  IsOperAdmin(client_p)))
 			continue;
 
-		if (client_p->snomask & flags) {
-			_send_linebuf(client_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(client_p)));
-		}
+		if(client_p->snomask & flags)
+			send_linebuf(client_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(client_p)));
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
 }
-/* sendto_realops_snomask_from()
- *
- * inputs	- snomask needed, level (opers/admin), source server, va_args
- * output	-
- * side effects - message is sent to opers with matching snomask
- */
+
+/* Like sendto_realops_snomask but uses `source_p`'s name in the prefix. */
 void
 sendto_realops_snomask_from(int flags, int level, struct Client *source_p,
-		const char *pattern, ...)
+			    const char *pattern, ...)
 {
-	struct Client *client_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
 	va_list args;
 	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-
 	build_msgbuf_tags(&msgbuf, &me);
+
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
 
 	va_start(args, pattern);
 	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
-		       ":%s NOTICE * :*** Notice -- ", source_p->name);
+			   ":%s NOTICE * :*** Notice -- ", source_p->name);
 	va_end(args);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, local_oper_list.head)
-	{
-		client_p = ptr->data;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, local_oper_list.head) {
+		struct Client *client_p = ptr->data;
 
-		/* If we're sending it to opers and theyre an admin, skip.
-		 * If we're sending it to admins, and theyre not, skip.
-		 */
-		if(((level == L_ADMIN) && !IsOperAdmin(client_p)) ||
-		   ((level == L_OPER) && IsOperAdmin(client_p)))
+		if((level == L_ADMIN && !IsOperAdmin(client_p)) ||
+		   (level == L_OPER  &&  IsOperAdmin(client_p)))
 			continue;
 
-		if (client_p->snomask & flags) {
-			_send_linebuf(client_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(client_p)));
-		}
+		if(client_p->snomask & flags)
+			send_linebuf(client_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(client_p)));
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
+/* -------------------------------------------------------------------------
+ * Wallops
+ * ---------------------------------------------------------------------- */
+
 /*
- * sendto_wallops_flags
+ * sendto_wallops_flags - send a WALLOPS to all local users/opers with `flags`.
  *
- * inputs       - flag types of messages to show to real opers
- *              - client sending request
- *              - var args input message
- * output       - NONE
- * side effects - Send a wallops to local opers
+ * When source is a person and flags==UMODE_WALLOP the recipient list is the
+ * full local client list; otherwise only local_oper_list is used.
  */
 void
 sendto_wallops_flags(int flags, struct Client *source_p, const char *pattern, ...)
 {
-	struct Client *client_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
 	va_list args;
 	struct MsgBuf msgbuf;
-	struct MsgBuf_cache msgbuf_cache;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-
 	build_msgbuf_tags(&msgbuf, source_p);
 
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	struct MsgBuf_cache msgbuf_cache;
+
 	va_start(args, pattern);
-	if (IsPerson(source_p)) {
+	if(IsPerson(source_p)) {
 		msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
-			       ":%s!%s@%s WALLOPS :", source_p->name,
-			       source_p->username, source_p->host);
+				   ":%s!%s@%s WALLOPS :",
+				   source_p->name,
+				   source_p->username,
+				   source_p->host);
 	} else {
 		msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
-			":%s WALLOPS :", source_p->name);
+				   ":%s WALLOPS :", source_p->name);
 	}
 	va_end(args);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, IsPerson(source_p) && flags == UMODE_WALLOP ? lclient_list.head : local_oper_list.head)
-	{
-		client_p = ptr->data;
+	rb_dlink_list *list = (IsPerson(source_p) && flags == UMODE_WALLOP)
+		? &lclient_list
+		: &local_oper_list;
 
-		if (client_p->umodes & flags) {
-			_send_linebuf(client_p, msgbuf_cache_get(&msgbuf_cache, CLIENT_CAPS_ONLY(client_p)));
-		}
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head) {
+		struct Client *client_p = ptr->data;
+
+		if(client_p->umodes & flags)
+			send_linebuf(client_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(client_p)));
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
-/* kill_client()
- *
- * input	- client to send kill to, client to kill, va_args
- * output	-
- * side effects - we issue a kill for the client
- */
+/* -------------------------------------------------------------------------
+ * Kill distribution
+ * ---------------------------------------------------------------------- */
+
+/* Issue a KILL to `target_p` for client `diedie`. */
 void
-kill_client(struct Client *target_p, struct Client *diedie, const char *pattern, ...)
+kill_client(struct Client *target_p, struct Client *diedie,
+	    const char *pattern, ...)
 {
 	va_list args;
-	buf_head_t linebuf;
 	struct MsgBuf msgbuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
-
 	build_msgbuf_tags(&msgbuf, &me);
 
-	rb_linebuf_newbuf(&linebuf);
+	buf_head_t linebuf;
+	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
+	rb_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tagsf(&linebuf, &msgbuf, target_p, &strings,
-		":%s KILL %s :", get_id(&me, target_p), get_id(diedie, target_p));
+			  ":%s KILL %s :",
+			  get_id(&me, target_p),
+			  get_id(diedie, target_p));
 	va_end(args);
 
 	send_linebuf(target_p, &linebuf);
 	rb_linebuf_donebuf(&linebuf);
 }
 
-
 /*
- * kill_client_serv_butone
+ * kill_client_serv_butone - broadcast a KILL for `target_p` to all servers.
  *
- * inputs	- pointer to client to not send to
- *		- pointer to client to kill
- * output	- NONE
- * side effects	- Send a KILL for the given client
- *		  message to all connected servers
- *                except the client 'one'. Also deal with
- *		  client being unknown to leaf, as in lazylink...
+ * Skips `one->from` unless that server uses TS6 IDs, in which case it still
+ * needs the kill to properly track the client going away.
  */
 void
-kill_client_serv_butone(struct Client *one, struct Client *target_p, const char *pattern, ...)
+kill_client_serv_butone(struct Client *one, struct Client *target_p,
+			const char *pattern, ...)
 {
-	static char buf[BUFSIZE];
 	va_list args;
-	struct Client *client_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
 	buf_head_t rb_linebuf_id;
 	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
 	rb_linebuf_newbuf(&rb_linebuf_id);
 
 	va_start(args, pattern);
-	linebuf_put_msgf(&rb_linebuf_id, &strings, ":%s KILL %s :%s",
-		       use_id(&me), use_id(target_p), buf);
+	linebuf_put_msgf(&rb_linebuf_id, &strings,
+			 ":%s KILL %s :",
+			 use_id(&me), use_id(target_p));
 	va_end(args);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, serv_list.head)
-	{
-		client_p = ptr->data;
+	rb_dlink_node *ptr, *next_ptr;
+	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, serv_list.head) {
+		struct Client *client_p = ptr->data;
 
-		/* ok, if the client we're supposed to not send to has an
-		 * ID, then we still want to issue the kill there..
-		 */
-		if(one != NULL && (client_p == one->from) &&
-			(!has_id(client_p) || !has_id(target_p)))
+		if(one != NULL && client_p == one->from &&
+		   (!has_id(client_p) || !has_id(target_p)))
 			continue;
 
-		_send_linebuf(client_p, &rb_linebuf_id);
+		send_linebuf(client_p, &rb_linebuf_id);
 	}
 
 	rb_linebuf_donebuf(&rb_linebuf_id);
