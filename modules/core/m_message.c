@@ -762,7 +762,7 @@ expire_tgchange(void *unused)
 		if(target->expiry < op_current_time())
 		{
 			op_dlinkDelete(ptr, &tgchange_list);
-			op_patricia_remove(tgchange_tree, target->pnode);
+			op_radixtree_delete(tgchange_tree, target->ip);
 			op_free(target->ip);
 			op_free(target);
 		}

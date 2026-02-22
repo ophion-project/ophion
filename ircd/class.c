@@ -51,15 +51,14 @@ make_class(void)
 	MaxUsers(tmp) = 1;
 	MaxSendq(tmp) = DEFAULT_SENDQ;
 
-	tmp->ip_limits = op_new_patricia(PATRICIA_BITS);
+	tmp->ip_limits = op_malloc(IPLIM_HTAB_SIZE * sizeof(iplim_ent_t));
 	return tmp;
 }
 
 void
 free_class(struct Class *tmp)
 {
-	if(tmp->ip_limits)
-		op_destroy_patricia(tmp->ip_limits, NULL);
+	op_free(tmp->ip_limits);
 
 	op_free(tmp->class_name);
 	op_free(tmp);

@@ -56,7 +56,7 @@ op_dlink_list resv_conf_list;	/* nicks only! */
 op_dlink_list nd_list;		/* nick delay */
 op_dlink_list tgchange_list;
 
-op_patricia_tree_t *tgchange_tree;
+op_radixtree *tgchange_tree;
 
 static op_bh *nd_heap = NULL;
 
@@ -69,7 +69,7 @@ struct ev_entry *expire_temp_rxlines_ev = NULL;
 void
 init_s_newconf(void)
 {
-	tgchange_tree = op_new_patricia(PATRICIA_BITS);
+	tgchange_tree = op_radixtree_create("tgchange", NULL);
 	nd_heap = op_bh_create(sizeof(struct nd_entry), ND_HEAP_SIZE, "nd_heap");
 	expire_nd_entries_ev = op_event_addish("expire_nd_entries", expire_nd_entries, NULL, 30);
 	expire_temp_rxlines_ev = op_event_addish("expire_temp_rxlines", expire_temp_rxlines, NULL, 60);
@@ -893,30 +893,20 @@ void
 add_tgchange(const char *host)
 {
 	tgchange *target;
-	op_patricia_node_t *pnode;
 
 	if(find_tgchange(host))
 		return;
 
 	target = op_malloc(sizeof(tgchange));
-	pnode = make_and_lookup(tgchange_tree, host);
-
-	pnode->data = target;
-	target->pnode = pnode;
-
 	target->ip = op_strdup(host);
 	target->expiry = op_current_time() + (60*60*12);
 
+	op_radixtree_add(tgchange_tree, host, target);
 	op_dlinkAdd(target, &target->node, &tgchange_list);
 }
 
 tgchange *
 find_tgchange(const char *host)
 {
-	op_patricia_node_t *pnode;
-
-	if((pnode = op_match_exact_string(tgchange_tree, host)))
-		return pnode->data;
-
-	return NULL;
+	return op_radixtree_retrieve(tgchange_tree, host);
 }

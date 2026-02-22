@@ -71,7 +71,6 @@ struct ConfItem
 	time_t lifetime;	/* Propagated lines: remember until this time */
 	char *className;	/* Name of class */
 	struct Class *c_class;	/* Class of connection */
-	op_patricia_node_t *pnode;	/* Our patricia node */
 };
 
 #define CONF_ILLEGAL		0x80000000

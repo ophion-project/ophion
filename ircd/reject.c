@@ -35,10 +35,138 @@
 #include "match.h"
 #include "hash.h"
 
-static op_patricia_tree_t *reject_tree;
 static op_dlink_list delay_exit;
 static op_dlink_list reject_list;
 static void throttle_expires(void *unused);
+
+/* -------------------------------------------------------------------------
+ * Reject: open-addressing hash table (IP address → reject_t *)
+ *
+ * Replaces the old op_patricia_tree_t *reject_tree.  4 096 slots with
+ * linear probing and tombstone deletion.  The existing reject_list dlink
+ * list is kept for ordered iteration (expiry, flush, mask-based removal).
+ *
+ * Hash: FNV-1a over raw address bytes.
+ * Tombstone: addrlen == 0xFF marks a deleted slot; lookup skips it.
+ * ---------------------------------------------------------------------- */
+
+typedef struct _reject_data
+{
+	op_dlink_node rnode;
+	uint8_t  addr[16];    /* raw address bytes — used for hash table removal */
+	uint8_t  addrlen;     /* 4 = IPv4, 16 = IPv6 */
+	uint8_t  _pad[3];
+	struct ConfItem *aconf;
+	const char *reason;
+	time_t time;
+	unsigned int count;
+	uint32_t mask_hashv;
+} reject_t;
+
+#define REJECT_HTAB_SIZE   4096          /* must be power of 2 */
+#define REJECT_HTAB_MASK   (REJECT_HTAB_SIZE - 1)
+#define REJECT_MAX_PROBE   16
+#define REJECT_TOMB        0xFF          /* tombstone sentinel */
+
+typedef struct {
+	uint8_t   addr[16];   /* raw address bytes */
+	uint8_t   addrlen;    /* 0=empty, REJECT_TOMB=dead, 4=IPv4, 16=IPv6 */
+	uint8_t   _pad[3];
+	reject_t *rdata;
+} reject_hent_t;
+
+static reject_hent_t reject_htab[REJECT_HTAB_SIZE];
+
+static inline uint32_t
+reject_hash(const uint8_t *addr, int addrlen)
+{
+	uint32_t h = UINT32_C(2166136261);
+	for(int i = 0; i < addrlen; i++)
+		h = (h ^ addr[i]) * UINT32_C(16777619);
+	return h & REJECT_HTAB_MASK;
+}
+
+/* Extract raw address bytes from a struct sockaddr into buf/lenp. */
+static inline void
+reject_extract(const struct sockaddr *addr, uint8_t *buf, int *lenp)
+{
+	if(addr->sa_family == AF_INET) {
+		memcpy(buf, &((const struct sockaddr_in *)addr)->sin_addr, 4);
+		*lenp = 4;
+	} else {
+		memcpy(buf, ((const struct sockaddr_in6 *)addr)->sin6_addr.s6_addr, 16);
+		*lenp = 16;
+	}
+}
+
+/* Find the reject_t for a given raw address, NULL if not present. */
+static reject_t *
+reject_htab_find(const uint8_t *addr, int addrlen)
+{
+	uint32_t h = reject_hash(addr, addrlen);
+	for(int p = 0; p < REJECT_MAX_PROBE; p++) {
+		reject_hent_t *e = &reject_htab[(h + (uint32_t)p) & REJECT_HTAB_MASK];
+		if(e->addrlen == 0)
+			return NULL;
+		if(e->addrlen == REJECT_TOMB)
+			continue;
+		if(e->addrlen == (uint8_t)addrlen && memcmp(e->addr, addr, addrlen) == 0)
+			return e->rdata;
+	}
+	return NULL;
+}
+
+/* Find or create a slot for addr; returns NULL if table is full. */
+static reject_hent_t *
+reject_htab_get(const uint8_t *addr, int addrlen)
+{
+	uint32_t h = reject_hash(addr, addrlen);
+	reject_hent_t *tomb = NULL;
+	for(int p = 0; p < REJECT_MAX_PROBE; p++) {
+		reject_hent_t *e = &reject_htab[(h + (uint32_t)p) & REJECT_HTAB_MASK];
+		if(e->addrlen == 0) {
+			/* empty slot */
+			reject_hent_t *slot = tomb ? tomb : e;
+			memcpy(slot->addr, addr, addrlen);
+			slot->addrlen = (uint8_t)addrlen;
+			slot->rdata   = NULL;
+			return slot;
+		}
+		if(e->addrlen == REJECT_TOMB) {
+			if(!tomb) tomb = e;
+			continue;
+		}
+		if(e->addrlen == (uint8_t)addrlen && memcmp(e->addr, addr, addrlen) == 0)
+			return e;
+	}
+	/* Probe limit hit; reclaim tombstone if one was found. */
+	if(tomb) {
+		memcpy(tomb->addr, addr, addrlen);
+		tomb->addrlen = (uint8_t)addrlen;
+		tomb->rdata   = NULL;
+		return tomb;
+	}
+	return NULL;
+}
+
+/* Mark the slot for addr as a tombstone. */
+static void
+reject_htab_remove(const uint8_t *addr, int addrlen)
+{
+	uint32_t h = reject_hash(addr, addrlen);
+	for(int p = 0; p < REJECT_MAX_PROBE; p++) {
+		reject_hent_t *e = &reject_htab[(h + (uint32_t)p) & REJECT_HTAB_MASK];
+		if(e->addrlen == 0)
+			return;
+		if(e->addrlen == REJECT_TOMB)
+			continue;
+		if(e->addrlen == (uint8_t)addrlen && memcmp(e->addr, addr, addrlen) == 0) {
+			e->addrlen = REJECT_TOMB;
+			e->rdata   = NULL;
+			return;
+		}
+	}
+}
 
 /* -------------------------------------------------------------------------
  * Throttle: generational O(1) hash table
@@ -97,16 +225,6 @@ throttle_entry_matches(const throttle_entry_t *e, const struct sockaddr *addr)
 	       memcmp(e->addr, ((const struct sockaddr_in6 *)addr)->sin6_addr.s6_addr, 16) == 0;
 }
 
-
-typedef struct _reject_data
-{
-	op_dlink_node rnode;
-	struct ConfItem *aconf;
-	const char *reason;
-	time_t time;
-	unsigned int count;
-	uint32_t mask_hashv;
-} reject_t;
 
 typedef struct _delay_data
 {
@@ -182,27 +300,24 @@ static void
 reject_expires(void *unused)
 {
 	op_dlink_node *ptr, *next;
-	op_patricia_node_t *pnode;
 	reject_t *rdata;
 
 	OP_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
 	{
-		pnode = ptr->data;
-		rdata = pnode->data;
+		rdata = ptr->data;
 
 		if(rdata->time + ConfigFileEntry.reject_duration > op_current_time())
 			continue;
 
 		op_dlinkDelete(ptr, &reject_list);
+		reject_htab_remove(rdata->addr, rdata->addrlen);
 		reject_free(rdata);
-		op_patricia_remove(reject_tree, pnode);
 	}
 }
 
 void
 init_reject(void)
 {
-	reject_tree = op_new_patricia(PATRICIA_BITS);
 	throttle_gen_start = op_current_time();
 	op_event_add("reject_exit", reject_exit, NULL, DELAYED_EXIT_TIME);
 	op_event_add("reject_expires", reject_expires, NULL, 60);
@@ -224,53 +339,56 @@ throttle_size(void)
 void
 add_reject(struct Client *client_p, const char *mask1, const char *mask2, struct ConfItem *aconf, const char *reason)
 {
-	op_patricia_node_t *pnode;
 	reject_t *rdata;
 	uint32_t hashv;
+	uint8_t addr[16];
+	int addrlen;
 
 	/* Reject is disabled */
 	if(ConfigFileEntry.reject_after_count == 0 || ConfigFileEntry.reject_duration == 0)
 		return;
 
+	reject_extract((struct sockaddr *)&client_p->localClient->ip, addr, &addrlen);
+
 	hashv = 0;
-	if (mask1 != NULL)
+	if(mask1 != NULL)
 		hashv ^= fnv_hash_upper((const unsigned char *)mask1, 32);
-	if (mask2 != NULL)
+	if(mask2 != NULL)
 		hashv ^= fnv_hash_upper((const unsigned char *)mask2, 32);
 
-	if((pnode = op_match_ip(reject_tree, (struct sockaddr *)&client_p->localClient->ip)) != NULL)
+	rdata = reject_htab_find(addr, addrlen);
+	if(rdata != NULL)
 	{
-		rdata = pnode->data;
 		rdata->time = op_current_time();
 		rdata->count++;
 	}
 	else
 	{
-		int bitlen = 32;
-		if(GET_SS_FAMILY(&client_p->localClient->ip) == AF_INET6)
-			bitlen = 128;
-		pnode = make_and_lookup_ip(reject_tree, (struct sockaddr *)&client_p->localClient->ip, bitlen);
-		pnode->data = rdata = op_malloc(sizeof(reject_t));
-		op_dlinkAddTail(pnode, &rdata->rnode, &reject_list);
-		rdata->time = op_current_time();
-		rdata->count = 1;
-		rdata->aconf = NULL;
-		rdata->reason = NULL;
+		reject_hent_t *hent = reject_htab_get(addr, addrlen);
+		rdata = op_malloc(sizeof(reject_t));
+		memset(rdata, 0, sizeof(*rdata));
+		memcpy(rdata->addr, addr, addrlen);
+		rdata->addrlen = (uint8_t)addrlen;
+		if(hent)
+			hent->rdata = rdata;
+		op_dlinkAddTail(rdata, &rdata->rnode, &reject_list);
+		rdata->time   = op_current_time();
+		rdata->count  = 1;
 	}
 	rdata->mask_hashv = hashv;
 
-	if (aconf != NULL && aconf != rdata->aconf && (aconf->status & CONF_KILL) && aconf->passwd)
+	if(aconf != NULL && aconf != rdata->aconf && (aconf->status & CONF_KILL) && aconf->passwd)
 	{
-		if (rdata->aconf != NULL)
+		if(rdata->aconf != NULL)
 			deref_conf(rdata->aconf);
 		aconf->clients++;
 		rdata->aconf = aconf;
 	}
-	else if (reason != NULL)
+	else if(reason != NULL)
 	{
-		if (rdata->aconf != NULL)
+		if(rdata->aconf != NULL)
 			deref_conf(rdata->aconf);
-		rdata->aconf = NULL;
+		rdata->aconf  = NULL;
 		rdata->reason = reason;
 	}
 }
@@ -278,49 +396,50 @@ add_reject(struct Client *client_p, const char *mask1, const char *mask2, struct
 int
 check_reject(op_fde_t *F, struct sockaddr *addr)
 {
-	op_patricia_node_t *pnode;
 	reject_t *rdata;
 	delay_t *ddata;
+	uint8_t ab[16];
+	int al;
 
 	/* Reject is disabled */
-	if (ConfigFileEntry.reject_after_count == 0 || ConfigFileEntry.reject_duration == 0)
+	if(ConfigFileEntry.reject_after_count == 0 || ConfigFileEntry.reject_duration == 0)
 		return 0;
 
-	pnode = op_match_ip(reject_tree, addr);
-	if (pnode == NULL)
+	reject_extract(addr, ab, &al);
+	rdata = reject_htab_find(ab, al);
+	if(rdata == NULL)
 		return 0;
 
-	rdata = pnode->data;
 	rdata->time = op_current_time();
 
-	if (rdata->count <= (unsigned long)ConfigFileEntry.reject_after_count)
+	if(rdata->count <= (unsigned long)ConfigFileEntry.reject_after_count)
 		return 0;
 
-	if (rdata->aconf != NULL && rdata->aconf->status & CONF_ILLEGAL)
+	if(rdata->aconf != NULL && rdata->aconf->status & CONF_ILLEGAL)
 	{
 		op_dlinkDelete(&rdata->rnode, &reject_list);
+		reject_htab_remove(ab, al);
 		reject_free(rdata);
-		op_patricia_remove(reject_tree, pnode);
 		return 0;
 	}
 
 	ddata = op_malloc(sizeof(delay_t));
 	ServerStats.is_rej++;
 	op_setselect(F, OP_SELECT_WRITE | OP_SELECT_READ, NULL, NULL);
-	if (rdata->aconf)
+	if(rdata->aconf)
 	{
 		ddata->aconf = rdata->aconf;
 		ddata->aconf->clients++;
 		ddata->reason = NULL;
 	}
-	else if (rdata->reason)
+	else if(rdata->reason)
 	{
 		ddata->reason = rdata->reason;
-		ddata->aconf = NULL;
+		ddata->aconf  = NULL;
 	}
 	else
 	{
-		ddata->aconf = NULL;
+		ddata->aconf  = NULL;
 		ddata->reason = NULL;
 	}
 	ddata->F = F;
@@ -331,24 +450,21 @@ check_reject(op_fde_t *F, struct sockaddr *addr)
 int
 is_reject_ip(struct sockaddr *addr)
 {
-	op_patricia_node_t *pnode;
 	reject_t *rdata;
 	int duration;
+	uint8_t ab[16];
+	int al;
 
 	/* Reject is disabled */
 	if(ConfigFileEntry.reject_after_count == 0 || ConfigFileEntry.reject_duration == 0)
 		return 0;
 
-	pnode = op_match_ip(reject_tree, addr);
-	if(pnode != NULL)
+	reject_extract(addr, ab, &al);
+	rdata = reject_htab_find(ab, al);
+	if(rdata != NULL && rdata->count > (unsigned long)ConfigFileEntry.reject_after_count)
 	{
-		rdata = pnode->data;
-
-		if(rdata->count > (unsigned long)ConfigFileEntry.reject_after_count)
-		{
-			duration = rdata->time + ConfigFileEntry.reject_duration - op_current_time();
-			return duration > 0 ? duration : 1;
-		}
+		duration = rdata->time + ConfigFileEntry.reject_duration - op_current_time();
+		return duration > 0 ? duration : 1;
 	}
 	return 0;
 }
@@ -357,62 +473,72 @@ void
 flush_reject(void)
 {
 	op_dlink_node *ptr, *next;
-	op_patricia_node_t *pnode;
 	reject_t *rdata;
 
 	OP_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
 	{
-		pnode = ptr->data;
-		rdata = pnode->data;
+		rdata = ptr->data;
 		op_dlinkDelete(ptr, &reject_list);
 		reject_free(rdata);
-		op_patricia_remove(reject_tree, pnode);
 	}
+	/* Clear the hash table entirely (removes all entries and tombstones). */
+	memset(reject_htab, 0, sizeof(reject_htab));
 }
 
 int
 remove_reject_ip(const char *ip)
 {
-	op_patricia_node_t *pnode;
+	uint8_t addr[16];
+	int addrlen;
+	struct in_addr v4;
+	struct in6_addr v6;
 
 	/* Reject is disabled */
 	if(ConfigFileEntry.reject_after_count == 0 || ConfigFileEntry.reject_duration == 0)
 		return -1;
 
-	if((pnode = op_match_string(reject_tree, ip)) != NULL)
-	{
-		reject_t *rdata = pnode->data;
-		op_dlinkDelete(&rdata->rnode, &reject_list);
-		reject_free(rdata);
-		op_patricia_remove(reject_tree, pnode);
-		return 1;
+	if(op_inet_pton(AF_INET, ip, &v4) > 0) {
+		memcpy(addr, &v4, 4);
+		addrlen = 4;
+	} else if(op_inet_pton(AF_INET6, ip, &v6) > 0) {
+		memcpy(addr, v6.s6_addr, 16);
+		addrlen = 16;
+	} else {
+		return 0;
 	}
-	return 0;
+
+	reject_t *rdata = reject_htab_find(addr, addrlen);
+	if(rdata == NULL)
+		return 0;
+
+	op_dlinkDelete(&rdata->rnode, &reject_list);
+	reject_htab_remove(addr, addrlen);
+	reject_free(rdata);
+	return 1;
 }
 
 int
 remove_reject_mask(const char *mask1, const char *mask2)
 {
 	op_dlink_node *ptr, *next;
-	op_patricia_node_t *pnode;
 	reject_t *rdata;
 	uint32_t hashv;
 	int n = 0;
 
 	hashv = 0;
-	if (mask1 != NULL)
+	if(mask1 != NULL)
 		hashv ^= fnv_hash_upper((const unsigned char *)mask1, 32);
-	if (mask2 != NULL)
+	if(mask2 != NULL)
 		hashv ^= fnv_hash_upper((const unsigned char *)mask2, 32);
+
 	OP_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
 	{
-		pnode = ptr->data;
-		rdata = pnode->data;
-		if (rdata->mask_hashv == hashv)
+		rdata = ptr->data;
+		if(rdata->mask_hashv == hashv)
 		{
 			op_dlinkDelete(ptr, &reject_list);
+			reject_htab_remove(rdata->addr, rdata->addrlen);
 			reject_free(rdata);
-			op_patricia_remove(reject_tree, pnode);
 			n++;
 		}
 	}

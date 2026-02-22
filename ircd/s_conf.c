@@ -396,70 +396,178 @@ find_address_conf_by_client(struct Client *client_p, const char *username)
 }
 
 
+/* -------------------------------------------------------------------------
+ * Per-class CIDR IP-limit helpers
+ *
+ * The hash table (iplim_ent_t[IPLIM_HTAB_SIZE]) in struct Class replaces
+ * the old op_patricia_tree_t.  The bitlen is fixed per class so we mask
+ * the client's address once and use the masked bytes as the hash key.
+ * ---------------------------------------------------------------------- */
+
+/* Mask an IPv4 address to bitlen bits into out[0..3]. */
+static inline void
+iplim_mask4(uint32_t s_addr, int bitlen, uint8_t *out)
+{
+	uint32_t v = ntohl(s_addr);
+	if(bitlen < 32)
+		v &= ~((1u << (32 - bitlen)) - 1);
+	v = htonl(v);
+	memcpy(out, &v, 4);
+}
+
+/* Mask an IPv6 address to bitlen bits into out[0..15]. */
+static inline void
+iplim_mask6(const uint8_t *src, int bitlen, uint8_t *out)
+{
+	memcpy(out, src, 16);
+	for(int i = 0; i < 16; i++) {
+		int bits = bitlen - i * 8;
+		if(bits <= 0)       { memset(out + i, 0, 16 - i); break; }
+		if(bits < 8)        { out[i] &= 0xFF << (8 - bits);
+		                      memset(out + i + 1, 0, 15 - i); break; }
+	}
+}
+
+static inline uint32_t
+iplim_hash(const uint8_t *addr, int addrlen)
+{
+	uint32_t h = UINT32_C(2166136261);
+	for(int i = 0; i < addrlen; i++)
+		h = (h ^ addr[i]) * UINT32_C(16777619);
+	return h & IPLIM_HTAB_MASK;
+}
+
+/* Find or create a slot; returns NULL only if the table is completely full. */
+static iplim_ent_t *
+iplim_get(iplim_ent_t *htab, const uint8_t *addr, int addrlen)
+{
+	uint32_t h = iplim_hash(addr, addrlen);
+	iplim_ent_t *tomb = NULL;
+	for(int p = 0; p < IPLIM_MAX_PROBE; p++) {
+		iplim_ent_t *e = &htab[(h + (uint32_t)p) & IPLIM_HTAB_MASK];
+		if(e->addrlen == 0) {
+			iplim_ent_t *slot = tomb ? tomb : e;
+			memcpy(slot->addr, addr, addrlen);
+			slot->addrlen = (uint8_t)addrlen;
+			slot->count   = 0;
+			return slot;
+		}
+		if(e->addrlen == IPLIM_TOMB) { if(!tomb) tomb = e; continue; }
+		if(e->addrlen == (uint8_t)addrlen && memcmp(e->addr, addr, addrlen) == 0)
+			return e;
+	}
+	if(tomb) {
+		memcpy(tomb->addr, addr, addrlen);
+		tomb->addrlen = (uint8_t)addrlen;
+		tomb->count   = 0;
+		return tomb;
+	}
+	return NULL;
+}
+
+/* Find an existing slot; returns NULL if not present. */
+static iplim_ent_t *
+iplim_find(iplim_ent_t *htab, const uint8_t *addr, int addrlen)
+{
+	uint32_t h = iplim_hash(addr, addrlen);
+	for(int p = 0; p < IPLIM_MAX_PROBE; p++) {
+		iplim_ent_t *e = &htab[(h + (uint32_t)p) & IPLIM_HTAB_MASK];
+		if(e->addrlen == 0) return NULL;
+		if(e->addrlen == IPLIM_TOMB) continue;
+		if(e->addrlen == (uint8_t)addrlen && memcmp(e->addr, addr, addrlen) == 0)
+			return e;
+	}
+	return NULL;
+}
+
+/* Tombstone the slot for addr (called when count reaches 0). */
+static void
+iplim_remove(iplim_ent_t *htab, const uint8_t *addr, int addrlen)
+{
+	uint32_t h = iplim_hash(addr, addrlen);
+	for(int p = 0; p < IPLIM_MAX_PROBE; p++) {
+		iplim_ent_t *e = &htab[(h + (uint32_t)p) & IPLIM_HTAB_MASK];
+		if(e->addrlen == 0) return;
+		if(e->addrlen == IPLIM_TOMB) continue;
+		if(e->addrlen == (uint8_t)addrlen && memcmp(e->addr, addr, addrlen) == 0) {
+			e->addrlen = IPLIM_TOMB;
+			return;
+		}
+	}
+}
+
 /*
  * add_ip_limit
  *
- * Returns 1 if successful 0 if not
- *
- * This checks if the user has exceed the limits for their class
- * unless of course they are exempt..
+ * Returns 1 if successful, 0 if over limit, -1 if limits are disabled.
  */
-
 static int
 add_ip_limit(struct Client *client_p, struct ConfItem *aconf)
 {
-	op_patricia_node_t *pnode;
-	int bitlen;
+	uint8_t masked[16];
+	int addrlen, bitlen;
 
 	/* If the limits are 0 don't do anything.. */
 	if(ConfCidrAmount(aconf) == 0
 	   || (ConfCidrIpv4Bitlen(aconf) == 0 && ConfCidrIpv6Bitlen(aconf) == 0))
 		return -1;
 
-	pnode = op_match_ip(ConfIpLimits(aconf), (struct sockaddr *)&client_p->localClient->ip);
-
-	if(GET_SS_FAMILY(&client_p->localClient->ip) == AF_INET)
-		bitlen = ConfCidrIpv4Bitlen(aconf);
-	else
-		bitlen = ConfCidrIpv6Bitlen(aconf);
-
-	if(pnode == NULL)
-		pnode = make_and_lookup_ip(ConfIpLimits(aconf), (struct sockaddr *)&client_p->localClient->ip, bitlen);
-
-	s_assert(pnode != NULL);
-
-	if(((intptr_t)pnode->data) >= ConfCidrAmount(aconf) && !IsConfExemptLimits(aconf))
-	{
-		/* This should only happen if the limits are set to 0 */
-		if((intptr_t)pnode->data == 0)
-			op_patricia_remove(ConfIpLimits(aconf), pnode);
-		return 0;
+	if(GET_SS_FAMILY(&client_p->localClient->ip) == AF_INET) {
+		bitlen  = ConfCidrIpv4Bitlen(aconf);
+		iplim_mask4(((struct sockaddr_in *)&client_p->localClient->ip)->sin_addr.s_addr,
+		            bitlen, masked);
+		addrlen = 4;
+	} else {
+		bitlen  = ConfCidrIpv6Bitlen(aconf);
+		iplim_mask6(((struct sockaddr_in6 *)&client_p->localClient->ip)->sin6_addr.s6_addr,
+		            bitlen, masked);
+		addrlen = 16;
 	}
 
-	pnode->data = (void *)(((intptr_t)pnode->data) + 1);
+	iplim_ent_t *ent = iplim_get(ConfIpLimits(aconf), masked, addrlen);
+	s_assert(ent != NULL);
+	if(!ent) return 0;
+
+	if(ent->count >= (uint32_t)ConfCidrAmount(aconf) && !IsConfExemptLimits(aconf))
+		return 0;
+
+	ent->count++;
 	return 1;
 }
 
 static void
 remove_ip_limit(struct Client *client_p, struct ConfItem *aconf)
 {
-	op_patricia_node_t *pnode;
+	uint8_t masked[16];
+	int addrlen, bitlen;
 
 	/* If the limits are 0 don't do anything.. */
 	if(ConfCidrAmount(aconf) == 0
 	   || (ConfCidrIpv4Bitlen(aconf) == 0 && ConfCidrIpv6Bitlen(aconf) == 0))
 		return;
 
-	pnode = op_match_ip(ConfIpLimits(aconf), (struct sockaddr *)&client_p->localClient->ip);
-	if(pnode == NULL)
-		return;
-
-	pnode->data = (void *)(((intptr_t)pnode->data) - 1);
-	if(((intptr_t)pnode->data) == 0)
-	{
-		op_patricia_remove(ConfIpLimits(aconf), pnode);
+	if(GET_SS_FAMILY(&client_p->localClient->ip) == AF_INET) {
+		bitlen  = ConfCidrIpv4Bitlen(aconf);
+		iplim_mask4(((struct sockaddr_in *)&client_p->localClient->ip)->sin_addr.s_addr,
+		            bitlen, masked);
+		addrlen = 4;
+	} else {
+		bitlen  = ConfCidrIpv6Bitlen(aconf);
+		iplim_mask6(((struct sockaddr_in6 *)&client_p->localClient->ip)->sin6_addr.s6_addr,
+		            bitlen, masked);
+		addrlen = 16;
 	}
 
+	iplim_ent_t *htab = ConfIpLimits(aconf);
+	iplim_ent_t *ent  = iplim_find(htab, masked, addrlen);
+	if(!ent)
+		return;
+
+	if(ent->count > 0)
+		ent->count--;
+
+	if(ent->count == 0)
+		iplim_remove(htab, masked, addrlen);
 }
 
 /*

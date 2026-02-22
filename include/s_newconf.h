@@ -35,6 +35,7 @@
 
 #include "setup.h"
 #include "privilege.h"
+#include "op_radixtree.h"
 
 #ifdef HAVE_LIBCRYPTO
 #include <openssl/rsa.h>
@@ -51,8 +52,7 @@ extern op_dlink_list xline_conf_list;
 extern op_dlink_list resv_conf_list;
 extern op_dlink_list nd_list;
 extern op_dlink_list tgchange_list;
-
-extern struct _op_patricia_tree_t *tgchange_tree;
+extern op_radixtree *tgchange_tree;
 
 extern void init_s_newconf(void);
 extern void clear_s_newconf(void);
@@ -62,7 +62,6 @@ typedef struct
 {
 	char *ip;
 	time_t expiry;
-	op_patricia_node_t *pnode;
 	op_dlink_node node;
 } tgchange;
 

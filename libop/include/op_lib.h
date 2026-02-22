@@ -259,6 +259,5 @@ char *op_strtok_r(char *s, const char *delim, char **save);
 #include <op_event.h>
 #include <op_helper.h>
 #include <op_rawbuf.h>
-#include <op_patricia.h>
 
 #endif /* LIBOP_LIB_H */
