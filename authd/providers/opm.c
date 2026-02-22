@@ -1,5 +1,6 @@
 /* authd/providers/opm.c - small open proxy monitor
  * Copyright (c) 2016 Elizabeth Myers <elizabeth@interlinked.me>
+ * Copyright (c) 2024 ophion contributors
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -26,11 +27,14 @@
 #include "notice.h"
 #include "provider.h"
 
-#define SELF_PID (opm_provider.id)
+/* ---------- constants --------------------------------------------------- */
 
-#define OPM_READSIZE 128
+#define SELF_PID	(opm_provider.id)
+#define OPM_READSIZE	128
 
-typedef enum protocol_t
+/* ---------- types ------------------------------------------------------- */
+
+typedef enum
 {
 	PROTO_NONE,
 	PROTO_SOCKS4,
@@ -39,74 +43,81 @@ typedef enum protocol_t
 	PROTO_HTTPS_CONNECT,
 } protocol_t;
 
-/* Lookup data associated with auth client */
-struct opm_lookup
+typedef enum
 {
-	rb_dlink_list scans;	/* List of scans */
-	bool in_progress;
-};
+	LISTEN_IPV4,
+	LISTEN_IPV6,
+	LISTEN_LAST,
+} listen_idx_t;
 
-struct opm_scan;
-typedef void (*opm_callback_t)(struct opm_scan *);
+/* opm_scan_t is forward-declared because opm_proxy_t holds a callback
+ * that receives a pointer to it. */
+typedef struct opm_scan opm_scan_t;
+typedef void (*opm_callback_t)(opm_scan_t *);
 
-/* A proxy scanner */
-struct opm_proxy
+/* A configured proxy scanner */
+typedef struct
 {
 	char note[16];
 	protocol_t proto;
 	uint16_t port;
-	bool ssl;		/* Connect to proxy with SSL */
+	bool ssl;		/* Connect to proxy via TLS */
 	bool ipv6;		/* Proxy supports IPv6 */
 
 	opm_callback_t callback;
 
 	rb_dlink_node node;
-};
+} opm_proxy_t;
 
-/* A listener for proxy replies */
-struct opm_listener
+/* A listener we bind so proxies can call back to us */
+typedef struct
 {
 	char ip[HOSTIPLEN];
 	uint16_t port;
 	struct rb_sockaddr_storage addr;
 	rb_fde_t *F;
-};
+} opm_listener_t;
 
-/* An individual proxy scan */
-struct opm_scan
+/* Per-client OPM state */
+typedef struct
+{
+	rb_dlink_list scans;	/* In-flight opm_scan_t list */
+	bool in_progress;
+} opm_lookup_t;
+
+/* One active probe targeting a single proxy protocol/port */
+typedef struct opm_scan
 {
 	struct auth_client *auth;
-	rb_fde_t *F;			/* fd for scan */
+	rb_fde_t *F;
 
-	struct opm_proxy *proxy;	/* Associated proxy */
-	struct opm_listener *listener;	/* Associated listener */
+	opm_proxy_t *proxy;		/* Scanner configuration */
+	opm_listener_t *listener;	/* Listener the proxy should call back */
 
 	rb_dlink_node node;
-};
+} opm_scan_t;
 
-/* Proxies that we scan for */
-static rb_dlink_list proxy_scanners;
+/* ---------- forward declarations ---------------------------------------- */
 
 static ACCB accept_opm;
 static PF read_opm_reply;
-
 static CNCB opm_connected;
 
 static void opm_cancel(struct auth_client *auth);
 static bool create_listener(const char *ip, uint16_t port);
 
-static int opm_timeout = OPM_TIMEOUT_DEFAULT;
-static bool opm_enable = false;
+/* ---------- state ------------------------------------------------------- */
 
-enum
-{
-	LISTEN_IPV4,
-	LISTEN_IPV6,
-	LISTEN_LAST,
-};
+/* Proxies that we scan for */
+static rb_dlink_list proxy_scanners;
 
-/* IPv4 and IPv6 */
-static struct opm_listener listeners[LISTEN_LAST];
+/* IPv4 and IPv6 listeners */
+static opm_listener_t listeners[LISTEN_LAST];
+
+static int  opm_timeout = OPM_TIMEOUT_DEFAULT;
+static bool opm_enable  = false;
+
+/* ---------- helpers ----------------------------------------------------- */
 
 static inline protocol_t
 get_protocol_from_string(const char *str)
@@ -123,14 +134,14 @@ get_protocol_from_string(const char *str)
 		return PROTO_NONE;
 }
 
-static inline struct opm_proxy *
+static inline opm_proxy_t *
 find_proxy_scanner(protocol_t proto, uint16_t port)
 {
 	rb_dlink_node *ptr;
 
 	RB_DLINK_FOREACH(ptr, proxy_scanners.head)
 	{
-		struct opm_proxy *proxy = ptr->data;
+		opm_proxy_t *proxy = ptr->data;
 
 		if(proxy->proto == proto && proxy->port == port)
 			return proxy;
@@ -139,18 +150,18 @@ find_proxy_scanner(protocol_t proto, uint16_t port)
 	return NULL;
 }
 
-/* This is called when an open proxy connects to us */
+/* ---------- accept callback --------------------------------------------- */
+
+/* This is called when an open proxy connects back to us */
 static void
 read_opm_reply(rb_fde_t *F, void *data)
 {
-	rb_dlink_node *ptr;
 	struct auth_client *auth = data;
-	struct opm_lookup *lookup;
 	char readbuf[OPM_READSIZE];
 	ssize_t len;
 
 	lrb_assert(auth != NULL);
-	lookup = get_provider_data(auth, SELF_PID);
+	opm_lookup_t *lookup = get_provider_data(auth, SELF_PID);
 	lrb_assert(lookup != NULL);
 
 	if((len = rb_read(F, readbuf, sizeof(readbuf))) < 0 && rb_ignore_errno(errno))
@@ -160,29 +171,29 @@ read_opm_reply(rb_fde_t *F, void *data)
 	}
 	else if(len <= 0)
 	{
-		/* Dead */
 		rb_close(F);
 		return;
 	}
 
+	rb_dlink_node *ptr;
+
 	RB_DLINK_FOREACH(ptr, proxy_scanners.head)
 	{
-		struct opm_proxy *proxy = ptr->data;
+		opm_proxy_t *proxy = ptr->data;
 
 		if(strncmp(proxy->note, readbuf, strlen(proxy->note)) == 0)
 		{
-			rb_dlink_node *ptr, *nptr;
+			rb_dlink_node *ptr2, *nptr;
 
-			/* Cancel outstanding lookups */
-			RB_DLINK_FOREACH_SAFE(ptr, nptr, lookup->scans.head)
+			/* Cancel all outstanding scans */
+			RB_DLINK_FOREACH_SAFE(ptr2, nptr, lookup->scans.head)
 			{
-				struct opm_scan *scan = ptr->data;
+				opm_scan_t *scan = ptr2->data;
 
 				rb_close(scan->F);
 				rb_free(scan);
 			}
 
-			/* No longer needed, client is going away */
 			rb_free(lookup);
 
 			reject_client(auth, SELF_PID, readbuf, "Open proxy detected");
@@ -196,8 +207,7 @@ read_opm_reply(rb_fde_t *F, void *data)
 static void
 accept_opm(rb_fde_t *F, int status, struct sockaddr *addr, rb_socklen_t len, void *data)
 {
-	struct auth_client *auth = NULL;
-	struct opm_listener *listener = data;
+	opm_listener_t *listener = data;
 	struct rb_sockaddr_storage localaddr;
 	unsigned int llen = sizeof(struct rb_sockaddr_storage);
 	rb_dictionary_iter iter;
@@ -210,27 +220,28 @@ accept_opm(rb_fde_t *F, int status, struct sockaddr *addr, rb_socklen_t len, voi
 
 	if(getsockname(rb_get_fd(F), (struct sockaddr *)&localaddr, &llen))
 	{
-		/* This can happen if the client goes away after accept */
+		/* Client may have disappeared after accept */
 		rb_close(F);
 		return;
 	}
 
-	/* Correlate connection with client(s) */
+	/* Correlate the incoming connection with a pending auth client */
+	struct auth_client *auth = NULL;
+
 	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
 		if(GET_SS_FAMILY(&auth->c_addr) != GET_SS_FAMILY(&localaddr))
 			continue;
 
-		/* Compare the addresses */
 		switch(GET_SS_FAMILY(&localaddr))
 		{
 		case AF_INET:
 			{
-				struct sockaddr_in *s = (struct sockaddr_in *)&localaddr, *c = (struct sockaddr_in *)&auth->c_addr;
+				struct sockaddr_in *s = (struct sockaddr_in *)&localaddr;
+				struct sockaddr_in *c = (struct sockaddr_in *)&auth->c_addr;
 
 				if(s->sin_addr.s_addr == c->sin_addr.s_addr)
 				{
-					/* Match... check if it's real */
 					rb_setselect(F, RB_SELECT_READ, read_opm_reply, auth);
 					return;
 				}
@@ -238,7 +249,8 @@ accept_opm(rb_fde_t *F, int status, struct sockaddr *addr, rb_socklen_t len, voi
 			}
 		case AF_INET6:
 			{
-				struct sockaddr_in6 *s = (struct sockaddr_in6 *)&localaddr, *c = (struct sockaddr_in6 *)&auth->c_addr;
+				struct sockaddr_in6 *s = (struct sockaddr_in6 *)&localaddr;
+				struct sockaddr_in6 *c = (struct sockaddr_in6 *)&auth->c_addr;
 
 				if(IN6_ARE_ADDR_EQUAL(&s->sin6_addr, &c->sin6_addr))
 				{
@@ -248,24 +260,24 @@ accept_opm(rb_fde_t *F, int status, struct sockaddr *addr, rb_socklen_t len, voi
 				break;
 			}
 		default:
-			warn_opers(L_CRIT, "OPM: unknown address type in listen function");
+			warn_opers(L_CRIT, "OPM: unknown address family in accept callback");
 			exit(EX_PROVIDER_ERROR);
 		}
 	}
 
-	/* We don't care about the socket if we get here */
+	/* No matching client found */
 	rb_close(F);
 }
 
-/* Scanners */
+/* ---------- proxy scanners ---------------------------------------------- */
 
 static void
 opm_connected(rb_fde_t *F, int error, void *data)
 {
-	struct opm_scan *scan = data;
-	struct opm_proxy *proxy = scan->proxy;
+	opm_scan_t *scan = data;
+	opm_proxy_t *proxy = scan->proxy;
 	struct auth_client *auth = scan->auth;
-	struct opm_lookup *lookup = get_provider_data(auth, SELF_PID);
+	opm_lookup_t *lookup = get_provider_data(auth, SELF_PID);
 
 	if(error || !opm_enable)
 		goto end;
@@ -280,7 +292,7 @@ opm_connected(rb_fde_t *F, int error, void *data)
 		break;
 	case AF_INET6:
 		if(!proxy->ipv6)
-			/* Welp, too bad */
+			/* Proxy does not support IPv6 */
 			goto end;
 
 		if(listeners[LISTEN_IPV6].F == NULL)
@@ -301,131 +313,121 @@ end:
 }
 
 static void
-socks4_connected(struct opm_scan *scan)
+socks4_connected(opm_scan_t *scan)
 {
-	uint8_t sendbuf[9]; /* Size we're building */
+	uint8_t sendbuf[9];
 	uint8_t *c = sendbuf;
 
-	memcpy(c, "\x04\x01", 2); c += 2; /* Socks version 4, connect command */
-	memcpy(c, &(((struct sockaddr_in *)&scan->listener->addr)->sin_port), 2); c += 2; /* Port */
-	memcpy(c, &(((struct sockaddr_in *)&scan->listener->addr)->sin_addr.s_addr), 4); c += 4; /* Address */
-	*c = '\x00'; /* No userid */
+	memcpy(c, "\x04\x01", 2); c += 2; /* SOCKS4 connect command */
+	memcpy(c, &(((struct sockaddr_in *)&scan->listener->addr)->sin_port), 2); c += 2;
+	memcpy(c, &(((struct sockaddr_in *)&scan->listener->addr)->sin_addr.s_addr), 4); c += 4;
+	*c = '\x00'; /* no userid */
 
-	/* Send header */
 	if(rb_write(scan->F, sendbuf, sizeof(sendbuf)) < 0)
 		return;
 
-	/* Send note */
 	if(rb_write(scan->F, scan->proxy->note, strlen(scan->proxy->note) + 1) < 0)
 		return;
 }
 
 static void
-socks5_connected(struct opm_scan *scan)
+socks5_connected(opm_scan_t *scan)
 {
 	struct auth_client *auth = scan->auth;
-	uint8_t sendbuf[25]; /* Size we're building */
+	uint8_t sendbuf[25];
 	uint8_t *c = sendbuf;
 
-	/* Build the version header and socks request
-	 * version header (3 bytes): version, number of auth methods, auth type (0 for none)
-	 * connect req (3 bytes): version, command (1 = connect), reserved (0)
-	 */
+	/* Version header (3 bytes) + connect request header (3 bytes) */
 	memcpy(c, "\x05\x01\x00\x05\x01\x00", 6); c += 6;
 
 	switch(GET_SS_FAMILY(&auth->c_addr))
 	{
 	case AF_INET:
-		*(c++) = '\x01'; /* Address type (1 = IPv4) */
-		memcpy(c, &(((struct sockaddr_in *)&scan->listener->addr)->sin_addr.s_addr), 4); c += 4; /* Address */
-		memcpy(c, &(((struct sockaddr_in *)&scan->listener->addr)->sin_port), 2); c += 2; /* Port */
+		*(c++) = '\x01'; /* IPv4 address type */
+		memcpy(c, &(((struct sockaddr_in *)&scan->listener->addr)->sin_addr.s_addr), 4); c += 4;
+		memcpy(c, &(((struct sockaddr_in *)&scan->listener->addr)->sin_port), 2); c += 2;
 		break;
 	case AF_INET6:
-		*(c++) = '\x04'; /* Address type (4 = IPv6) */
-		memcpy(c, ((struct sockaddr_in6 *)&scan->listener->addr)->sin6_addr.s6_addr, 16); c += 16; /* Address */
-		memcpy(c, &(((struct sockaddr_in6 *)&scan->listener->addr)->sin6_port), 2); c += 2; /* Port */
+		*(c++) = '\x04'; /* IPv6 address type */
+		memcpy(c, ((struct sockaddr_in6 *)&scan->listener->addr)->sin6_addr.s6_addr, 16); c += 16;
+		memcpy(c, &(((struct sockaddr_in6 *)&scan->listener->addr)->sin6_port), 2); c += 2;
 		break;
 	default:
 		return;
 	}
 
-	/* Send header */
 	if(rb_write(scan->F, sendbuf, (size_t)(c - sendbuf)) <= 0)
 		return;
 
-	/* Now the note in a separate write */
 	if(rb_write(scan->F, scan->proxy->note, strlen(scan->proxy->note) + 1) <= 0)
 		return;
 }
 
 static void
-http_connect_connected(struct opm_scan *scan)
+http_connect_connected(opm_scan_t *scan)
 {
-	char sendbuf[128]; /* A bit bigger than we need but better safe than sorry */
+	char sendbuf[128];
 
-	/* Simple enough to build */
-	snprintf(sendbuf, sizeof(sendbuf), "CONNECT %s:%hu HTTP/1.0\r\n\r\n", scan->listener->ip, scan->listener->port);
+	snprintf(sendbuf, sizeof(sendbuf), "CONNECT %s:%hu HTTP/1.0\r\n\r\n",
+		scan->listener->ip, scan->listener->port);
 
-	/* Send request */
 	if(rb_write(scan->F, sendbuf, strlen(sendbuf)) <= 0)
 		return;
 
-	/* Now the note in a separate write */
 	if(rb_write(scan->F, scan->proxy->note, strlen(scan->proxy->note) + 1) <= 0)
 		return;
 
-	/* MiroTik needs this, and as a separate write */
+	/* MikroTik routers require this as a separate write */
 	if(rb_write(scan->F, "\r\n", 2) <= 0)
 		return;
 }
 
-/* Establish connections */
+/* ---------- connection management --------------------------------------- */
+
 static inline void
-establish_connection(struct auth_client *auth, struct opm_proxy *proxy)
+establish_connection(struct auth_client *auth, opm_proxy_t *proxy)
 {
-	struct opm_lookup *lookup = get_provider_data(auth, SELF_PID);
-	struct opm_scan *scan = rb_malloc(sizeof(struct opm_scan));
-	struct opm_listener *listener;
-	struct rb_sockaddr_storage c_a, l_a;
-	int opt = 1;
+	opm_lookup_t *lookup = get_provider_data(auth, SELF_PID);
 
 	lrb_assert(lookup != NULL);
+
+	opm_listener_t *listener;
 
 	if(GET_SS_FAMILY(&auth->c_addr) == AF_INET6)
 	{
 		if(proxy->proto == PROTO_SOCKS4)
-		{
-			/* SOCKS4 doesn't support IPv6 */
-			rb_free(scan);
+			/* SOCKS4 does not support IPv6 */
 			return;
-		}
+
 		listener = &listeners[LISTEN_IPV6];
 	}
 	else
 		listener = &listeners[LISTEN_IPV4];
 
 	if(listener->F == NULL)
-	{
-		/* We can't respond */
-		rb_free(scan);
+		/* No listener available to receive the callback */
 		return;
-	}
 
-	c_a = auth->c_addr;	/* Client */
-	l_a = listener->addr;	/* Listener (connect using its IP) */
+	struct rb_sockaddr_storage c_a = auth->c_addr;	/* Client address */
+	struct rb_sockaddr_storage l_a = listener->addr;	/* Outbound bind address */
 
+	opm_scan_t *scan = rb_malloc(sizeof(opm_scan_t));
 	scan->auth = auth;
 	scan->proxy = proxy;
 	scan->listener = listener;
+
 	if((scan->F = rb_socket(GET_SS_FAMILY(&auth->c_addr), SOCK_STREAM, 0, proxy->note)) == NULL)
 	{
-		warn_opers(L_WARN, "OPM: could not create OPM socket (proto %s): %s", proxy->note, strerror(errno));
+		warn_opers(L_WARN, "OPM: cannot create socket for scan (%s): %s",
+			proxy->note, strerror(errno));
 		rb_free(scan);
 		return;
 	}
 
-	/* Disable Nagle's algorithim - buffering could affect scans */
-	(void)setsockopt(rb_get_fd(scan->F), IPPROTO_TCP, TCP_NODELAY, (char *)&opt, sizeof(opt));
+	/* Disable Nagle — buffering can interfere with proxy detection */
+	const int one = 1;
+	(void)setsockopt(rb_get_fd(scan->F), IPPROTO_TCP, TCP_NODELAY,
+		(const char *)&one, sizeof(one));
 
 	SET_SS_PORT(&l_a, 0);
 	SET_SS_PORT(&c_a, htons(proxy->port));
@@ -434,163 +436,150 @@ establish_connection(struct auth_client *auth, struct opm_proxy *proxy)
 
 	if(!proxy->ssl)
 		rb_connect_tcp(scan->F,
-				(struct sockaddr *)&c_a,
-				(struct sockaddr *)&l_a,
-				opm_connected, scan, opm_timeout);
+			(struct sockaddr *)&c_a,
+			(struct sockaddr *)&l_a,
+			opm_connected, scan, opm_timeout);
 	else
 		rb_connect_tcp_ssl(scan->F,
-				(struct sockaddr *)&c_a,
-				(struct sockaddr *)&l_a,
-				opm_connected, scan, opm_timeout);
+			(struct sockaddr *)&c_a,
+			(struct sockaddr *)&l_a,
+			opm_connected, scan, opm_timeout);
 }
 
 static bool
 create_listener(const char *ip, uint16_t port)
 {
-	struct auth_client *auth;
-	struct opm_listener *listener;
 	struct rb_sockaddr_storage addr;
 	rb_dictionary_iter iter;
-	rb_fde_t *F;
-	int opt = 1;
 
 	if(!rb_inet_pton_sock(ip, &addr))
 	{
-		warn_opers(L_CRIT, "OPM: got a bad listener: %s:%hu", ip, port);
+		warn_opers(L_CRIT, "OPM: invalid listener address: %s:%hu", ip, port);
 		exit(EX_PROVIDER_ERROR);
 	}
 
 	SET_SS_PORT(&addr, htons(port));
 
+	opm_listener_t *listener;
+
 	if(GET_SS_FAMILY(&addr) == AF_INET6)
 	{
-		struct sockaddr_in6 *a1, *a2;
-
 		listener = &listeners[LISTEN_IPV6];
 
-		a1 = (struct sockaddr_in6 *)&addr;
-		a2 = (struct sockaddr_in6 *)&listener->addr;
+		struct sockaddr_in6 *a1 = (struct sockaddr_in6 *)&addr;
+		struct sockaddr_in6 *a2 = (struct sockaddr_in6 *)&listener->addr;
 
 		if(IN6_ARE_ADDR_EQUAL(&a1->sin6_addr, &a2->sin6_addr) &&
 			GET_SS_PORT(&addr) == GET_SS_PORT(&listener->addr) &&
 			listener->F != NULL)
-		{
-			/* Listener already exists */
 			return false;
-		}
 	}
 	else
 	{
-		struct sockaddr_in *a1, *a2;
-
 		listener = &listeners[LISTEN_IPV4];
 
-		a1 = (struct sockaddr_in *)&addr;
-		a2 = (struct sockaddr_in *)&listener->addr;
+		struct sockaddr_in *a1 = (struct sockaddr_in *)&addr;
+		struct sockaddr_in *a2 = (struct sockaddr_in *)&listener->addr;
 
 		if(a1->sin_addr.s_addr == a2->sin_addr.s_addr &&
 			GET_SS_PORT(&addr) == GET_SS_PORT(&listener->addr) &&
 			listener->F != NULL)
-		{
-			/* Listener already exists */
 			return false;
-		}
 	}
 
-	if((F = rb_socket(GET_SS_FAMILY(&addr), SOCK_STREAM, 0, "OPM listener socket")) == NULL)
+	rb_fde_t *F = rb_socket(GET_SS_FAMILY(&addr), SOCK_STREAM, 0, "OPM listener socket");
+
+	if(F == NULL)
 	{
-		/* This shouldn't fail, or we have big problems... */
-		warn_opers(L_CRIT, "OPM: cannot create socket: %s", strerror(errno));
+		warn_opers(L_CRIT, "OPM: cannot create listener socket: %s", strerror(errno));
 		exit(EX_PROVIDER_ERROR);
 	}
 
-	if(setsockopt(rb_get_fd(F), SOL_SOCKET, SO_REUSEADDR, (char *)&opt, sizeof(opt)))
+	const int one = 1;
+
+	if(setsockopt(rb_get_fd(F), SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one)))
 	{
-		/* This shouldn't fail either... */
-		warn_opers(L_CRIT, "OPM: cannot set options on socket: %s", strerror(errno));
+		warn_opers(L_CRIT, "OPM: cannot set SO_REUSEADDR: %s", strerror(errno));
 		exit(EX_PROVIDER_ERROR);
 	}
 
 	if(bind(rb_get_fd(F), (struct sockaddr *)&addr, GET_SS_LEN(&addr)))
 	{
-		/* Shit happens, let's not cripple authd over /this/ since it could be user error */
-		warn_opers(L_WARN, "OPM: cannot bind on socket: %s", strerror(errno));
+		warn_opers(L_WARN, "OPM: cannot bind listener socket: %s", strerror(errno));
 		rb_close(F);
 		return false;
 	}
 
-	if(rb_listen(F, SOMAXCONN, false)) /* deferred accept could interfere with detection */
+	if(rb_listen(F, SOMAXCONN, false)) /* deferred accept would interfere with detection */
 	{
-		/* Again, could be user error */
 		warn_opers(L_WARN, "OPM: cannot listen on socket: %s", strerror(errno));
 		rb_close(F);
 		return false;
 	}
 
-	/* From this point forward we assume we have a listener */
-
+	/* Replace any existing listener */
 	if(listener->F != NULL)
-		/* Close old listener */
 		rb_close(listener->F);
 
 	listener->F = F;
 
-	/* Cancel clients that may be on old listener */
+	/* Cancel clients bound to the old listener */
+	struct auth_client *auth;
+
 	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
 		opm_cancel(auth);
 		/* auth is now invalid as we have no reference */
 	}
 
-	/* Copy data */
 	rb_strlcpy(listener->ip, ip, sizeof(listener->ip));
 	listener->port = port;
 	listener->addr = addr;
 
-	opm_enable = true; /* Implicitly set this to true for now if we have a listener */
+	opm_enable = true;
 	rb_accept_tcp(listener->F, NULL, accept_opm, listener);
 	return true;
 }
+
+/* ---------- provider lifecycle ------------------------------------------ */
 
 static void
 opm_scan(struct auth_client *auth)
 {
 	rb_dlink_node *ptr;
-	struct opm_lookup *lookup;
 
 	lrb_assert(auth != NULL);
 
-	lookup = get_provider_data(auth, SELF_PID);
+	opm_lookup_t *lookup = get_provider_data(auth, SELF_PID);
 	set_provider_timeout_relative(auth, SELF_PID, opm_timeout);
 
 	lookup->in_progress = true;
 
 	RB_DLINK_FOREACH(ptr, proxy_scanners.head)
 	{
-		struct opm_proxy *proxy = ptr->data;
+		opm_proxy_t *proxy = ptr->data;
 		establish_connection(auth, proxy);
 	}
 
 	notice_client(auth->cid, "*** Scanning for open proxies...");
 }
 
-/* This is called every time a provider is completed as long as we are marked not done */
+/* Called each time another provider completes while opm is still running */
 static void
 opm_initiate(struct auth_client *auth, uint32_t provider)
 {
-	struct opm_lookup *lookup = get_provider_data(auth, SELF_PID);
+	opm_lookup_t *lookup = get_provider_data(auth, SELF_PID);
 
 	lrb_assert(provider != SELF_PID);
 	lrb_assert(!is_provider_done(auth, SELF_PID));
 	lrb_assert(rb_dlink_list_length(&proxy_scanners) > 0);
 
-	if (lookup == NULL || lookup->in_progress) {
-		/* Nothing to do */
+	if(lookup == NULL || lookup->in_progress)
 		return;
-	} else if (run_after_provider(auth, "rdns")) {
-		/* Start scanning if rdns is finished, or not loaded. */
+
+	if(run_after_provider(auth, "rdns"))
+		/* Start scanning once rdns is finished (or not loaded) */
 		opm_scan(auth);
-	}
 }
 
 static bool
@@ -598,20 +587,20 @@ opm_start(struct auth_client *auth)
 {
 	lrb_assert(get_provider_data(auth, SELF_PID) == NULL);
 
-	if (!opm_enable || rb_dlink_list_length(&proxy_scanners) == 0) {
-		/* Nothing to do... */
+	if(!opm_enable || rb_dlink_list_length(&proxy_scanners) == 0)
+	{
+		/* Nothing to do */
 		provider_done(auth, SELF_PID);
 		return true;
 	}
 
 	auth_client_ref(auth);
 
-	set_provider_data(auth, SELF_PID, rb_malloc(sizeof(struct opm_lookup)));
+	set_provider_data(auth, SELF_PID, rb_malloc(sizeof(opm_lookup_t)));
 
-	if (run_after_provider(auth, "rdns")) {
-		/* Start scanning if rdns is finished, or not loaded. */
+	if(run_after_provider(auth, "rdns"))
+		/* Start scanning once rdns is finished (or not loaded) */
 		opm_scan(auth);
-	}
 
 	return true;
 }
@@ -619,7 +608,7 @@ opm_start(struct auth_client *auth)
 static void
 opm_cancel(struct auth_client *auth)
 {
-	struct opm_lookup *lookup = get_provider_data(auth, SELF_PID);
+	opm_lookup_t *lookup = get_provider_data(auth, SELF_PID);
 
 	if(lookup != NULL)
 	{
@@ -629,7 +618,7 @@ opm_cancel(struct auth_client *auth)
 
 		RB_DLINK_FOREACH_SAFE(ptr, nptr, lookup->scans.head)
 		{
-			struct opm_scan *scan = ptr->data;
+			opm_scan_t *scan = ptr->data;
 
 			rb_close(scan->F);
 			rb_free(scan);
@@ -651,7 +640,6 @@ opm_destroy(void)
 	struct auth_client *auth;
 	rb_dictionary_iter iter;
 
-	/* Nuke all opm lookups */
 	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
 		opm_cancel(auth);
@@ -659,6 +647,7 @@ opm_destroy(void)
 	}
 }
 
+/* ---------- config handlers --------------------------------------------- */
 
 static void
 add_conf_opm_timeout(const char *key __unused, int parc __unused, const char **parv)
@@ -668,7 +657,7 @@ add_conf_opm_timeout(const char *key __unused, int parc __unused, const char **p
 
 	if(*end != '\0' || timeout < 0)
 	{
-		warn_opers(L_CRIT, "opm: opm timeout < 0 (value: %s)", parv[0]);
+		warn_opers(L_CRIT, "OPM: opm_timeout is invalid (value: %s)", parv[0]);
 		return;
 	}
 
@@ -687,7 +676,6 @@ set_opm_enabled(const char *key __unused, int parc __unused, const char **parv)
 			struct auth_client *auth;
 			rb_dictionary_iter iter;
 
-			/* Close the listening socket */
 			if(listeners[LISTEN_IPV4].F != NULL)
 				rb_close(listeners[LISTEN_IPV4].F);
 
@@ -708,14 +696,14 @@ set_opm_enabled(const char *key __unused, int parc __unused, const char **parv)
 		if(listeners[LISTEN_IPV4].ip[0] != '\0' && listeners[LISTEN_IPV4].port != 0)
 		{
 			if(listeners[LISTEN_IPV4].F == NULL)
-				/* Pre-configured IP/port, just re-establish */
+				/* Pre-configured address: re-establish the listener */
 				create_listener(listeners[LISTEN_IPV4].ip, listeners[LISTEN_IPV4].port);
 		}
 
 		if(listeners[LISTEN_IPV6].ip[0] != '\0' && listeners[LISTEN_IPV6].port != 0)
 		{
 			if(listeners[LISTEN_IPV6].F == NULL)
-				/* Pre-configured IP/port, just re-establish */
+				/* Pre-configured address: re-establish the listener */
 				create_listener(listeners[LISTEN_IPV6].ip, listeners[LISTEN_IPV6].port);
 		}
 	}
@@ -726,17 +714,16 @@ set_opm_enabled(const char *key __unused, int parc __unused, const char **parv)
 static void
 set_opm_listener(const char *key __unused, int parc __unused, const char **parv)
 {
-	const char *ip = parv[0];
 	char *end;
 	long iport = strtol(parv[1], &end, 10);
 
 	if(*end != '\0' || iport <= 0 || iport > 65535)
 	{
-		warn_opers(L_CRIT, "OPM: got a bad listener: %s:%s", parv[0], parv[1]);
+		warn_opers(L_CRIT, "OPM: invalid listener port: %s:%s", parv[0], parv[1]);
 		exit(EX_PROVIDER_ERROR);
 	}
 
-	create_listener(ip, (uint16_t)iport);
+	create_listener(parv[0], (uint16_t)iport);
 }
 
 static void
@@ -744,14 +731,14 @@ create_opm_scanner(const char *key __unused, int parc __unused, const char **par
 {
 	char *end;
 	long iport = strtol(parv[1], &end, 10);
-	struct opm_proxy *proxy = rb_malloc(sizeof(struct opm_proxy));
 
 	if(*end != '\0' || iport <= 0 || iport > 65535)
 	{
-		warn_opers(L_CRIT, "OPM: got a bad scanner: %s (port %s)", parv[0], parv[1]);
+		warn_opers(L_CRIT, "OPM: invalid scanner port: %s (port %s)", parv[0], parv[1]);
 		exit(EX_PROVIDER_ERROR);
 	}
 
+	opm_proxy_t *proxy = rb_malloc(sizeof(opm_proxy_t));
 	proxy->port = (uint16_t)iport;
 
 	switch((proxy->proto = get_protocol_from_string(parv[0])))
@@ -773,17 +760,18 @@ create_opm_scanner(const char *key __unused, int parc __unused, const char **par
 		break;
 	case PROTO_HTTPS_CONNECT:
 		snprintf(proxy->note, sizeof(proxy->note), "httpsconnect:%hu", proxy->port);
-		proxy->callback = http_connect_connected;
 		proxy->ssl = true;
+		proxy->callback = http_connect_connected;
 		break;
 	default:
-		warn_opers(L_CRIT, "OPM: got an unknown proxy type: %s (port %hu)", parv[0], proxy->port);
+		warn_opers(L_CRIT, "OPM: unknown proxy protocol: %s (port %hu)", parv[0], proxy->port);
+		rb_free(proxy);
 		exit(EX_PROVIDER_ERROR);
 	}
 
 	if(find_proxy_scanner(proxy->proto, proxy->port) != NULL)
 	{
-		warn_opers(L_CRIT, "OPM: got a duplicate scanner: %s (port %hu)", parv[0], proxy->port);
+		warn_opers(L_CRIT, "OPM: duplicate scanner: %s (port %hu)", parv[0], proxy->port);
 		rb_free(proxy);
 		return;
 	}
@@ -794,8 +782,6 @@ create_opm_scanner(const char *key __unused, int parc __unused, const char **par
 static void
 delete_opm_scanner(const char *key __unused, int parc __unused, const char **parv)
 {
-	struct auth_client *auth;
-	struct opm_proxy *proxy;
 	protocol_t proto = get_protocol_from_string(parv[0]);
 	char *end;
 	long iport = strtol(parv[1], &end, 10);
@@ -803,40 +789,44 @@ delete_opm_scanner(const char *key __unused, int parc __unused, const char **par
 
 	if(*end != '\0' || iport <= 0 || iport > 65535)
 	{
-		warn_opers(L_CRIT, "OPM: got a bad scanner to delete: %s (port %s)", parv[0], parv[1]);
+		warn_opers(L_CRIT, "OPM: invalid scanner to delete: %s (port %s)", parv[0], parv[1]);
 		exit(EX_PROVIDER_ERROR);
 	}
 
 	if(proto == PROTO_NONE)
 	{
-		warn_opers(L_CRIT, "OPM: got an unknown proxy type to delete: %s (port %d)", parv[0], iport);
+		warn_opers(L_CRIT, "OPM: unknown proxy protocol to delete: %s (port %ld)", parv[0], iport);
 		exit(EX_PROVIDER_ERROR);
 	}
 
-	if((proxy = find_proxy_scanner(proto, (uint16_t)iport)) == NULL)
+	opm_proxy_t *proxy = find_proxy_scanner(proto, (uint16_t)iport);
+
+	if(proxy == NULL)
 	{
-		warn_opers(L_CRIT, "OPM: cannot find proxy to delete: %s (port %d)", parv[0], iport);
+		warn_opers(L_CRIT, "OPM: cannot find scanner to delete: %s (port %ld)", parv[0], iport);
 		exit(EX_PROVIDER_ERROR);
 	}
 
-	/* Abort remaining clients on this scanner */
+	/* Abort any in-flight scans using this proxy */
+	struct auth_client *auth;
+
 	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
-		rb_dlink_node *ptr;
-		struct opm_lookup *lookup = get_provider_data(auth, SELF_PID);
+		opm_lookup_t *lookup = get_provider_data(auth, SELF_PID);
 
 		if(lookup == NULL)
 			continue;
 
 		auth_client_ref(auth);
 
+		rb_dlink_node *ptr;
+
 		RB_DLINK_FOREACH(ptr, lookup->scans.head)
 		{
-			struct opm_scan *scan = ptr->data;
+			opm_scan_t *scan = ptr->data;
 
 			if(scan->proxy->port == proxy->port && scan->proxy->proto == proxy->proto)
 			{
-				/* Match */
 				rb_dlinkDelete(&scan->node, &lookup->scans);
 				rb_free(scan);
 
@@ -860,7 +850,6 @@ delete_opm_scanner(const char *key __unused, int parc __unused, const char **par
 static void
 delete_opm_scanner_all(const char *key __unused, int parc __unused, const char **parv __unused)
 {
-	struct auth_client *auth;
 	rb_dlink_node *ptr, *nptr;
 	rb_dictionary_iter iter;
 
@@ -869,6 +858,8 @@ delete_opm_scanner_all(const char *key __unused, int parc __unused, const char *
 		rb_free(ptr->data);
 		rb_dlinkDelete(ptr, &proxy_scanners);
 	}
+
+	struct auth_client *auth;
 
 	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
@@ -891,27 +882,28 @@ delete_opm_listener_all(const char *key __unused, int parc __unused, const char 
 	memset(&listeners, 0, sizeof(listeners));
 }
 
+/* ---------- provider registration --------------------------------------- */
 
 struct auth_opts_handler opm_options[] =
 {
-	{ "opm_timeout", 1, add_conf_opm_timeout },
-	{ "opm_enabled", 1, set_opm_enabled },
-	{ "opm_listener", 2, set_opm_listener },
+	{ "opm_timeout",          1, add_conf_opm_timeout    },
+	{ "opm_enabled",          1, set_opm_enabled         },
+	{ "opm_listener",         2, set_opm_listener        },
 	{ "opm_listener_del_all", 0, delete_opm_listener_all },
-	{ "opm_scanner", 2, create_opm_scanner },
-	{ "opm_scanner_del", 2, delete_opm_scanner },
-	{ "opm_scanner_del_all", 0, delete_opm_scanner_all },
+	{ "opm_scanner",          2, create_opm_scanner      },
+	{ "opm_scanner_del",      2, delete_opm_scanner      },
+	{ "opm_scanner_del_all",  0, delete_opm_scanner_all  },
 	{ NULL, 0, NULL },
 };
 
 struct auth_provider opm_provider =
 {
-	.name = "opm",
-	.letter = 'O',
-	.destroy = opm_destroy,
-	.start = opm_start,
-	.cancel = opm_cancel,
-	.timeout = opm_cancel,
-	.completed = opm_initiate,
+	.name         = "opm",
+	.letter       = 'O',
+	.destroy      = opm_destroy,
+	.start        = opm_start,
+	.cancel       = opm_cancel,
+	.timeout      = opm_cancel,
+	.completed    = opm_initiate,
 	.opt_handlers = opm_options,
 };

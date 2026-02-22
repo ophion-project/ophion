@@ -1,5 +1,6 @@
 /* authd/providers/rdns.c - rDNS lookup provider for authd
  * Copyright (c) 2016 Elizabeth Myers <elizabeth@interlinked.me>
+ * Copyright (c) 2024 ophion contributors
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -38,31 +39,31 @@
 #define RDNS_CACHE_TTL  300
 #define RDNS_CACHE_MAX  4096
 
-struct rdns_cache_entry
+typedef struct
 {
 	char ip[HOSTIPLEN + 1];		/* dictionary key — stable pointer */
 	char hostname[HOSTLEN + 1];	/* "" → use IP */
 	time_t expires;
 	rb_dlink_node node;
-};
+} rdns_cache_entry_t;
 
 static rb_dictionary *rdns_cache;
 static rb_dlink_list  rdns_cache_list;
 
-struct user_query
+typedef struct
 {
 	struct dns_query *query;
-};
+} user_query_t;
 
 static int rdns_timeout = RDNS_TIMEOUT_DEFAULT;
 static bool rdns_enabled = true;
 
 /* ---------- cache -------------------------------------------------------- */
 
-static struct rdns_cache_entry *
+static rdns_cache_entry_t *
 rdns_cache_get(const char *ip)
 {
-	struct rdns_cache_entry *e = rb_dictionary_retrieve(rdns_cache, ip);
+	rdns_cache_entry_t *e = rb_dictionary_retrieve(rdns_cache, ip);
 
 	if(e == NULL)
 		return NULL;
@@ -82,7 +83,7 @@ rdns_cache_get(const char *ip)
 static void
 rdns_cache_put(const char *ip, const char *hostname)
 {
-	struct rdns_cache_entry *e;
+	rdns_cache_entry_t *e;
 
 	e = rb_dictionary_retrieve(rdns_cache, ip);
 	if(e != NULL)
@@ -93,7 +94,7 @@ rdns_cache_put(const char *ip, const char *hostname)
 	}
 	else if(rb_dlink_list_length(&rdns_cache_list) >= RDNS_CACHE_MAX)
 	{
-		struct rdns_cache_entry *oldest = rdns_cache_list.head->data;
+		rdns_cache_entry_t *oldest = rdns_cache_list.head->data;
 		rb_dlinkDelete(&oldest->node, &rdns_cache_list);
 		rb_dictionary_delete(rdns_cache, oldest->ip);
 		rb_free(oldest);
@@ -120,7 +121,7 @@ rdns_finish_host(struct auth_client *auth, const char *hostname)
 
 /* Complete the provider, optionally freeing a pending query. */
 static void
-rdns_finish(struct auth_client *auth, struct user_query *query)
+rdns_finish(struct auth_client *auth, user_query_t *query)
 {
 	if(query != NULL)
 	{
@@ -139,7 +140,7 @@ static void
 dns_answer_callback(const char *res, bool status __unused, query_type type __unused, void *data)
 {
 	struct auth_client *auth = data;
-	struct user_query *query = get_provider_data(auth, SELF_PID);
+	user_query_t *query = get_provider_data(auth, SELF_PID);
 
 	if(res != NULL && *res != '\0' && strlen(res) <= HOSTLEN)
 	{
@@ -162,7 +163,7 @@ dns_answer_callback(const char *res, bool status __unused, query_type type __unu
 static void
 rdns_cancel(struct auth_client *auth)
 {
-	struct user_query *query = get_provider_data(auth, SELF_PID);
+	user_query_t *query = get_provider_data(auth, SELF_PID);
 
 	if(query == NULL)
 		return;
@@ -194,7 +195,7 @@ rdns_destroy(void)
 
 	RB_DLINK_FOREACH_SAFE(ptr, nptr, rdns_cache_list.head)
 	{
-		struct rdns_cache_entry *e = ptr->data;
+		rdns_cache_entry_t *e = ptr->data;
 		rb_dlinkDelete(ptr, &rdns_cache_list);
 		rb_free(e);
 	}
@@ -216,7 +217,7 @@ rdns_start(struct auth_client *auth)
 	}
 
 	/* Fast path: serve from cache (hits and negative entries alike). */
-	const struct rdns_cache_entry *cached = rdns_cache_get(auth->c_ip);
+	const rdns_cache_entry_t *cached = rdns_cache_get(auth->c_ip);
 	if(cached != NULL)
 	{
 		if(cached->hostname[0] != '\0')
@@ -226,7 +227,7 @@ rdns_start(struct auth_client *auth)
 	}
 
 	/* Slow path: issue the DNS lookup. */
-	struct user_query *query = rb_malloc(sizeof(*query));
+	user_query_t *query = rb_malloc(sizeof(*query));
 	auth_client_ref(auth);
 	set_provider_data(auth, SELF_PID, query);
 	set_provider_timeout_relative(auth, SELF_PID, rdns_timeout);
