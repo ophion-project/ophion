@@ -30,24 +30,46 @@ op_sendbuf_init(size_t heap_size)
 	                                     "libop_sendbuf_chunk_heap");
 }
 
+/* ---- intrusive queue helpers --------------------------------------------- */
+
+static inline void
+sendbuf_enqueue(op_sendbuf_t *sb, op_sendbuf_chunk_t *chunk)
+{
+	chunk->next = NULL;
+	if(sb->tail)
+		sb->tail->next = chunk;
+	else
+		sb->head = chunk;
+	sb->tail = chunk;
+}
+
+/* Dequeue and free the head chunk, releasing its payload reference. */
+static inline void
+sendbuf_free_head(op_sendbuf_t *sb)
+{
+	op_sendbuf_chunk_t *chunk = sb->head;
+
+	sb->head = chunk->next;
+	if(sb->head == NULL)
+		sb->tail = NULL;
+
+	if(chunk->type == SENDBUF_CHUNK_LINE)
+		op_linebuf_unref(chunk->line);
+	else
+		op_bh_free(op_sendbuf_block_heap, chunk->block);
+
+	op_bh_free(op_sendbuf_chunk_heap, chunk);
+}
+
+/* ---- public API ---------------------------------------------------------- */
+
 /* Free all chunks.  LINE chunks release their buf_line_t ref; BLOCK chunks
  * free their block back to the pool. */
 void
 op_sendbuf_donebuf(op_sendbuf_t *sb)
 {
-	while(sb->chunks.head != NULL)
-	{
-		op_dlink_node *node = sb->chunks.head;
-		op_sendbuf_chunk_t *chunk = node->data;
-
-		if(chunk->type == SENDBUF_CHUNK_LINE)
-			op_linebuf_unref(chunk->line);
-		else
-			op_bh_free(op_sendbuf_block_heap, chunk->block);
-
-		op_dlinkDestroy(node, &sb->chunks);
-		op_bh_free(op_sendbuf_chunk_heap, chunk);
-	}
+	while(sb->head != NULL)
+		sendbuf_free_head(sb);
 	sb->len = 0;
 }
 
@@ -66,15 +88,11 @@ op_sendbuf_write(op_sendbuf_t *sb, const void *data, size_t len)
 		op_sendbuf_block_t *blk = NULL;
 
 		/* Pack into the tail block if it has space and is a BLOCK chunk. */
-		if(sb->chunks.tail != NULL)
+		if(sb->tail != NULL && sb->tail->type == SENDBUF_CHUNK_BLOCK &&
+		   sb->tail->block->wpos < OP_SENDBUF_BLOCK_SIZE)
 		{
-			op_sendbuf_chunk_t *tail = sb->chunks.tail->data;
-			if(tail->type == SENDBUF_CHUNK_BLOCK &&
-			   tail->block->wpos < OP_SENDBUF_BLOCK_SIZE)
-			{
-				chunk = tail;
-				blk = chunk->block;
-			}
+			chunk = sb->tail;
+			blk   = chunk->block;
 		}
 
 		if(blk == NULL)
@@ -93,7 +111,7 @@ op_sendbuf_write(op_sendbuf_t *sb, const void *data, size_t len)
 			chunk->type  = SENDBUF_CHUNK_BLOCK;
 			chunk->rpos  = 0;
 			chunk->block = blk;
-			op_dlinkAddTailAlloc(chunk, &sb->chunks);
+			sendbuf_enqueue(sb, chunk);
 		}
 
 		size_t space = OP_SENDBUF_BLOCK_SIZE - blk->wpos;
@@ -131,7 +149,7 @@ op_sendbuf_write_linebuf(op_sendbuf_t *sb, buf_head_t *linebuf)
 		chunk->type = SENDBUF_CHUNK_LINE;
 		chunk->rpos = 0;
 		chunk->line = line;
-		op_dlinkAddTailAlloc(chunk, &sb->chunks);
+		sendbuf_enqueue(sb, chunk);
 		sb->len += (size_t)line->len;
 	}
 
@@ -146,10 +164,9 @@ sendbuf_advance(op_sendbuf_t *sb, ssize_t consumed)
 {
 	sb->len -= (size_t)consumed;
 
-	while(consumed > 0 && sb->chunks.head != NULL)
+	while(consumed > 0 && sb->head != NULL)
 	{
-		op_dlink_node *node = sb->chunks.head;
-		op_sendbuf_chunk_t *chunk = node->data;
+		op_sendbuf_chunk_t *chunk = sb->head;
 		size_t avail;
 
 		if(chunk->type == SENDBUF_CHUNK_LINE)
@@ -160,12 +177,7 @@ sendbuf_advance(op_sendbuf_t *sb, ssize_t consumed)
 		if((size_t)consumed >= avail)
 		{
 			consumed -= (ssize_t)avail;
-			if(chunk->type == SENDBUF_CHUNK_LINE)
-				op_linebuf_unref(chunk->line);
-			else
-				op_bh_free(op_sendbuf_block_heap, chunk->block);
-			op_dlinkDestroy(node, &sb->chunks);
-			op_bh_free(op_sendbuf_chunk_heap, chunk);
+			sendbuf_free_head(sb);
 		}
 		else
 		{
@@ -191,12 +203,10 @@ op_sendbuf_flush(op_sendbuf_t *sb, op_fde_t *F)
 	{
 		struct op_iovec vec[OP_UIO_MAXIOV];
 		int nvec = 0;
-		op_dlink_node *ptr;
 		ssize_t total;
 
-		OP_DLINK_FOREACH(ptr, sb->chunks.head)
+		for(op_sendbuf_chunk_t *chunk = sb->head; chunk != NULL; chunk = chunk->next)
 		{
-			op_sendbuf_chunk_t *chunk = ptr->data;
 			size_t avail;
 			const char *base;
 
@@ -237,19 +247,17 @@ op_sendbuf_flush(op_sendbuf_t *sb, op_fde_t *F)
 
 	/* SSL or no-writev fallback: write the first contiguous segment only. */
 	{
-		op_dlink_node *node = sb->chunks.head;
-		op_sendbuf_chunk_t *chunk;
+		op_sendbuf_chunk_t *chunk = sb->head;
 		const char *base;
 		size_t avail;
 		ssize_t written;
 
-		if(node == NULL)
+		if(chunk == NULL)
 		{
 			errno = EWOULDBLOCK;
 			return -1;
 		}
 
-		chunk = node->data;
 		if(chunk->type == SENDBUF_CHUNK_LINE)
 		{
 			base  = chunk->line->buf + chunk->rpos;
