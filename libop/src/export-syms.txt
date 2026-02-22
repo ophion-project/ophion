@@ -1,5 +1,3 @@
-make_and_lookup
-make_and_lookup_ip
 op_accept_tcp
 op_base64_decode
 op_base64_encode
@@ -13,7 +11,6 @@ op_bh_usage
 op_bh_usage_all
 op_bind
 op_checktimeouts
-op_clear_patricia
 op_close
 op_connect_sockaddr
 op_connect_tcp
@@ -25,7 +22,6 @@ op_ctime
 op_current_time
 op_current_time_tv
 op_date
-op_destroy_patricia
 op_dictionary_add
 op_dictionary_create
 op_dictionary_delete
@@ -86,7 +82,6 @@ op_inet_pton
 op_inet_pton_sock
 op_init_bh
 op_init_netio
-op_init_patricia
 op_init_prng
 op_init_rawbuffers
 op_init_op_dlink_nodes
@@ -116,22 +111,11 @@ op_sendbuf_init
 op_sendbuf_write
 op_sendbuf_write_linebuf
 op_make_op_dlink_node
-op_match_exact_string
-op_match_ip
-op_match_ip_exact
-op_match_string
-op_new_patricia
 op_new_rawbuffer
 op_note
 op_open
 op_outofmemory
 op_path_to_self
-op_patricia_lookup
-op_patricia_process
-op_patricia_remove
-op_patricia_search_best
-op_patricia_search_best2
-op_patricia_search_exact
 op_pipe
 op_radixtree_add
 op_radixtree_create

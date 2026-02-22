@@ -7,6 +7,29 @@ See LICENSE for licensing details (GPL v2).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### performance (2026)
+- **Eliminated patricia trie library**: the `op_patricia` trie has been
+  removed from libop entirely.  All three former use sites are now served
+  by faster, more cache-friendly structures:
+  - `ircd/reject.c` — reject-IP tracking: 4 096-slot open-addressing hash
+    table (FNV-1a, tombstone deletion), O(1) lookup/insert/remove with no
+    heap allocation per entry.
+  - `ircd/s_conf.c` / `ircd/class.c` — per-class CIDR connection limits:
+    512-slot masked-address hash table per class.  The client IP is masked
+    to the configured `cidr_ipv4_bitlen`/`cidr_ipv6_bitlen` before hashing,
+    so one slot covers the entire configured CIDR block.  Replaces the
+    per-class patricia tree allocation.
+  - `ircd/s_newconf.c` — target-change tracking: `op_radixtree` (already
+    present in libop) replaces the patricia tree; `op_patricia_node_t *pnode`
+    removed from the `tgchange` and `ConfItem` structs.
+- **Throttle hash table** (`ircd/reject.c`): connection-rate throttling
+  now uses a 65 536-slot generational open-addressing hash table.  The
+  entire table is zeroed on each generation roll (every
+  `throttle_duration` seconds), eliminating individual entry expiry.
+- **`op_patricia` removed from libop**: `patricia.c` removed from the
+  shared library build; all related symbols removed from `export-syms.txt`.
+  The `op_patricia.h` header is no longer included by `op_lib.h`.
+
 #### oper authentication
 - **SASL PLAIN oper authentication** (`modules/sasl_plain.c`): operators now
   authenticate via `AUTHENTICATE PLAIN` during connection registration.  The

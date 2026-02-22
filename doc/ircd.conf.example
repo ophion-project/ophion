@@ -598,9 +598,11 @@ general {
 
 	/*
 	 * cloaking_style: algorithm used by ip_cloaking_unified for umode +x.
-	 * Options: "ircx" (default), "4.0", "3.0", "oldhost".
+	 * Options: "charybdis" (default), "legacy", "entropy", "hex",
+	 *          "unrealircd", "words", "geo", "account", "truncated",
+	 *          "stellar", "none".
 	 */
-	#cloaking_style = "ircx";
+	#cloaking_style = "charybdis";
 
 	default_operstring = "is an IRC Operator";
 	default_adminstring = "is a Server Administrator";

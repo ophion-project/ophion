@@ -64,16 +64,16 @@ struct op_radixtree_iteration_state
 	for (op_radixtree_foreach_start_from((dict), (state), (key)); (element = op_radixtree_foreach_cur((dict), (state))); op_radixtree_foreach_next((dict), (state)))
 
 /*
- * op_radixtree_create() creates a new patricia tree of the defined resolution.
- * compare_cb is the canonizing function.
+ * op_radixtree_create() creates a new radix tree with the given name.
+ * canonize_cb is an optional key-canonising function (pass NULL for none).
  */
 
 extern op_radixtree *op_radixtree_create(const char *name, void (*canonize_cb)(char *key));
 
 /*
- * op_radixtree_shutdown() deallocates all heaps used in patricia trees. This is
- * useful on embedded devices with little memory, and/or when you know you won't need
- * any more patricia trees.
+ * op_radixtree_shutdown() deallocates all heaps used by radix trees.  This is
+ * useful on embedded devices with little memory, and/or when you know you won't
+ * need any more radix trees.
  */
 extern void op_radixtree_shutdown(void);
 
@@ -129,17 +129,17 @@ extern void *op_radixtree_foreach_cur(op_radixtree *dtree, op_radixtree_iteratio
 extern void op_radixtree_foreach_next(op_radixtree *dtree, op_radixtree_iteration_state *state);
 
 /*
- * op_radixtree_add() adds a key->value entry to the patricia tree.
+ * op_radixtree_add() adds a key->value entry to the radix tree.
  */
 extern int op_radixtree_add(op_radixtree *dtree, const char *key, void *data);
 
 /*
- * op_radixtree_find() returns data from a dtree for key 'key'.
+ * op_radixtree_retrieve() returns data from a dtree for key 'key'.
  */
 extern void *op_radixtree_retrieve(op_radixtree *dtree, const char *key);
 
 /*
- * op_radixtree_delete() deletes a key->value entry from the patricia tree.
+ * op_radixtree_delete() deletes a key->value entry from the radix tree.
  */
 extern void *op_radixtree_delete(op_radixtree *dtree, const char *key);
 

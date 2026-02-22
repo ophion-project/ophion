@@ -1,15 +1,50 @@
 # libop
 
-This is based on libratbox, the common runtime support code in ircd-ratbox.
-It has significant modifications and is no longer compatible with libratbox itself (nor can be used as a dropin replacement), so we renamed it.
+libop is the runtime support library for the Ophion IRC server.  It
+provides portable I/O multiplexing, TLS, memory management, data
+structures, and network utilities used throughout the server.
 
-# original libratbox notes
+libop originated as a fork of libratbox (the support library in
+ircd-ratbox/charybdis), but has since diverged so significantly that it
+is no longer compatible with or a drop-in replacement for libratbox.
 
-1. Most of this code isn't anywhere near threadsafe at this point.  Don't
-   hold your breath on this either.
-2. The linebuf code is designed to deal with pretty much 512 bytes per line
-   and that is it.  Anything beyond that length unless in raw mode, gets
-   discard.  For some non-irc purposes, this can be a problem, but for
-   ircd stuff its fine.
-3. The helper code when transmitting data between helpers, the same 512 byte
-   limit applies there as we recycle the linebuf code for this.
+## Notable changes from libratbox
+
+- **I/O backends** — epoll, kqueue, /dev/poll, SIGIO, select, poll, and
+  io\_uring (Linux 5.1+) backends; the active backend is selected at
+  startup and can be forced via `LIBOP_USE_IOTYPE`.
+- **sendbuf** — a dedicated send-buffer layer (`op_sendbuf_*`) separate
+  from the receive linebuf, allowing vectored writes and zero-copy paths.
+- **linebuf** — the `op_linebuf_*` API handles arbitrary-length IRC lines;
+  the old 512-byte hard limit is no longer enforced at this layer.
+- **op\_radixtree** — radix-tree dictionary replacing the older
+  `irc_radixtree`; used for nick/channel hash tables and configuration
+  lookups throughout the server.
+- **op\_dictionary** — skip-list ordered dictionary for sorted iteration.
+- **Block allocator** — `op_bh_*` slab/block-heap allocator for
+  high-churn objects (clients, channels, ban entries).
+- **arc4random** — cryptographically-strong PRNG with automatic reseeding.
+- **Removed: patricia trie** — `op_patricia` has been removed.  IP-address
+  lookups that formerly used the patricia trie now use open-addressing
+  hash tables embedded in the ircd (see `ircd/reject.c` and
+  `ircd/s_conf.c`).  String-keyed lookups use `op_radixtree` or
+  `op_dictionary`.
+
+## Thread safety
+
+Most of this library is **not thread-safe**.  Do not use it from multiple
+threads without external locking.
+
+## Linebuf notes
+
+The linebuf layer buffers incoming and outgoing data in line-granular
+chunks to simplify IRC protocol handling.  A terminated linebuf always
+ends with CR/LF (and a NUL when read back via `op_linebuf_get`).
+`linebuf->overflow` is set if incoming data exceeds the configured
+per-line limit and the excess was discarded.
+
+## Helper processes
+
+The helper API (`op_helper_*`) spawns and manages child processes that
+communicate with the parent over a socket pair.  Used by the TLS helper
+(`ssld`) and DNS resolver.
