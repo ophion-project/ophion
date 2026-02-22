@@ -1,30 +1,30 @@
 /*
- *  charybdis: A useful ircd.
- *  client.h: The ircd client header.
+ * ophion: next-generation ircd.
+ * client.h: Client, user, and server structures; flags and predicates.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2004 ircd-ratbox development team
- *  Copyright (C) 2005 William Pitcock and Jilles Tjoelker
+ * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
+ * Copyright (C) 1996-2002 Hybrid Development Team
+ * Copyright (C) 2002-2004 ircd-ratbox development team
+ * Copyright (C) 2005      William Pitcock and Jilles Tjoelker
+ * Copyright (C) 2025      ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#ifndef INCLUDED_client_h
-#define INCLUDED_client_h
+#ifndef OPHION_CLIENT_H
+#define OPHION_CLIENT_H
 
 #include "defaults.h"
 
@@ -37,21 +37,26 @@
 #include "privilege.h"
 #include "account.h"
 
-/* we store ipv6 ips for remote clients, so this needs to be v6 always */
-#define HOSTIPLEN	53	/* sizeof("ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255.ipv6") */
-#define PASSWDLEN	128
-#define CIPHERKEYLEN	64	/* 512bit */
+/* -------------------------------------------------------------------------
+ * Size constants
+ * ---------------------------------------------------------------------- */
 
-#define IDLEN		10
+/* sizeof("ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255.ipv6") */
+#define HOSTIPLEN   53
+#define PASSWDLEN   128
+#define CIPHERKEYLEN 64  /* 512-bit key */
+#define IDLEN        10  /* UID/SID length including NUL */
 
-#define TGCHANGE_NUM		10	/* how many targets we keep track of */
-#define TGCHANGE_REPLY		5	/* how many reply targets */
-#define TGCHANGE_INITIAL	10	/* initial free targets (normal) */
-#define TGCHANGE_INITIAL_LOW	4	/* initial free targets (possible spambot) */
+/* Target-change tracking */
+#define TGCHANGE_NUM         10  /* regular target slots */
+#define TGCHANGE_REPLY        5  /* reply target slots */
+#define TGCHANGE_INITIAL     10  /* initial free targets (normal) */
+#define TGCHANGE_INITIAL_LOW  4  /* initial free targets (possible spambot) */
 
-/*
- * pre declare structs
- */
+/* -------------------------------------------------------------------------
+ * Forward declarations
+ * ---------------------------------------------------------------------- */
+
 struct ConfItem;
 struct Whowas;
 struct DNSReply;
@@ -65,131 +70,109 @@ struct ListClient;
 struct scache_entry;
 struct ws_ctl;
 struct oper_conf;
+struct sasl_session;
 
 typedef int SSL_OPEN_CB(struct Client *, int status);
 
-/*
- * Client structures
- */
+/* -------------------------------------------------------------------------
+ * Core structures
+ * ---------------------------------------------------------------------- */
+
+/* Registered-user state (shared via refcnt between User and Whowas). */
 struct User
 {
-	rb_dlink_list channel;	/* chain of channel pointer blocks */
-	rb_dlink_list invited;	/* chain of invite pointer blocks */
-	char *away;		/* pointer to away message */
-	int refcnt;		/* Number of times this block is referenced */
+	rb_dlink_list channel;   /* chain of channel membership records */
+	rb_dlink_list invited;   /* chain of invite records */
+	char         *away;      /* away message, or NULL */
+	int           refcnt;    /* reference count */
 
-	char *opername; /* name of operator{} block being used or tried (challenge) */
+	char         *opername;  /* oper{} block name (challenge in progress) */
 	struct PrivilegeSet *privset;
 
 	struct Account *account;
-	char suser[NICKLEN+1];
+	char suser[NICKLEN + 1]; /* SASL account name */
 
-	rb_dlink_list prop_list;	/* user property list */
+	rb_dlink_list prop_list; /* user property list */
 };
 
+/* Per-server state attached to a server client. */
 struct Server
 {
-	struct User *user;	/* who activated this connection */
-	char by[NICKLEN];
-	rb_dlink_list servers;
-	rb_dlink_list users;
-	int caps;		/* capabilities bit-field */
-	char *fullcaps;
+	struct User        *user;     /* who activated this connection */
+	char                by[NICKLEN]; /* nick of activating oper */
+	rb_dlink_list       servers;  /* servers directly behind this link */
+	rb_dlink_list       users;    /* clients directly behind this link */
+	int                 caps;     /* server capability bitmask */
+	char               *fullcaps; /* raw CAPAB string */
 	struct scache_entry *nameinfo;
 };
 
+/* The central client structure (local or remote). */
 struct Client
 {
-	rb_dlink_node node;
-	rb_dlink_node lnode;
-	struct User *user;	/* ...defined, if this is a User */
-	struct Server *serv;	/* ...defined, if this is a server */
-	struct Client *servptr;	/* Points to server this Client is on */
-	struct Client *from;	/* == self, if Local Client, *NEVER* NULL! */
+	rb_dlink_node  node;         /* link in global_client_list */
+	rb_dlink_node  lnode;        /* link in serv->users or serv->servers */
+	struct User   *user;         /* non-NULL for registered users */
+	struct Server *serv;         /* non-NULL for servers */
+	struct Client *servptr;      /* server this client sits behind */
+	struct Client *from;         /* == self for local clients, never NULL */
 
-	rb_dlink_list whowas_clist;
+	rb_dlink_list  whowas_clist; /* whowas chain */
 
-	time_t tsinfo;		/* TS on the nick, SVINFO on server */
-	unsigned int umodes;	/* opers, normal users subset */
-	uint64_t flags;		/* client flags */
+	time_t         tsinfo;       /* nick TS for users; SVINFO for servers */
+	unsigned int   umodes;       /* user mode bitmask (UMODE_*) */
+	uint64_t       flags;        /* client flags (FLAGS_*) */
+	unsigned int   snomask;      /* server-notice mask */
 
-	unsigned int snomask;	/* server notice mask */
+	int            hopcount;     /* hop distance (0 = local) */
+	unsigned short status;       /* STAT_* client type */
+	unsigned char  handler;      /* dispatch table index */
+	unsigned long  serial;       /* one-send-per-nick serial */
 
-	int hopcount;		/* number of servers to this 0 = local */
-	unsigned short status;	/* Client type */
-	unsigned char handler;	/* Handler index */
-	unsigned long serial;	/* used to enforce 1 send per nick */
+	char name[NAMELEN + 1];      /* nick or server name */
+	char username[USERLEN + 1];  /* ident username */
+	char host[HOSTLEN + 1];      /* resolved hostname or IP */
+	char orighost[HOSTLEN + 1];  /* hostname before dynamic spoofing */
+	char sockhost[HOSTIPLEN + 1];/* numeric IP address string */
+	char info[REALLEN + 1];      /* GECOS / realname */
+	char id[IDLEN];              /* UID or SID (empty string if unset) */
 
-	/* client->name is the unique name for a client nick or host */
-	char name[NAMELEN + 1];
+	rb_dlink_list  on_allow_list; /* clients that have this client on their +g list */
 
-	/*
-	 * client->username is the username from ident or the USER message,
-	 * If the client is idented the USER message is ignored, otherwise
-	 * the username part of the USER message is put here prefixed with a
-	 * tilde depending on the I:line, Once a client has registered, this
-	 * field should be considered read-only.
-	 */
-	char username[USERLEN + 1];	/* client's username */
-
-	/*
-	 * client->host contains the resolved name or ip address
-	 * as a string for the user, it may be fiddled with for oper spoofing etc.
-	 */
-	char host[HOSTLEN + 1];	/* client's hostname */
-	char orighost[HOSTLEN + 1]; /* original hostname (before dynamic spoofing) */
-	char sockhost[HOSTIPLEN + 1]; /* clients ip */
-	char info[REALLEN + 1];	/* Free form additional client info */
-
-	char id[IDLEN];	/* UID/SID, unique on the network */
-
-	/* list of who has this client on their allow list, its counterpart
-	 * is in LocalUser
-	 */
-	rb_dlink_list on_allow_list;
-
+	/* Per-client flood counters (mirrored from LocalUser for remote clients). */
 	time_t first_received_message_time;
-	int received_number_of_privmsgs;
-	int flood_noticed;
+	int    received_number_of_privmsgs;
+	int    flood_noticed;
 
-	struct LocalUser *localClient;
-	struct PreClient *preClient;
+	struct LocalUser *localClient; /* non-NULL for locally connected clients */
+	struct PreClient *preClient;   /* non-NULL during connection registration */
 
-	time_t large_ctcp_sent; /* ctcp to large group sent, relax flood checks */
-	char *certfp; /* client certificate fingerprint */
+	time_t  large_ctcp_sent; /* time a large-group CTCP was sent (flood leniency) */
+	char   *certfp;          /* TLS certificate fingerprint, or NULL */
 };
 
-struct sasl_session;
-
+/* Per-connection state (only allocated for locally connected clients). */
 struct LocalUser
 {
-	rb_dlink_node tnode;	/* This is the node for the local list type the client is on */
-	rb_dlink_list connids;	/* This is the list of connids to free */
+	rb_dlink_node tnode;    /* link in unknown_list / lclient_list / serv_list */
+	rb_dlink_list connids;  /* active connection IDs */
 
-	/*
-	 * The following fields are allocated only for local clients
-	 * (directly connected to *this* server with a socket.
-	 */
-	/* Anti flooding part, all because of lamers... */
-	time_t last_join_time;	/* when this client last
-				   joined a channel */
-	time_t last_leave_time;	/* when this client last
-				 * left a channel */
-	int join_leave_count;	/* count of JOIN/LEAVE in less than
-				   MIN_JOIN_LEAVE_TIME seconds */
-	int oper_warn_count_down;	/* warn opers of this possible
-					   spambot every time this gets to 0 */
+	/* Join/leave spambot detection. */
+	time_t last_join_time;
+	time_t last_leave_time;
+	int    join_leave_count;
+	int    oper_warn_count_down;
+
 	time_t last_caller_id_time;
 
-	/* IRCX DATA/WHISPER rate limiting */
+	/* IRCX DATA/WHISPER rate limiting. */
 	time_t last_data_time;
-	int data_count;
+	int    data_count;
 	time_t last_whisper_time;
-	int whisper_count;
+	int    whisper_count;
 
-	/* Global per-user flood tracking for KICK, MODE, and PROP operations.
-	 * Channel-level overrides (via PROP KICKFLOOD/MODEFLOOD/PROPFLOOD)
-	 * use the per-membership counters in struct membership instead. */
+	/* Global per-user flood tracking (KICK / MODE / PROP operations).
+	 * Channel-level overrides use the per-membership counters. */
 	time_t flood_kick_time;
 	int    flood_kick_count;
 	time_t flood_mode_time;
@@ -197,126 +180,93 @@ struct LocalUser
 	time_t flood_prop_time;
 	int    flood_prop_count;
 
-	time_t lasttime;	/* last time we parsed something */
-	time_t firsttime;	/* time client was created */
+	time_t lasttime;   /* time of last parsed message */
+	time_t firsttime;  /* time of connection */
 
-	/* Send queue (byte-block, see rb_sendbuf.h) and receive linebuf queue. */
+	/* I/O queues. */
 	rb_sendbuf_t buf_sendq;
 	buf_head_t   buf_recvq;
 
-	/*
-	 * we want to use unsigned int here so the sizes have a better chance of
-	 * staying the same on 64 bit machines. The current trend is to use
-	 * I32LP64, (32 bit ints, 64 bit longs and pointers) and since ircd
-	 * will NEVER run on an operating system where ints are less than 32 bits,
-	 * it's a relatively safe bet to use ints. Since right shift operations are
-	 * performed on these, it's not safe to allow them to become negative,
-	 * which is possible for long running server connections. Unsigned values
-	 * generally overflow gracefully. --Bleep
-	 *
-	 * We have modern conveniences. Let's use uint32_t. --Elizafox
-	 */
-	uint32_t sendM;		/* Statistics: protocol messages send */
-	uint32_t sendK;		/* Statistics: total k-bytes send */
-	uint32_t receiveM;	/* Statistics: protocol messages received */
-	uint32_t receiveK;	/* Statistics: total k-bytes received */
-	uint16_t sendB;		/* counters to count upto 1-k lots of bytes */
-	uint16_t receiveB;	/* sent and received. */
-	struct Listener *listener;	/* listener accepted from */
-	struct ConfItem *att_conf;	/* attached conf */
-	struct server_conf *att_sconf;
+	/* Traffic statistics. */
+	uint32_t sendM;    /* protocol messages sent */
+	uint32_t sendK;    /* kilobytes sent */
+	uint32_t receiveM; /* protocol messages received */
+	uint32_t receiveK; /* kilobytes received */
+	uint16_t sendB;    /* byte counter (accumulates to sendK) */
+	uint16_t receiveB; /* byte counter (accumulates to receiveK) */
 
-	struct rb_sockaddr_storage ip;
+	struct Listener    *listener;   /* listener this client was accepted on */
+	struct ConfItem    *att_conf;   /* attached I-line / auth{} block */
+	struct server_conf *att_sconf;  /* attached connect{} block */
+
+	struct rb_sockaddr_storage ip;  /* real IP address */
 	time_t last_nick_change;
-	int number_of_nick_changes;
+	int    number_of_nick_changes;
 
-	/*
-	 * XXX - there is no reason to save this, it should be checked when it's
-	 * received and not stored, this is not used after registration
-	 *
-	 * agreed. lets get rid of it someday! --nenolod
-	 */
-	char *passwd;
-	char *auth_user;
-	char *challenge;
-	char *fullcaps;
-	char *cipher_string;
+	char *passwd;       /* connect password (cleared after registration) */
+	char *auth_user;    /* authd-supplied username */
+	char *challenge;    /* CHALLENGE response nonce */
+	char *fullcaps;     /* raw client CAPAB string */
+	char *cipher_string;/* TLS cipher suite string */
 
-	int caps;		/* capabilities bit-field */
-	rb_fde_t *F;		/* >= 0, for local clients */
+	int       caps;           /* IRCv3 client capability bitmask */
+	rb_fde_t *F;              /* socket descriptor */
 
-	/* time challenge response is valid for */
-	time_t chal_time;
+	time_t chal_time;         /* CHALLENGE expiry */
+	time_t next_away;         /* earliest permitted next AWAY */
+	time_t last;              /* last activity (command seen) */
 
-	time_t next_away;	/* Don't allow next away before... */
-	time_t last;
+	rb_dlink_list allow_list;   /* clients allowed through +g */
+	rb_dlink_list monitor_list; /* nicks being monitored */
 
-	/* clients allowed to talk through +g */
-	rb_dlink_list allow_list;
+	int    sent_parsed;   /* messages parsed in this second (flood check) */
+	time_t last_knock;    /* time of last KNOCK */
+	uint32_t random_ping; /* outstanding ping cookie */
 
-	/* nicknames theyre monitoring */
-	rb_dlink_list monitor_list;
+	/* Target-change tracking (fnv32 of use_id(target_p)):
+	 * slots 0..TGCHANGE_NUM-1 are regular; TGCHANGE_NUM..+TGCHANGE_REPLY-1 are reply. */
+	uint32_t     targets[TGCHANGE_NUM + TGCHANGE_REPLY];
+	unsigned int targets_free;
+	time_t       target_last;
 
-	/*
-	 * Anti-flood stuff. We track how many messages were parsed and how
-	 * many we were allowed in the current second, and apply a simple decay
-	 * to avoid flooding.
-	 *   -- adrian
-	 */
-	int sent_parsed;	/* how many messages we've parsed in this second */
-	time_t last_knock;	/* time of last knock */
-	uint32_t random_ping;
-
-	/* target change stuff */
-	/* targets we're aware of (fnv32(use_id(target_p))):
-	 * 0..TGCHANGE_NUM-1 regular slots
-	 * TGCHANGE_NUM..TGCHANGE_NUM+TGCHANGE_REPLY-1 reply slots
-	 */
-	uint32_t targets[TGCHANGE_NUM + TGCHANGE_REPLY];
-	unsigned int targets_free;	/* free targets */
-	time_t target_last;		/* last time we cleared a slot */
-
-	/* ratelimit items */
-	time_t ratelimit;
+	/* Misc rate limiting. */
+	time_t       ratelimit;
 	unsigned int join_who_credits;
 
 	struct ListClient *safelist_data;
 
-	char *mangledhost; /* non-NULL if host mangling module loaded and
-			      applicable to this client */
+	char *mangledhost; /* mangled hostname (host-mangling module), or NULL */
 
-	struct _ssl_ctl *ssl_ctl;		/* which ssl daemon we're associate with */
-	struct ws_ctl *ws_ctl;			/* ctl for wsockd */
-	SSL_OPEN_CB *ssl_callback;		/* ssl connection is now open */
-	uint32_t localflags;
-	uint16_t cork_count;			/* used for corking/uncorking connections */
-	struct ev_entry *event;			/* used for associated events */
+	struct _ssl_ctl *ssl_ctl;       /* associated SSL daemon */
+	struct ws_ctl   *ws_ctl;        /* associated WebSocket daemon */
+	SSL_OPEN_CB     *ssl_callback;  /* called when TLS handshake completes */
+	uint32_t         localflags;    /* LFLAGS_* */
+	uint16_t         cork_count;    /* send-cork nesting depth */
+	struct ev_entry *event;         /* associated timer event */
 
 	struct sasl_session *sess;
 
-	/*
-	 * pending_oper: set by a SASL mechanism (sasl_plain, sasl_external)
-	 * when it successfully pre-authenticates a client as an oper during
-	 * connection registration.  register_local_user() (s_user.c) detects
-	 * this field and calls oper_up() once the client is fully registered.
-	 */
+	/* Set by SASL when the client pre-authenticated as an oper;
+	 * register_local_user() calls oper_up() when it sees this. */
 	struct oper_conf *pending_oper;
+};
+
+/* Authentication state during connection registration. */
+struct AuthClient
+{
+	uint32_t cid;      /* authd query ID */
+	time_t   timeout;  /* when to abort the authd query */
+	bool     accepted; /* authd accepted the client */
+	char     cause;    /* rejection cause character */
+	char    *data;     /* rejection data payload */
+	char    *reason;   /* rejection reason string */
+	int      flags;    /* AUTHC_F_* */
 };
 
 #define AUTHC_F_DEFERRED 0x01
 #define AUTHC_F_COMPLETE 0x02
 
-struct AuthClient
-{
-	uint32_t cid;	/* authd id */
-	time_t timeout;	/* When to terminate authd query */
-	bool accepted;	/* did authd accept us? */
-	char cause;	/* rejection cause */
-	char *data;	/* reason data */
-	char *reason;	/* reason we were rejected */
-	int flags;
-};
-
+/* Ephemeral state held during connection registration (freed when registered). */
 struct PreClient
 {
 	char spoofnick[NICKLEN + 1];
@@ -325,330 +275,357 @@ struct PreClient
 
 	struct AuthClient auth;
 
-	struct rb_sockaddr_storage lip; /* address of our side of the connection */
+	struct rb_sockaddr_storage lip; /* local side of the connection */
 
-	char id[IDLEN]; /* UID/SID, unique on the network (unverified) */
+	char id[IDLEN]; /* candidate UID/SID (unverified) */
 };
 
+/* State for an in-progress LIST response. */
 struct ListClient
 {
-	char *chname;
+	char        *chname;
 	unsigned int users_min, users_max;
-	time_t created_min, created_max, topic_min, topic_max;
-	int operspy;
+	time_t       created_min, created_max, topic_min, topic_max;
+	int          operspy;
 };
 
-/*
- * status macros.
- */
-#define STAT_CONNECTING         0x01
-#define STAT_HANDSHAKE          0x02
-#define STAT_ME                 0x04
-#define STAT_UNKNOWN            0x08
-#define STAT_REJECT		0x10
-#define STAT_SERVER             0x20
-#define STAT_CLIENT             0x40
+/* -------------------------------------------------------------------------
+ * Client status codes (Client.status)
+ * ---------------------------------------------------------------------- */
 
+#define STAT_CONNECTING  0x01
+#define STAT_HANDSHAKE   0x02
+#define STAT_ME          0x04
+#define STAT_UNKNOWN     0x08
+#define STAT_REJECT      0x10
+#define STAT_SERVER      0x20
+#define STAT_CLIENT      0x40
 
-#define IsRegisteredUser(x)     ((x)->status == STAT_CLIENT)
-#define IsRegistered(x)         (((x)->status  > STAT_UNKNOWN) && ((x)->status != STAT_REJECT))
-#define IsConnecting(x)         ((x)->status == STAT_CONNECTING)
-#define IsHandshake(x)          ((x)->status == STAT_HANDSHAKE)
-#define IsMe(x)                 ((x)->status == STAT_ME)
-#define IsUnknown(x)            ((x)->status == STAT_UNKNOWN)
-#define IsServer(x)             ((x)->status == STAT_SERVER)
-#define IsClient(x)             ((x)->status == STAT_CLIENT)
-#define IsReject(x)		((x)->status == STAT_REJECT)
+/* -------------------------------------------------------------------------
+ * Status predicates
+ * ---------------------------------------------------------------------- */
 
-#define IsAnyServer(x)          (IsServer(x) || IsHandshake(x) || IsConnecting(x))
+#define IsRegisteredUser(x)  ((x)->status == STAT_CLIENT)
+#define IsRegistered(x)      (((x)->status > STAT_UNKNOWN) && ((x)->status != STAT_REJECT))
+#define IsConnecting(x)      ((x)->status == STAT_CONNECTING)
+#define IsHandshake(x)       ((x)->status == STAT_HANDSHAKE)
+#define IsMe(x)              ((x)->status == STAT_ME)
+#define IsUnknown(x)         ((x)->status == STAT_UNKNOWN)
+#define IsServer(x)          ((x)->status == STAT_SERVER)
+#define IsClient(x)          ((x)->status == STAT_CLIENT)
+#define IsReject(x)          ((x)->status == STAT_REJECT)
+#define IsAnyServer(x)       (IsServer(x) || IsHandshake(x) || IsConnecting(x))
 
-#define IsOper(x)		((x)->umodes & UMODE_OPER)
-#define IsAdmin(x)		((x)->umodes & UMODE_ADMIN)
+#define IsOper(x)            ((x)->umodes & UMODE_OPER)
+#define IsAdmin(x)           ((x)->umodes & UMODE_ADMIN)
 
-#define SetReject(x)		{(x)->status = STAT_REJECT; \
-				 (x)->handler = UNREGISTERED_HANDLER; }
+/* -------------------------------------------------------------------------
+ * Status mutators
+ * ---------------------------------------------------------------------- */
 
-#define SetConnecting(x)        {(x)->status = STAT_CONNECTING; \
-				 (x)->handler = UNREGISTERED_HANDLER; }
+#define SetReject(x)         {(x)->status = STAT_REJECT;      (x)->handler = UNREGISTERED_HANDLER;}
+#define SetConnecting(x)     {(x)->status = STAT_CONNECTING;  (x)->handler = UNREGISTERED_HANDLER;}
+#define SetHandshake(x)      {(x)->status = STAT_HANDSHAKE;   (x)->handler = UNREGISTERED_HANDLER;}
+#define SetMe(x)             {(x)->status = STAT_ME;          (x)->handler = UNREGISTERED_HANDLER;}
+#define SetUnknown(x)        {(x)->status = STAT_UNKNOWN;     (x)->handler = UNREGISTERED_HANDLER;}
+#define SetServer(x)         {(x)->status = STAT_SERVER;      (x)->handler = SERVER_HANDLER;}
+#define SetClient(x)         {(x)->status = STAT_CLIENT;      (x)->handler = IsOperGeneral((x)) ? OPER_HANDLER : CLIENT_HANDLER;}
+#define SetRemoteClient(x)   {(x)->status = STAT_CLIENT;      (x)->handler = RCLIENT_HANDLER;}
 
-#define SetHandshake(x)         {(x)->status = STAT_HANDSHAKE; \
-				 (x)->handler = UNREGISTERED_HANDLER; }
+/* Parser routing bitmasks. */
+#define STAT_CLIENT_PARSE  (STAT_UNKNOWN | STAT_CLIENT)
+#define STAT_SERVER_PARSE  (STAT_CONNECTING | STAT_HANDSHAKE | STAT_SERVER)
+#define PARSE_AS_CLIENT(x) ((x)->status & STAT_CLIENT_PARSE)
+#define PARSE_AS_SERVER(x) ((x)->status & STAT_SERVER_PARSE)
 
-#define SetMe(x)                {(x)->status = STAT_ME; \
-				 (x)->handler = UNREGISTERED_HANDLER; }
+/* -------------------------------------------------------------------------
+ * TS6 protocol helpers
+ * ---------------------------------------------------------------------- */
 
-#define SetUnknown(x)           {(x)->status = STAT_UNKNOWN; \
-				 (x)->handler = UNREGISTERED_HANDLER; }
+#define TS_CURRENT    6
+#define TS_MIN        6
+#define TS_DOESTS     0x10000000
+#define DoesTS(x)     ((x)->tsinfo & TS_DOESTS)
 
-#define SetServer(x)            {(x)->status = STAT_SERVER; \
-				 (x)->handler = SERVER_HANDLER; }
+/* True if the client has a UID/SID assigned. */
+#define has_id(source)    ((source)->id[0] != '\0')
+/* Return UID if set, else fall back to name. */
+#define use_id(source)    ((source)->id[0] != '\0' ? (source)->id : (source)->name)
+/* Use UID when talking to a TS6 server, else use name. */
+#define get_id(source, target) \
+	((IsServer((target)->from) && has_id((target)->from)) ? \
+	 use_id(source) : (source)->name)
 
-#define SetClient(x)            {(x)->status = STAT_CLIENT; \
-				 (x)->handler = IsOperGeneral((x)) ? \
-					OPER_HANDLER : CLIENT_HANDLER; }
-#define SetRemoteClient(x)	{(x)->status = STAT_CLIENT; \
-				 (x)->handler = RCLIENT_HANDLER; }
+/* -------------------------------------------------------------------------
+ * Client flags (Client.flags, uint64_t)
+ * ---------------------------------------------------------------------- */
 
-#define STAT_CLIENT_PARSE (STAT_UNKNOWN | STAT_CLIENT)
-#define STAT_SERVER_PARSE (STAT_CONNECTING | STAT_HANDSHAKE | STAT_SERVER)
+#define FLAGS_PINGSENT      0x00000001  /* unreplied PING sent */
+#define FLAGS_DEAD          0x00000002  /* local socket dead — exiting soon */
+#define FLAGS_KILLED        0x00000004  /* suppress outbound QUIT */
+#define FLAGS_SENTUSER      0x00000008  /* client sent USER command */
+#define FLAGS_CLICAP        0x00000010  /* in CAP negotiation, waiting for CAP END */
+#define FLAGS_CLOSING       0x00000020  /* set when closing, suppresses write errors */
+#define FLAGS_PING_COOKIE   0x00000040  /* sent PING cookie */
+#define FLAGS_GOTID         0x00000080  /* successful ident lookup */
+#define FLAGS_FLOODDONE     0x00000100  /* flood grace period over / reported */
+#define FLAGS_NORMALEX      0x00000200  /* client exited normally */
+#define FLAGS_MARK          0x00000400  /* administrative mark */
+#define FLAGS_HIDDEN        0x00000800  /* hidden server */
+#define FLAGS_EOB           0x00001000  /* sent/received End of Burst */
+#define FLAGS_MYCONNECT     0x00002000  /* locally connected */
+#define FLAGS_IOERROR       0x00004000  /* I/O error occurred */
+#define FLAGS_SERVICE       0x00008000  /* network service */
+#define FLAGS_TGCHANGE      0x00010000  /* target-change slot can be cleared */
+#define FLAGS_DYNSPOOF      0x00020000  /* dynamic hostname spoof (opers see real IP) */
+#define FLAGS_TGEXCESSIVE   0x00040000  /* target changes have been excessive */
+#define FLAGS_CLICAP_DATA   0x00080000  /* requested CAP LS 302 */
+#define FLAGS_EXTENDCHANS   0x00100000
+#define FLAGS_EXEMPTRESV    0x00200000
+#define FLAGS_EXEMPTKLINE   0x00400000
+#define FLAGS_EXEMPTFLOOD   0x00800000
+#define FLAGS_IP_SPOOFING   0x01000000
+#define FLAGS_EXEMPTSPAMBOT 0x02000000
+#define FLAGS_EXEMPTSHIDE   0x04000000
+#define FLAGS_EXEMPTJUPE    0x08000000
+#define FLAGS_IRCX          0x10000000  /* client sent IRCX command */
+#define FLAGS_GAGGED        0x20000000  /* gagged by oper (+g) */
 
-#define PARSE_AS_CLIENT(x)      ((x)->status & STAT_CLIENT_PARSE)
-#define PARSE_AS_SERVER(x)      ((x)->status & STAT_SERVER_PARSE)
+/* IRCX flag accessors */
+#define IsIRCX(x)     ((x)->flags & FLAGS_IRCX)
+#define SetIRCX(x)    ((x)->flags |= FLAGS_IRCX)
+#define ClearIRCX(x)  ((x)->flags &= ~FLAGS_IRCX)
 
+/* Gag flag accessors */
+#define IsGagged(x)   ((x)->flags & FLAGS_GAGGED)
+#define SetGagged(x)  ((x)->flags |= FLAGS_GAGGED)
+#define ClearGagged(x) ((x)->flags &= ~FLAGS_GAGGED)
 
-/*
- * ts stuff
- */
-#define TS_CURRENT	6
-#define TS_MIN          6
+/* -------------------------------------------------------------------------
+ * Local-client flags (LocalUser.localflags)
+ * ---------------------------------------------------------------------- */
 
-#define TS_DOESTS       0x10000000
-#define DoesTS(x)       ((x)->tsinfo & TS_DOESTS)
+#define LFLAGS_SSL      0x00000001
+#define LFLAGS_FLUSH    0x00000002
+#define LFLAGS_CORK     0x00000004
+#define LFLAGS_SCTP     0x00000008
+#define LFLAGS_INSECURE 0x00000010  /* TLS, but pre-registration and unverified */
 
-#define has_id(source)	((source)->id[0] != '\0')
-#define use_id(source)	((source)->id[0] != '\0' ? (source)->id : (source)->name)
+/* -------------------------------------------------------------------------
+ * User mode flags (Client.umodes)
+ * ---------------------------------------------------------------------- */
 
-/* if target is TS6, use id if it has one, else name */
-#define get_id(source, target) ((IsServer(target->from) && has_id(target->from)) ? \
-				use_id(source) : (source)->name)
+#define UMODE_SERVNOTICE  0x0001  /* receive server notices */
+#define UMODE_WALLOP      0x0002  /* receive wallops */
+#define UMODE_OPERWALL    0x0004  /* receive operwall */
+#define UMODE_INVISIBLE   0x0008  /* invisible */
+#define UMODE_LOCOPS      0x0020  /* receive locops */
+#define UMODE_SERVICE     0x0040  /* network service */
+#define UMODE_DEAF        0x0080  /* channel deaf */
+#define UMODE_NOFORWARD   0x0100  /* do not forward to another channel */
+#define UMODE_OPER        0x1000  /* IRC operator */
+#define UMODE_ADMIN       0x2000  /* server administrator */
+#define UMODE_SSLCLIENT   0x4000  /* connected via TLS */
 
-/* housekeeping flags */
-
-#define FLAGS_PINGSENT		0x00000001	/* Unreplied ping sent */
-#define FLAGS_DEAD		0x00000002	/* Local socket is dead--Exiting soon */
-#define FLAGS_KILLED		0x00000004	/* Prevents "QUIT" from being sent for this */
-#define FLAGS_SENTUSER		0x00000008	/* Client sent a USER command. */
-#define FLAGS_CLICAP		0x00000010	/* In CAP negotiation, wait for CAP END */
-#define FLAGS_CLOSING		0x00000020	/* set when closing to suppress errors */
-#define FLAGS_PING_COOKIE	0x00000040	/* has sent ping cookie */
-#define FLAGS_GOTID		0x00000080	/* successful ident lookup achieved */
-#define FLAGS_FLOODDONE		0x00000100	/* flood grace period over / reported */
-#define FLAGS_NORMALEX		0x00000200	/* Client exited normally */
-#define FLAGS_MARK		0x00000400	/* marked client */
-#define FLAGS_HIDDEN		0x00000800	/* hidden server */
-#define FLAGS_EOB		0x00001000	/* EOB */
-#define FLAGS_MYCONNECT		0x00002000	/* MyConnect */
-#define FLAGS_IOERROR		0x00004000	/* IO error */
-#define FLAGS_SERVICE		0x00008000	/* network service */
-#define FLAGS_TGCHANGE		0x00010000	/* we're allowed to clear something */
-#define FLAGS_DYNSPOOF		0x00020000	/* dynamic spoof, only opers see ip */
-#define FLAGS_TGEXCESSIVE	0x00040000	/* whether the client has attemped to change targets excessively fast */
-#define FLAGS_CLICAP_DATA	0x00080000	/* requested CAP LS 302 */
-#define FLAGS_EXTENDCHANS	0x00100000
-#define FLAGS_EXEMPTRESV	0x00200000
-#define FLAGS_EXEMPTKLINE	0x00400000
-#define FLAGS_EXEMPTFLOOD	0x00800000
-#define FLAGS_IP_SPOOFING	0x01000000
-#define FLAGS_EXEMPTSPAMBOT	0x02000000
-#define FLAGS_EXEMPTSHIDE	0x04000000
-#define FLAGS_EXEMPTJUPE	0x08000000
-#define FLAGS_IRCX		0x10000000	/* client has sent IRCX command */
-#define FLAGS_GAGGED		0x20000000	/* client is gagged by oper (+g) */
-
-#define IsIRCX(x)		((x)->flags & FLAGS_IRCX)
-#define SetIRCX(x)		((x)->flags |= FLAGS_IRCX)
-#define ClearIRCX(x)		((x)->flags &= ~FLAGS_IRCX)
-#define IsGagged(x)		((x)->flags & FLAGS_GAGGED)
-#define SetGagged(x)		((x)->flags |= FLAGS_GAGGED)
-#define ClearGagged(x)		((x)->flags &= ~FLAGS_GAGGED)
-
-/* flags for local clients, this needs stuff moved from above to here at some point */
-#define LFLAGS_SSL		0x00000001
-#define LFLAGS_FLUSH		0x00000002
-#define LFLAGS_CORK		0x00000004
-#define LFLAGS_SCTP		0x00000008
-#define LFLAGS_INSECURE	0x00000010	/* for marking SSL clients as insecure before registration */
-
-/* umodes, settable flags */
-/* lots of this moved to snomask -- jilles */
-#define UMODE_SERVNOTICE   0x0001	/* server notices */
-#define UMODE_WALLOP       0x0002	/* send wallops to them */
-#define UMODE_OPERWALL     0x0004	/* Operwalls */
-#define UMODE_INVISIBLE    0x0008	/* makes user invisible */
-#define UMODE_LOCOPS       0x0020	/* show locops */
-#define UMODE_SERVICE      0x0040
-#define UMODE_DEAF	   0x0080
-#define UMODE_NOFORWARD    0x0100	/* don't forward */
-
-/* user information flags, only settable by remote mode or local oper */
-#define UMODE_OPER         0x1000	/* Operator */
-#define UMODE_ADMIN        0x2000	/* Admin on server */
-#define UMODE_SSLCLIENT    0x4000	/* using SSL */
-
-#define DEFAULT_OPER_UMODES (UMODE_SERVNOTICE | UMODE_OPERWALL | \
-                             UMODE_WALLOP | UMODE_LOCOPS)
+#define DEFAULT_OPER_UMODES \
+	(UMODE_SERVNOTICE | UMODE_OPERWALL | UMODE_WALLOP | UMODE_LOCOPS)
 #define DEFAULT_OPER_SNOMASK SNO_GENERAL
 
-/*
- * flags macros.
- */
-#define IsPerson(x)             (IsClient(x) && (x)->user != NULL)
-#define HasServlink(x)          ((x)->flags &  FLAGS_SERVLINK)
-#define SetServlink(x)          ((x)->flags |= FLAGS_SERVLINK)
-#define MyConnect(x)		((x)->flags & FLAGS_MYCONNECT)
-#define SetMyConnect(x)		((x)->flags |= FLAGS_MYCONNECT)
-#define ClearMyConnect(x)	((x)->flags &= ~FLAGS_MYCONNECT)
+/* -------------------------------------------------------------------------
+ * Flag predicates and mutators
+ * ---------------------------------------------------------------------- */
 
-#define MyClient(x)             (MyConnect(x) && IsClient(x))
-#define SetMark(x)		((x)->flags |= FLAGS_MARK)
-#define ClearMark(x)		((x)->flags &= ~FLAGS_MARK)
-#define IsMarked(x)		((x)->flags & FLAGS_MARK)
-#define SetHidden(x)		((x)->flags |= FLAGS_HIDDEN)
-#define ClearHidden(x)		((x)->flags &= ~FLAGS_HIDDEN)
-#define IsHidden(x)		((x)->flags & FLAGS_HIDDEN)
-#define ClearEob(x)		((x)->flags &= ~FLAGS_EOB)
-#define SetEob(x)		((x)->flags |= FLAGS_EOB)
-#define HasSentEob(x)		((x)->flags & FLAGS_EOB)
-#define IsDead(x)          	((x)->flags &  FLAGS_DEAD)
-#define SetDead(x)         	((x)->flags |= FLAGS_DEAD)
-#define IsClosing(x)		((x)->flags & FLAGS_CLOSING)
-#define SetClosing(x)		((x)->flags |= FLAGS_CLOSING)
-#define IsIOError(x)		((x)->flags & FLAGS_IOERROR)
-#define SetIOError(x)		((x)->flags |= FLAGS_IOERROR)
-#define IsAnyDead(x)		(IsIOError(x) || IsDead(x) || IsClosing(x))
-#define IsTGChange(x)		((x)->flags & FLAGS_TGCHANGE)
-#define SetTGChange(x)		((x)->flags |= FLAGS_TGCHANGE)
-#define ClearTGChange(x)	((x)->flags &= ~FLAGS_TGCHANGE)
-#define IsDynSpoof(x)		((x)->flags & FLAGS_DYNSPOOF)
-#define SetDynSpoof(x)		((x)->flags |= FLAGS_DYNSPOOF)
-#define ClearDynSpoof(x)	((x)->flags &= ~FLAGS_DYNSPOOF)
-#define IsTGExcessive(x)	((x)->flags & FLAGS_TGEXCESSIVE)
-#define SetTGExcessive(x)	((x)->flags |= FLAGS_TGEXCESSIVE)
-#define ClearTGExcessive(x)	((x)->flags &= ~FLAGS_TGEXCESSIVE)
+#define IsPerson(x)          (IsClient(x) && (x)->user != NULL)
+#define HasServlink(x)       ((x)->flags &  FLAGS_SERVLINK)
+#define SetServlink(x)       ((x)->flags |= FLAGS_SERVLINK)
+#define MyConnect(x)         ((x)->flags &  FLAGS_MYCONNECT)
+#define SetMyConnect(x)      ((x)->flags |= FLAGS_MYCONNECT)
+#define ClearMyConnect(x)    ((x)->flags &= ~FLAGS_MYCONNECT)
+#define MyClient(x)          (MyConnect(x) && IsClient(x))
 
-/* local flags */
+#define SetMark(x)           ((x)->flags |= FLAGS_MARK)
+#define ClearMark(x)         ((x)->flags &= ~FLAGS_MARK)
+#define IsMarked(x)          ((x)->flags &  FLAGS_MARK)
+#define SetHidden(x)         ((x)->flags |= FLAGS_HIDDEN)
+#define ClearHidden(x)       ((x)->flags &= ~FLAGS_HIDDEN)
+#define IsHidden(x)          ((x)->flags &  FLAGS_HIDDEN)
+#define ClearEob(x)          ((x)->flags &= ~FLAGS_EOB)
+#define SetEob(x)            ((x)->flags |= FLAGS_EOB)
+#define HasSentEob(x)        ((x)->flags &  FLAGS_EOB)
 
-#define IsSSL(x)		((x)->localClient->localflags & LFLAGS_SSL)
-#define SetSSL(x)		((x)->localClient->localflags |= LFLAGS_SSL)
-#define ClearSSL(x)		((x)->localClient->localflags &= ~LFLAGS_SSL)
+#define IsDead(x)            ((x)->flags &  FLAGS_DEAD)
+#define SetDead(x)           ((x)->flags |= FLAGS_DEAD)
+#define IsClosing(x)         ((x)->flags &  FLAGS_CLOSING)
+#define SetClosing(x)        ((x)->flags |= FLAGS_CLOSING)
+#define IsIOError(x)         ((x)->flags &  FLAGS_IOERROR)
+#define SetIOError(x)        ((x)->flags |= FLAGS_IOERROR)
+#define IsAnyDead(x)         (IsIOError(x) || IsDead(x) || IsClosing(x))
 
-#define IsFlush(x)		((x)->localClient->localflags & LFLAGS_FLUSH)
-#define SetFlush(x)		((x)->localClient->localflags |= LFLAGS_FLUSH)
-#define ClearFlush(x)		((x)->localClient->localflags &= ~LFLAGS_FLUSH)
+#define IsTGChange(x)        ((x)->flags &  FLAGS_TGCHANGE)
+#define SetTGChange(x)       ((x)->flags |= FLAGS_TGCHANGE)
+#define ClearTGChange(x)     ((x)->flags &= ~FLAGS_TGCHANGE)
+#define IsDynSpoof(x)        ((x)->flags &  FLAGS_DYNSPOOF)
+#define SetDynSpoof(x)       ((x)->flags |= FLAGS_DYNSPOOF)
+#define ClearDynSpoof(x)     ((x)->flags &= ~FLAGS_DYNSPOOF)
+#define IsTGExcessive(x)     ((x)->flags &  FLAGS_TGEXCESSIVE)
+#define SetTGExcessive(x)    ((x)->flags |= FLAGS_TGEXCESSIVE)
+#define ClearTGExcessive(x)  ((x)->flags &= ~FLAGS_TGEXCESSIVE)
 
-#define IsSCTP(x)		((x)->localClient->localflags & LFLAGS_SCTP)
-#define SetSCTP(x)		((x)->localClient->localflags |= LFLAGS_SCTP)
-#define ClearSCTP(x)		((x)->localClient->localflags &= ~LFLAGS_SCTP)
+/* Local-client flag accessors. */
+#define IsSSL(x)       ((x)->localClient->localflags &  LFLAGS_SSL)
+#define SetSSL(x)      ((x)->localClient->localflags |= LFLAGS_SSL)
+#define ClearSSL(x)    ((x)->localClient->localflags &= ~LFLAGS_SSL)
+#define IsFlush(x)     ((x)->localClient->localflags &  LFLAGS_FLUSH)
+#define SetFlush(x)    ((x)->localClient->localflags |= LFLAGS_FLUSH)
+#define ClearFlush(x)  ((x)->localClient->localflags &= ~LFLAGS_FLUSH)
+#define IsSCTP(x)      ((x)->localClient->localflags &  LFLAGS_SCTP)
+#define SetSCTP(x)     ((x)->localClient->localflags |= LFLAGS_SCTP)
+#define ClearSCTP(x)   ((x)->localClient->localflags &= ~LFLAGS_SCTP)
+#define IsInsecure(x)  ((x)->localClient->localflags &  LFLAGS_INSECURE)
+#define SetInsecure(x) ((x)->localClient->localflags |= LFLAGS_INSECURE)
+#define ClearInsecure(x) ((x)->localClient->localflags &= ~LFLAGS_INSECURE)
 
-#define IsInsecure(x)		((x)->localClient->localflags & LFLAGS_INSECURE)
-#define SetInsecure(x)		((x)->localClient->localflags |= LFLAGS_INSECURE)
-#define ClearInsecure(x)	((x)->localClient->localflags &= ~LFLAGS_INSECURE)
+/* Oper predicates. */
+#define MyOper(x)            (MyConnect(x) && IsOper(x))
+#define SetOper(x)           ((x)->umodes |= UMODE_OPER)
+#define ClearOper(x)         ((x)->umodes &= ~(UMODE_OPER | UMODE_ADMIN))
 
-/* oper flags */
-#define MyOper(x)               (MyConnect(x) && IsOper(x))
+/* Umode predicates. */
+#define IsInvisible(x)       ((x)->umodes &  UMODE_INVISIBLE)
+#define SetInvisible(x)      ((x)->umodes |= UMODE_INVISIBLE)
+#define ClearInvisible(x)    ((x)->umodes &= ~UMODE_INVISIBLE)
+#define IsSSLClient(x)       ((x)->umodes &  UMODE_SSLCLIENT)
+#define SetSSLClient(x)      ((x)->umodes |= UMODE_SSLCLIENT)
+#define ClearSSLClient(x)    ((x)->umodes &= ~UMODE_SSLCLIENT)
+#define SendWallops(x)       ((x)->umodes &  UMODE_WALLOP)
+#define SendLocops(x)        ((x)->umodes &  UMODE_LOCOPS)
+#define SendServNotice(x)    ((x)->umodes &  UMODE_SERVNOTICE)
+#define SendOperwall(x)      ((x)->umodes &  UMODE_OPERWALL)
+#define IsService(x)         ((x)->umodes &  UMODE_SERVICE)
+#define IsDeaf(x)            ((x)->umodes &  UMODE_DEAF)
+#define IsNoForward(x)       ((x)->umodes &  UMODE_NOFORWARD)
 
-#define SetOper(x)              ((x)->umodes |= UMODE_OPER)
-#define ClearOper(x)            ((x)->umodes &= ~(UMODE_OPER|UMODE_ADMIN))
+#define SetGotId(x)          ((x)->flags |= FLAGS_GOTID)
+#define IsGotId(x)           (((x)->flags & FLAGS_GOTID) != 0)
 
-/* umode flags */
-#define IsInvisible(x)          ((x)->umodes & UMODE_INVISIBLE)
-#define SetInvisible(x)         ((x)->umodes |= UMODE_INVISIBLE)
-#define ClearInvisible(x)       ((x)->umodes &= ~UMODE_INVISIBLE)
-#define IsSSLClient(x)		((x)->umodes & UMODE_SSLCLIENT)
-#define SetSSLClient(x)		((x)->umodes |= UMODE_SSLCLIENT)
-#define ClearSSLClient(x)	((x)->umodes &= ~UMODE_SSLCLIENT)
-#define SendWallops(x)          ((x)->umodes & UMODE_WALLOP)
-#define SendLocops(x)           ((x)->umodes & UMODE_LOCOPS)
-#define SendServNotice(x)       ((x)->umodes & UMODE_SERVNOTICE)
-#define SendOperwall(x)         ((x)->umodes & UMODE_OPERWALL)
-#define IsService(x)		((x)->umodes & UMODE_SERVICE)
-#define IsDeaf(x)		((x)->umodes & UMODE_DEAF)
-#define IsNoForward(x)		((x)->umodes & UMODE_NOFORWARD)
+#define IsExemptKline(x)     ((x)->flags &  FLAGS_EXEMPTKLINE)
+#define SetExemptKline(x)    ((x)->flags |= FLAGS_EXEMPTKLINE)
+#define IsExemptFlood(x)     ((x)->flags &  FLAGS_EXEMPTFLOOD)
+#define SetExemptFlood(x)    ((x)->flags |= FLAGS_EXEMPTFLOOD)
+#define IsExemptSpambot(x)   ((x)->flags &  FLAGS_EXEMPTSPAMBOT)
+#define SetExemptSpambot(x)  ((x)->flags |= FLAGS_EXEMPTSPAMBOT)
+#define IsExemptShide(x)     ((x)->flags &  FLAGS_EXEMPTSHIDE)
+#define SetExemptShide(x)    ((x)->flags |= FLAGS_EXEMPTSHIDE)
+#define IsExemptJupe(x)      ((x)->flags &  FLAGS_EXEMPTJUPE)
+#define SetExemptJupe(x)     ((x)->flags |= FLAGS_EXEMPTJUPE)
+#define IsExemptResv(x)      ((x)->flags &  FLAGS_EXEMPTRESV)
+#define SetExemptResv(x)     ((x)->flags |= FLAGS_EXEMPTRESV)
+#define IsIPSpoof(x)         ((x)->flags &  FLAGS_IP_SPOOFING)
+#define SetIPSpoof(x)        ((x)->flags |= FLAGS_IP_SPOOFING)
+#define IsExtendChans(x)     ((x)->flags &  FLAGS_EXTENDCHANS)
+#define SetExtendChans(x)    ((x)->flags |= FLAGS_EXTENDCHANS)
 
-#define SetGotId(x)             ((x)->flags |= FLAGS_GOTID)
-#define IsGotId(x)              (((x)->flags & FLAGS_GOTID) != 0)
+/* Flood grace period: over for users, mentioned-in-notice for servers. */
+#define IsFloodDone(x)       ((x)->flags &  FLAGS_FLOODDONE)
+#define SetFloodDone(x)      ((x)->flags |= FLAGS_FLOODDONE)
 
-#define IsExemptKline(x)        ((x)->flags & FLAGS_EXEMPTKLINE)
-#define SetExemptKline(x)       ((x)->flags |= FLAGS_EXEMPTKLINE)
-#define IsExemptFlood(x)        ((x)->flags & FLAGS_EXEMPTFLOOD)
-#define SetExemptFlood(x)       ((x)->flags |= FLAGS_EXEMPTFLOOD)
-#define IsExemptSpambot(x)	((x)->flags & FLAGS_EXEMPTSPAMBOT)
-#define SetExemptSpambot(x)	((x)->flags |= FLAGS_EXEMPTSPAMBOT)
-#define IsExemptShide(x)	((x)->flags & FLAGS_EXEMPTSHIDE)
-#define SetExemptShide(x)	((x)->flags |= FLAGS_EXEMPTSHIDE)
-#define IsExemptJupe(x)		((x)->flags & FLAGS_EXEMPTJUPE)
-#define SetExemptJupe(x)	((x)->flags |= FLAGS_EXEMPTJUPE)
-#define IsExemptResv(x)		((x)->flags & FLAGS_EXEMPTRESV)
-#define SetExemptResv(x)	((x)->flags |= FLAGS_EXEMPTRESV)
-#define IsIPSpoof(x)            ((x)->flags & FLAGS_IP_SPOOFING)
-#define SetIPSpoof(x)           ((x)->flags |= FLAGS_IP_SPOOFING)
-#define IsExtendChans(x)	((x)->flags & FLAGS_EXTENDCHANS)
-#define SetExtendChans(x)	((x)->flags |= FLAGS_EXTENDCHANS)
+/* Cork operates on the uplink when the client is remote. */
+#define IsCork(x)   (MyConnect(x) ? (x)->localClient->cork_count       : (x)->from->localClient->cork_count)
+#define SetCork(x)  (MyConnect(x) ? (x)->localClient->cork_count++     : (x)->from->localClient->cork_count++)
+#define ClearCork(x)(MyConnect(x) ? (x)->localClient->cork_count--     : (x)->from->localClient->cork_count--)
 
-/* for local users: flood grace period is over
- * for servers: mentioned in networknotice.c notice
- */
-#define IsFloodDone(x)          ((x)->flags & FLAGS_FLOODDONE)
-#define SetFloodDone(x)         ((x)->flags |= FLAGS_FLOODDONE)
+/* -------------------------------------------------------------------------
+ * get_client_name() show-IP modes
+ * ---------------------------------------------------------------------- */
 
-/* These also operate on the uplink from which it came */
-#define IsCork(x)		(MyConnect(x) ? (x)->localClient->cork_count : (x)->from->localClient->cork_count)
-#define SetCork(x)		(MyConnect(x) ? (x)->localClient->cork_count++ : (x)->from->localClient->cork_count++ )
-#define ClearCork(x)		(MyConnect(x) ? (x)->localClient->cork_count-- : (x)->from->localClient->cork_count--)
-
-/*
- * definitions for get_client_name
- */
 #define HIDE_IP 0
 #define SHOW_IP 1
 #define MASK_IP 2
 
-enum
-{
-	D_LINED,
-	K_LINED
-};
+/* -------------------------------------------------------------------------
+ * Ban type enum
+ * ---------------------------------------------------------------------- */
 
-extern void check_banned_lines(void);
-extern void check_klines(void);
-extern void check_one_kline(struct ConfItem *kline);
-extern void check_dlines(void);
-extern void check_xlines(void);
-extern void resv_nick_fnc(const char *mask, const char *reason, int temp_time);
-extern bool server_link_nick_fnc(const char *server_name);
+enum { D_LINED, K_LINED };
 
-extern const char *get_client_name(struct Client *client, int show_ip);
-extern const char *log_client_name(struct Client *, int);
-extern int is_remote_connect(struct Client *);
-extern void init_client(void);
-extern struct Client *make_client(struct Client *from);
-extern void free_pre_client(struct Client *client);
+/* -------------------------------------------------------------------------
+ * Caller-ID accept list
+ * ---------------------------------------------------------------------- */
 
-extern void notify_banned_client(struct Client *, struct ConfItem *, int ban);
-extern int exit_client(struct Client *, struct Client *, struct Client *, const char *);
+#define accept_message(s, t) \
+	((s) == (t) || rb_dlinkFind((s), &((t)->localClient->allow_list)))
 
-extern void error_exit_client(struct Client *, int);
+/* -------------------------------------------------------------------------
+ * Function declarations
+ * ---------------------------------------------------------------------- */
 
-extern void count_local_client_memory(size_t * count, size_t * memory);
-extern void count_remote_client_memory(size_t * count, size_t * memory);
+void init_client(void);
+struct Client *make_client(struct Client *from);
+void free_pre_client(struct Client *client_p);
 
-extern int clean_nick(const char *, int loc_client, int allow_utf8);
+/* Ban / line enforcement */
+void check_banned_lines(void);
+void check_klines(void);
+void check_one_kline(struct ConfItem *kline);
+void check_dlines(void);
+void check_xlines(void);
+void notify_banned_client(struct Client *client_p, struct ConfItem *aconf, int ban);
 
-extern struct Client *find_chasing(struct Client *, const char *, int *);
-extern struct Client *find_person(const char *);
-extern struct Client *find_named_person(const char *);
-extern struct Client *next_client(struct Client *, const char *);
+/* Forced nick-change */
+void resv_nick_fnc(const char *mask, const char *reason, int temp_time);
+bool server_link_nick_fnc(const char *server_name);
 
-#define accept_message(s, t) ((s) == (t) || (rb_dlinkFind((s), &((t)->localClient->allow_list))))
-extern void del_all_accepts(struct Client *client_p);
+/* Client name formatting */
+const char *get_client_name(struct Client *client_p, int show_ip);
+const char *log_client_name(struct Client *target_p, int show_ip);
 
-extern void dead_link(struct Client *client_p, int sendqex);
-extern int show_ip(struct Client *source_p, struct Client *target_p);
-extern int show_ip_conf(struct ConfItem *aconf, struct Client *source_p);
-extern int show_ip_whowas(struct Whowas *whowas, struct Client *source_p);
+/* IP visibility */
+int show_ip(struct Client *source_p, struct Client *target_p);
+int show_ip_conf(struct ConfItem *aconf, struct Client *source_p);
+int show_ip_whowas(struct Whowas *whowas, struct Client *source_p);
 
-extern void free_user(struct User *, struct Client *);
-extern struct User *make_user(struct Client *);
-extern struct Server *make_server(struct Client *);
-extern void close_connection(struct Client *);
-extern void init_uid(void);
-extern char *generate_uid(void);
+/* Remote-connect test */
+int is_remote_connect(struct Client *client_p);
 
-void allocate_away(struct Client *);
-void free_away(struct Client *);
+/* Client lookup */
+struct Client *find_person(const char *name);
+struct Client *find_named_person(const char *name);
+struct Client *find_chasing(struct Client *source_p, const char *user, int *chasing);
+struct Client *next_client(struct Client *next_p, const char *name);
 
+/* Nick validation */
+int clean_nick(const char *nick, int loc_client, int allow_utf8);
+
+/* User / server structure management */
+struct User   *make_user(struct Client *client_p);
+struct Server *make_server(struct Client *client_p);
+void           free_user(struct User *user, struct Client *client_p);
+
+/* Away message management */
+void allocate_away(struct Client *client_p);
+void free_away(struct Client *client_p);
+
+/* Caller-ID accept list */
+void del_all_accepts(struct Client *client_p);
+
+/* Connection lifecycle */
+int  exit_client(struct Client *client_p, struct Client *source_p,
+		 struct Client *from, const char *comment);
+void error_exit_client(struct Client *client_p, int error);
+void close_connection(struct Client *client_p);
+void dead_link(struct Client *client_p, int sendqex);
+
+/* Memory accounting */
+void count_local_client_memory(size_t *count, size_t *memory);
+void count_remote_client_memory(size_t *count, size_t *memory);
+
+/* UID generation */
+void  init_uid(void);
+char *generate_uid(void);
+
+/* Connection-ID management */
 uint32_t connid_get(struct Client *client_p);
-void connid_put(uint32_t id);
-void client_release_connids(struct Client *client_p);
+void     connid_put(uint32_t id);
+void     client_release_connids(struct Client *client_p);
 
-#endif /* INCLUDED_client_h */
+#endif /* OPHION_CLIENT_H */
