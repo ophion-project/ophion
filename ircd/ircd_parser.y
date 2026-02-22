@@ -58,8 +58,8 @@ time_t conf_find_time(char *name)
 
   for (i = 0; ircd_times[i].name; i++)
     {
-      if (rb_strcasecmp(ircd_times[i].name, name) == 0 ||
-	  (ircd_times[i].plural && rb_strcasecmp(ircd_times[i].plural, name) == 0))
+      if (op_strcasecmp(ircd_times[i].name, name) == 0 ||
+	  (ircd_times[i].plural && op_strcasecmp(ircd_times[i].plural, name) == 0))
 	return ircd_times[i].val;
     }
 
@@ -86,7 +86,7 @@ static int	conf_get_yesno_value(char *str)
 
 	for (i = 0; yesno[i].word; i++)
 	{
-		if (rb_strcasecmp(str, yesno[i].word) == 0)
+		if (op_strcasecmp(str, yesno[i].word) == 0)
 		{
 			return yesno[i].yesno;
 		}
@@ -98,7 +98,7 @@ static int	conf_get_yesno_value(char *str)
 static void	free_cur_list(conf_parm_t* list)
 {
 	if (list->type == CF_STRING || list->type == CF_QSTRING) {
-	        rb_free(list->v.string);
+	        op_free(list->v.string);
 	} else if (list->type == CF_FLIST) {
 		/* Even though CF_FLIST is a flag, comparing with == is valid
 		 * because conf_parm_t.type must be either a type or one flag.
@@ -110,7 +110,7 @@ static void	free_cur_list(conf_parm_t* list)
 		free_cur_list(list->next);
 	}
 
-	rb_free(list);
+	op_free(list);
 }
 
 
@@ -120,7 +120,7 @@ static void	add_cur_list_cpt(conf_parm_t *new)
 {
 	if (cur_list == NULL)
 	{
-		cur_list = rb_malloc(sizeof(conf_parm_t));
+		cur_list = op_malloc(sizeof(conf_parm_t));
 		cur_list->type = CF_FLIST;
 		cur_list->v.list = new;
 	}
@@ -135,7 +135,7 @@ static void	add_cur_list(int type, char *str, int number)
 {
 	conf_parm_t *new;
 
-	new = rb_malloc(sizeof(conf_parm_t));
+	new = op_malloc(sizeof(conf_parm_t));
 	new->next = NULL;
 	new->type = type;
 
@@ -148,7 +148,7 @@ static void	add_cur_list(int type, char *str, int number)
 		break;
 	case CF_STRING:
 	case CF_QSTRING:
-		new->v.string = rb_strdup(str);
+		new->v.string = op_strdup(str);
 		break;
 	}
 
@@ -243,27 +243,27 @@ single: oneitem
 				add_cur_list(CF_INT, 0, i);
 			}
 
-			rb_free($1);
-			rb_free($3);
+			op_free($1);
+			op_free($3);
 		}
 	}
 	;
 
 oneitem: qstring
             {
-		$$ = rb_malloc(sizeof(conf_parm_t));
+		$$ = op_malloc(sizeof(conf_parm_t));
 		$$->type = CF_QSTRING;
-		$$->v.string = rb_strdup($1);
+		$$->v.string = op_strdup($1);
 	    }
           | timespec
             {
-		$$ = rb_malloc(sizeof(conf_parm_t));
+		$$ = op_malloc(sizeof(conf_parm_t));
 		$$->type = CF_TIME;
 		$$->v.number = $1;
 	    }
           | number
             {
-		$$ = rb_malloc(sizeof(conf_parm_t));
+		$$ = op_malloc(sizeof(conf_parm_t));
 		$$->type = CF_INT;
 		$$->v.number = $1;
 	    }
@@ -273,7 +273,7 @@ oneitem: qstring
 		   so pass it as that, if so */
 		int val = conf_get_yesno_value($1);
 
-		$$ = rb_malloc(sizeof(conf_parm_t));
+		$$ = op_malloc(sizeof(conf_parm_t));
 
 		if (val != -1)
 		{
@@ -283,7 +283,7 @@ oneitem: qstring
 		else
 		{
 			$$->type = CF_STRING;
-			$$->v.string = rb_strdup($1);
+			$$->v.string = op_strdup($1);
 		}
             }
           ;
@@ -292,14 +292,14 @@ loadmodule:
 	  LOADMODULE QSTRING
             {
                 char *m_bn;
-                m_bn = rb_basename((char *) $2);
+                m_bn = op_basename((char *) $2);
 
                 if (findmodule_byname(m_bn) == NULL)
 	        {
 	            load_one_module($2, MAPI_ORIGIN_EXTENSION, 0);
 		}
 
-                rb_free(m_bn);
+                op_free(m_bn);
 	    }
 	  ';'
           ;

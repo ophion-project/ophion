@@ -76,13 +76,13 @@ mr_capab(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	else
 		client_p->localClient->caps |= CAP_CAP;
 
-	rb_free(client_p->localClient->fullcaps);
-	client_p->localClient->fullcaps = rb_strdup(parv[1]);
+	op_free(client_p->localClient->fullcaps);
+	client_p->localClient->fullcaps = op_strdup(parv[1]);
 
 	for (i = 1; i < parc; i++)
 	{
 		char *t = LOCAL_COPY(parv[i]);
-		for (s = rb_strtok_r(t, " ", &p); s; s = rb_strtok_r(NULL, " ", &p))
+		for (s = op_strtok_r(t, " ", &p); s; s = op_strtok_r(NULL, " ", &p))
 			client_p->localClient->caps |= capability_get(serv_capindex, s, NULL);
 	}
 }
@@ -102,11 +102,11 @@ me_gcap(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	if(!EmptyString(source_p->serv->fullcaps))
 	{
 		source_p->serv->caps = 0;
-		rb_free(source_p->serv->fullcaps);
+		op_free(source_p->serv->fullcaps);
 	}
 
-	source_p->serv->fullcaps = rb_strdup(parv[1]);
+	source_p->serv->fullcaps = op_strdup(parv[1]);
 
-	for (s = rb_strtok_r(t, " ", &p); s; s = rb_strtok_r(NULL, " ", &p))
+	for (s = op_strtok_r(t, " ", &p); s; s = op_strtok_r(NULL, " ", &p))
 		source_p->serv->caps |= capability_get(serv_capindex, s, NULL);
 }

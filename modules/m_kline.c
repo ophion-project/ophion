@@ -174,7 +174,7 @@ mo_kline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		propagated = false;
 	}
 	/* if we have cluster servers, send it to them.. */
-	else if(!propagated && rb_dlink_list_length(&cluster_conf_list) > 0)
+	else if(!propagated && op_dlink_list_length(&cluster_conf_list) > 0)
 		cluster_generic(source_p, "KLINE",
 				(tkline_time > 0) ? SHARED_TKLINE : SHARED_PKLINE, CAP_KLN,
 				"%lu %s %s :%s", tkline_time, user, host, reason);
@@ -200,12 +200,12 @@ mo_kline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	if(already_placed_kline(source_p, user, host, tkline_time))
 		return;
 
-	rb_set_time();
+	op_set_time();
 	aconf = make_conf();
 	aconf->status = CONF_KILL;
-	aconf->created = rb_current_time();
-	aconf->host = rb_strdup(host);
-	aconf->user = rb_strdup(user);
+	aconf->created = op_current_time();
+	aconf->host = op_strdup(host);
+	aconf->user = op_strdup(user);
 	aconf->port = 0;
 	aconf->info.oper = operhash_add(get_oper_name(source_p));
 
@@ -219,9 +219,9 @@ mo_kline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		oper_reason++;
 
 		if(!EmptyString(oper_reason))
-			aconf->spasswd = rb_strdup(oper_reason);
+			aconf->spasswd = op_strdup(oper_reason);
 	}
-	aconf->passwd = rb_strdup(reason);
+	aconf->passwd = op_strdup(reason);
 
 	if(propagated)
 		apply_prop_kline(source_p, aconf, reason, oper_reason, tkline_time);
@@ -306,9 +306,9 @@ handle_remote_kline(struct Client *source_p, int tkline_time,
 	aconf = make_conf();
 
 	aconf->status = CONF_KILL;
-	aconf->created = rb_current_time();
-	aconf->user = rb_strdup(user);
-	aconf->host = rb_strdup(host);
+	aconf->created = op_current_time();
+	aconf->user = op_strdup(user);
+	aconf->host = op_strdup(host);
 	aconf->info.oper = operhash_add(get_oper_name(source_p));
 
 	if(strlen(reason) > BANREASONLEN)
@@ -321,9 +321,9 @@ handle_remote_kline(struct Client *source_p, int tkline_time,
 		oper_reason++;
 
 		if(!EmptyString(oper_reason))
-			aconf->spasswd = rb_strdup(oper_reason);
+			aconf->spasswd = op_strdup(oper_reason);
 	}
-	aconf->passwd = rb_strdup(reason);
+	aconf->passwd = op_strdup(reason);
 
 	if(tkline_time > 0)
 		apply_tkline(source_p, aconf, reason, oper_reason, tkline_time);
@@ -407,7 +407,7 @@ mo_unkline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 
 	/* No clustering for removing a propagated kline */
 	if(propagated && (aconf == NULL || !aconf->lifetime) &&
-			rb_dlink_list_length(&cluster_conf_list) > 0)
+			op_dlink_list_length(&cluster_conf_list) > 0)
 		cluster_generic(source_p, "UNKLINE", SHARED_UNKLINE, CAP_UNKLN,
 				"%s %s", user, host);
 
@@ -539,7 +539,7 @@ static void
 apply_tkline(struct Client *source_p, struct ConfItem *aconf,
 	     const char *reason, const char *oper_reason, int tkline_time)
 {
-	aconf->hold = rb_current_time() + tkline_time;
+	aconf->hold = op_current_time() + tkline_time;
 	add_temp_kline(aconf);
 
 	/* no oper reason.. */
@@ -572,7 +572,7 @@ apply_prop_kline(struct Client *source_p, struct ConfItem *aconf,
 	     const char *reason, const char *oper_reason, int tkline_time)
 {
 	aconf->flags |= CONF_FLAGS_MYOPER | CONF_FLAGS_TEMPORARY;
-	aconf->hold = rb_current_time() + tkline_time;
+	aconf->hold = op_current_time() + tkline_time;
 	aconf->lifetime = aconf->hold;
 
 	replace_old_ban(aconf);
@@ -632,11 +632,11 @@ find_user_host(struct Client *source_p, const char *userhost, char *luser, char 
 	{
 		*(hostp++) = '\0';	/* short and squat */
 		if(*userhost)
-			rb_strlcpy(luser, userhost, USERLEN + 1);	/* here is my user */
+			op_strlcpy(luser, userhost, USERLEN + 1);	/* here is my user */
 		else
 			strcpy(luser, "*");
 		if(*hostp)
-			rb_strlcpy(lhost, hostp, HOSTLEN + 1);	/* here is my host */
+			op_strlcpy(lhost, hostp, HOSTLEN + 1);	/* here is my host */
 		else
 			strcpy(lhost, "*");
 	}
@@ -653,7 +653,7 @@ find_user_host(struct Client *source_p, const char *userhost, char *luser, char 
 
 		luser[0] = '*';	/* no @ found, assume its *@somehost */
 		luser[1] = '\0';
-		rb_strlcpy(lhost, userhost, HOSTLEN + 1);
+		op_strlcpy(lhost, userhost, HOSTLEN + 1);
 	}
 
 	/* would break the protocol */
@@ -700,7 +700,7 @@ static bool
 already_placed_kline(struct Client *source_p, const char *luser, const char *lhost, int tkline)
 {
 	const char *reason, *p;
-	struct rb_sockaddr_storage iphost, *piphost;
+	struct op_sockaddr_storage iphost, *piphost;
 	struct ConfItem *aconf;
 	int t, bits;
 
@@ -777,12 +777,12 @@ remove_permkline_match(struct Client *source_p, struct ConfItem *aconf)
 static bool
 remove_temp_kline(struct Client *source_p, struct ConfItem *aconf)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int i;
 
 	for(i = 0; i < LAST_TEMP_TYPE; i++)
 	{
-		RB_DLINK_FOREACH(ptr, temp_klines[i].head)
+		OP_DLINK_FOREACH(ptr, temp_klines[i].head)
 		{
 			if(aconf == ptr->data)
 			{
@@ -796,7 +796,7 @@ remove_temp_kline(struct Client *source_p, struct ConfItem *aconf)
 
 				ilog(L_KLINE, "UK %s %s %s",
 				     get_oper_name(source_p), aconf->user, aconf->host);
-				rb_dlinkDestroy(ptr, &temp_klines[i]);
+				op_dlinkDestroy(ptr, &temp_klines[i]);
 				remove_reject_mask(aconf->user, aconf->host);
 				delete_one_address_conf(aconf->host, aconf);
 				return true;
@@ -824,7 +824,7 @@ remove_prop_kline(struct Client *source_p, struct ConfItem *aconf)
 
 	ilog(L_KLINE, "UK %s %s %s",
 	     get_oper_name(source_p), aconf->user, aconf->host);
-	now = rb_current_time();
+	now = op_current_time();
 	if(aconf->created < now)
 		aconf->created = now;
 	else

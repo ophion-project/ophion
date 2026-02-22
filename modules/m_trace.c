@@ -77,7 +77,7 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	const char *tname;
 	bool doall = false, wilds, dow;
 	int cnt = 0;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if(parc > 1)
 	{
@@ -111,7 +111,7 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 
 			if(ac2ptr == NULL)
 			{
-				RB_DLINK_FOREACH(ptr, global_serv_list.head)
+				OP_DLINK_FOREACH(ptr, global_serv_list.head)
 				{
 					ac2ptr = ptr->data;
 
@@ -197,7 +197,7 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 				report_this_status(source_p, source_p);
 		}
 
-		RB_DLINK_FOREACH(ptr, local_oper_list.head)
+		OP_DLINK_FOREACH(ptr, local_oper_list.head)
 		{
 			target_p = ptr->data;
 
@@ -212,7 +212,7 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 
 		if (IsExemptShide(source_p) || !ConfigServerHide.flatten_links)
 		{
-			RB_DLINK_FOREACH(ptr, serv_list.head)
+			OP_DLINK_FOREACH(ptr, serv_list.head)
 			{
 				target_p = ptr->data;
 
@@ -231,7 +231,7 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	/* source_p is opered */
 
 	/* report all direct connections */
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		target_p = ptr->data;
 
@@ -250,7 +250,7 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		cnt = report_this_status(source_p, target_p);
 	}
 
-	RB_DLINK_FOREACH(ptr, serv_list.head)
+	OP_DLINK_FOREACH(ptr, serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -262,7 +262,7 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 
 	if(MyConnect(source_p))
 	{
-		RB_DLINK_FOREACH(ptr, unknown_list.head)
+		OP_DLINK_FOREACH(ptr, unknown_list.head)
 		{
 			target_p = ptr->data;
 
@@ -288,7 +288,7 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 
 	if(doall)
 	{
-		RB_DLINK_FOREACH(ptr, class_list.head)
+		OP_DLINK_FOREACH(ptr, class_list.head)
 		{
 			cltmp = ptr->data;
 
@@ -313,11 +313,11 @@ m_trace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 static void
 count_downlinks(struct Client *server_p, int *pservcount, int *pusercount)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	(*pservcount)++;
-	*pusercount += rb_dlink_list_length(&server_p->serv->users);
-	RB_DLINK_FOREACH(ptr, server_p->serv->servers.head)
+	*pusercount += op_dlink_list_length(&server_p->serv->users);
+	OP_DLINK_FOREACH(ptr, server_p->serv->servers.head)
 	{
 		count_downlinks(ptr->data, pservcount, pusercount);
 	}
@@ -343,7 +343,7 @@ report_this_status(struct Client *source_p, struct Client *target_p)
 	if(!MyConnect(target_p))
 		return 0;
 
-	rb_inet_ntop_sock((struct sockaddr *)&target_p->localClient->ip, ip, sizeof(ip));
+	op_inet_ntop_sock((struct sockaddr *)&target_p->localClient->ip, ip, sizeof(ip));
 	class_name = get_client_class(target_p);
 
 	if(IsAnyServer(target_p))
@@ -375,7 +375,7 @@ report_this_status(struct Client *source_p, struct Client *target_p)
 		sendto_one_numeric(source_p, RPL_TRACEUNKNOWN,
 				   form_str(RPL_TRACEUNKNOWN),
 				   class_name, name, ip,
-				   (unsigned long)(rb_current_time() - target_p->localClient->firsttime));
+				   (unsigned long)(op_current_time() - target_p->localClient->firsttime));
 		cnt++;
 		break;
 
@@ -386,8 +386,8 @@ report_this_status(struct Client *source_p, struct Client *target_p)
 					SeesOper(target_p, source_p) ? form_str(RPL_TRACEOPERATOR) : form_str(RPL_TRACEUSER),
 					class_name, name,
 					show_ip(source_p, target_p) ? ip : empty_sockhost,
-					(unsigned long)(rb_current_time() - target_p->localClient->lasttime),
-					(unsigned long)(rb_current_time() - target_p->localClient->last));
+					(unsigned long)(op_current_time() - target_p->localClient->lasttime),
+					(unsigned long)(op_current_time() - target_p->localClient->last));
 
 			cnt++;
 		}
@@ -404,7 +404,7 @@ report_this_status(struct Client *source_p, struct Client *target_p)
 				   class_name, servcount, usercount, name,
 				   *(target_p->serv->by) ? target_p->serv->by : "*", "*",
 				   me.name,
-				   (unsigned long)(rb_current_time() - target_p->localClient->lasttime));
+				   (unsigned long)(op_current_time() - target_p->localClient->lasttime));
 			cnt++;
 
 		}

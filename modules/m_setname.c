@@ -104,7 +104,7 @@ m_setname(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	}
 
 	/* Update the client's realname */
-	rb_strlcpy(source_p->info, new_realname, sizeof(source_p->info));
+	op_strlcpy(source_p->info, new_realname, sizeof(source_p->info));
 
 	/* Propagate to other servers via ENCAP */
 	sendto_server(client_p, NULL, CAP_TS6, NOCAPS,
@@ -146,7 +146,7 @@ me_setname(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 	if (strlen(new_realname) > REALLEN)
 		return;
 
-	rb_strlcpy(source_p->info, new_realname, sizeof(source_p->info));
+	op_strlcpy(source_p->info, new_realname, sizeof(source_p->info));
 
 	/* Broadcast to local users sharing a channel with this remote user */
 	sendto_common_channels_local(source_p, CLICAP_SETNAME, NOCAPS,

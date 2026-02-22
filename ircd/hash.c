@@ -36,20 +36,20 @@
 #include "cache.h"
 #include "s_newconf.h"
 #include "s_assert.h"
-#include "rb_dictionary.h"
-#include "rb_radixtree.h"
+#include "op_dictionary.h"
+#include "op_radixtree.h"
 
 /* -------------------------------------------------------------------------
  * Global tree handles
  * ---------------------------------------------------------------------- */
 
-rb_dictionary *client_connid_tree = NULL;
-rb_radixtree  *client_id_tree     = NULL;
-rb_radixtree  *client_name_tree   = NULL;
+op_dictionary *client_connid_tree = NULL;
+op_radixtree  *client_id_tree     = NULL;
+op_radixtree  *client_name_tree   = NULL;
 
-rb_radixtree  *channel_tree  = NULL;
-rb_radixtree  *resv_tree     = NULL;
-rb_radixtree  *hostname_tree = NULL;
+op_radixtree  *channel_tree  = NULL;
+op_radixtree  *resv_tree     = NULL;
+op_radixtree  *hostname_tree = NULL;
 
 /* -------------------------------------------------------------------------
  * Initialisation
@@ -58,13 +58,13 @@ rb_radixtree  *hostname_tree = NULL;
 void
 init_hash(void)
 {
-	client_connid_tree = rb_dictionary_create("client connid", rb_uint32cmp);
-	client_id_tree     = rb_radixtree_create("client id", NULL);
-	client_name_tree   = rb_radixtree_create("client name", irccasecanon);
+	client_connid_tree = op_dictionary_create("client connid", op_uint32cmp);
+	client_id_tree     = op_radixtree_create("client id", NULL);
+	client_name_tree   = op_radixtree_create("client name", irccasecanon);
 
-	channel_tree  = rb_radixtree_create("channel",  irccasecanon);
-	resv_tree     = rb_radixtree_create("resv",     irccasecanon);
-	hostname_tree = rb_radixtree_create("hostname", irccasecanon);
+	channel_tree  = op_radixtree_create("channel",  irccasecanon);
+	resv_tree     = op_radixtree_create("resv",     irccasecanon);
+	hostname_tree = op_radixtree_create("hostname", irccasecanon);
 }
 
 /* -------------------------------------------------------------------------
@@ -143,7 +143,7 @@ add_to_id_hash(const char *name, struct Client *client_p)
 	if (EmptyString(name) || client_p == NULL)
 		return;
 
-	rb_radixtree_add(client_id_tree, name, client_p);
+	op_radixtree_add(client_id_tree, name, client_p);
 }
 
 void
@@ -154,7 +154,7 @@ del_from_id_hash(const char *id, struct Client *client_p)
 	if (EmptyString(id) || client_p == NULL)
 		return;
 
-	rb_radixtree_delete(client_id_tree, id);
+	op_radixtree_delete(client_id_tree, id);
 }
 
 struct Client *
@@ -163,7 +163,7 @@ find_id(const char *name)
 	if (EmptyString(name))
 		return NULL;
 
-	return rb_radixtree_retrieve(client_id_tree, name);
+	return op_radixtree_retrieve(client_id_tree, name);
 }
 
 /* -------------------------------------------------------------------------
@@ -178,7 +178,7 @@ add_to_client_hash(const char *name, struct Client *client_p)
 	if (EmptyString(name) || client_p == NULL)
 		return;
 
-	rb_radixtree_add(client_name_tree, name, client_p);
+	op_radixtree_add(client_name_tree, name, client_p);
 }
 
 void
@@ -188,7 +188,7 @@ del_from_client_hash(const char *name, struct Client *client_p)
 	if (EmptyString(name) || client_p == NULL)
 		return;
 
-	rb_radixtree_delete(client_name_tree, name);
+	op_radixtree_delete(client_name_tree, name);
 }
 
 struct Client *
@@ -202,7 +202,7 @@ find_client(const char *name)
 	if (IsDigit(*name))
 		return find_id(name);
 
-	return rb_radixtree_retrieve(client_name_tree, name);
+	return op_radixtree_retrieve(client_name_tree, name);
 }
 
 struct Client *
@@ -212,7 +212,7 @@ find_named_client(const char *name)
 	if (EmptyString(name))
 		return NULL;
 
-	return rb_radixtree_retrieve(client_name_tree, name);
+	return op_radixtree_retrieve(client_name_tree, name);
 }
 
 struct Client *
@@ -225,7 +225,7 @@ find_server(struct Client *source_p, const char *name)
 	    IsDigit(*name) && strlen(name) == 3)
 		return find_id(name);
 
-	struct Client *target_p = rb_radixtree_retrieve(client_name_tree, name);
+	struct Client *target_p = op_radixtree_retrieve(client_name_tree, name);
 	if (target_p != NULL && (IsServer(target_p) || IsMe(target_p)))
 		return target_p;
 
@@ -244,16 +244,16 @@ add_to_hostname_hash(const char *hostname, struct Client *client_p)
 	if (EmptyString(hostname) || client_p == NULL)
 		return;
 
-	rb_dlink_list *list = rb_radixtree_retrieve(hostname_tree, hostname);
+	op_dlink_list *list = op_radixtree_retrieve(hostname_tree, hostname);
 	if (list != NULL)
 	{
-		rb_dlinkAddAlloc(client_p, list);
+		op_dlinkAddAlloc(client_p, list);
 		return;
 	}
 
-	list = rb_malloc(sizeof(*list));
-	rb_radixtree_add(hostname_tree, hostname, list);
-	rb_dlinkAddAlloc(client_p, list);
+	list = op_malloc(sizeof(*list));
+	op_radixtree_add(hostname_tree, hostname, list);
+	op_dlinkAddAlloc(client_p, list);
 }
 
 void
@@ -262,26 +262,26 @@ del_from_hostname_hash(const char *hostname, struct Client *client_p)
 	if (hostname == NULL || client_p == NULL)
 		return;
 
-	rb_dlink_list *list = rb_radixtree_retrieve(hostname_tree, hostname);
+	op_dlink_list *list = op_radixtree_retrieve(hostname_tree, hostname);
 	if (list == NULL)
 		return;
 
-	rb_dlinkFindDestroy(client_p, list);
+	op_dlinkFindDestroy(client_p, list);
 
-	if (rb_dlink_list_length(list) == 0)
+	if (op_dlink_list_length(list) == 0)
 	{
-		rb_radixtree_delete(hostname_tree, hostname);
-		rb_free(list);
+		op_radixtree_delete(hostname_tree, hostname);
+		op_free(list);
 	}
 }
 
-rb_dlink_node *
+op_dlink_node *
 find_hostname(const char *hostname)
 {
 	if (EmptyString(hostname))
 		return NULL;
 
-	rb_dlink_list *hlist = rb_radixtree_retrieve(hostname_tree, hostname);
+	op_dlink_list *hlist = op_radixtree_retrieve(hostname_tree, hostname);
 	return hlist ? hlist->head : NULL;
 }
 
@@ -297,7 +297,7 @@ del_from_channel_hash(const char *name, struct Channel *chptr)
 	if (EmptyString(name) || chptr == NULL)
 		return;
 
-	rb_radixtree_delete(channel_tree, name);
+	op_radixtree_delete(channel_tree, name);
 }
 
 struct Channel *
@@ -307,7 +307,7 @@ find_channel(const char *name)
 	if (EmptyString(name))
 		return NULL;
 
-	return rb_radixtree_retrieve(channel_tree, name);
+	return op_radixtree_retrieve(channel_tree, name);
 }
 
 /*
@@ -337,7 +337,7 @@ get_or_create_channel(struct Client *client_p, const char *chname, bool *isnew)
 		s = t;
 	}
 
-	struct Channel *chptr = rb_radixtree_retrieve(channel_tree, s);
+	struct Channel *chptr = op_radixtree_retrieve(channel_tree, s);
 	if (chptr != NULL)
 	{
 		if (isnew != NULL)
@@ -349,10 +349,10 @@ get_or_create_channel(struct Client *client_p, const char *chname, bool *isnew)
 		*isnew = true;
 
 	chptr = allocate_channel(s);
-	chptr->channelts = rb_current_time();
+	chptr->channelts = op_current_time();
 
-	rb_dlinkAdd(chptr, &chptr->node, &global_channel_list);
-	rb_radixtree_add(channel_tree, chptr->chname, chptr);
+	op_dlinkAdd(chptr, &chptr->node, &global_channel_list);
+	op_radixtree_add(channel_tree, chptr->chname, chptr);
 
 	return chptr;
 }
@@ -369,7 +369,7 @@ add_to_resv_hash(const char *name, struct ConfItem *aconf)
 	if (EmptyString(name) || aconf == NULL)
 		return;
 
-	rb_radixtree_add(resv_tree, name, aconf);
+	op_radixtree_add(resv_tree, name, aconf);
 }
 
 void
@@ -380,7 +380,7 @@ del_from_resv_hash(const char *name, struct ConfItem *aconf)
 	if (EmptyString(name) || aconf == NULL)
 		return;
 
-	rb_radixtree_delete(resv_tree, name);
+	op_radixtree_delete(resv_tree, name);
 }
 
 struct ConfItem *
@@ -390,7 +390,7 @@ hash_find_resv(const char *name)
 	if (EmptyString(name))
 		return NULL;
 
-	struct ConfItem *aconf = rb_radixtree_retrieve(resv_tree, name);
+	struct ConfItem *aconf = op_radixtree_retrieve(resv_tree, name);
 	if (aconf != NULL)
 	{
 		aconf->port++;
@@ -404,13 +404,13 @@ void
 clear_resv_hash(void)
 {
 	struct ConfItem *aconf;
-	rb_radixtree_iteration_state iter;
+	op_radixtree_iteration_state iter;
 
-	RB_RADIXTREE_FOREACH(aconf, &iter, resv_tree)
+	OP_RADIXTREE_FOREACH(aconf, &iter, resv_tree)
 	{
 		if (aconf->hold)
 			continue;   /* skip temporary RESVs */
-		rb_radixtree_delete(resv_tree, aconf->host);
+		op_radixtree_delete(resv_tree, aconf->host);
 		free_conf(aconf);
 	}
 }
@@ -422,17 +422,17 @@ clear_resv_hash(void)
 void
 add_to_cli_connid_hash(struct Client *client_p, uint32_t id)
 {
-	rb_dictionary_add(client_connid_tree, RB_UINT_TO_POINTER(id), client_p);
+	op_dictionary_add(client_connid_tree, OP_UINT_TO_POINTER(id), client_p);
 }
 
 void
 del_from_cli_connid_hash(uint32_t id)
 {
-	rb_dictionary_delete(client_connid_tree, RB_UINT_TO_POINTER(id));
+	op_dictionary_delete(client_connid_tree, OP_UINT_TO_POINTER(id));
 }
 
 struct Client *
 find_cli_connid_hash(uint32_t connid)
 {
-	return rb_dictionary_retrieve(client_connid_tree, RB_UINT_TO_POINTER(connid));
+	return op_dictionary_retrieve(client_connid_tree, OP_UINT_TO_POINTER(connid));
 }

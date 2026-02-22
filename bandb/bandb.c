@@ -28,7 +28,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include "setup.h"
-#include <rb_lib.h>
+#include <op_lib.h>
 #include <stdio.h>
 #include "rsdb.h"
 #include "ircd_defs.h"
@@ -57,7 +57,7 @@ static const char *bandb_table[LAST_BANDB_TYPE] = {
 };
 
 
-static rb_helper *bandb_helper;
+static op_helper *bandb_helper;
 static int in_transaction;
 
 static void check_schema(void);
@@ -102,7 +102,7 @@ parse_ban(bandb_type type, char *parv[], int parc)
 	{
 		rsdb_transaction(RSDB_TRANS_START);
 		in_transaction = 1;
-		rb_event_addonce("bandb_commit", bandb_commit, NULL,
+		op_event_addonce("bandb_commit", bandb_commit, NULL,
 				COMMIT_INTERVAL);
 	}
 
@@ -134,7 +134,7 @@ parse_unban(bandb_type type, char *parv[], int parc)
 	{
 		rsdb_transaction(RSDB_TRANS_START);
 		in_transaction = 1;
-		rb_event_addonce("bandb_commit", bandb_commit, NULL,
+		op_event_addonce("bandb_commit", bandb_commit, NULL,
 				COMMIT_INTERVAL);
 	}
 
@@ -150,7 +150,7 @@ list_bans(void)
 	int i, j;
 
 	/* schedule a clear of anything already pending */
-	rb_helper_write_queue(bandb_helper, "C");
+	op_helper_write_queue(bandb_helper, "C");
 
 	for(i = 0; i < LAST_BANDB_TYPE; i++)
 	{
@@ -168,17 +168,17 @@ list_bans(void)
 					    bandb_letter[i], table.row[j][0],
 					    table.row[j][2], table.row[j][3]);
 
-			rb_helper_write_queue(bandb_helper, "%s", buf);
+			op_helper_write_queue(bandb_helper, "%s", buf);
 		}
 
 		rsdb_exec_fetch_end(&table);
 	}
 
-	rb_helper_write(bandb_helper, "F");
+	op_helper_write(bandb_helper, "F");
 }
 
 static void
-parse_request(rb_helper *helper)
+parse_request(op_helper *helper)
 {
 	static char *parv[MAXPARA + 1];
 	static char readbuf[READBUF_SIZE];
@@ -186,9 +186,9 @@ parse_request(rb_helper *helper)
 	int len;
 
 
-	while((len = rb_helper_read(helper, readbuf, sizeof(readbuf))) > 0)
+	while((len = op_helper_read(helper, readbuf, sizeof(readbuf))) > 0)
 	{
-		parc = rb_string_to_array(readbuf, parv, MAXPARA);
+		parc = op_string_to_array(readbuf, parv, MAXPARA);
 
 		if(parc < 1)
 			continue;
@@ -257,11 +257,11 @@ parse_request(rb_helper *helper)
 					table.row[j][0],
 					table.row[j][2],
 					table.row[j][3]);
-				rb_helper_write_queue(bandb_helper, "%s", buf);
+				op_helper_write_queue(bandb_helper, "%s", buf);
 			}
 
 			rsdb_exec_fetch_end(&table);
-			rb_helper_write(bandb_helper, "w");
+			op_helper_write(bandb_helper, "w");
 			break;
 		}
 
@@ -273,10 +273,10 @@ parse_request(rb_helper *helper)
 
 
 static void
-error_cb(rb_helper *helper) __attribute__((noreturn));
+error_cb(op_helper *helper) __attribute__((noreturn));
 
 static void
-error_cb(rb_helper *helper)
+error_cb(op_helper *helper)
 {
 	if(in_transaction)
 		rsdb_transaction(RSDB_TRANS_END);
@@ -329,8 +329,8 @@ db_error_cb(const char *errstr)
 {
 	char buf[256];
 	snprintf(buf, sizeof(buf), "! :%s", errstr);
-	rb_helper_write(bandb_helper, "%s", buf);
-	rb_sleep(1 << 30, 0);
+	op_helper_write(bandb_helper, "%s", buf);
+	op_sleep(1 << 30, 0);
 	exit(1);
 }
 
@@ -338,7 +338,7 @@ int
 main(int argc, char *argv[])
 {
 	setup_signals();
-	bandb_helper = rb_helper_child(parse_request, error_cb, NULL, NULL, NULL, 256, 256, 256);	/* XXX fix me */
+	bandb_helper = op_helper_child(parse_request, error_cb, NULL, NULL, NULL, 256, 256, 256);	/* XXX fix me */
 	if(bandb_helper == NULL)
 	{
 		fprintf(stderr,
@@ -349,7 +349,7 @@ main(int argc, char *argv[])
 	}
 	rsdb_init(db_error_cb);
 	check_schema();
-	rb_helper_loop(bandb_helper, 0);
+	op_helper_loop(bandb_helper, 0);
 
 	return 0;
 }

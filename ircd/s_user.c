@@ -140,43 +140,43 @@ int user_modes[256] = {
 void
 show_lusers(struct Client *source_p)
 {
-	if(rb_dlink_list_length(&lclient_list) > (unsigned long)MaxClientCount)
-		MaxClientCount = rb_dlink_list_length(&lclient_list);
+	if(op_dlink_list_length(&lclient_list) > (unsigned long)MaxClientCount)
+		MaxClientCount = op_dlink_list_length(&lclient_list);
 
-	if((rb_dlink_list_length(&lclient_list) + rb_dlink_list_length(&serv_list)) >
+	if((op_dlink_list_length(&lclient_list) + op_dlink_list_length(&serv_list)) >
 	   (unsigned long)MaxConnectionCount)
-		MaxConnectionCount = rb_dlink_list_length(&lclient_list) +
-					rb_dlink_list_length(&serv_list);
+		MaxConnectionCount = op_dlink_list_length(&lclient_list) +
+					op_dlink_list_length(&serv_list);
 
 	sendto_one_numeric(source_p, RPL_LUSERCLIENT, form_str(RPL_LUSERCLIENT),
 			   (Count.total - Count.invisi),
 			   Count.invisi,
-			   (int)rb_dlink_list_length(&global_serv_list));
+			   (int)op_dlink_list_length(&global_serv_list));
 
-	if(rb_dlink_list_length(&oper_list) > 0)
+	if(op_dlink_list_length(&oper_list) > 0)
 		sendto_one_numeric(source_p, RPL_LUSEROP,
 				   form_str(RPL_LUSEROP),
-				   (int)rb_dlink_list_length(&oper_list));
+				   (int)op_dlink_list_length(&oper_list));
 
-	if(rb_dlink_list_length(&unknown_list) > 0)
+	if(op_dlink_list_length(&unknown_list) > 0)
 		sendto_one_numeric(source_p, RPL_LUSERUNKNOWN,
 				   form_str(RPL_LUSERUNKNOWN),
-				   (int)rb_dlink_list_length(&unknown_list));
+				   (int)op_dlink_list_length(&unknown_list));
 
-	if(rb_dlink_list_length(&global_channel_list) > 0)
+	if(op_dlink_list_length(&global_channel_list) > 0)
 		sendto_one_numeric(source_p, RPL_LUSERCHANNELS,
 				   form_str(RPL_LUSERCHANNELS),
-				   rb_dlink_list_length(&global_channel_list));
+				   op_dlink_list_length(&global_channel_list));
 
 	sendto_one_numeric(source_p, RPL_LUSERME, form_str(RPL_LUSERME),
-			   (int)rb_dlink_list_length(&lclient_list),
-			   (int)rb_dlink_list_length(&serv_list));
+			   (int)op_dlink_list_length(&lclient_list),
+			   (int)op_dlink_list_length(&serv_list));
 
 	sendto_one_numeric(source_p, RPL_LOCALUSERS,
 			   form_str(RPL_LOCALUSERS),
-			   (int)rb_dlink_list_length(&lclient_list),
+			   (int)op_dlink_list_length(&lclient_list),
 			   Count.max_loc,
-			   (int)rb_dlink_list_length(&lclient_list),
+			   (int)op_dlink_list_length(&lclient_list),
 			   Count.max_loc);
 
 	sendto_one_numeric(source_p, RPL_GLOBALUSERS, form_str(RPL_GLOBALUSERS),
@@ -198,7 +198,7 @@ static bool
 authd_check(struct Client *client_p, struct Client *source_p)
 {
 	struct ConfItem *aconf = source_p->localClient->att_conf;
-	rb_dlink_list varlist = { NULL, NULL, 0 };
+	op_dlink_list varlist = { NULL, NULL, 0 };
 	bool reject = false;
 	char *reason;
 
@@ -220,7 +220,7 @@ authd_check(struct Client *client_p, struct Client *source_p)
 			char *dnsbl_name = source_p->preClient->auth.data;
 
 			if(dnsbl_stats != NULL)
-				if((stats = rb_dictionary_retrieve(dnsbl_stats, dnsbl_name)) != NULL)
+				if((stats = op_dictionary_retrieve(dnsbl_stats, dnsbl_name)) != NULL)
 					stats->hits++;
 
 			if(IsExemptKline(source_p) || IsConfExemptDNSBL(aconf))
@@ -389,7 +389,7 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 
 	/* Set firsttime here so that post_registration_delay works from registration,
 	 * rather than initial connection.  */
-	source_p->localClient->firsttime = client_p->localClient->last = rb_current_time();
+	source_p->localClient->firsttime = client_p->localClient->last = op_current_time();
 
 	/* XXX - fixme. we shouldnt have to build a users buffer twice.. */
 	if(!IsGotId(source_p) && (strchr(source_p->username, '[') != NULL))
@@ -409,7 +409,7 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 		myusername[i] = '\0';
 	}
 	else
-		rb_strlcpy(myusername, source_p->username, sizeof myusername);
+		op_strlcpy(myusername, source_p->username, sizeof myusername);
 
 	if((status = check_client(client_p, source_p, myusername)) < 0)
 		return (CLIENT_EXITED);
@@ -420,18 +420,18 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 		char note[NAMELEN + 10];
 
 		del_from_client_hash(source_p->name, source_p);
-		rb_strlcpy(source_p->name, source_p->preClient->spoofnick, NICKLEN + 1);
+		op_strlcpy(source_p->name, source_p->preClient->spoofnick, NICKLEN + 1);
 		add_to_client_hash(source_p->name, source_p);
 
 		snprintf(note, sizeof(note), "Nick: %s", source_p->name);
-		rb_note(source_p->localClient->F, note);
+		op_note(source_p->localClient->F, note);
 	}
 
 	if(!valid_hostname(source_p->host))
 	{
 		sendto_one_notice(source_p, ":*** Notice -- You have an illegal character in your hostname");
 
-		rb_strlcpy(source_p->host, source_p->sockhost, sizeof(source_p->host));
+		op_strlcpy(source_p->host, source_p->sockhost, sizeof(source_p->host));
  	}
 
 	aconf = source_p->localClient->att_conf;
@@ -495,7 +495,7 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 		if(EmptyString(source_p->localClient->passwd))
 			encr = "";
 		else if(IsConfEncrypted(aconf))
-			encr = rb_crypt(source_p->localClient->passwd, aconf->passwd);
+			encr = op_crypt(source_p->localClient->passwd, aconf->passwd);
 		else
 			encr = source_p->localClient->passwd;
 
@@ -512,7 +512,7 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 		if(source_p->localClient->passwd)
 		{
 			memset(source_p->localClient->passwd, 0, strlen(source_p->localClient->passwd));
-			rb_free(source_p->localClient->passwd);
+			op_free(source_p->localClient->passwd);
 			source_p->localClient->passwd = NULL;
 		}
 	}
@@ -529,7 +529,7 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	 *   -Taner
 	 */
 	/* Except "F:" clients */
-	if(rb_dlink_list_length(&lclient_list) >=
+	if(op_dlink_list_length(&lclient_list) >=
 	    (unsigned long)GlobalSetOptions.maxclients && !IsConfExemptLimits(aconf))
 	{
 		sendto_realops_snomask(SNO_FULL, L_ALL,
@@ -572,14 +572,14 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	/* end of valid user name check */
 
 	/* Store original hostname -- jilles */
-	rb_strlcpy(source_p->orighost, source_p->host, HOSTLEN + 1);
+	op_strlcpy(source_p->orighost, source_p->host, HOSTLEN + 1);
 
 	/* Spoof user@host */
 	if(*source_p->preClient->spoofuser)
-		rb_strlcpy(source_p->username, source_p->preClient->spoofuser, USERLEN + 1);
+		op_strlcpy(source_p->username, source_p->preClient->spoofuser, USERLEN + 1);
 	if(*source_p->preClient->spoofhost)
 	{
-		rb_strlcpy(source_p->host, source_p->preClient->spoofhost, HOSTLEN + 1);
+		op_strlcpy(source_p->host, source_p->preClient->spoofhost, HOSTLEN + 1);
 		if (irccmp(source_p->host, source_p->orighost))
 			SetDynSpoof(source_p);
 	}
@@ -596,7 +596,7 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	/* To avoid inconsistencies, do not abort the registration
 	 * starting from this point -- jilles
 	 */
-	rb_inet_ntop_sock((struct sockaddr *)&source_p->localClient->ip, ipaddr, sizeof(ipaddr));
+	op_inet_ntop_sock((struct sockaddr *)&source_p->localClient->ip, ipaddr, sizeof(ipaddr));
 
 	sendto_realops_snomask(SNO_CCONN, L_ALL,
 			     "Client connecting: %s (%s@%s) [%s] {%s} <%s> [%s]",
@@ -623,7 +623,7 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	 */
 	if(!*source_p->id)
 	{
-		rb_strlcpy(source_p->id, generate_uid(), sizeof(source_p->id));
+		op_strlcpy(source_p->id, generate_uid(), sizeof(source_p->id));
 		add_to_id_hash(source_p->id, source_p);
 	}
 
@@ -634,11 +634,11 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 		Count.invisi++;
 
 	s_assert(!IsClient(source_p));
-	rb_dlinkMoveNode(&source_p->localClient->tnode, &unknown_list, &lclient_list);
+	op_dlinkMoveNode(&source_p->localClient->tnode, &unknown_list, &lclient_list);
 	SetClient(source_p);
 
 	source_p->servptr = &me;
-	rb_dlinkAdd(source_p, &source_p->lnode, &source_p->servptr->serv->users);
+	op_dlinkAdd(source_p, &source_p->lnode, &source_p->servptr->serv->users);
 
 	/* Increment our total user count here */
 	if(++Count.total > Count.max_tot)
@@ -648,9 +648,9 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 
 	s_assert(source_p->localClient != NULL);
 
-	if(rb_dlink_list_length(&lclient_list) > (unsigned long)Count.max_loc)
+	if(op_dlink_list_length(&lclient_list) > (unsigned long)Count.max_loc)
 	{
-		Count.max_loc = rb_dlink_list_length(&lclient_list);
+		Count.max_loc = op_dlink_list_length(&lclient_list);
 		if(!(Count.max_loc % 10))
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					     "New Max Local Clients: %d", Count.max_loc);
@@ -779,7 +779,7 @@ introduce_client(struct Client *client_p, struct Client *source_p, struct User *
 			}
 		}
 		memset(source_p->localClient->passwd, 0, strlen(source_p->localClient->passwd));
-		rb_free(source_p->localClient->passwd);
+		op_free(source_p->localClient->passwd);
 		source_p->localClient->passwd = NULL;
 	}
 
@@ -1099,7 +1099,7 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 				{
 					++Count.oper;
 					SetOper(source_p);
-					rb_dlinkAddAlloc(source_p, &oper_list);
+					op_dlinkAddAlloc(source_p, &oper_list);
 				}
 			}
 			else
@@ -1119,12 +1119,12 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 				{
 					source_p->umodes &= ~ConfigFileEntry.oper_only_umodes;
 
-					rb_dlinkFindDestroy(source_p, &local_oper_list);
+					op_dlinkFindDestroy(source_p, &local_oper_list);
 				}
 
 				if(source_p->user->opername != NULL)
 				{
-					rb_free(source_p->user->opername);
+					op_free(source_p->user->opername);
 					source_p->user->opername = NULL;
 				}
 
@@ -1134,7 +1134,7 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 					source_p->user->privset = NULL;
 				}
 
-				rb_dlinkFindDestroy(source_p, &oper_list);
+				op_dlinkFindDestroy(source_p, &oper_list);
 			}
 			break;
 
@@ -1334,11 +1334,11 @@ send_umode_out(struct Client *client_p, struct Client *source_p, int old)
 {
 	struct Client *target_p;
 	char buf[BUFSIZE];
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	send_umode(NULL, source_p, old, buf);
 
-	RB_DLINK_FOREACH(ptr, serv_list.head)
+	OP_DLINK_FOREACH(ptr, serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -1432,11 +1432,11 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 	SetExtendChans(source_p);
 	SetExemptKline(source_p);
 
-	source_p->user->opername = rb_strdup(oper_p->name);
+	source_p->user->opername = op_strdup(oper_p->name);
 	source_p->user->privset = privilegeset_ref(oper_p->privset);
 
-	rb_dlinkAddAlloc(source_p, &local_oper_list);
-	rb_dlinkAddAlloc(source_p, &oper_list);
+	op_dlinkAddAlloc(source_p, &local_oper_list);
+	op_dlinkAddAlloc(source_p, &oper_list);
 
 	if(IsOperAdmin(source_p) && !IsOperHiddenAdmin(source_p))
 		source_p->umodes |= UMODE_ADMIN;
@@ -1535,7 +1535,7 @@ void
 change_nick_user_host(struct Client *target_p,	const char *nick, const char *user,
 		      const char *host, int newts, const char *format, ...)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct Channel *chptr;
 	struct membership *mscptr;
 	int changed = irccmp(target_p->name, nick);
@@ -1563,7 +1563,7 @@ change_nick_user_host(struct Client *target_p,	const char *nick, const char *use
 				target_p->name, target_p->username, target_p->host,
 				reason);
 
-		RB_DLINK_FOREACH(ptr, target_p->user->channel.head)
+		OP_DLINK_FOREACH(ptr, target_p->user->channel.head)
 		{
 			mscptr = ptr->data;
 			chptr = mscptr->chptr;
@@ -1627,15 +1627,15 @@ change_nick_user_host(struct Client *target_p,	const char *nick, const char *use
 	}
 
 	if (user != target_p->username)
-		rb_strlcpy(target_p->username, user, sizeof target_p->username);
+		op_strlcpy(target_p->username, user, sizeof target_p->username);
 
-	rb_strlcpy(target_p->host, host, sizeof target_p->host);
+	op_strlcpy(target_p->host, host, sizeof target_p->host);
 
 	if (changed)
 		whowas_add_history(target_p, 1);
 
 	del_from_client_hash(target_p->name, target_p);
-	rb_strlcpy(target_p->name, nick, NICKLEN);
+	op_strlcpy(target_p->name, nick, NICKLEN);
 	add_to_client_hash(target_p->name, target_p);
 
 	if(changed)

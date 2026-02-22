@@ -191,7 +191,7 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 
 	/* --- Command and parameters ------------------------------------- */
 	msgbuf->endp   = ch + strlen(ch);
-	msgbuf->n_para = rb_string_to_array(ch, (char **)msgbuf->para, MAXPARA);
+	msgbuf->n_para = op_string_to_array(ch, (char **)msgbuf->para, MAXPARA);
 
 	if(msgbuf->n_para == 0)
 		return PARSE_NO_PARAMS;
@@ -328,7 +328,7 @@ msgbuf_unparse_tags(char *buf, size_t buflen,
 /*
  * msgbuf_unparse_linebuf_tags - linebuf callback wrapper for msgbuf_unparse_tags.
  *
- * The rb_linebuf system calls this to fill the tags prefix of an outbound
+ * The op_linebuf system calls this to fill the tags prefix of an outbound
  * message.  `data` must point to a MsgBuf_str_data.
  */
 int
@@ -365,16 +365,16 @@ msgbuf_unparse_prefix(char *buf, size_t *buflen,
 	int ret;
 	const char *origin = msgbuf->origin ? msgbuf->origin : me.name;
 
-	ret = rb_snprintf_append(buf, *buflen, ":%s ", origin);
+	ret = op_snprintf_append(buf, *buflen, ":%s ", origin);
 	if(ret > 0) used += ret;
 
 	if(msgbuf->cmd != NULL) {
-		ret = rb_snprintf_append(buf, *buflen, "%s ", msgbuf->cmd);
+		ret = op_snprintf_append(buf, *buflen, "%s ", msgbuf->cmd);
 		if(ret > 0) used += ret;
 	}
 
 	if(msgbuf->target != NULL) {
-		ret = rb_snprintf_append(buf, *buflen, "%s ", msgbuf->target);
+		ret = op_snprintf_append(buf, *buflen, "%s ", msgbuf->target);
 		if(ret > 0) used += ret;
 	}
 
@@ -405,7 +405,7 @@ msgbuf_unparse(char *buf, size_t buflen,
 			? (i == 0 ? ":%s"  : " :%s")
 			: (i == 0 ? "%s"   : " %s");
 
-		rb_snprintf_append(buf, buflen_copy, fmt, msgbuf->para[i]);
+		op_snprintf_append(buf, buflen_copy, fmt, msgbuf->para[i]);
 	}
 
 	return 0;
@@ -456,12 +456,12 @@ msgbuf_unparse_fmt(char *buf, size_t buflen,
 /*
  * msgbuf_cache_init - initialise a cache with a pre-formatted message body.
  *
- * `message` is an rb_strf_t chain that is rendered once into cache->message.
+ * `message` is an op_strf_t chain that is rendered once into cache->message.
  * Tags are taken from `msgbuf` and rendered on demand per capability set.
  */
 void
 msgbuf_cache_init(struct MsgBuf_cache *cache,
-		  const struct MsgBuf *msgbuf, const rb_strf_t *message)
+		  const struct MsgBuf *msgbuf, const op_strf_t *message)
 {
 	cache->msgbuf = msgbuf;
 	cache->head   = NULL;
@@ -475,17 +475,17 @@ msgbuf_cache_init(struct MsgBuf_cache *cache,
 		cache->entry[i].next = NULL;
 	}
 
-	rb_fsnprint(cache->message, sizeof(cache->message), message);
+	op_fsnprint(cache->message, sizeof(cache->message), message);
 }
 
 /* msgbuf_cache_initf - like msgbuf_cache_init but with a printf-style prefix. */
 void
 msgbuf_cache_initf(struct MsgBuf_cache *cache,
-		   const struct MsgBuf *msgbuf, const rb_strf_t *message,
+		   const struct MsgBuf *msgbuf, const op_strf_t *message,
 		   const char *format, ...)
 {
 	va_list va;
-	rb_strf_t strings = { .format = format, .format_args = &va, .next = message };
+	op_strf_t strings = { .format = format, .format_args = &va, .next = message };
 
 	va_start(va, format);
 	msgbuf_cache_init(cache, msgbuf, &strings);
@@ -541,7 +541,7 @@ msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 			if(ante != NULL)
 				ante->next = NULL; /* unlink tail from predecessor */
 			prev = NULL; /* reset so the move-to-head step is clean */
-			rb_linebuf_donebuf(&hit->linebuf);
+			op_linebuf_donebuf(&hit->linebuf);
 		}
 
 		/* Build the linebuf for the new entry. */
@@ -549,7 +549,7 @@ msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 			.msgbuf = cache->msgbuf,
 			.caps   = caps,
 		};
-		rb_strf_t strings[2] = {
+		op_strf_t strings[2] = {
 			{
 				.func      = msgbuf_unparse_linebuf_tags,
 				.func_args = &str_data,
@@ -564,8 +564,8 @@ msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 		};
 
 		hit->caps = caps;
-		rb_linebuf_newbuf(&hit->linebuf);
-		rb_linebuf_put(&hit->linebuf, &strings[0]);
+		op_linebuf_newbuf(&hit->linebuf);
+		op_linebuf_put(&hit->linebuf, &strings[0]);
 	}
 
 	/* Promote the hit entry to the front of the LRU list. */
@@ -589,7 +589,7 @@ void
 msgbuf_cache_free(struct MsgBuf_cache *cache)
 {
 	for(struct MsgBuf_cache_entry *e = cache->head; e != NULL; e = e->next)
-		rb_linebuf_donebuf(&e->linebuf);
+		op_linebuf_donebuf(&e->linebuf);
 
 	cache->head = NULL;
 }

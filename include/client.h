@@ -81,8 +81,8 @@ typedef int SSL_OPEN_CB(struct Client *, int status);
 /* Registered-user state (shared via refcnt between User and Whowas). */
 struct User
 {
-	rb_dlink_list channel;   /* chain of channel membership records */
-	rb_dlink_list invited;   /* chain of invite records */
+	op_dlink_list channel;   /* chain of channel membership records */
+	op_dlink_list invited;   /* chain of invite records */
 	char         *away;      /* away message, or NULL */
 	int           refcnt;    /* reference count */
 
@@ -92,7 +92,7 @@ struct User
 	struct Account *account;
 	char suser[NICKLEN + 1]; /* SASL account name */
 
-	rb_dlink_list prop_list; /* user property list */
+	op_dlink_list prop_list; /* user property list */
 };
 
 /* Per-server state attached to a server client. */
@@ -100,8 +100,8 @@ struct Server
 {
 	struct User        *user;     /* who activated this connection */
 	char                by[NICKLEN]; /* nick of activating oper */
-	rb_dlink_list       servers;  /* servers directly behind this link */
-	rb_dlink_list       users;    /* clients directly behind this link */
+	op_dlink_list       servers;  /* servers directly behind this link */
+	op_dlink_list       users;    /* clients directly behind this link */
 	int                 caps;     /* server capability bitmask */
 	char               *fullcaps; /* raw CAPAB string */
 	struct scache_entry *nameinfo;
@@ -110,14 +110,14 @@ struct Server
 /* The central client structure (local or remote). */
 struct Client
 {
-	rb_dlink_node  node;         /* link in global_client_list */
-	rb_dlink_node  lnode;        /* link in serv->users or serv->servers */
+	op_dlink_node  node;         /* link in global_client_list */
+	op_dlink_node  lnode;        /* link in serv->users or serv->servers */
 	struct User   *user;         /* non-NULL for registered users */
 	struct Server *serv;         /* non-NULL for servers */
 	struct Client *servptr;      /* server this client sits behind */
 	struct Client *from;         /* == self for local clients, never NULL */
 
-	rb_dlink_list  whowas_clist; /* whowas chain */
+	op_dlink_list  whowas_clist; /* whowas chain */
 
 	time_t         tsinfo;       /* nick TS for users; SVINFO for servers */
 	unsigned int   umodes;       /* user mode bitmask (UMODE_*) */
@@ -137,7 +137,7 @@ struct Client
 	char info[REALLEN + 1];      /* GECOS / realname */
 	char id[IDLEN];              /* UID or SID (empty string if unset) */
 
-	rb_dlink_list  on_allow_list; /* clients that have this client on their +g list */
+	op_dlink_list  on_allow_list; /* clients that have this client on their +g list */
 
 	/* Per-client flood counters (mirrored from LocalUser for remote clients). */
 	time_t first_received_message_time;
@@ -154,8 +154,8 @@ struct Client
 /* Per-connection state (only allocated for locally connected clients). */
 struct LocalUser
 {
-	rb_dlink_node tnode;    /* link in unknown_list / lclient_list / serv_list */
-	rb_dlink_list connids;  /* active connection IDs */
+	op_dlink_node tnode;    /* link in unknown_list / lclient_list / serv_list */
+	op_dlink_list connids;  /* active connection IDs */
 
 	/* Join/leave spambot detection. */
 	time_t last_join_time;
@@ -184,7 +184,7 @@ struct LocalUser
 	time_t firsttime;  /* time of connection */
 
 	/* I/O queues. */
-	rb_sendbuf_t buf_sendq;
+	op_sendbuf_t buf_sendq;
 	buf_head_t   buf_recvq;
 
 	/* Traffic statistics. */
@@ -199,7 +199,7 @@ struct LocalUser
 	struct ConfItem    *att_conf;   /* attached I-line / auth{} block */
 	struct server_conf *att_sconf;  /* attached connect{} block */
 
-	struct rb_sockaddr_storage ip;  /* real IP address */
+	struct op_sockaddr_storage ip;  /* real IP address */
 	time_t last_nick_change;
 	int    number_of_nick_changes;
 
@@ -210,14 +210,14 @@ struct LocalUser
 	char *cipher_string;/* TLS cipher suite string */
 
 	int       caps;           /* IRCv3 client capability bitmask */
-	rb_fde_t *F;              /* socket descriptor */
+	op_fde_t *F;              /* socket descriptor */
 
 	time_t chal_time;         /* CHALLENGE expiry */
 	time_t next_away;         /* earliest permitted next AWAY */
 	time_t last;              /* last activity (command seen) */
 
-	rb_dlink_list allow_list;   /* clients allowed through +g */
-	rb_dlink_list monitor_list; /* nicks being monitored */
+	op_dlink_list allow_list;   /* clients allowed through +g */
+	op_dlink_list monitor_list; /* nicks being monitored */
 
 	int    sent_parsed;   /* messages parsed in this second (flood check) */
 	time_t last_knock;    /* time of last KNOCK */
@@ -275,7 +275,7 @@ struct PreClient
 
 	struct AuthClient auth;
 
-	struct rb_sockaddr_storage lip; /* local side of the connection */
+	struct op_sockaddr_storage lip; /* local side of the connection */
 
 	char id[IDLEN]; /* candidate UID/SID (unverified) */
 };
@@ -553,7 +553,7 @@ enum { D_LINED, K_LINED };
  * ---------------------------------------------------------------------- */
 
 #define accept_message(s, t) \
-	((s) == (t) || rb_dlinkFind((s), &((t)->localClient->allow_list)))
+	((s) == (t) || op_dlinkFind((s), &((t)->localClient->allow_list)))
 
 /* -------------------------------------------------------------------------
  * Function declarations

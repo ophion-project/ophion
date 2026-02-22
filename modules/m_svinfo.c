@@ -77,11 +77,11 @@ ms_svinfo(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	}
 
 	/*
-	 * since we're here, might as well set rb_current_time() while we're at it
+	 * since we're here, might as well set op_current_time() while we're at it
 	 */
-	rb_set_time();
+	op_set_time();
 	theirtime = atol(parv[4]);
-	deltat = labs(theirtime - rb_current_time());
+	deltat = labs(theirtime - op_current_time());
 
 	if(deltat > ConfigFileEntry.ts_max_delta)
 	{
@@ -89,13 +89,13 @@ ms_svinfo(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 				     "Link %s dropped, excessive TS delta"
 				     " (my TS=%ld, their TS=%ld, delta=%ld)",
 				     source_p->name,
-				     (long) rb_current_time(), (long) theirtime, deltat);
+				     (long) op_current_time(), (long) theirtime, deltat);
 		ilog(L_SERVER,
 		     "Link %s dropped, excessive TS delta"
 		     " (my TS=%ld, their TS=%ld, delta=%ld)",
-		     log_client_name(source_p, SHOW_IP), (long) rb_current_time(), (long) theirtime, deltat);
+		     log_client_name(source_p, SHOW_IP), (long) op_current_time(), (long) theirtime, deltat);
 		snprintf(squitreason, sizeof squitreason, "Excessive TS delta (my TS=%ld, their TS=%ld, delta=%ld)",
-				(long) rb_current_time(), (long) theirtime, deltat);
+				(long) op_current_time(), (long) theirtime, deltat);
 		disable_server_conf_autoconn(source_p->name);
 		exit_client(source_p, source_p, source_p, squitreason);
 		return;
@@ -106,6 +106,6 @@ ms_svinfo(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
 				     "Link %s notable TS delta"
 				     " (my TS=%ld, their TS=%ld, delta=%ld)",
-				     source_p->name, (long) rb_current_time(), (long) theirtime, deltat);
+				     source_p->name, (long) op_current_time(), (long) theirtime, deltat);
 	}
 }

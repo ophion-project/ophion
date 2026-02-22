@@ -321,38 +321,38 @@ svc_db_account_load_all(void)
 	int loaded = 0;
 	while(sqlite3_step(stmt) == SQLITE_ROW)
 	{
-		struct svc_account *acct = rb_malloc(sizeof *acct);
+		struct svc_account *acct = op_malloc(sizeof *acct);
 
-		rb_strlcpy(acct->name,
+		op_strlcpy(acct->name,
 		           (const char *)sqlite3_column_text(stmt, 0),
 		           sizeof acct->name);
-		rb_strlcpy(acct->passhash,
+		op_strlcpy(acct->passhash,
 		           (const char *)sqlite3_column_text(stmt, 1),
 		           sizeof acct->passhash);
-		rb_strlcpy(acct->email,
+		op_strlcpy(acct->email,
 		           (const char *)sqlite3_column_text(stmt, 2),
 		           sizeof acct->email);
 		acct->registered_ts = (time_t)sqlite3_column_int64(stmt, 3);
 		acct->last_seen_ts  = (time_t)sqlite3_column_int64(stmt, 4);
-		rb_strlcpy(acct->last_seen_nick,
+		op_strlcpy(acct->last_seen_nick,
 		           (const char *)sqlite3_column_text(stmt, 5),
 		           sizeof acct->last_seen_nick);
-		rb_strlcpy(acct->last_seen_host,
+		op_strlcpy(acct->last_seen_host,
 		           (const char *)sqlite3_column_text(stmt, 6),
 		           sizeof acct->last_seen_host);
 		acct->flags = (uint32_t)sqlite3_column_int64(stmt, 7);
-		rb_strlcpy(acct->oper_block,
+		op_strlcpy(acct->oper_block,
 		           (const char *)sqlite3_column_text(stmt, 8),
 		           sizeof acct->oper_block);
-		rb_strlcpy(acct->vhost,
+		op_strlcpy(acct->vhost,
 		           (const char *)sqlite3_column_text(stmt, 9),
 		           sizeof acct->vhost);
-		rb_strlcpy(acct->language,
+		op_strlcpy(acct->language,
 		           (const char *)sqlite3_column_text(stmt, 10),
 		           sizeof acct->language);
 		acct->dirty = false;
 
-		rb_radixtree_add(svc_account_dict, acct->name, acct);
+		op_radixtree_add(svc_account_dict, acct->name, acct);
 		loaded++;
 	}
 	sqlite3_finalize(stmt);
@@ -373,17 +373,17 @@ svc_db_account_load_all(void)
 				time_t rts = (time_t)sqlite3_column_int64(ns, 2);
 
 				struct svc_account *acct =
-				    rb_radixtree_retrieve(svc_account_dict, an);
+				    op_radixtree_retrieve(svc_account_dict, an);
 				if(acct == NULL)
 					continue;
 
-				struct svc_nick *sn = rb_malloc(sizeof *sn);
-				rb_strlcpy(sn->nick, nk, sizeof sn->nick);
-				rb_strlcpy(sn->account, an, sizeof sn->account);
+				struct svc_nick *sn = op_malloc(sizeof *sn);
+				op_strlcpy(sn->nick, nk, sizeof sn->nick);
+				op_strlcpy(sn->account, an, sizeof sn->account);
 				sn->registered_ts = rts;
 
-				rb_dlinkAdd(sn, &sn->node, &acct->nicks);
-				rb_radixtree_add(svc_nick_dict, sn->nick, sn);
+				op_dlinkAdd(sn, &sn->node, &acct->nicks);
+				op_radixtree_add(svc_nick_dict, sn->nick, sn);
 			}
 			sqlite3_finalize(ns);
 		}
@@ -405,19 +405,19 @@ svc_db_account_load_all(void)
 				time_t ats = (time_t)sqlite3_column_int64(cs, 2);
 
 				struct svc_account *acct =
-				    rb_radixtree_retrieve(svc_account_dict, an);
+				    op_radixtree_retrieve(svc_account_dict, an);
 				if(acct == NULL)
 					continue;
 
-				struct svc_certfp *scf = rb_malloc(sizeof *scf);
-				rb_strlcpy(scf->fingerprint, fp,
+				struct svc_certfp *scf = op_malloc(sizeof *scf);
+				op_strlcpy(scf->fingerprint, fp,
 				           sizeof scf->fingerprint);
 				scf->added_ts = ats;
 
-				rb_dlinkAdd(scf, &scf->node, &acct->certfps);
+				op_dlinkAdd(scf, &scf->node, &acct->certfps);
 				/* Populate secondary O(1) certfp → account index */
 				if(svc_certfp_dict != NULL)
-					rb_radixtree_add(svc_certfp_dict,
+					op_radixtree_add(svc_certfp_dict,
 					                 scf->fingerprint, acct);
 			}
 			sqlite3_finalize(cs);
@@ -440,17 +440,17 @@ svc_db_account_load_all(void)
 				time_t ats = (time_t)sqlite3_column_int64(as, 2);
 
 				struct svc_account *acct =
-				    rb_radixtree_retrieve(svc_account_dict, an);
+				    op_radixtree_retrieve(svc_account_dict, an);
 				if(acct == NULL)
 					continue;
 
 				struct svc_accessmask *sam =
-				    rb_malloc(sizeof *sam);
+				    op_malloc(sizeof *sam);
 				memset(sam, 0, sizeof *sam);
-				rb_strlcpy(sam->mask, mk, sizeof sam->mask);
+				op_strlcpy(sam->mask, mk, sizeof sam->mask);
 				sam->added_ts = ats;
 
-				rb_dlinkAdd(sam, &sam->node,
+				op_dlinkAdd(sam, &sam->node,
 				            &acct->access_masks);
 			}
 			sqlite3_finalize(as);
@@ -521,8 +521,8 @@ svc_db_account_save(struct svc_account *acct)
 		static const char ins_sql[] =
 		    "INSERT OR REPLACE INTO svc_nicks"
 		    "  (nick, account, registered_ts) VALUES (?,?,?);";
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, acct->nicks.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, acct->nicks.head)
 		{
 			struct svc_nick *sn = ptr->data;
 			sqlite3_stmt *is;
@@ -556,8 +556,8 @@ svc_db_account_save(struct svc_account *acct)
 		static const char ins_sql[] =
 		    "INSERT OR REPLACE INTO svc_certfps"
 		    "  (account, fingerprint, added_ts) VALUES (?,?,?);";
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, acct->certfps.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, acct->certfps.head)
 		{
 			struct svc_certfp *scf = ptr->data;
 			sqlite3_stmt *is;
@@ -591,8 +591,8 @@ svc_db_account_save(struct svc_account *acct)
 		static const char ins_sql[] =
 		    "INSERT OR REPLACE INTO svc_access_masks"
 		    "  (account, mask, added_ts) VALUES (?,?,?);";
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, acct->access_masks.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, acct->access_masks.head)
 		{
 			struct svc_accessmask *sam = ptr->data;
 			sqlite3_stmt *is;
@@ -651,15 +651,15 @@ svc_db_account_delete(const char *name)
 	}
 
 	/* Remove from in-memory dict */
-	struct svc_account *acct = rb_radixtree_delete(svc_account_dict, name);
+	struct svc_account *acct = op_radixtree_delete(svc_account_dict, name);
 	if(acct != NULL)
 	{
 		/* Remove grouped nicks from svc_nick_dict */
-		rb_dlink_node *ptr, *nptr;
-		RB_DLINK_FOREACH_SAFE(ptr, nptr, acct->nicks.head)
+		op_dlink_node *ptr, *nptr;
+		OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->nicks.head)
 		{
 			struct svc_nick *sn = ptr->data;
-			rb_radixtree_delete(svc_nick_dict, sn->nick);
+			op_radixtree_delete(svc_nick_dict, sn->nick);
 		}
 		svc_account_free(acct);
 	}
@@ -700,7 +700,7 @@ svc_db_nick_add(const char *nick, const char *account_name)
 		return false;
 
 	struct svc_account *acct =
-	    rb_radixtree_retrieve(svc_account_dict, account_name);
+	    op_radixtree_retrieve(svc_account_dict, account_name);
 	if(acct == NULL)
 		return false;
 
@@ -710,7 +710,7 @@ svc_db_nick_add(const char *nick, const char *account_name)
 	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 
-	time_t now = rb_current_time();
+	time_t now = op_current_time();
 	sqlite3_bind_text (stmt, 1, nick,         -1, SQLITE_STATIC);
 	sqlite3_bind_text (stmt, 2, account_name, -1, SQLITE_STATIC);
 	sqlite3_bind_int64(stmt, 3, (sqlite3_int64)now);
@@ -723,13 +723,13 @@ svc_db_nick_add(const char *nick, const char *account_name)
 		return false;
 	}
 
-	struct svc_nick *sn = rb_malloc(sizeof *sn);
-	rb_strlcpy(sn->nick, nick, sizeof sn->nick);
-	rb_strlcpy(sn->account, account_name, sizeof sn->account);
+	struct svc_nick *sn = op_malloc(sizeof *sn);
+	op_strlcpy(sn->nick, nick, sizeof sn->nick);
+	op_strlcpy(sn->account, account_name, sizeof sn->account);
 	sn->registered_ts = now;
 
-	rb_dlinkAdd(sn, &sn->node, &acct->nicks);
-	rb_radixtree_add(svc_nick_dict, sn->nick, sn);
+	op_dlinkAdd(sn, &sn->node, &acct->nicks);
+	op_radixtree_add(svc_nick_dict, sn->nick, sn);
 	return true;
 }
 
@@ -749,14 +749,14 @@ svc_db_nick_delete(const char *nick)
 	if(rc != SQLITE_DONE)
 		return false;
 
-	struct svc_nick *sn = rb_radixtree_delete(svc_nick_dict, nick);
+	struct svc_nick *sn = op_radixtree_delete(svc_nick_dict, nick);
 	if(sn != NULL)
 	{
 		struct svc_account *acct =
-		    rb_radixtree_retrieve(svc_account_dict, sn->account);
+		    op_radixtree_retrieve(svc_account_dict, sn->account);
 		if(acct != NULL)
-			rb_dlinkDelete(&sn->node, &acct->nicks);
-		rb_free(sn);
+			op_dlinkDelete(&sn->node, &acct->nicks);
+		op_free(sn);
 	}
 	return true;
 }
@@ -772,7 +772,7 @@ svc_db_certfp_add(const char *account_name, const char *certfp)
 		return false;
 
 	struct svc_account *acct =
-	    rb_radixtree_retrieve(svc_account_dict, account_name);
+	    op_radixtree_retrieve(svc_account_dict, account_name);
 	if(acct == NULL)
 		return false;
 
@@ -783,7 +783,7 @@ svc_db_certfp_add(const char *account_name, const char *certfp)
 	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 
-	time_t now = rb_current_time();
+	time_t now = op_current_time();
 	sqlite3_bind_text (stmt, 1, account_name, -1, SQLITE_STATIC);
 	sqlite3_bind_text (stmt, 2, certfp,       -1, SQLITE_STATIC);
 	sqlite3_bind_int64(stmt, 3, (sqlite3_int64)now);
@@ -797,13 +797,13 @@ svc_db_certfp_add(const char *account_name, const char *certfp)
 		return false;
 	}
 
-	struct svc_certfp *scf = rb_malloc(sizeof *scf);
-	rb_strlcpy(scf->fingerprint, certfp, sizeof scf->fingerprint);
+	struct svc_certfp *scf = op_malloc(sizeof *scf);
+	op_strlcpy(scf->fingerprint, certfp, sizeof scf->fingerprint);
 	scf->added_ts = now;
-	rb_dlinkAdd(scf, &scf->node, &acct->certfps);
+	op_dlinkAdd(scf, &scf->node, &acct->certfps);
 	/* Keep secondary O(1) certfp → account index in sync */
 	if(svc_certfp_dict != NULL)
-		rb_radixtree_add(svc_certfp_dict, scf->fingerprint, acct);
+		op_radixtree_add(svc_certfp_dict, scf->fingerprint, acct);
 	return true;
 }
 
@@ -826,22 +826,22 @@ svc_db_certfp_delete(const char *account_name, const char *certfp)
 		return false;
 
 	struct svc_account *acct =
-	    rb_radixtree_retrieve(svc_account_dict, account_name);
+	    op_radixtree_retrieve(svc_account_dict, account_name);
 	if(acct == NULL)
 		return true; /* already gone from memory */
 
-	rb_dlink_node *ptr, *nptr;
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, acct->certfps.head)
+	op_dlink_node *ptr, *nptr;
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->certfps.head)
 	{
 		struct svc_certfp *scf = ptr->data;
-		if(rb_strcasecmp(scf->fingerprint, certfp) == 0)
+		if(op_strcasecmp(scf->fingerprint, certfp) == 0)
 		{
 			/* Keep secondary O(1) certfp → account index in sync */
 			if(svc_certfp_dict != NULL)
-				rb_radixtree_delete(svc_certfp_dict,
+				op_radixtree_delete(svc_certfp_dict,
 				                    scf->fingerprint);
-			rb_dlinkDelete(ptr, &acct->certfps);
-			rb_free(scf);
+			op_dlinkDelete(ptr, &acct->certfps);
+			op_free(scf);
 			break;
 		}
 	}
@@ -872,41 +872,41 @@ svc_db_chanreg_load_all(void)
 	int loaded = 0;
 	while(sqlite3_step(stmt) == SQLITE_ROW)
 	{
-		struct svc_chanreg *reg = rb_malloc(sizeof *reg);
+		struct svc_chanreg *reg = op_malloc(sizeof *reg);
 
-		rb_strlcpy(reg->channel,
+		op_strlcpy(reg->channel,
 		           (const char *)sqlite3_column_text(stmt, 0),
 		           sizeof reg->channel);
-		rb_strlcpy(reg->founder,
+		op_strlcpy(reg->founder,
 		           (const char *)sqlite3_column_text(stmt, 1),
 		           sizeof reg->founder);
-		rb_strlcpy(reg->successor,
+		op_strlcpy(reg->successor,
 		           (const char *)sqlite3_column_text(stmt, 2),
 		           sizeof reg->successor);
 		reg->registered_ts = (time_t)sqlite3_column_int64(stmt, 3);
-		rb_strlcpy(reg->topic,
+		op_strlcpy(reg->topic,
 		           (const char *)sqlite3_column_text(stmt, 4),
 		           sizeof reg->topic);
-		rb_strlcpy(reg->topic_setter,
+		op_strlcpy(reg->topic_setter,
 		           (const char *)sqlite3_column_text(stmt, 5),
 		           sizeof reg->topic_setter);
 		reg->topic_ts   = (time_t)sqlite3_column_int64(stmt, 6);
 		reg->flags      = (uint32_t)sqlite3_column_int64(stmt, 7);
-		rb_strlcpy(reg->url,
+		op_strlcpy(reg->url,
 		           (const char *)sqlite3_column_text(stmt, 8),
 		           sizeof reg->url);
-		rb_strlcpy(reg->description,
+		op_strlcpy(reg->description,
 		           (const char *)sqlite3_column_text(stmt, 9),
 		           sizeof reg->description);
 		reg->mlock_on    = (uint32_t)sqlite3_column_int64(stmt, 10);
 		reg->mlock_off   = (uint32_t)sqlite3_column_int64(stmt, 11);
 		reg->mlock_limit = (int)sqlite3_column_int(stmt, 12);
-		rb_strlcpy(reg->mlock_key,
+		op_strlcpy(reg->mlock_key,
 		           (const char *)sqlite3_column_text(stmt, 13),
 		           sizeof reg->mlock_key);
 		reg->dirty = false;
 
-		rb_radixtree_add(svc_chanreg_dict, reg->channel, reg);
+		op_radixtree_add(svc_chanreg_dict, reg->channel, reg);
 		loaded++;
 	}
 	sqlite3_finalize(stmt);
@@ -924,24 +924,24 @@ svc_db_chanreg_load_all(void)
 				const char *ch =
 				    (const char *)sqlite3_column_text(cas, 0);
 				struct svc_chanreg *reg =
-				    rb_radixtree_retrieve(svc_chanreg_dict, ch);
+				    op_radixtree_retrieve(svc_chanreg_dict, ch);
 				if(reg == NULL)
 					continue;
 
 				struct svc_chanaccess *ca =
-				    rb_malloc(sizeof *ca);
+				    op_malloc(sizeof *ca);
 				memset(ca, 0, sizeof *ca);
 
-				rb_strlcpy(ca->entity,
+				op_strlcpy(ca->entity,
 				    (const char *)sqlite3_column_text(cas, 1),
 				    sizeof ca->entity);
 				ca->flags  = (uint32_t)sqlite3_column_int64(cas, 2);
-				rb_strlcpy(ca->setter,
+				op_strlcpy(ca->setter,
 				    (const char *)sqlite3_column_text(cas, 3),
 				    sizeof ca->setter);
 				ca->set_ts = (time_t)sqlite3_column_int64(cas, 4);
 
-				rb_dlinkAdd(ca, &ca->node, &reg->access);
+				op_dlinkAdd(ca, &ca->node, &reg->access);
 			}
 			sqlite3_finalize(cas);
 		}
@@ -1014,8 +1014,8 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 		    "INSERT OR REPLACE INTO svc_chanaccess"
 		    "  (channel, entity, flags, setter, set_ts)"
 		    "  VALUES (?,?,?,?,?);";
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, reg->access.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, reg->access.head)
 		{
 			struct svc_chanaccess *ca = ptr->data;
 			sqlite3_stmt *is;
@@ -1181,7 +1181,7 @@ svc_db_memo_delete(int id)
 }
 
 bool
-svc_db_memo_load_for(const char *account, rb_dlink_list *out)
+svc_db_memo_load_for(const char *account, op_dlink_list *out)
 {
 	if(svc_db == NULL || account == NULL || out == NULL)
 		return false;
@@ -1198,22 +1198,22 @@ svc_db_memo_load_for(const char *account, rb_dlink_list *out)
 
 	while(sqlite3_step(stmt) == SQLITE_ROW)
 	{
-		struct svc_memo *m = rb_malloc(sizeof *m);
+		struct svc_memo *m = op_malloc(sizeof *m);
 
 		m->id   = sqlite3_column_int(stmt, 0);
-		rb_strlcpy(m->to_account,
+		op_strlcpy(m->to_account,
 		           (const char *)sqlite3_column_text(stmt, 1),
 		           sizeof m->to_account);
-		rb_strlcpy(m->from_account,
+		op_strlcpy(m->from_account,
 		           (const char *)sqlite3_column_text(stmt, 2),
 		           sizeof m->from_account);
 		m->sent_ts = (time_t)sqlite3_column_int64(stmt, 3);
 		m->read    = (sqlite3_column_int(stmt, 4) != 0);
-		rb_strlcpy(m->text,
+		op_strlcpy(m->text,
 		           (const char *)sqlite3_column_text(stmt, 5),
 		           sizeof m->text);
 
-		rb_dlinkAddTail(m, &m->node, out);
+		op_dlinkAddTail(m, &m->node, out);
 	}
 	sqlite3_finalize(stmt);
 	return true;
@@ -1237,7 +1237,7 @@ svc_db_vhost_offer_add(const char *vhost, const char *offered_by)
 		return false;
 	sqlite3_bind_text (stmt, 1, vhost,      -1, SQLITE_STATIC);
 	sqlite3_bind_text (stmt, 2, offered_by, -1, SQLITE_STATIC);
-	sqlite3_bind_int64(stmt, 3, (sqlite3_int64)rb_current_time());
+	sqlite3_bind_int64(stmt, 3, (sqlite3_int64)op_current_time());
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
 	return (rc == SQLITE_DONE);
@@ -1261,7 +1261,7 @@ svc_db_vhost_offer_delete(const char *vhost)
 }
 
 bool
-svc_db_vhost_offers_load(rb_dlink_list *out)
+svc_db_vhost_offers_load(op_dlink_list *out)
 {
 	if(svc_db == NULL || out == NULL)
 		return false;
@@ -1274,15 +1274,15 @@ svc_db_vhost_offers_load(rb_dlink_list *out)
 
 	while(sqlite3_step(stmt) == SQLITE_ROW)
 	{
-		struct svc_vhost_offer *vo = rb_malloc(sizeof *vo);
-		rb_strlcpy(vo->vhost,
+		struct svc_vhost_offer *vo = op_malloc(sizeof *vo);
+		op_strlcpy(vo->vhost,
 		           (const char *)sqlite3_column_text(stmt, 0),
 		           sizeof vo->vhost);
-		rb_strlcpy(vo->offered_by,
+		op_strlcpy(vo->offered_by,
 		           (const char *)sqlite3_column_text(stmt, 1),
 		           sizeof vo->offered_by);
 		vo->offered_ts = (time_t)sqlite3_column_int64(stmt, 2);
-		rb_dlinkAddTail(vo, &vo->node, out);
+		op_dlinkAddTail(vo, &vo->node, out);
 	}
 	sqlite3_finalize(stmt);
 	return true;
@@ -1293,7 +1293,7 @@ svc_db_vhost_offers_load(rb_dlink_list *out)
  * ---------------------------------------------------------------------- */
 
 /*
- * Callback for rb_radixtree_foreach: save any account marked dirty.
+ * Callback for op_radixtree_foreach: save any account marked dirty.
  */
 struct flush_cb_state {
 	int count;
@@ -1356,8 +1356,8 @@ svc_db_flush_dirty(void)
 	 * S2S SVCSREG/SVCSCHAN burst path which batches records via TCP
 	 * send-queue coalescing rather than individual SQLite transactions.
 	 */
-	rb_radixtree_foreach(svc_account_dict, flush_account_cb, &st);
-	rb_radixtree_foreach(svc_chanreg_dict, flush_chanreg_cb, &st);
+	op_radixtree_foreach(svc_account_dict, flush_account_cb, &st);
+	op_radixtree_foreach(svc_chanreg_dict, flush_chanreg_cb, &st);
 
 	if(st.count > 0)
 		ilog(L_MAIN, "services_db: flushed %d dirty records", st.count);

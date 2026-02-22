@@ -47,20 +47,20 @@
 
 /* ---------- state ------------------------------------------------------- */
 
-static rb_dlink_list listener_list = {};
+static op_dlink_list listener_list = {};
 
 /* ---------- forward declarations ---------------------------------------- */
 
-static int accept_precallback(rb_fde_t *F, struct sockaddr *addr, rb_socklen_t addrlen, void *data);
-static void accept_callback(rb_fde_t *F, int status, struct sockaddr *addr, rb_socklen_t addrlen, void *data);
+static int accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, void *data);
+static void accept_callback(op_fde_t *F, int status, struct sockaddr *addr, op_socklen_t addrlen, void *data);
 static SSL_OPEN_CB accept_sslcallback;
 
 /* ---------- listener management ----------------------------------------- */
 
 static struct Listener *
-make_listener(struct rb_sockaddr_storage *addr)
+make_listener(struct op_sockaddr_storage *addr)
 {
-	struct Listener *listener = rb_malloc(sizeof(struct Listener));
+	struct Listener *listener = op_malloc(sizeof(struct Listener));
 	s_assert(0 != listener);
 	listener->name = me.name;
 	listener->F = NULL;
@@ -76,8 +76,8 @@ free_listener(struct Listener *listener)
 	if(listener == NULL)
 		return;
 
-	rb_dlinkDelete(&listener->lnode, &listener_list);
-	rb_free(listener);
+	op_dlinkDelete(&listener->lnode, &listener_list);
+	op_free(listener);
 }
 
 /*
@@ -108,9 +108,9 @@ get_listener_name(const struct Listener *listener)
 void
 show_ports(struct Client *source_p)
 {
-	rb_dlink_node *n;
+	op_dlink_node *n;
 
-	RB_DLINK_FOREACH(n, listener_list.head)
+	OP_DLINK_FOREACH(n, listener_list.head)
 	{
 		struct Listener *listener = n->data;
 
@@ -134,20 +134,20 @@ show_ports(struct Client *source_p)
 static int
 inetport(struct Listener *listener)
 {
-	rb_fde_t *F;
+	op_fde_t *F;
 
 	if(listener->sctp)
 	{
 #ifdef HAVE_LIBSCTP
 		/* Only AF_INET6 sockets can have both AF_INET and AF_INET6 addresses */
-		F = rb_socket(AF_INET6, SOCK_STREAM, IPPROTO_SCTP, "Listener socket");
+		F = op_socket(AF_INET6, SOCK_STREAM, IPPROTO_SCTP, "Listener socket");
 #else
 		F = NULL;
 #endif
 	}
 	else
 	{
-		F = rb_socket(GET_SS_FAMILY(&listener->addr[0]), SOCK_STREAM, IPPROTO_TCP, "Listener socket");
+		F = op_socket(GET_SS_FAMILY(&listener->addr[0]), SOCK_STREAM, IPPROTO_TCP, "Listener socket");
 	}
 
 	/* Build the vhost display string */
@@ -156,28 +156,28 @@ inetport(struct Listener *listener)
 	if(GET_SS_FAMILY(&listener->addr[0]) == AF_INET6)
 	{
 		struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&listener->addr[0];
-		rb_inet_ntop(AF_INET6, &in6->sin6_addr, listener->vhost, sizeof(listener->vhost));
+		op_inet_ntop(AF_INET6, &in6->sin6_addr, listener->vhost, sizeof(listener->vhost));
 	}
 	else if(GET_SS_FAMILY(&listener->addr[0]) == AF_INET)
 	{
 		struct sockaddr_in *in = (struct sockaddr_in *)&listener->addr[0];
-		rb_inet_ntop(AF_INET, &in->sin_addr, listener->vhost, sizeof(listener->vhost));
+		op_inet_ntop(AF_INET, &in->sin_addr, listener->vhost, sizeof(listener->vhost));
 	}
 
 	if(GET_SS_FAMILY(&listener->addr[1]) == AF_INET6)
 	{
 		struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&listener->addr[1];
-		rb_strlcat(listener->vhost, "&", sizeof(listener->vhost));
+		op_strlcat(listener->vhost, "&", sizeof(listener->vhost));
 		size_t used = strlen(listener->vhost);
-		rb_inet_ntop(AF_INET6, &in6->sin6_addr,
+		op_inet_ntop(AF_INET6, &in6->sin6_addr,
 			&listener->vhost[used], sizeof(listener->vhost) - used);
 	}
 	else if(GET_SS_FAMILY(&listener->addr[1]) == AF_INET)
 	{
 		struct sockaddr_in *in = (struct sockaddr_in *)&listener->addr[1];
-		rb_strlcat(listener->vhost, "&", sizeof(listener->vhost));
+		op_strlcat(listener->vhost, "&", sizeof(listener->vhost));
 		size_t used = strlen(listener->vhost);
-		rb_inet_ntop(AF_INET, &in->sin_addr,
+		op_inet_ntop(AF_INET, &in->sin_addr,
 			&listener->vhost[used], sizeof(listener->vhost) - used);
 	}
 
@@ -199,13 +199,13 @@ inetport(struct Listener *listener)
 	int ret;
 
 	if(listener->sctp)
-		ret = rb_sctp_bindx(F, listener->addr, ARRAY_SIZE(listener->addr));
+		ret = op_sctp_bindx(F, listener->addr, ARRAY_SIZE(listener->addr));
 	else
-		ret = rb_bind(F, (struct sockaddr *)&listener->addr[0]);
+		ret = op_bind(F, (struct sockaddr *)&listener->addr[0]);
 
 	if(ret)
 	{
-		const char *errstr = strerror(rb_get_sockerr(F));
+		const char *errstr = strerror(op_get_sockerr(F));
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 			"Cannot bind for listener on %s port %d: %s",
 			listener->sctp ? "SCTP" : "TCP",
@@ -213,13 +213,13 @@ inetport(struct Listener *listener)
 		ilog(L_MAIN, "Cannot bind for %s listener %s: %s",
 			listener->sctp ? "SCTP" : "TCP",
 			get_listener_name(listener), errstr);
-		rb_close(F);
+		op_close(F);
 		return 0;
 	}
 
-	if(rb_listen(F, SOMAXCONN, listener->defer_accept))
+	if(op_listen(F, SOMAXCONN, listener->defer_accept))
 	{
-		const char *errstr = strerror(rb_get_sockerr(F));
+		const char *errstr = strerror(op_get_sockerr(F));
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 			"Cannot listen() for listener on %s port %d: %s",
 			listener->sctp ? "SCTP" : "TCP",
@@ -227,23 +227,23 @@ inetport(struct Listener *listener)
 		ilog(L_MAIN, "Cannot listen() for %s listener %s: %s",
 			listener->sctp ? "SCTP" : "TCP",
 			get_listener_name(listener), errstr);
-		rb_close(F);
+		op_close(F);
 		return 0;
 	}
 
 	listener->F = F;
 
-	rb_accept_tcp(listener->F, accept_precallback, accept_callback, listener);
+	op_accept_tcp(listener->F, accept_precallback, accept_callback, listener);
 	return 1;
 }
 
 static struct Listener *
-find_listener(struct rb_sockaddr_storage *addr, int sctp)
+find_listener(struct op_sockaddr_storage *addr, int sctp)
 {
-	rb_dlink_node *n;
+	op_dlink_node *n;
 	struct Listener *last_closed = NULL;
 
-	RB_DLINK_FOREACH(n, listener_list.head)
+	OP_DLINK_FOREACH(n, listener_list.head)
 	{
 		struct Listener *listener = n->data;
 
@@ -311,7 +311,7 @@ void
 add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_accept, int wsock)
 {
 	struct Listener *listener;
-	struct rb_sockaddr_storage vaddr[ARRAY_SIZE(listener->addr)];
+	struct op_sockaddr_storage vaddr[ARRAY_SIZE(listener->addr)];
 
 	if(port == 0)
 		return;
@@ -326,13 +326,13 @@ add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_
 	{
 		if(family == AF_INET)
 		{
-			if(rb_inet_pton(family, vhost_ip,
+			if(op_inet_pton(family, vhost_ip,
 				&((struct sockaddr_in *)&vaddr[0])->sin_addr) <= 0)
 				return;
 		}
 		else
 		{
-			if(rb_inet_pton(family, vhost_ip,
+			if(op_inet_pton(family, vhost_ip,
 				&((struct sockaddr_in6 *)&vaddr[0])->sin6_addr) <= 0)
 				return;
 		}
@@ -377,7 +377,7 @@ add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_
 	else
 	{
 		listener = make_listener(vaddr);
-		rb_dlinkAdd(listener, &listener->lnode, &listener_list);
+		op_dlinkAdd(listener, &listener->lnode, &listener_list);
 	}
 
 	listener->F = NULL;
@@ -401,7 +401,7 @@ void
 add_sctp_listener(int port, const char *vhost_ip1, const char *vhost_ip2, int ssl, int wsock)
 {
 	struct Listener *listener;
-	struct rb_sockaddr_storage vaddr[ARRAY_SIZE(listener->addr)];
+	struct op_sockaddr_storage vaddr[ARRAY_SIZE(listener->addr)];
 
 	if(port == 0)
 		return;
@@ -410,12 +410,12 @@ add_sctp_listener(int port, const char *vhost_ip1, const char *vhost_ip2, int ss
 
 	if(vhost_ip1 != NULL)
 	{
-		if(rb_inet_pton_sock(vhost_ip1, &vaddr[0]) <= 0)
+		if(op_inet_pton_sock(vhost_ip1, &vaddr[0]) <= 0)
 			return;
 
 		if(vhost_ip2 != NULL)
 		{
-			if(rb_inet_pton_sock(vhost_ip2, &vaddr[1]) <= 0)
+			if(op_inet_pton_sock(vhost_ip2, &vaddr[1]) <= 0)
 				return;
 		}
 		else
@@ -427,7 +427,7 @@ add_sctp_listener(int port, const char *vhost_ip1, const char *vhost_ip2, int ss
 		if(GET_SS_FAMILY(&vaddr[0]) == AF_INET && GET_SS_FAMILY(&vaddr[1]) == AF_INET6)
 		{
 			/* Always put INET6 first */
-			struct rb_sockaddr_storage tmp = vaddr[0];
+			struct op_sockaddr_storage tmp = vaddr[0];
 			vaddr[0] = vaddr[1];
 			vaddr[1] = tmp;
 		}
@@ -454,7 +454,7 @@ add_sctp_listener(int port, const char *vhost_ip1, const char *vhost_ip2, int ss
 	else
 	{
 		listener = make_listener(vaddr);
-		rb_dlinkAdd(listener, &listener->lnode, &listener_list);
+		op_dlinkAdd(listener, &listener->lnode, &listener_list);
 	}
 
 	listener->F = NULL;
@@ -481,7 +481,7 @@ close_listener(struct Listener *listener)
 
 	if(listener->F != NULL)
 	{
-		rb_close(listener->F);
+		op_close(listener->F);
 		listener->F = NULL;
 	}
 
@@ -499,16 +499,16 @@ close_listener(struct Listener *listener)
 void
 close_listeners(void)
 {
-	rb_dlink_node *n, *tn;
+	op_dlink_node *n, *tn;
 
-	RB_DLINK_FOREACH_SAFE(n, tn, listener_list.head)
+	OP_DLINK_FOREACH_SAFE(n, tn, listener_list.head)
 	{
 		struct Listener *listener = n->data;
 
 		close_listener(listener);
 	}
 
-	rb_close_pending_fds();
+	op_close_pending_fds();
 }
 
 /* ---------- connection handling ----------------------------------------- */
@@ -518,7 +518,7 @@ close_listeners(void)
  * the given fd.  The client is sent to the auth module for verification.
  */
 static void
-add_connection(struct Listener *listener, rb_fde_t *F, struct sockaddr *sai, struct sockaddr *lai)
+add_connection(struct Listener *listener, op_fde_t *F, struct sockaddr *sai, struct sockaddr *lai)
 {
 	s_assert(NULL != listener);
 
@@ -527,23 +527,23 @@ add_connection(struct Listener *listener, rb_fde_t *F, struct sockaddr *sai, str
 
 	new_client->localClient->F = F;
 
-	memcpy(&new_client->localClient->ip, sai, sizeof(struct rb_sockaddr_storage));
-	memcpy(&new_client->preClient->lip, lai, sizeof(struct rb_sockaddr_storage));
+	memcpy(&new_client->localClient->ip, sai, sizeof(struct op_sockaddr_storage));
+	memcpy(&new_client->preClient->lip, lai, sizeof(struct op_sockaddr_storage));
 
 	/* Copy address to sockhost so we have something valid for error messages */
-	rb_inet_ntop_sock((struct sockaddr *)&new_client->localClient->ip,
+	op_inet_ntop_sock((struct sockaddr *)&new_client->localClient->ip,
 		new_client->sockhost, sizeof(new_client->sockhost));
 
-	rb_strlcpy(new_client->host, new_client->sockhost, sizeof(new_client->host));
+	op_strlcpy(new_client->host, new_client->sockhost, sizeof(new_client->host));
 
 	if(listener->sctp)
 		SetSCTP(new_client);
 
 	if(listener->ssl)
 	{
-		rb_fde_t *xF[2];
+		op_fde_t *xF[2];
 
-		if(rb_socketpair(AF_UNIX, SOCK_STREAM, 0, &xF[0], &xF[1],
+		if(op_socketpair(AF_UNIX, SOCK_STREAM, 0, &xF[0], &xF[1],
 			"Incoming ssld Connection") == -1)
 		{
 			SetIOError(new_client);
@@ -570,9 +570,9 @@ add_connection(struct Listener *listener, rb_fde_t *F, struct sockaddr *sai, str
 
 	if(listener->wsock)
 	{
-		rb_fde_t *xF[2];
+		op_fde_t *xF[2];
 
-		if(rb_socketpair(AF_UNIX, SOCK_STREAM, 0, &xF[0], &xF[1],
+		if(op_socketpair(AF_UNIX, SOCK_STREAM, 0, &xF[0], &xF[1],
 			"Incoming wsockd Connection") == -1)
 		{
 			SetIOError(new_client);
@@ -605,38 +605,38 @@ static int
 accept_sslcallback(struct Client *client_p, int status)
 {
 	authd_deferred_client(client_p);
-	return 0; /* use default handler if status != RB_OK */
+	return 0; /* use default handler if status != OP_OK */
 }
 
 static const char *toofast = "ERROR :Reconnecting too fast, throttled.\r\n";
 
 static int
-accept_precallback(rb_fde_t *F, struct sockaddr *addr, rb_socklen_t addrlen, void *data)
+accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, void *data)
 {
 	struct Listener *listener = data;
 	static time_t last_oper_notice = 0;
 
 	if(listener->ssl && (!ircd_ssl_ok || !get_ssld_count()))
 	{
-		rb_close(F);
+		op_close(F);
 		return 0;
 	}
 
-	if((maxconnections - 10) < rb_get_fd(F)) /* XXX kinda bogus */
+	if((maxconnections - 10) < op_get_fd(F)) /* XXX kinda bogus */
 	{
 		++ServerStats.is_ref;
 
 		/* Rate-limit the warning to opers */
-		if((last_oper_notice + 20) <= rb_current_time())
+		if((last_oper_notice + 20) <= op_current_time())
 		{
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				"All connections in use. (%s)",
 				get_listener_name(listener));
-			last_oper_notice = rb_current_time();
+			last_oper_notice = op_current_time();
 		}
 
-		rb_write(F, "ERROR :All connections in use\r\n", 31);
-		rb_close(F);
+		op_write(F, "ERROR :All connections in use\r\n", 31);
+		op_close(F);
 		return 0;
 	}
 
@@ -666,8 +666,8 @@ accept_precallback(rb_fde_t *F, struct sockaddr *addr, rb_socklen_t addrlen, voi
 		else
 			strcpy(buf, "ERROR :You have been D-lined.\r\n");
 
-		rb_write(F, buf, strlen(buf));
-		rb_close(F);
+		op_write(F, buf, strlen(buf));
+		op_close(F);
 		return 0;
 	}
 
@@ -677,8 +677,8 @@ accept_precallback(rb_fde_t *F, struct sockaddr *addr, rb_socklen_t addrlen, voi
 
 	if(throttle_add(addr))
 	{
-		rb_write(F, toofast, strlen(toofast));
-		rb_close(F);
+		op_write(F, toofast, strlen(toofast));
+		op_close(F);
 		return 0;
 	}
 
@@ -686,18 +686,18 @@ accept_precallback(rb_fde_t *F, struct sockaddr *addr, rb_socklen_t addrlen, voi
 }
 
 static void
-accept_callback(rb_fde_t *F, int status, struct sockaddr *addr, rb_socklen_t addrlen, void *data)
+accept_callback(op_fde_t *F, int status, struct sockaddr *addr, op_socklen_t addrlen, void *data)
 {
 	struct Listener *listener = data;
-	struct rb_sockaddr_storage lip;
-	unsigned int locallen = sizeof(struct rb_sockaddr_storage);
+	struct op_sockaddr_storage lip;
+	unsigned int locallen = sizeof(struct op_sockaddr_storage);
 
 	ServerStats.is_ac++;
 
-	if(getsockname(rb_get_fd(F), (struct sockaddr *)&lip, &locallen) < 0)
+	if(getsockname(op_get_fd(F), (struct sockaddr *)&lip, &locallen) < 0)
 	{
 		/* Connection may have disappeared in the meantime */
-		rb_close(F);
+		op_close(F);
 		return;
 	}
 

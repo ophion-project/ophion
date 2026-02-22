@@ -41,13 +41,13 @@ channel_access_upsert(struct Channel *chptr, struct Client *source_p, const char
 	/* delete any pre-existing entries */
 	channel_access_delete(chptr, mask);
 
-	struct AccessEntry *ae = rb_malloc(sizeof(*ae));
-	ae->mask = rb_strdup(mask);
-	ae->who = rb_strdup(source_p->name);
+	struct AccessEntry *ae = op_malloc(sizeof(*ae));
+	ae->mask = op_strdup(mask);
+	ae->who = op_strdup(source_p->name);
 	ae->flags = flags;
-	ae->when = rb_current_time();
+	ae->when = op_current_time();
 
-	rb_dlinkAdd(ae, &ae->node, &chptr->access_list);
+	op_dlinkAdd(ae, &ae->node, &chptr->access_list);
 
 	return ae;
 }
@@ -58,13 +58,13 @@ channel_access_find(struct Channel *chptr, const char *mask)
 	s_assert(chptr != NULL);
 	s_assert(mask != NULL);
 
-	rb_dlink_node *iter;
+	op_dlink_node *iter;
 
-	RB_DLINK_FOREACH(iter, chptr->access_list.head)
+	OP_DLINK_FOREACH(iter, chptr->access_list.head)
 	{
 		struct AccessEntry *ae = iter->data;
 
-		if (!rb_strcasecmp(ae->mask, mask))
+		if (!op_strcasecmp(ae->mask, mask))
 			return ae;
 	}
 
@@ -77,11 +77,11 @@ channel_access_delete_one(struct Channel *chptr, struct AccessEntry *ae)
 	s_assert(chptr != NULL);
 	s_assert(ae != NULL);
 
-	rb_dlinkDelete(&ae->node, &chptr->access_list);
+	op_dlinkDelete(&ae->node, &chptr->access_list);
 
-	rb_free(ae->mask);
-	rb_free(ae->who);
-	rb_free(ae);
+	op_free(ae->mask);
+	op_free(ae->who);
+	op_free(ae);
 }
 
 void
@@ -102,9 +102,9 @@ channel_access_clear(struct Channel *chptr)
 {
 	s_assert(chptr != NULL);
 
-	rb_dlink_node *iter, *next;
+	op_dlink_node *iter, *next;
 
-	RB_DLINK_FOREACH_SAFE(iter, next, chptr->access_list.head)
+	OP_DLINK_FOREACH_SAFE(iter, next, chptr->access_list.head)
 	{
 		channel_access_delete_one(chptr, iter->data);
 	}
@@ -122,8 +122,8 @@ channel_access_match(struct Channel *chptr, struct Client *client_p)
 	struct matchset ms;
 	matchset_for_client(client_p, &ms);
 
-	rb_dlink_node *iter;
-	RB_DLINK_FOREACH(iter, chptr->access_list.head)
+	op_dlink_node *iter;
+	OP_DLINK_FOREACH(iter, chptr->access_list.head)
 	{
 		struct AccessEntry *ae = iter->data;
 
@@ -157,9 +157,9 @@ channel_access_best_match(struct Channel *chptr, struct Client *client_p)
 	matchset_for_client(client_p, &ms);
 
 	struct AccessEntry *best = NULL;
-	rb_dlink_node *iter;
+	op_dlink_node *iter;
 
-	RB_DLINK_FOREACH(iter, chptr->access_list.head)
+	OP_DLINK_FOREACH(iter, chptr->access_list.head)
 	{
 		struct AccessEntry *ae = iter->data;
 		int matched = 0;
@@ -187,9 +187,9 @@ channel_access_delete_wildcard(struct Channel *chptr, const char *pattern)
 	s_assert(pattern != NULL);
 
 	int count = 0;
-	rb_dlink_node *iter, *next;
+	op_dlink_node *iter, *next;
 
-	RB_DLINK_FOREACH_SAFE(iter, next, chptr->access_list.head)
+	OP_DLINK_FOREACH_SAFE(iter, next, chptr->access_list.head)
 	{
 		struct AccessEntry *ae = iter->data;
 

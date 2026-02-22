@@ -120,13 +120,13 @@ m_cregister(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	/* Copy current topic if any */
 	if (chptr->topic != NULL && *chptr->topic != '\0')
 	{
-		rb_strlcpy(reg->topic, chptr->topic, sizeof(reg->topic));
+		op_strlcpy(reg->topic, chptr->topic, sizeof(reg->topic));
 		if (chptr->topic_info != NULL)
-			rb_strlcpy(reg->topic_setter, chptr->topic_info, sizeof(reg->topic_setter));
+			op_strlcpy(reg->topic_setter, chptr->topic_info, sizeof(reg->topic_setter));
 		reg->topic_ts = chptr->topic_time;
 	}
 
-	reg->registered_ts = rb_current_time();
+	reg->registered_ts = op_current_time();
 
 	svc_db_chanreg_save(reg);
 	svc_sync_chanreg(reg);
@@ -149,7 +149,7 @@ m_cdrop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	const char *chname;
 	struct svc_chanreg *reg;
 	struct svc_chanaccess *ca;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	bool is_founder = false;
 
 	if (!services.enabled)
@@ -191,7 +191,7 @@ m_cdrop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	else
 	{
 		/* Check access list for CA_FOUNDER */
-		RB_DLINK_FOREACH(ptr, reg->access.head)
+		OP_DLINK_FOREACH(ptr, reg->access.head)
 		{
 			ca = ptr->data;
 			if ((ca->flags & CA_FOUNDER) &&
@@ -220,6 +220,6 @@ m_cdrop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	svc_sync_chandrop(reg->channel);
 
 	/* Remove from in-memory dict */
-	rb_radixtree_delete(svc_chanreg_dict, reg->channel);
+	op_radixtree_delete(svc_chanreg_dict, reg->channel);
 	svc_chanreg_free(reg);
 }

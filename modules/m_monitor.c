@@ -89,12 +89,12 @@ add_monitor(struct Client *client_p, const char *nicks)
 
 	tmp = LOCAL_COPY(nicks);
 
-	for(name = rb_strtok_r(tmp, ",", &p); name; name = rb_strtok_r(NULL, ",", &p))
+	for(name = op_strtok_r(tmp, ",", &p); name; name = op_strtok_r(NULL, ",", &p))
 	{
 		if(EmptyString(name) || strlen(name) > NICKLEN-1)
 			continue;
 
-		if(rb_dlink_list_length(&client_p->localClient->monitor_list) >=
+		if(op_dlink_list_length(&client_p->localClient->monitor_list) >=
 			(unsigned long)ConfigFileEntry.max_monitor)
 		{
 			char buf[100];
@@ -121,11 +121,11 @@ add_monitor(struct Client *client_p, const char *nicks)
 		monptr = find_monitor(name, 1);
 
 		/* already monitoring this nick */
-		if(rb_dlinkFind(client_p, &monptr->users))
+		if(op_dlinkFind(client_p, &monptr->users))
 			continue;
 
-		rb_dlinkAddAlloc(client_p, &monptr->users);
-		rb_dlinkAddAlloc(monptr, &client_p->localClient->monitor_list);
+		op_dlinkAddAlloc(client_p, &monptr->users);
+		op_dlinkAddAlloc(monptr, &client_p->localClient->monitor_list);
 
 		if((target_p = find_named_person(name)) != NULL)
 		{
@@ -184,12 +184,12 @@ del_monitor(struct Client *client_p, const char *nicks)
 	char *tmp;
 	char *p;
 
-	if(!rb_dlink_list_length(&client_p->localClient->monitor_list))
+	if(!op_dlink_list_length(&client_p->localClient->monitor_list))
 		return;
 
 	tmp = LOCAL_COPY(nicks);
 
-	for(name = rb_strtok_r(tmp, ",", &p); name; name = rb_strtok_r(NULL, ",", &p))
+	for(name = op_strtok_r(tmp, ",", &p); name; name = op_strtok_r(NULL, ",", &p))
 	{
 		if(EmptyString(name))
 			continue;
@@ -198,8 +198,8 @@ del_monitor(struct Client *client_p, const char *nicks)
 		if((monptr = find_monitor(name, 0)) == NULL)
 			continue;
 
-		rb_dlinkFindDestroy(client_p, &monptr->users);
-		rb_dlinkFindDestroy(monptr, &client_p->localClient->monitor_list);
+		op_dlinkFindDestroy(client_p, &monptr->users);
+		op_dlinkFindDestroy(monptr, &client_p->localClient->monitor_list);
 
 		free_monitor(monptr);
 	}
@@ -211,10 +211,10 @@ list_monitor(struct Client *client_p)
 	char buf[BUFSIZE];
 	struct monitor *monptr;
 	char *nbuf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int mlen, arglen, cur_len;
 
-	if(!rb_dlink_list_length(&client_p->localClient->monitor_list))
+	if(!op_dlink_list_length(&client_p->localClient->monitor_list))
 	{
 		sendto_one(client_p, form_str(RPL_ENDOFMONLIST),
 				me.name, client_p->name);
@@ -225,7 +225,7 @@ list_monitor(struct Client *client_p)
 				me.name, client_p->name, "");
 	nbuf = buf + mlen;
 
-	RB_DLINK_FOREACH(ptr, client_p->localClient->monitor_list.head)
+	OP_DLINK_FOREACH(ptr, client_p->localClient->monitor_list.head)
 	{
 		monptr = ptr->data;
 
@@ -261,7 +261,7 @@ show_monitor_status(struct Client *client_p)
 	char *onptr, *offptr;
 	int cur_onlen, cur_offlen;
 	int mlen, arglen;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	mlen = cur_onlen = sprintf(onbuf, form_str(RPL_MONONLINE),
 					me.name, client_p->name, "");
@@ -271,7 +271,7 @@ show_monitor_status(struct Client *client_p)
 	onptr = onbuf + mlen;
 	offptr = offbuf + mlen;
 
-	RB_DLINK_FOREACH(ptr, client_p->localClient->monitor_list.head)
+	OP_DLINK_FOREACH(ptr, client_p->localClient->monitor_list.head)
 	{
 		monptr = ptr->data;
 

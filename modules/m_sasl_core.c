@@ -67,7 +67,7 @@ end_session(struct Client *client_p)
 	if (!MyClient(client_p))
 		return;
 
-	rb_free(client_p->localClient->sess);
+	op_free(client_p->localClient->sess);
 	client_p->localClient->sess = NULL;
 }
 
@@ -83,7 +83,7 @@ login_session(struct Client *client_p)
 
 	struct sasl_session *sess = client_p->localClient->sess;
 	if (sess != NULL && *sess->authzid)
-		rb_strlcpy(user_p->suser, sess->authzid, sizeof sess->authzid);
+		op_strlcpy(user_p->suser, sess->authzid, sizeof sess->authzid);
 
 	end_session(client_p);
 }
@@ -122,7 +122,7 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 			return;
 		}
 
-		source_p->localClient->sess = rb_malloc(sizeof(struct sasl_session));
+		source_p->localClient->sess = op_malloc(sizeof(struct sasl_session));
 		source_p->localClient->sess->mech = hdata.mech;
 		source_p->localClient->sess->client = source_p;
 	}
@@ -145,7 +145,7 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 	else
 	{
 		int declen;
-		unsigned char *decbuf = rb_base64_decode((const unsigned char *) parv[1], strlen(parv[1]), &declen);
+		unsigned char *decbuf = op_base64_decode((const unsigned char *) parv[1], strlen(parv[1]), &declen);
 
 		const struct sasl_input_buf inbuf = {
 			.buf = decbuf,
@@ -155,7 +155,7 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 		ret = sess->mech->step_fn(sess, &inbuf, &outbuf);
 	}
 
-	unsigned char *encbuf = rb_base64_encode(outbuf.buf, outbuf.len);
+	unsigned char *encbuf = op_base64_encode(outbuf.buf, outbuf.len);
 	unsigned char *encbufptr = encbuf;
 	size_t enclen = strlen((char *) encbuf);
 	size_t encbuflast = SASL_MAXPACKET_B64;

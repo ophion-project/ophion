@@ -47,18 +47,18 @@
  */
 
 #include "stdinc.h"
-#include "rb_dictionary.h"
-#include "rb_lib.h"
+#include "op_dictionary.h"
+#include "op_lib.h"
 #include "authd.h"
 #include "provider.h"
 #include "notice.h"
 
 static EVH provider_timeout_event;
 
-rb_dictionary *auth_clients;
-rb_dlink_list auth_providers;
+op_dictionary *auth_clients;
+op_dlink_list auth_providers;
 
-static rb_dlink_list free_pids;
+static op_dlink_list free_pids;
 static uint32_t allocated_pids;
 static struct ev_entry *timeout_ev;
 
@@ -89,8 +89,8 @@ set_provider_done(struct auth_client *auth, uint32_t provider)
 void
 init_providers(void)
 {
-	auth_clients = rb_dictionary_create("pending auth clients", rb_uint32cmp);
-	timeout_ev = rb_event_addish("provider_timeout_event", provider_timeout_event, NULL, 1);
+	auth_clients = op_dictionary_create("pending auth clients", op_uint32cmp);
+	timeout_ev = op_event_addish("provider_timeout_event", provider_timeout_event, NULL, 1);
 
 	/* Must be started before rdns to receive completion notification from it */
 	load_provider(&dnsbl_provider);
@@ -104,12 +104,12 @@ init_providers(void)
 void
 destroy_providers(void)
 {
-	rb_dlink_node *ptr, *nptr;
-	rb_dictionary_iter iter;
+	op_dlink_node *ptr, *nptr;
+	op_dictionary_iter iter;
 	struct auth_client *auth;
 
 	/* Cancel outstanding connections */
-	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
+	OP_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
 		auth_client_ref(auth);
 
@@ -120,18 +120,18 @@ destroy_providers(void)
 		auth_client_unref(auth);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, auth_providers.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, auth_providers.head)
 	{
 		struct auth_provider *provider = ptr->data;
 
 		if(provider->destroy)
 			provider->destroy();
 
-		rb_dlinkDelete(ptr, &auth_providers);
+		op_dlinkDelete(ptr, &auth_providers);
 	}
 
-	rb_dictionary_destroy(auth_clients, NULL, NULL);
-	rb_event_delete(timeout_ev);
+	op_dictionary_destroy(auth_clients, NULL, NULL);
+	op_event_delete(timeout_ev);
 }
 
 /* Load a provider */
@@ -139,11 +139,11 @@ void
 load_provider(struct auth_provider *provider)
 {
 	/* Assign a PID */
-	if(rb_dlink_list_length(&free_pids) > 0)
+	if(op_dlink_list_length(&free_pids) > 0)
 	{
 		/* use the free list */
-		provider->id = RB_POINTER_TO_UINT(free_pids.head->data);
-		rb_dlinkDestroy(free_pids.head, &free_pids);
+		provider->id = OP_POINTER_TO_UINT(free_pids.head->data);
+		op_dlinkDestroy(free_pids.head, &free_pids);
 	}
 	else
 	{
@@ -161,7 +161,7 @@ load_provider(struct auth_provider *provider)
 		struct auth_opts_handler *handler;
 
 		for(handler = provider->opt_handlers; handler->option != NULL; handler++)
-			rb_dictionary_add(authd_option_handlers, handler->option, handler);
+			op_dictionary_add(authd_option_handlers, handler->option, handler);
 	}
 
 	if(provider->stats_handler.letter != '\0')
@@ -170,7 +170,7 @@ load_provider(struct auth_provider *provider)
 	if(provider->init != NULL)
 		provider->init();
 
-	rb_dlinkAdd(provider, &provider->node, &auth_providers);
+	op_dlinkAdd(provider, &provider->node, &auth_providers);
 }
 
 void
@@ -181,7 +181,7 @@ unload_provider(struct auth_provider *provider)
 		struct auth_opts_handler *handler;
 
 		for(handler = provider->opt_handlers; handler->option != NULL; handler++)
-			rb_dictionary_delete(authd_option_handlers, handler->option);
+			op_dictionary_delete(authd_option_handlers, handler->option);
 	}
 
 	if(provider->stats_handler.letter != '\0')
@@ -190,18 +190,18 @@ unload_provider(struct auth_provider *provider)
 	if(provider->destroy != NULL)
 		provider->destroy();
 
-	rb_dlinkDelete(&provider->node, &auth_providers);
+	op_dlinkDelete(&provider->node, &auth_providers);
 
 	/* Reclaim ID */
-	rb_dlinkAddAlloc(RB_UINT_TO_POINTER(provider->id), &free_pids);
+	op_dlinkAddAlloc(OP_UINT_TO_POINTER(provider->id), &free_pids);
 }
 
 void
 auth_client_free(struct auth_client *auth)
 {
-	rb_dictionary_delete(auth_clients, RB_UINT_TO_POINTER(auth->cid));
-	rb_free(auth->data);
-	rb_free(auth);
+	op_dictionary_delete(auth_clients, OP_UINT_TO_POINTER(auth->cid));
+	op_free(auth->data);
+	op_free(auth);
 }
 
 /* Cancel outstanding providers for a client (if any). */
@@ -215,9 +215,9 @@ cancel_providers(struct auth_client *auth)
 
 	if(auth->providers_active > 0)
 	{
-		rb_dlink_node *ptr;
+		op_dlink_node *ptr;
 
-		RB_DLINK_FOREACH(ptr, auth_providers.head)
+		OP_DLINK_FOREACH(ptr, auth_providers.head)
 		{
 			struct auth_provider *provider = ptr->data;
 
@@ -232,11 +232,11 @@ cancel_providers(struct auth_client *auth)
 void
 provider_done(struct auth_client *auth, uint32_t id)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	lrb_assert(is_provider_running(auth, id));
-	lrb_assert(id != UINT32_MAX);
-	lrb_assert(id < allocated_pids);
+	lop_assert(is_provider_running(auth, id));
+	lop_assert(id != UINT32_MAX);
+	lop_assert(id < allocated_pids);
 
 	set_provider_done(auth, id);
 
@@ -247,7 +247,7 @@ provider_done(struct auth_client *auth, uint32_t id)
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, auth_providers.head)
+	OP_DLINK_FOREACH(ptr, auth_providers.head)
 	{
 		struct auth_provider *provider = ptr->data;
 
@@ -272,7 +272,7 @@ reject_client(struct auth_client *auth, uint32_t id, const char *data, const cha
 	 * In the future this may not be the case.
 	 * --Elizafox
 	 */
-	rb_helper_write(authd_helper, "R %x %c %s %s %s :%s",
+	op_helper_write(authd_helper, "R %x %c %s %s %s :%s",
 		auth->cid, id != UINT32_MAX ? auth->data[id].provider->letter : '*',
 		auth->username, auth->hostname,
 		data == NULL ? "*" : data, buf);
@@ -287,7 +287,7 @@ reject_client(struct auth_client *auth, uint32_t id, const char *data, const cha
 void
 accept_client(struct auth_client *auth)
 {
-	rb_helper_write(authd_helper, "A %x %s %s", auth->cid, auth->username, auth->hostname);
+	op_helper_write(authd_helper, "A %x %s %s", auth->cid, auth->username, auth->hostname);
 	cancel_providers(auth);
 }
 
@@ -297,17 +297,17 @@ start_auth(const char *cid, const char *l_ip, const char *l_port, const char *c_
 {
 	struct auth_client *auth;
 	unsigned long long lcid = strtoull(cid, NULL, 16);
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if(lcid == 0 || lcid > UINT32_MAX)
 		return;
 
-	auth = rb_malloc(sizeof(struct auth_client));
+	auth = op_malloc(sizeof(struct auth_client));
 	auth_client_ref(auth);
 	auth->cid = (uint32_t)lcid;
 
-	if(rb_dictionary_find(auth_clients, RB_UINT_TO_POINTER(auth->cid)) == NULL)
-		rb_dictionary_add(auth_clients, RB_UINT_TO_POINTER(auth->cid), auth);
+	if(op_dictionary_find(auth_clients, OP_UINT_TO_POINTER(auth->cid)) == NULL)
+		op_dictionary_add(auth_clients, OP_UINT_TO_POINTER(auth->cid), auth);
 	else
 	{
 		warn_opers(L_CRIT, "provider: duplicate client added via start_auth: %s", cid);
@@ -316,29 +316,29 @@ start_auth(const char *cid, const char *l_ip, const char *l_port, const char *c_
 
 	auth->protocol = strtoull(protocol, NULL, 16);
 
-	rb_strlcpy(auth->l_ip, l_ip, sizeof(auth->l_ip));
+	op_strlcpy(auth->l_ip, l_ip, sizeof(auth->l_ip));
 	auth->l_port = (uint16_t)strtol(l_port, NULL, 10);
-	(void) rb_inet_pton_sock(l_ip, &auth->l_addr);
+	(void) op_inet_pton_sock(l_ip, &auth->l_addr);
 	SET_SS_PORT(&auth->l_addr, htons(auth->l_port));
 
-	rb_strlcpy(auth->c_ip, c_ip, sizeof(auth->c_ip));
+	op_strlcpy(auth->c_ip, c_ip, sizeof(auth->c_ip));
 	auth->c_port = (uint16_t)strtol(c_port, NULL, 10);
-	(void) rb_inet_pton_sock(c_ip, &auth->c_addr);
+	(void) op_inet_pton_sock(c_ip, &auth->c_addr);
 	SET_SS_PORT(&auth->c_addr, htons(auth->c_port));
 
-	rb_strlcpy(auth->hostname, "*", sizeof(auth->hostname));
-	rb_strlcpy(auth->username, "*", sizeof(auth->username));
+	op_strlcpy(auth->hostname, "*", sizeof(auth->hostname));
+	op_strlcpy(auth->username, "*", sizeof(auth->username));
 
-	auth->data = rb_malloc(allocated_pids * sizeof(struct auth_client_data));
+	auth->data = op_malloc(allocated_pids * sizeof(struct auth_client_data));
 
 	auth->providers_starting = true;
-	RB_DLINK_FOREACH(ptr, auth_providers.head)
+	OP_DLINK_FOREACH(ptr, auth_providers.head)
 	{
 		struct auth_provider *provider = ptr->data;
 
 		auth->data[provider->id].provider = provider;
 
-		lrb_assert(provider->start != NULL);
+		lop_assert(provider->start != NULL);
 
 		/* Execute providers */
 		set_provider_running(auth, provider->id);
@@ -390,7 +390,7 @@ handle_cancel_connection(int parc, char *parv[])
 		exit(EX_PROVIDER_ERROR);
 	}
 
-	if((auth = rb_dictionary_retrieve(auth_clients, RB_UINT_TO_POINTER((uint32_t)lcid))) == NULL)
+	if((auth = op_dictionary_retrieve(auth_clients, OP_UINT_TO_POINTER((uint32_t)lcid))) == NULL)
 	{
 		/* This could happen as a race if we've accepted/rejected but they cancel, so don't die here.
 		 * --Elizafox */
@@ -406,16 +406,16 @@ static void
 provider_timeout_event(void *notused __unused)
 {
 	struct auth_client *auth;
-	rb_dictionary_iter iter;
-	const time_t curtime = rb_current_time();
+	op_dictionary_iter iter;
+	const time_t curtime = op_current_time();
 
-	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
+	OP_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
-		rb_dlink_node *ptr;
+		op_dlink_node *ptr;
 
 		auth_client_ref(auth);
 
-		RB_DLINK_FOREACH(ptr, auth_providers.head)
+		OP_DLINK_FOREACH(ptr, auth_providers.head)
 		{
 			struct auth_provider *provider = ptr->data;
 			const time_t timeout = get_provider_timeout(auth, provider->id);

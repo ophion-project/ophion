@@ -72,7 +72,7 @@ typedef struct
 	char bl_host[IRCD_RES_HOSTLEN + 1];	/* DNSBL that blocked it */
 	char reason[BUFSIZE];			/* rejection reason template */
 	time_t expires;
-	rb_dlink_node node;
+	op_dlink_node node;
 } dnsbl_cache_entry_t;
 
 /* A configured DNSBL */
@@ -81,7 +81,7 @@ typedef struct
 	char host[IRCD_RES_HOSTLEN + 1];
 	char reason[BUFSIZE];		/* Reason template (ircd fills in the blanks) */
 	uint8_t iptype;			/* IP types supported */
-	rb_dlink_list filters;		/* Filters for queries */
+	op_dlink_list filters;		/* Filters for queries */
 
 	bool delete;			/* If true, delete when no clients remain */
 	int refcount;			/* Removed when 0 and delete is set */
@@ -97,7 +97,7 @@ typedef struct
 	struct auth_client *auth;	/* Client */
 	struct dns_query *query;	/* DNS query pointer */
 
-	rb_dlink_node node;
+	op_dlink_node node;
 } dnsbl_lookup_t;
 
 /* A dnsbl filter */
@@ -106,14 +106,14 @@ typedef struct
 	filter_t type;			/* Type of filter */
 	char filter[HOSTIPLEN];		/* The filter string */
 
-	rb_dlink_node node;
+	op_dlink_node node;
 } dnsbl_filter_t;
 
 /* Per-client dnsbl state */
 typedef struct
 {
 	bool started;
-	rb_dlink_list queries;		/* dnsbl queries in flight */
+	op_dlink_list queries;		/* dnsbl queries in flight */
 } dnsbl_user_t;
 
 /* ---------- forward declarations ---------------------------------------- */
@@ -127,7 +127,7 @@ static void dnsbls_cancel(struct auth_client *);
 static void dnsbls_cancel_none(struct auth_client *);
 
 static void unref_dnsbl(dnsbl_t *);
-static dnsbl_t *new_dnsbl(const char *, const char *, uint8_t, rb_dlink_list *);
+static dnsbl_t *new_dnsbl(const char *, const char *, uint8_t, op_dlink_list *);
 static dnsbl_t *find_dnsbl(const char *);
 static bool dnsbl_check_reply(dnsbl_lookup_t *, const char *);
 static void dnsbl_dns_callback(const char *, bool, query_type, void *);
@@ -135,27 +135,27 @@ static void initiate_dnsbl_dnsquery(dnsbl_t *, struct auth_client *);
 
 /* ---------- state ------------------------------------------------------- */
 
-static rb_dlink_list dnsbl_list = { NULL, NULL, 0 };
+static op_dlink_list dnsbl_list = { NULL, NULL, 0 };
 static int dnsbl_timeout = DNSBL_TIMEOUT_DEFAULT;
 
-static rb_dictionary *dnsbl_cache;
-static rb_dlink_list  dnsbl_cache_list;
+static op_dictionary *dnsbl_cache;
+static op_dlink_list  dnsbl_cache_list;
 
 /* ---------- cache helpers ------------------------------------------------ */
 
 static dnsbl_cache_entry_t *
 dnsbl_cache_get(const char *ip)
 {
-	dnsbl_cache_entry_t *entry = rb_dictionary_retrieve(dnsbl_cache, ip);
+	dnsbl_cache_entry_t *entry = op_dictionary_retrieve(dnsbl_cache, ip);
 
 	if(entry == NULL)
 		return NULL;
 
-	if(entry->expires < rb_current_time())
+	if(entry->expires < op_current_time())
 	{
-		rb_dlinkDelete(&entry->node, &dnsbl_cache_list);
-		rb_dictionary_delete(dnsbl_cache, entry->ip);
-		rb_free(entry);
+		op_dlinkDelete(&entry->node, &dnsbl_cache_list);
+		op_dictionary_delete(dnsbl_cache, entry->ip);
+		op_free(entry);
 		return NULL;
 	}
 
@@ -166,40 +166,40 @@ static void
 dnsbl_cache_put(const char *ip, bool blocked, const char *bl_host, const char *reason)
 {
 	/* Replace existing entry if present */
-	dnsbl_cache_entry_t *entry = rb_dictionary_retrieve(dnsbl_cache, ip);
+	dnsbl_cache_entry_t *entry = op_dictionary_retrieve(dnsbl_cache, ip);
 
 	if(entry != NULL)
 	{
-		rb_dlinkDelete(&entry->node, &dnsbl_cache_list);
-		rb_dictionary_delete(dnsbl_cache, entry->ip);
-		rb_free(entry);
+		op_dlinkDelete(&entry->node, &dnsbl_cache_list);
+		op_dictionary_delete(dnsbl_cache, entry->ip);
+		op_free(entry);
 	}
-	else if(rb_dlink_list_length(&dnsbl_cache_list) >= DNSBL_CACHE_MAX)
+	else if(op_dlink_list_length(&dnsbl_cache_list) >= DNSBL_CACHE_MAX)
 	{
 		dnsbl_cache_entry_t *oldest = dnsbl_cache_list.head->data;
-		rb_dlinkDelete(&oldest->node, &dnsbl_cache_list);
-		rb_dictionary_delete(dnsbl_cache, oldest->ip);
-		rb_free(oldest);
+		op_dlinkDelete(&oldest->node, &dnsbl_cache_list);
+		op_dictionary_delete(dnsbl_cache, oldest->ip);
+		op_free(oldest);
 	}
 
-	entry = rb_malloc(sizeof(dnsbl_cache_entry_t));
-	rb_strlcpy(entry->ip, ip, sizeof(entry->ip));
+	entry = op_malloc(sizeof(dnsbl_cache_entry_t));
+	op_strlcpy(entry->ip, ip, sizeof(entry->ip));
 	entry->blocked = blocked;
 
 	if(bl_host != NULL)
-		rb_strlcpy(entry->bl_host, bl_host, sizeof(entry->bl_host));
+		op_strlcpy(entry->bl_host, bl_host, sizeof(entry->bl_host));
 	else
 		entry->bl_host[0] = '\0';
 
 	if(reason != NULL)
-		rb_strlcpy(entry->reason, reason, sizeof(entry->reason));
+		op_strlcpy(entry->reason, reason, sizeof(entry->reason));
 	else
 		entry->reason[0] = '\0';
 
-	entry->expires = rb_current_time() + DNSBL_CACHE_TTL;
+	entry->expires = op_current_time() + DNSBL_CACHE_TTL;
 
-	rb_dictionary_add(dnsbl_cache, entry->ip, entry);
-	rb_dlinkAddTail(entry, &entry->node, &dnsbl_cache_list);
+	op_dictionary_add(dnsbl_cache, entry->ip, entry);
+	op_dlinkAddTail(entry, &entry->node, &dnsbl_cache_list);
 }
 
 /* ---------- dnsbl management -------------------------------------------- */
@@ -207,24 +207,24 @@ dnsbl_cache_put(const char *ip, bool blocked, const char *bl_host, const char *r
 static void
 unref_dnsbl(dnsbl_t *bl)
 {
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
 	bl->refcount--;
 	if(bl->delete && bl->refcount <= 0)
 	{
-		RB_DLINK_FOREACH_SAFE(ptr, nptr, bl->filters.head)
+		OP_DLINK_FOREACH_SAFE(ptr, nptr, bl->filters.head)
 		{
-			rb_dlinkDelete(ptr, &bl->filters);
-			rb_free(ptr);
+			op_dlinkDelete(ptr, &bl->filters);
+			op_free(ptr);
 		}
 
-		rb_dlinkFindDestroy(bl, &dnsbl_list);
-		rb_free(bl);
+		op_dlinkFindDestroy(bl, &dnsbl_list);
+		op_free(bl);
 	}
 }
 
 static dnsbl_t *
-new_dnsbl(const char *name, const char *reason, uint8_t iptype, rb_dlink_list *filters)
+new_dnsbl(const char *name, const char *reason, uint8_t iptype, op_dlink_list *filters)
 {
 	if(name == NULL || reason == NULL || iptype == 0)
 		return NULL;
@@ -233,17 +233,17 @@ new_dnsbl(const char *name, const char *reason, uint8_t iptype, rb_dlink_list *f
 
 	if(bl == NULL)
 	{
-		bl = rb_malloc(sizeof(dnsbl_t));
-		rb_dlinkAddAlloc(bl, &dnsbl_list);
+		bl = op_malloc(sizeof(dnsbl_t));
+		op_dlinkAddAlloc(bl, &dnsbl_list);
 	}
 	else
 		bl->delete = false;
 
-	rb_strlcpy(bl->host, name, IRCD_RES_HOSTLEN + 1);
-	rb_strlcpy(bl->reason, reason, BUFSIZE);
+	op_strlcpy(bl->host, name, IRCD_RES_HOSTLEN + 1);
+	op_strlcpy(bl->reason, reason, BUFSIZE);
 	bl->iptype = iptype;
 
-	rb_dlinkMoveList(filters, &bl->filters);
+	op_dlinkMoveList(filters, &bl->filters);
 
 	bl->lastwarning = 0;
 
@@ -253,9 +253,9 @@ new_dnsbl(const char *name, const char *reason, uint8_t iptype, rb_dlink_list *f
 static dnsbl_t *
 find_dnsbl(const char *name)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, dnsbl_list.head)
+	OP_DLINK_FOREACH(ptr, dnsbl_list.head)
 	{
 		dnsbl_t *bl = ptr->data;
 
@@ -270,10 +270,10 @@ static inline bool
 dnsbl_check_reply(dnsbl_lookup_t *bllookup, const char *ipaddr)
 {
 	dnsbl_t *bl = bllookup->bl;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	/* No filters and entry found — positive match */
-	if(!rb_dlink_list_length(&bl->filters))
+	if(!op_dlink_list_length(&bl->filters))
 		return true;
 
 	/* Below will likely need updating if IPv6 address replies are sent back */
@@ -282,7 +282,7 @@ dnsbl_check_reply(dnsbl_lookup_t *bllookup, const char *ipaddr)
 	if((lastoctet = strrchr(ipaddr, '.')) == NULL || *(++lastoctet) == '\0')
 		goto blwarn;
 
-	RB_DLINK_FOREACH(ptr, bl->filters.head)
+	OP_DLINK_FOREACH(ptr, bl->filters.head)
 	{
 		dnsbl_filter_t *filter = ptr->data;
 		const char *cmpstr;
@@ -306,11 +306,11 @@ dnsbl_check_reply(dnsbl_lookup_t *bllookup, const char *ipaddr)
 	return false;
 
 blwarn:
-	if(bl->lastwarning + DNSBL_WARN_RATE_SECS < rb_current_time())
+	if(bl->lastwarning + DNSBL_WARN_RATE_SECS < op_current_time())
 	{
 		warn_opers(L_WARN, "Garbage/undecipherable reply from dnsbl %s (reply %s)",
 			bl->host, ipaddr);
-		bl->lastwarning = rb_current_time();
+		bl->lastwarning = op_current_time();
 	}
 
 	return false;
@@ -321,8 +321,8 @@ dnsbl_dns_callback(const char *result, bool status, query_type type, void *data)
 {
 	dnsbl_lookup_t *bllookup = data;
 
-	lrb_assert(bllookup != NULL);
-	lrb_assert(bllookup->auth != NULL);
+	lop_assert(bllookup != NULL);
+	lop_assert(bllookup->auth != NULL);
 
 	dnsbl_t *bl = bllookup->bl;
 	struct auth_client *auth = bllookup->auth;
@@ -343,14 +343,14 @@ dnsbl_dns_callback(const char *result, bool status, query_type type, void *data)
 
 	unref_dnsbl(bl);
 	cancel_query(bllookup->query);	/* Ignore future responses */
-	rb_dlinkDelete(&bllookup->node, &bluser->queries);
-	rb_free(bllookup);
+	op_dlinkDelete(&bllookup->node, &bluser->queries);
+	op_free(bllookup);
 
-	if(!rb_dlink_list_length(&bluser->queries))
+	if(!op_dlink_list_length(&bluser->queries))
 	{
 		/* All DNSBLs checked, IP is clean — cache the pass */
 		dnsbl_cache_put(auth->c_ip, false, NULL, NULL);
-		rb_free(bluser);
+		op_free(bluser);
 		set_provider_data(auth, SELF_PID, NULL);
 		set_provider_timeout_absolute(auth, SELF_PID, 0);
 		provider_done(auth, SELF_PID);
@@ -372,14 +372,14 @@ initiate_dnsbl_dnsquery(dnsbl_t *bl, struct auth_client *auth)
 		/* Wrong DNSBL type for this address family */
 		return;
 
-	dnsbl_lookup_t *bllookup = rb_malloc(sizeof(dnsbl_lookup_t));
+	dnsbl_lookup_t *bllookup = op_malloc(sizeof(dnsbl_lookup_t));
 	bllookup->bl   = bl;
 	bllookup->auth = auth;
 
 	build_rdns(buf, sizeof(buf), &auth->c_addr, bl->host);
 	bllookup->query = lookup_ip(buf, AF_INET, dnsbl_dns_callback, bllookup);
 
-	rb_dlinkAdd(bllookup, &bllookup->node, &bluser->queries);
+	op_dlinkAdd(bllookup, &bllookup->node, &bluser->queries);
 	bl->refcount++;
 }
 
@@ -387,7 +387,7 @@ static inline bool
 lookup_all_dnsbls(struct auth_client *auth)
 {
 	dnsbl_user_t *bluser = get_provider_data(auth, SELF_PID);
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int iptype;
 
 	if(GET_SS_FAMILY(&auth->c_addr) == AF_INET)
@@ -399,7 +399,7 @@ lookup_all_dnsbls(struct auth_client *auth)
 
 	bluser->started = true;
 
-	RB_DLINK_FOREACH(ptr, dnsbl_list.head)
+	OP_DLINK_FOREACH(ptr, dnsbl_list.head)
 	{
 		dnsbl_t *bl = ptr->data;
 
@@ -407,7 +407,7 @@ lookup_all_dnsbls(struct auth_client *auth)
 			initiate_dnsbl_dnsquery(bl, auth);
 	}
 
-	if(!rb_dlink_list_length(&bluser->queries))
+	if(!op_dlink_list_length(&bluser->queries))
 		/* Nothing checked */
 		return false;
 
@@ -423,17 +423,17 @@ delete_dnsbl(dnsbl_t *bl)
 		bl->delete = true;
 	else
 	{
-		rb_dlinkFindDestroy(bl, &dnsbl_list);
-		rb_free(bl);
+		op_dlinkFindDestroy(bl, &dnsbl_list);
+		op_free(bl);
 	}
 }
 
 static void
 delete_all_dnsbls(void)
 {
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, dnsbl_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, dnsbl_list.head)
 	{
 		delete_dnsbl(ptr->data);
 	}
@@ -444,9 +444,9 @@ delete_all_dnsbls(void)
 static bool
 dnsbls_start(struct auth_client *auth)
 {
-	lrb_assert(get_provider_data(auth, SELF_PID) == NULL);
+	lop_assert(get_provider_data(auth, SELF_PID) == NULL);
 
-	if(!rb_dlink_list_length(&dnsbl_list))
+	if(!op_dlink_list_length(&dnsbl_list))
 	{
 		/* Nothing to do */
 		provider_done(auth, SELF_PID);
@@ -467,7 +467,7 @@ dnsbls_start(struct auth_client *auth)
 
 	auth_client_ref(auth);
 
-	set_provider_data(auth, SELF_PID, rb_malloc(sizeof(dnsbl_user_t)));
+	set_provider_data(auth, SELF_PID, op_malloc(sizeof(dnsbl_user_t)));
 
 	if(run_after_provider(auth, "rdns"))
 	{
@@ -488,9 +488,9 @@ dnsbls_initiate(struct auth_client *auth, uint32_t provider)
 {
 	dnsbl_user_t *bluser = get_provider_data(auth, SELF_PID);
 
-	lrb_assert(provider != SELF_PID);
-	lrb_assert(!is_provider_done(auth, SELF_PID));
-	lrb_assert(rb_dlink_list_length(&dnsbl_list) > 0);
+	lop_assert(provider != SELF_PID);
+	lop_assert(!is_provider_done(auth, SELF_PID));
+	lop_assert(op_dlink_list_length(&dnsbl_list) > 0);
 
 	if(bluser == NULL || bluser->started)
 		return;
@@ -511,25 +511,25 @@ dnsbls_generic_cancel(struct auth_client *auth, const char *message)
 	if(bluser == NULL)
 		return;
 
-	if(rb_dlink_list_length(&bluser->queries))
+	if(op_dlink_list_length(&bluser->queries))
 	{
-		rb_dlink_node *ptr, *nptr;
+		op_dlink_node *ptr, *nptr;
 
 		notice_client(auth->cid, message);
 
-		RB_DLINK_FOREACH_SAFE(ptr, nptr, bluser->queries.head)
+		OP_DLINK_FOREACH_SAFE(ptr, nptr, bluser->queries.head)
 		{
 			dnsbl_lookup_t *bllookup = ptr->data;
 
 			cancel_query(bllookup->query);
 			unref_dnsbl(bllookup->bl);
 
-			rb_dlinkDelete(&bllookup->node, &bluser->queries);
-			rb_free(bllookup);
+			op_dlinkDelete(&bllookup->node, &bluser->queries);
+			op_free(bllookup);
 		}
 	}
 
-	rb_free(bluser);
+	op_free(bluser);
 	set_provider_data(auth, SELF_PID, NULL);
 	set_provider_timeout_absolute(auth, SELF_PID, 0);
 	provider_done(auth, SELF_PID);
@@ -558,7 +558,7 @@ dnsbls_cancel_none(struct auth_client *auth)
 static bool
 dnsbls_init(void)
 {
-	dnsbl_cache = rb_dictionary_create("dnsbl cache", strcasecmp);
+	dnsbl_cache = op_dictionary_create("dnsbl cache", strcasecmp);
 	return true;
 }
 
@@ -566,9 +566,9 @@ static void
 dnsbls_destroy(void)
 {
 	struct auth_client *auth;
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 
-	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
+	OP_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
 		dnsbls_cancel(auth);
 		/* auth is now invalid as we have no reference */
@@ -576,16 +576,16 @@ dnsbls_destroy(void)
 
 	delete_all_dnsbls();
 
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, dnsbl_cache_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, dnsbl_cache_list.head)
 	{
 		dnsbl_cache_entry_t *entry = ptr->data;
-		rb_dlinkDelete(ptr, &dnsbl_cache_list);
-		rb_free(entry);
+		op_dlinkDelete(ptr, &dnsbl_cache_list);
+		op_free(entry);
 	}
 
-	rb_dictionary_destroy(dnsbl_cache, NULL, NULL);
+	op_dictionary_destroy(dnsbl_cache, NULL, NULL);
 	dnsbl_cache = NULL;
 }
 
@@ -594,17 +594,17 @@ dnsbls_destroy(void)
 static void
 add_conf_dnsbl(const char *key __unused, int parc __unused, const char **parv)
 {
-	rb_dlink_list filters = { NULL, NULL, 0 };
+	op_dlink_list filters = { NULL, NULL, 0 };
 	char *tmp;
-	char *elemlist = rb_strdup(parv[2]);
+	char *elemlist = op_strdup(parv[2]);
 
 	if(*elemlist != '*')
 	{
-		for(char *elem = rb_strtok_r(elemlist, ",", &tmp);
+		for(char *elem = op_strtok_r(elemlist, ",", &tmp);
 		    elem != NULL;
-		    elem = rb_strtok_r(NULL, ",", &tmp))
+		    elem = op_strtok_r(NULL, ",", &tmp))
 		{
-			dnsbl_filter_t *filter = rb_malloc(sizeof(dnsbl_filter_t));
+			dnsbl_filter_t *filter = op_malloc(sizeof(dnsbl_filter_t));
 			int dot_c = 0;
 			filter_t type = FILTER_LAST;
 
@@ -635,12 +635,12 @@ add_conf_dnsbl(const char *key __unused, int parc __unused, const char **parv)
 			}
 
 			filter->type = type;
-			rb_strlcpy(filter->filter, elem, sizeof(filter->filter));
-			rb_dlinkAdd(filter, &filter->node, &filters);
+			op_strlcpy(filter->filter, elem, sizeof(filter->filter));
+			op_dlinkAdd(filter, &filter->node, &filters);
 		}
 	}
 
-	rb_free(elemlist);
+	op_free(elemlist);
 
 	char *end;
 	long val = strtol(parv[1], &end, 10);

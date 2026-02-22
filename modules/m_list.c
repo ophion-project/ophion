@@ -50,11 +50,11 @@
 #include "inline/stringops.h"
 #include "s_assert.h"
 #include "logger.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 
 static const char list_desc[] = "Provides the LIST command to clients to view non-hidden channels";
 
-static rb_dlink_list safelisting_clients = { NULL, NULL, 0 };
+static op_dlink_list safelisting_clients = { NULL, NULL, 0 };
 
 static struct ev_entry *iterate_clients_ev = NULL;
 
@@ -90,7 +90,7 @@ DECLARE_MODULE_AV2(list, _modinit, _moddeinit, list_clist, NULL, list_hfnlist, N
 
 static int _modinit(void)
 {
-	iterate_clients_ev = rb_event_add("safelist_iterate_clients", safelist_iterate_clients, NULL, 3);
+	iterate_clients_ev = op_event_add("safelist_iterate_clients", safelist_iterate_clients, NULL, 3);
 
 	/* ELIST=[tokens]:
 	 *
@@ -108,7 +108,7 @@ static int _modinit(void)
 
 static void _moddeinit(void)
 {
-	rb_event_delete(iterate_clients_ev);
+	op_event_delete(iterate_clients_ev);
 
 	delete_isupport("SAFELIST");
 	delete_isupport("ELIST");
@@ -146,14 +146,14 @@ m_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	if (parc < 2 || !IsChannelName(parv[1]))
 	{
 		/* pace this due to the sheer traffic involved */
-		if (((last_used + ConfigFileEntry.pace_wait) > rb_current_time()))
+		if (((last_used + ConfigFileEntry.pace_wait) > op_current_time()))
 		{
 			sendto_one(source_p, form_str(RPL_LOAD2HI), me.name, source_p->name, "LIST");
 			sendto_one(source_p, form_str(RPL_LISTEND), me.name, source_p->name);
 			return;
 		}
 		else
-			last_used = rb_current_time();
+			last_used = op_current_time();
 	}
 
 	mo_list(msgbuf_p, client_p, source_p, parc, parv);
@@ -198,7 +198,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	}
 
 	/* Multiple channels, possibly with parameters. */
-	params = rb_malloc(sizeof(struct ListClient));
+	params = op_malloc(sizeof(struct ListClient));
 
 	params->users_min = ConfigChannel.displayed_usercount;
 	params->users_max = INT_MAX;
@@ -245,7 +245,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					args++;
 					if (IsDigit(*args))
 					{
-						params->created_max = rb_current_time() - (60 * atoi(args));
+						params->created_max = op_current_time() - (60 * atoi(args));
 					}
 				}
 				else if (*args == '<')
@@ -254,7 +254,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					args++;
 					if (IsDigit(*args))
 					{
-						params->created_min = rb_current_time() - (60 * atoi(args));
+						params->created_min = op_current_time() - (60 * atoi(args));
 					}
 				}
 			}
@@ -267,7 +267,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					args++;
 					if (IsDigit(*args))
 					{
-						params->topic_max = rb_current_time() - (60 * atoi(args));
+						params->topic_max = op_current_time() - (60 * atoi(args));
 					}
 				}
 				else if (*args == '<')
@@ -276,7 +276,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					args++;
 					if (IsDigit(*args))
 					{
-						params->topic_min = rb_current_time() - (60 * atoi(args));
+						params->topic_min = op_current_time() - (60 * atoi(args));
 					}
 				}
 			}
@@ -304,13 +304,13 @@ static void list_one_channel(struct Client *source_p, struct Channel *chptr,
 	char topic[TOPICLEN + 1];
 
 	if (chptr->topic != NULL)
-		rb_strlcpy(topic, chptr->topic, sizeof topic);
+		op_strlcpy(topic, chptr->topic, sizeof topic);
 	else
 		topic[0] = '\0';
 	strip_colour(topic);
 	sendto_one(source_p, form_str(RPL_LIST), me.name, source_p->name,
 		   visible ? "" : "!",
-		   chptr->chname, rb_dlink_list_length(&chptr->members),
+		   chptr->chname, op_dlink_list_length(&chptr->members),
 		   topic);
 }
 
@@ -327,7 +327,7 @@ static void list_one_channel(struct Client *source_p, struct Channel *chptr,
  */
 static bool safelist_sendq_exceeded(struct Client *client_p)
 {
-	return rb_sendbuf_len(&client_p->localClient->buf_sendq) > (get_sendq(client_p) / 2);
+	return op_sendbuf_len(&client_p->localClient->buf_sendq) > (get_sendq(client_p) / 2);
 }
 
 /*
@@ -352,7 +352,7 @@ static void safelist_client_instantiate(struct Client *client_p, struct ListClie
 	sendto_one(client_p, form_str(RPL_LISTSTART), me.name, client_p->name);
 
 	/* pop the client onto the queue for processing */
-	rb_dlinkAddAlloc(client_p, &safelisting_clients);
+	op_dlinkAddAlloc(client_p, &safelisting_clients);
 
 	/* give the user some initial data to work with */
 	safelist_iterate_client(client_p);
@@ -373,10 +373,10 @@ static void safelist_client_release(struct Client *client_p)
 
 	s_assert(MyClient(client_p));
 
-	rb_dlinkFindDestroy(client_p, &safelisting_clients);
+	op_dlinkFindDestroy(client_p, &safelisting_clients);
 
-	rb_free(client_p->localClient->safelist_data->chname);
-	rb_free(client_p->localClient->safelist_data);
+	op_free(client_p->localClient->safelist_data->chname);
+	op_free(client_p->localClient->safelist_data);
 
 	client_p->localClient->safelist_data = NULL;
 
@@ -478,14 +478,14 @@ static void safelist_one_channel(struct Client *source_p, struct Channel *chptr,
 static void safelist_iterate_client(struct Client *source_p)
 {
 	struct Channel *chptr;
-	rb_radixtree_iteration_state iter;
+	op_radixtree_iteration_state iter;
 
-	RB_RADIXTREE_FOREACH_FROM(chptr, &iter, channel_tree, source_p->localClient->safelist_data->chname)
+	OP_RADIXTREE_FOREACH_FROM(chptr, &iter, channel_tree, source_p->localClient->safelist_data->chname)
 	{
 		if (safelist_sendq_exceeded(source_p->from))
 		{
-			rb_free(source_p->localClient->safelist_data->chname);
-			source_p->localClient->safelist_data->chname = rb_strdup(chptr->chname);
+			op_free(source_p->localClient->safelist_data->chname);
+			source_p->localClient->safelist_data->chname = op_strdup(chptr->chname);
 
 			return;
 		}
@@ -498,8 +498,8 @@ static void safelist_iterate_client(struct Client *source_p)
 
 static void safelist_iterate_clients(void *unused)
 {
-	rb_dlink_node *n, *n2;
+	op_dlink_node *n, *n2;
 
-	RB_DLINK_FOREACH_SAFE(n, n2, safelisting_clients.head)
+	OP_DLINK_FOREACH_SAFE(n, n2, safelisting_clients.head)
 		safelist_iterate_client((struct Client *)n->data);
 }

@@ -136,41 +136,41 @@ me_svslogin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 
 	if(clean_nick(parv[2], 0, 1))
 	{
-		rb_strlcpy(nick, parv[2], NICKLEN + 1);
+		op_strlcpy(nick, parv[2], NICKLEN + 1);
 		valid |= NICK_VALID;
 	}
 	else if(*target_p->name)
-		rb_strlcpy(nick, target_p->name, NICKLEN + 1);
+		op_strlcpy(nick, target_p->name, NICKLEN + 1);
 	else
 		strcpy(nick, "*");
 
 	if(clean_username(parv[3]))
 	{
-		rb_strlcpy(user, parv[3], USERLEN + 1);
+		op_strlcpy(user, parv[3], USERLEN + 1);
 		valid |= USER_VALID;
 	}
 	else
-		rb_strlcpy(user, target_p->username, USERLEN + 1);
+		op_strlcpy(user, target_p->username, USERLEN + 1);
 
 	if(clean_host(parv[4]))
 	{
-		rb_strlcpy(host, parv[4], HOSTLEN + 1);
+		op_strlcpy(host, parv[4], HOSTLEN + 1);
 		valid |= HOST_VALID;
 	}
 	else
-		rb_strlcpy(host, target_p->host, HOSTLEN + 1);
+		op_strlcpy(host, target_p->host, HOSTLEN + 1);
 
 	if(*parv[5] == '*')
 	{
 		if(target_p->user)
-			rb_strlcpy(login, target_p->user->suser, NICKLEN + 1);
+			op_strlcpy(login, target_p->user->suser, NICKLEN + 1);
 		else
 			login[0] = '\0';
 	}
 	else if(!strcmp(parv[5], "0"))
 		login[0] = '\0';
 	else
-		rb_strlcpy(login, parv[5], NICKLEN + 1);
+		op_strlcpy(login, parv[5], NICKLEN + 1);
 
 	/* Login (mostly) follows nick rules. */
 	if(*login && !clean_nick(login, 0, 0))
@@ -221,24 +221,24 @@ me_svslogin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		struct User *user_p = make_user(target_p);
 
 		if(valid & NICK_VALID)
-			rb_strlcpy(target_p->preClient->spoofnick, nick, sizeof(target_p->preClient->spoofnick));
+			op_strlcpy(target_p->preClient->spoofnick, nick, sizeof(target_p->preClient->spoofnick));
 
 		if(valid & USER_VALID)
-			rb_strlcpy(target_p->preClient->spoofuser, user, sizeof(target_p->preClient->spoofuser));
+			op_strlcpy(target_p->preClient->spoofuser, user, sizeof(target_p->preClient->spoofuser));
 
 		if(valid & HOST_VALID)
-			rb_strlcpy(target_p->preClient->spoofhost, host, sizeof(target_p->preClient->spoofhost));
+			op_strlcpy(target_p->preClient->spoofhost, host, sizeof(target_p->preClient->spoofhost));
 
-		rb_strlcpy(user_p->suser, login, NICKLEN + 1);
+		op_strlcpy(user_p->suser, login, NICKLEN + 1);
 	}
 	else
 	{
 		char note[NAMELEN + 10];
 
-		send_signon(NULL, target_p, nick, user, host, rb_current_time(), login);
+		send_signon(NULL, target_p, nick, user, host, op_current_time(), login);
 
 		snprintf(note, sizeof(note), "Nick: %s", target_p->name);
-		rb_note(target_p->localClient->F, note);
+		op_note(target_p->localClient->F, note);
 	}
 }
 
@@ -293,7 +293,7 @@ ms_signon(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	else if(*parv[5] != '*')
 	{
 		if (clean_nick(parv[5], 0, 1))
-			rb_strlcpy(login, parv[5], NICKLEN + 1);
+			op_strlcpy(login, parv[5], NICKLEN + 1);
 		else
 			return;
 	}
@@ -410,7 +410,7 @@ send_signon(struct Client *client_p, struct Client *target_p,
 			use_id(target_p), nick, user, host,
 			(long) target_p->tsinfo, *login ? login : "0");
 
-	rb_strlcpy(target_p->user->suser, login, sizeof(target_p->user->suser));
+	op_strlcpy(target_p->user->suser, login, sizeof(target_p->user->suser));
 
 	change_nick_user_host(target_p, nick, user, host, newts, "Signing %s (%s)", *login ?  "in" : "out", nick);
 }

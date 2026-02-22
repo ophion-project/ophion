@@ -126,7 +126,7 @@ moddeinit(void)
 	if (filter_db)
 		hs_free_database(filter_db);
 	if (filter_data)
-		rb_free(filter_data);
+		op_free(filter_data);
 }
 
 
@@ -159,7 +159,7 @@ setfilter(const char *check, const char *data, const char **error)
 
 	if (!strcasecmp(data, "new")) {
 		if (state == FILTER_FILLING) {
-			rb_free(filter_data);
+			op_free(filter_data);
 			filter_data = 0;
 			filter_data_len = 0;
 		}
@@ -184,7 +184,7 @@ setfilter(const char *check, const char *data, const char **error)
 			return -1;
 		}
 		state = filter_db ? FILTER_LOADED : FILTER_EMPTY;
-		rb_free(filter_data);
+		op_free(filter_data);
 		filter_data = 0;
 		filter_data_len = 0;
 		return 0;
@@ -219,7 +219,7 @@ setfilter(const char *check, const char *data, const char **error)
 		filter_db = db;
 		sendto_realops_snomask(SNO_GENERAL, L_ALL | L_NETWIDE,
 			"New filters loaded.");
-		rb_free(filter_data);
+		op_free(filter_data);
 		filter_data = 0;
 		filter_data_len = 0;
 		return 0;
@@ -234,19 +234,19 @@ setfilter(const char *check, const char *data, const char **error)
 
 	if (state == FILTER_FILLING) {
 		int dl;
-		unsigned char *d = rb_base64_decode((unsigned char *)data, strlen(data), &dl);
+		unsigned char *d = op_base64_decode((unsigned char *)data, strlen(data), &dl);
 		if (!d) {
 			if (error) *error = "invalid data";
 			return -1;
 		}
 		if (filter_data_len + dl > 10000000ul) {
 			if (error) *error = "data over size limit";
-			rb_free(d);
+			op_free(d);
 			return -1;
 		}
-		filter_data = rb_realloc(filter_data, filter_data_len + dl);
+		filter_data = op_realloc(filter_data, filter_data_len + dl);
 		memcpy(filter_data + filter_data_len, d, dl);
-		rb_free(d);
+		op_free(d);
 		filter_data_len += dl;
 	} else {
 		if (error) *error = "send \"new\" first";

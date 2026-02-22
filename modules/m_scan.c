@@ -117,8 +117,8 @@ scan_umodes(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	const char *mask = NULL;
 	const char *c;
 	struct Client *target_p;
-	rb_dlink_list *target_list = &lclient_list;	/* local clients only by default */
-	rb_dlink_node *tn;
+	op_dlink_list *target_list = &lclient_list;	/* local clients only by default */
+	op_dlink_node *tn;
 	int i;
 	const char *sockhost;
 	char buf[512];
@@ -191,11 +191,11 @@ scan_umodes(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		{
 			if (!ConfigFileEntry.operspy_dont_care_user_info)
 			{
-				rb_strlcpy(buf, "UMODES", sizeof buf);
+				op_strlcpy(buf, "UMODES", sizeof buf);
 				for (i = 2; i < parc; i++)
 				{
-					rb_strlcat(buf, " ", sizeof buf);
-					rb_strlcat(buf, parv[i], sizeof buf);
+					op_strlcat(buf, " ", sizeof buf);
+					op_strlcat(buf, parv[i], sizeof buf);
 				}
 				report_operspy(source_p, "SCAN", buf);
 			}
@@ -208,7 +208,7 @@ scan_umodes(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		}
 	}
 
-	RB_DLINK_FOREACH(tn, target_list->head)
+	OP_DLINK_FOREACH(tn, target_list->head)
 	{
 		unsigned int working_umodes = 0;
 		char maskbuf[BUFSIZE];

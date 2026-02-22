@@ -57,7 +57,7 @@ static struct ev_entry *expire_tgchange_event;
 static int
 modinit(void)
 {
-	expire_tgchange_event = rb_event_addish("expire_tgchange", expire_tgchange, NULL, 300);
+	expire_tgchange_event = op_event_addish("expire_tgchange", expire_tgchange, NULL, 300);
 	expire_tgchange(NULL);
 	return 0;
 }
@@ -65,7 +65,7 @@ modinit(void)
 static void
 moddeinit(void)
 {
-	rb_event_delete(expire_tgchange_event);
+	op_event_delete(expire_tgchange_event);
 }
 
 struct Message privmsg_msgtab = {
@@ -315,7 +315,7 @@ build_target_list(enum message_type msgtype, struct Client *client_p,
 
 	ntargets = 0;
 
-	for(nick = rb_strtok_r(target_list, ",", &p); nick; nick = rb_strtok_r(NULL, ",", &p))
+	for(nick = op_strtok_r(target_list, ",", &p); nick; nick = op_strtok_r(NULL, ",", &p))
 	{
 		char *with_prefix;
 		/*
@@ -538,7 +538,7 @@ msg_channel(enum message_type msgtype,
 	{
 		/* idle time shouldnt be reset by notices --fl */
 		if(msgtype != MESSAGE_TYPE_NOTICE)
-			source_p->localClient->last = rb_current_time();
+			source_p->localClient->last = op_current_time();
 	}
 
 	hdata.msgtype = msgtype;
@@ -719,7 +719,7 @@ msg_channel_flags(enum message_type msgtype, struct Client *client_p,
 	{
 		/* idletime shouldnt be reset by notice --fl */
 		if(msgtype != MESSAGE_TYPE_NOTICE)
-			source_p->localClient->last = rb_current_time();
+			source_p->localClient->last = op_current_time();
 	}
 
 	hdata.msgtype = msgtype;
@@ -753,18 +753,18 @@ static void
 expire_tgchange(void *unused)
 {
 	tgchange *target;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, tgchange_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, tgchange_list.head)
 	{
 		target = ptr->data;
 
-		if(target->expiry < rb_current_time())
+		if(target->expiry < op_current_time())
 		{
-			rb_dlinkDelete(ptr, &tgchange_list);
-			rb_patricia_remove(tgchange_tree, target->pnode);
-			rb_free(target->ip);
-			rb_free(target);
+			op_dlinkDelete(ptr, &tgchange_list);
+			op_patricia_remove(tgchange_tree, target->pnode);
+			op_free(target->ip);
+			op_free(target);
 		}
 	}
 }
@@ -792,7 +792,7 @@ msg_client(enum message_type msgtype,
 		/* reset idle time for message only if its not to self
 		 * and its not a notice */
 		if(msgtype != MESSAGE_TYPE_NOTICE)
-			source_p->localClient->last = rb_current_time();
+			source_p->localClient->last = op_current_time();
 
 		/* auto cprivmsg/cnotice */
 		do_floodcount = !IsOperGeneral(source_p) &&
@@ -814,7 +814,7 @@ msg_client(enum message_type msgtype,
 		}
 
 		if (do_floodcount && msgtype == MESSAGE_TYPE_NOTICE && *text == '\001' &&
-				target_p->large_ctcp_sent + LARGE_CTCP_TIME >= rb_current_time())
+				target_p->large_ctcp_sent + LARGE_CTCP_TIME >= op_current_time())
 			do_floodcount = 0;
 
 		if (do_floodcount &&
@@ -891,11 +891,11 @@ flood_attack_client(enum message_type msgtype, struct Client *source_p, struct C
 	 */
 	if(GlobalSetOptions.floodcount && IsClient(source_p) && source_p != target_p && !IsService(target_p))
 	{
-		if((target_p->first_received_message_time + 1) < rb_current_time())
+		if((target_p->first_received_message_time + 1) < op_current_time())
 		{
-			delta = rb_current_time() - target_p->first_received_message_time;
+			delta = op_current_time() - target_p->first_received_message_time;
 			target_p->received_number_of_privmsgs -= delta;
-			target_p->first_received_message_time = rb_current_time();
+			target_p->first_received_message_time = op_current_time();
 			if(target_p->received_number_of_privmsgs <= 0)
 			{
 				target_p->received_number_of_privmsgs = 0;
@@ -1033,7 +1033,7 @@ handle_special(enum message_type msgtype, struct Client *client_p,
 				    (*nick == '#') ? MATCH_HOST : MATCH_SERVER,
 				    "%s $%s :%s", cmdname[msgtype], nick, text);
 		if (msgtype != MESSAGE_TYPE_NOTICE && *text == '\001')
-			source_p->large_ctcp_sent = rb_current_time();
+			source_p->large_ctcp_sent = op_current_time();
 		return;
 	}
 }

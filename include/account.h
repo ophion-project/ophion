@@ -33,15 +33,15 @@
 #include "ircd_defs.h"
 #include "client.h"
 #include "setup.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 
 struct Account {
 	char *name;
 	time_t creation_ts;
-	rb_dlink_list prop_list;
+	op_dlink_list prop_list;
 };
 
-extern rb_radixtree *account_dict;
+extern op_radixtree *account_dict;
 
 extern void account_init(void);
 extern struct Account *account_find(const char *name, bool create, bool *new);

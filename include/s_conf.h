@@ -43,7 +43,7 @@ struct hostent;
 
 struct ip_value
 {
-	struct rb_sockaddr_storage ip;
+	struct op_sockaddr_storage ip;
 	int ip_mask;
 	int type;
 };
@@ -71,7 +71,7 @@ struct ConfItem
 	time_t lifetime;	/* Propagated lines: remember until this time */
 	char *className;	/* Name of class */
 	struct Class *c_class;	/* Class of connection */
-	rb_patricia_node_t *pnode;	/* Our patricia node */
+	op_patricia_node_t *pnode;	/* Our patricia node */
 };
 
 #define CONF_ILLEGAL		0x80000000
@@ -358,8 +358,8 @@ struct server_info
 	char *description;
 	char *network_name;
 	int hub;
-	struct rb_sockaddr_storage bind4;
-	struct rb_sockaddr_storage bind6;
+	struct op_sockaddr_storage bind4;
+	struct op_sockaddr_storage bind6;
 	int default_max_clients;
 	char *ssl_private_key;
 	char *ssl_ca_cert;
@@ -403,9 +403,9 @@ extern struct admin_info AdminInfo;	/* defined in ircd.c */
 extern struct sts_info STSInfo;		/* defined in ircd.c */
 /* End GLOBAL section */
 
-extern rb_dlink_list service_list;
+extern op_dlink_list service_list;
 
-extern rb_dictionary *prop_bans_dict;
+extern op_dictionary *prop_bans_dict;
 
 typedef enum temp_list
 {
@@ -416,8 +416,8 @@ typedef enum temp_list
 	LAST_TEMP_TYPE
 } temp_list;
 
-extern rb_dlink_list temp_klines[LAST_TEMP_TYPE];
-extern rb_dlink_list temp_dlines[LAST_TEMP_TYPE];
+extern op_dlink_list temp_klines[LAST_TEMP_TYPE];
+extern op_dlink_list temp_dlines[LAST_TEMP_TYPE];
 
 extern void init_s_conf(void);
 
@@ -455,7 +455,7 @@ extern int valid_wild_card(const char *, const char *);
 extern void add_temp_kline(struct ConfItem *);
 extern void add_temp_dline(struct ConfItem *);
 extern void report_temp_klines(struct Client *);
-extern void show_temp_klines(struct Client *, rb_dlink_list *);
+extern void show_temp_klines(struct Client *, op_dlink_list *);
 
 extern bool rehash(bool);
 extern void rehash_bans(void);

@@ -249,26 +249,26 @@ allow_mode_change(struct Client *source_p, struct Channel *chptr, int alevel,
  */
 bool
 add_id(struct Client *source_p, struct Channel *chptr, const char *banid, const char *forward,
-       rb_dlink_list * list, long mode_type)
+       op_dlink_list * list, long mode_type)
 {
 	struct Ban *actualBan;
 	static char who[USERHOST_REPLYLEN];
 	char *realban = LOCAL_COPY(banid);
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	/* dont let local clients overflow the banlist, or set redundant
 	 * bans
 	 */
 	if(MyClient(source_p))
 	{
-		if((rb_dlink_list_length(&chptr->banlist) + rb_dlink_list_length(&chptr->exceptlist) + rb_dlink_list_length(&chptr->invexlist) + rb_dlink_list_length(&chptr->quietlist)) >= (unsigned long)((chptr->mode.mode & MODE_EXLIMIT) ? ConfigChannel.max_bans_large : ConfigChannel.max_bans))
+		if((op_dlink_list_length(&chptr->banlist) + op_dlink_list_length(&chptr->exceptlist) + op_dlink_list_length(&chptr->invexlist) + op_dlink_list_length(&chptr->quietlist)) >= (unsigned long)((chptr->mode.mode & MODE_EXLIMIT) ? ConfigChannel.max_bans_large : ConfigChannel.max_bans))
 		{
 			sendto_one(source_p, form_str(ERR_BANLISTFULL),
 				   me.name, source_p->name, chptr->chname, realban);
 			return false;
 		}
 
-		RB_DLINK_FOREACH(ptr, list->head)
+		OP_DLINK_FOREACH(ptr, list->head)
 		{
 			actualBan = ptr->data;
 			if(mask_match(actualBan->banstr, realban))
@@ -278,7 +278,7 @@ add_id(struct Client *source_p, struct Channel *chptr, const char *banid, const 
 	/* dont let remotes set duplicates */
 	else
 	{
-		RB_DLINK_FOREACH(ptr, list->head)
+		OP_DLINK_FOREACH(ptr, list->head)
 		{
 			actualBan = ptr->data;
 			if(!irccmp(actualBan->banstr, realban))
@@ -290,12 +290,12 @@ add_id(struct Client *source_p, struct Channel *chptr, const char *banid, const 
 	if(IsPerson(source_p))
 		sprintf(who, "%s!%s@%s", source_p->name, source_p->username, source_p->host);
 	else
-		rb_strlcpy(who, source_p->name, sizeof(who));
+		op_strlcpy(who, source_p->name, sizeof(who));
 
 	actualBan = allocate_ban(realban, who, forward);
-	actualBan->when = rb_current_time();
+	actualBan->when = op_current_time();
 
-	rb_dlinkAdd(actualBan, &actualBan->node, list);
+	op_dlinkAdd(actualBan, &actualBan->node, list);
 
 	/* invalidate the can_send() cache */
 	if(mode_type == CHFL_BAN || mode_type == CHFL_EXCEPTION || mode_type == CHFL_QUIET)
@@ -311,21 +311,21 @@ add_id(struct Client *source_p, struct Channel *chptr, const char *banid, const 
  * side effects - given id is removed from the appropriate list and returned
  */
 struct Ban *
-del_id(struct Channel *chptr, const char *banid, rb_dlink_list * list, long mode_type)
+del_id(struct Channel *chptr, const char *banid, op_dlink_list * list, long mode_type)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct Ban *banptr;
 
 	if(EmptyString(banid))
 		return NULL;
 
-	RB_DLINK_FOREACH(ptr, list->head)
+	OP_DLINK_FOREACH(ptr, list->head)
 	{
 		banptr = ptr->data;
 
 		if(irccmp(banid, banptr->banstr) == 0)
 		{
-			rb_dlinkDelete(&banptr->node, list);
+			op_dlinkDelete(&banptr->node, list);
 
 			/* invalidate the can_send() cache */
 			if(mode_type == CHFL_BAN || mode_type == CHFL_EXCEPTION || mode_type == CHFL_QUIET)
@@ -764,8 +764,8 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 {
 	const char *mask, *raw_mask;
 	char *forward;
-	rb_dlink_list *list;
-	rb_dlink_node *ptr;
+	op_dlink_list *list;
+	op_dlink_node *ptr;
 	struct Ban *banptr;
 	int errorval;
 	const char *rpl_list_p;
@@ -847,14 +847,14 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 			return;
 		}
 
-		RB_DLINK_FOREACH(ptr, list->head)
+		OP_DLINK_FOREACH(ptr, list->head)
 		{
 			char buf[BANLEN];
 			banptr = ptr->data;
 			if(banptr->forward)
 				snprintf(buf, sizeof(buf), "%s$%s", banptr->banstr, banptr->forward);
 			else
-				rb_strlcpy(buf, banptr->banstr, sizeof(buf));
+				op_strlcpy(buf, banptr->banstr, sizeof(buf));
 
 			sendto_one(source_p, rpl_list_p,
 				   me.name, source_p->name, chptr->chname,
@@ -936,8 +936,8 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 		    MyClient(source_p) && ConfigFileEntry.oper_kick_protection &&
 		    !(IsOper(source_p) || IsAdmin(source_p)))
 		{
-			rb_dlink_node *optr;
-			RB_DLINK_FOREACH(optr, chptr->members.head)
+			op_dlink_node *optr;
+			OP_DLINK_FOREACH(optr, chptr->members.head)
 			{
 				struct membership *omsptr = optr->data;
 				struct Client *targ = omsptr->client_p;
@@ -1019,7 +1019,7 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 		if(removed && removed->forward)
 			removed_mask_pos += snprintf(buf + old_removed_mask_pos, sizeof(buf) - old_removed_mask_pos, "%s$%s", removed->banstr, removed->forward) + 1;
 		else
-			removed_mask_pos += rb_strlcpy(buf + old_removed_mask_pos, removed ? removed->banstr : mask, sizeof(buf) - old_removed_mask_pos) + 1;
+			removed_mask_pos += op_strlcpy(buf + old_removed_mask_pos, removed ? removed->banstr : mask, sizeof(buf) - old_removed_mask_pos) + 1;
 		if(removed)
 		{
 			free_ban(removed);
@@ -1503,7 +1503,7 @@ chm_forward(struct Client *source_p, struct Channel *chptr,
 		if(!check_forward(source_p, chptr, forward))
 			return;
 
-		rb_strlcpy(chptr->mode.forward, forward, sizeof(chptr->mode.forward));
+		op_strlcpy(chptr->mode.forward, forward, sizeof(chptr->mode.forward));
 
 		mode_changes[mode_count].letter = c;
 		mode_changes[mode_count].dir = MODE_ADD;
@@ -1557,7 +1557,7 @@ chm_key(struct Client *source_p, struct Channel *chptr,
 			return;
 
 		s_assert(key[0] != ' ');
-		rb_strlcpy(chptr->mode.key, key, sizeof(chptr->mode.key));
+		op_strlcpy(chptr->mode.key, key, sizeof(chptr->mode.key));
 
 		mode_changes[mode_count].letter = c;
 		mode_changes[mode_count].dir = MODE_ADD;
@@ -1853,7 +1853,7 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 	}
 
 	/* only propagate modes originating locally, or if we're hubbing */
-	if(MyClient(source_p) || rb_dlink_list_length(&serv_list) > 1)
+	if(MyClient(source_p) || op_dlink_list_length(&serv_list) > 1)
 		send_cap_mode_changes(client_p, source_p, chptr, mode_changes, mode_count);
 }
 
@@ -1867,8 +1867,8 @@ void
 set_channel_mlock(struct Client *client_p, struct Client *source_p,
 		  struct Channel *chptr, const char *newmlock, bool propagate)
 {
-	rb_free(chptr->mode_lock);
-	chptr->mode_lock = newmlock ? rb_strdup(newmlock) : NULL;
+	op_free(chptr->mode_lock);
+	chptr->mode_lock = newmlock ? op_strdup(newmlock) : NULL;
 
 	if (propagate)
 	{

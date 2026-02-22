@@ -677,7 +677,7 @@ m_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 {
 	static time_t last_used = 0L;
 
-	if((last_used + ConfigFileEntry.pace_wait) > rb_current_time())
+	if((last_used + ConfigFileEntry.pace_wait) > op_current_time())
 	{
 		/* safe enough to give this on a local connect only */
 		sendto_one(source_p, form_str(RPL_LOAD2HI),
@@ -686,7 +686,7 @@ m_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		return;
 	}
 	else
-		last_used = rb_current_time();
+		last_used = op_current_time();
 
 	if(hunt_server(client_p, source_p, ":%s INFO :%s", 1, parc, parv) != HUNTED_ISME)
 		return;
@@ -715,7 +715,7 @@ mo_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		{
 			send_conf_options(source_p);
 			sendto_one_numeric(source_p, RPL_INFO, ":%s",
-					rb_lib_version());
+					op_lib_version());
 		}
 
 		send_birthdate_online_time(source_p);
@@ -761,7 +761,7 @@ send_birthdate_online_time(struct Client *source_p)
 
 	sendto_one(source_p, ":%s %d %s :On-line since %s",
 			get_id(&me, source_p), RPL_INFO,
-			get_id(source_p, source_p), rb_ctime(startup_time, tbuf, sizeof(tbuf)));
+			get_id(source_p, source_p), op_ctime(startup_time, tbuf, sizeof(tbuf)));
 }
 
 /*

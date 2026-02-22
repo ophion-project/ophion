@@ -23,7 +23,7 @@
  */
 
 #include "stdinc.h"
-#include "rb_lib.h"
+#include "op_lib.h"
 #include "client.h"
 #include "ircd_defs.h"
 #include "parse.h"
@@ -49,8 +49,8 @@ struct authd_cb
 };
 
 static int start_authd(void);
-static void parse_authd_reply(rb_helper * helper);
-static void restart_authd_cb(rb_helper * helper);
+static void parse_authd_reply(op_helper * helper);
+static void restart_authd_cb(op_helper * helper);
 static EVH timeout_dead_authd_clients;
 
 static void cmd_accept_client(int parc, char **parv);
@@ -60,16 +60,16 @@ static void cmd_notice_client(int parc, char **parv);
 static void cmd_oper_warn(int parc, char **parv);
 static void cmd_stats_results(int parc, char **parv);
 
-rb_helper *authd_helper;
+op_helper *authd_helper;
 static char *authd_path;
 
 uint32_t cid;
-static rb_dictionary *cid_clients;
+static op_dictionary *cid_clients;
 static struct ev_entry *timeout_ev;
 
-rb_dictionary *dnsbl_stats;
+op_dictionary *dnsbl_stats;
 
-rb_dlink_list opm_list;
+op_dlink_list opm_list;
 struct OPMListener opm_listeners[LISTEN_LAST];
 
 static struct authd_cb authd_cmd_tab[256] =
@@ -95,12 +95,12 @@ start_authd(void)
 #endif
 	if(authd_path == NULL)
 	{
-		snprintf(fullpath, sizeof(fullpath), "%s%cauthd%s", ircd_paths[IRCD_PATH_LIBEXEC], RB_PATH_SEPARATOR, suffix);
+		snprintf(fullpath, sizeof(fullpath), "%s%cauthd%s", ircd_paths[IRCD_PATH_LIBEXEC], OP_PATH_SEPARATOR, suffix);
 
 		if(access(fullpath, X_OK) == -1)
 		{
 			snprintf(fullpath, sizeof(fullpath), "%s%cbin%cauthd%s",
-				 ConfigFileEntry.dpath, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR, suffix);
+				 ConfigFileEntry.dpath, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR, suffix);
 			if(access(fullpath, X_OK) == -1)
 			{
 				ierror("Unable to execute authd in %s or %s/bin",
@@ -113,16 +113,16 @@ start_authd(void)
 
 		}
 
-		authd_path = rb_strdup(fullpath);
+		authd_path = op_strdup(fullpath);
 	}
 
 	if(cid_clients == NULL)
-		cid_clients = rb_dictionary_create("authd cid to uid mapping", rb_uint32cmp);
+		cid_clients = op_dictionary_create("authd cid to uid mapping", op_uint32cmp);
 
 	if(timeout_ev == NULL)
-		timeout_ev = rb_event_addish("timeout_dead_authd_clients", timeout_dead_authd_clients, NULL, 1);
+		timeout_ev = op_event_addish("timeout_dead_authd_clients", timeout_dead_authd_clients, NULL, 1);
 
-	authd_helper = rb_helper_start("authd", authd_path, parse_authd_reply, restart_authd_cb);
+	authd_helper = op_helper_start("authd", authd_path, parse_authd_reply, restart_authd_cb);
 
 	if(authd_helper == NULL)
 	{
@@ -133,7 +133,7 @@ start_authd(void)
 
 	ilog(L_MAIN, "authd helper started");
 	sendto_realops_snomask(SNO_GENERAL, L_ALL, "authd helper started");
-	rb_helper_run(authd_helper);
+	op_helper_run(authd_helper);
 	return 0;
 }
 
@@ -158,9 +158,9 @@ cid_to_client(uint32_t ncid, bool del)
 	struct Client *client_p;
 
 	if(del)
-		client_p = rb_dictionary_delete(cid_clients, RB_UINT_TO_POINTER(ncid));
+		client_p = op_dictionary_delete(cid_clients, OP_UINT_TO_POINTER(ncid));
 	else
-		client_p = rb_dictionary_retrieve(cid_clients, RB_UINT_TO_POINTER(ncid));
+		client_p = op_dictionary_retrieve(cid_clients, OP_UINT_TO_POINTER(ncid));
 
 	/* If the client's not found, that's okay, it may have already gone away.
 	 * --Elizafox */
@@ -267,18 +267,18 @@ cmd_stats_results(int parc, char **parv)
 }
 
 static void
-parse_authd_reply(rb_helper * helper)
+parse_authd_reply(op_helper * helper)
 {
 	ssize_t len;
 	int parc;
 	char buf[READBUF_SIZE];
 	char *parv[MAXPARA];
 
-	while((len = rb_helper_read(helper, buf, sizeof(buf))) > 0)
+	while((len = op_helper_read(helper, buf, sizeof(buf))) > 0)
 	{
 		struct authd_cb *cmd;
 
-		parc = rb_string_to_array(buf, parv, sizeof(parv));
+		parc = op_string_to_array(buf, parv, sizeof(parv));
 		cmd = &authd_cmd_tab[(unsigned char)*parv[0]];
 		if(cmd->fn != NULL)
 		{
@@ -318,24 +318,24 @@ configure_authd(void)
 	rdns_check_enable(ConfigFileEntry.rdns_lookups);
 
 	/* Configure OPM */
-	if(rb_dlink_list_length(&opm_list) > 0 &&
+	if(op_dlink_list_length(&opm_list) > 0 &&
 		(opm_listeners[LISTEN_IPV4].ipaddr[0] != '\0' ||
 		opm_listeners[LISTEN_IPV6].ipaddr[0] != '\0'))
 	{
-		rb_dlink_node *ptr;
+		op_dlink_node *ptr;
 
 		if(opm_listeners[LISTEN_IPV4].ipaddr[0] != '\0')
-			rb_helper_write(authd_helper, "O opm_listener %s %hu",
+			op_helper_write(authd_helper, "O opm_listener %s %hu",
 				opm_listeners[LISTEN_IPV4].ipaddr, opm_listeners[LISTEN_IPV4].port);
 
 		if(opm_listeners[LISTEN_IPV6].ipaddr[0] != '\0')
-			rb_helper_write(authd_helper, "O opm_listener %s %hu",
+			op_helper_write(authd_helper, "O opm_listener %s %hu",
 				opm_listeners[LISTEN_IPV6].ipaddr, opm_listeners[LISTEN_IPV6].port);
 
-		RB_DLINK_FOREACH(ptr, opm_list.head)
+		OP_DLINK_FOREACH(ptr, opm_list.head)
 		{
 			struct OPMScanner *scanner = ptr->data;
-			rb_helper_write(authd_helper, "O opm_scanner %s %hu",
+			op_helper_write(authd_helper, "O opm_scanner %s %hu",
 				scanner->type, scanner->port);
 		}
 
@@ -355,14 +355,14 @@ authd_free_client(struct Client *client_p)
 		return;
 
 	if(authd_helper != NULL)
-		rb_helper_write(authd_helper, "E %x", client_p->preClient->auth.cid);
+		op_helper_write(authd_helper, "E %x", client_p->preClient->auth.cid);
 
 	client_p->preClient->auth.accepted = true;
 	client_p->preClient->auth.cid = 0;
 }
 
 static void
-authd_free_client_cb(rb_dictionary_element *delem, void *unused)
+authd_free_client_cb(op_dictionary_element *delem, void *unused)
 {
 	struct Client *client_p = delem->data;
 	authd_free_client(client_p);
@@ -371,23 +371,23 @@ authd_free_client_cb(rb_dictionary_element *delem, void *unused)
 void
 authd_abort_client(struct Client *client_p)
 {
-	rb_dictionary_delete(cid_clients, RB_UINT_TO_POINTER(client_p->preClient->auth.cid));
+	op_dictionary_delete(cid_clients, OP_UINT_TO_POINTER(client_p->preClient->auth.cid));
 	authd_free_client(client_p);
 }
 
 static void
-restart_authd_cb(rb_helper * helper)
+restart_authd_cb(op_helper * helper)
 {
 	iwarn("authd: restart_authd_cb called, authd died?");
 	sendto_realops_snomask(SNO_GENERAL, L_ALL, "authd: restart_authd_cb called, authd died?");
 
 	if(helper != NULL)
 	{
-		rb_helper_close(helper);
+		op_helper_close(helper);
 		authd_helper = NULL;
 	}
 
-	rb_dictionary_destroy(cid_clients, authd_free_client_cb, NULL);
+	op_dictionary_destroy(cid_clients, authd_free_client_cb, NULL);
 	cid_clients = NULL;
 
 	start_authd();
@@ -404,7 +404,7 @@ restart_authd(void)
 void
 rehash_authd(void)
 {
-	rb_helper_write(authd_helper, "R");
+	op_helper_write(authd_helper, "R");
 }
 
 void
@@ -451,11 +451,11 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	authd_cid = client_p->preClient->auth.cid = generate_cid();
 
 	/* Collisions are extremely unlikely, so disregard the possibility */
-	rb_dictionary_add(cid_clients, RB_UINT_TO_POINTER(authd_cid), client_p);
+	op_dictionary_add(cid_clients, OP_UINT_TO_POINTER(authd_cid), client_p);
 
 	/* Retrieve listener and client IP's */
-	rb_inet_ntop_sock((struct sockaddr *)&client_p->preClient->lip, listen_ipaddr, sizeof(listen_ipaddr));
-	rb_inet_ntop_sock((struct sockaddr *)&client_p->localClient->ip, client_ipaddr, sizeof(client_ipaddr));
+	op_inet_ntop_sock((struct sockaddr *)&client_p->preClient->lip, listen_ipaddr, sizeof(listen_ipaddr));
+	op_inet_ntop_sock((struct sockaddr *)&client_p->localClient->ip, client_ipaddr, sizeof(client_ipaddr));
 
 	/* Retrieve listener and client ports */
 	listen_port = ntohs(GET_SS_PORT(&client_p->preClient->lip));
@@ -465,9 +465,9 @@ authd_initiate_client(struct Client *client_p, bool defer)
 		client_p->preClient->auth.flags |= AUTHC_F_DEFERRED;
 
 	/* Add a bit of a fudge factor... */
-	client_p->preClient->auth.timeout = rb_current_time() + ConfigFileEntry.connect_timeout + 10;
+	client_p->preClient->auth.timeout = op_current_time() + ConfigFileEntry.connect_timeout + 10;
 
-	rb_helper_write(authd_helper, "C %x %s %hu %s %hu %x", authd_cid, listen_ipaddr, listen_port, client_ipaddr, client_port,
+	op_helper_write(authd_helper, "C %x %s %hu %s %hu %x", authd_cid, listen_ipaddr, listen_port, client_ipaddr, client_port,
 #ifdef HAVE_LIBSCTP
 		IsSCTP(client_p) ? IPPROTO_SCTP : IPPROTO_TCP);
 #else
@@ -486,7 +486,7 @@ authd_read_client(struct Client *client_p)
 	 * Above comment was originally in s_auth.c, but moved here with below code.
 	 * --Elizafox
 	 */
-	rb_dlinkAddTail(client_p, &client_p->node, &global_client_list);
+	op_dlinkAddTail(client_p, &client_p->node, &global_client_list);
 	read_packet(client_p->localClient->F, client_p);
 }
 
@@ -504,7 +504,7 @@ authd_decide_client(struct Client *client_p, const char *ident, const char *host
 
 	if(*ident != '*')
 	{
-		rb_strlcpy(client_p->username, ident, sizeof(client_p->username));
+		op_strlcpy(client_p->username, ident, sizeof(client_p->username));
 		SetGotId(client_p);
 		ServerStats.is_asuc++;
 	}
@@ -512,14 +512,14 @@ authd_decide_client(struct Client *client_p, const char *ident, const char *host
 		ServerStats.is_abad++; /* s_auth used to do this, stay compatible */
 
 	if(*host != '*')
-		rb_strlcpy(client_p->host, host, sizeof(client_p->host));
+		op_strlcpy(client_p->host, host, sizeof(client_p->host));
 
-	rb_dictionary_delete(cid_clients, RB_UINT_TO_POINTER(client_p->preClient->auth.cid));
+	op_dictionary_delete(cid_clients, OP_UINT_TO_POINTER(client_p->preClient->auth.cid));
 
 	client_p->preClient->auth.accepted = accept;
 	client_p->preClient->auth.cause = cause;
-	client_p->preClient->auth.data = (data == NULL ? NULL : rb_strdup(data));
-	client_p->preClient->auth.reason = (reason == NULL ? NULL : rb_strdup(reason));
+	client_p->preClient->auth.data = (data == NULL ? NULL : op_strdup(data));
+	client_p->preClient->auth.reason = (reason == NULL ? NULL : op_strdup(reason));
 	client_p->preClient->auth.cid = 0;
 
 	client_p->preClient->auth.flags |= AUTHC_F_COMPLETE;
@@ -552,44 +552,44 @@ authd_reject_client(struct Client *client_p, const char *ident, const char *host
 static void
 timeout_dead_authd_clients(void *notused __unused)
 {
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct Client *client_p;
-	rb_dlink_list freelist = { NULL, NULL, 0 };
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_list freelist = { NULL, NULL, 0 };
+	op_dlink_node *ptr, *nptr;
 
-	RB_DICTIONARY_FOREACH(client_p, &iter, cid_clients)
+	OP_DICTIONARY_FOREACH(client_p, &iter, cid_clients)
 	{
-		if(client_p->preClient->auth.timeout < rb_current_time())
+		if(client_p->preClient->auth.timeout < op_current_time())
 		{
-			rb_dlinkAddAlloc(client_p, &freelist);
+			op_dlinkAddAlloc(client_p, &freelist);
 		}
 	}
 
-	/* RB_DICTIONARY_FOREACH is not safe for deletion, so we do this crap */
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, freelist.head)
+	/* OP_DICTIONARY_FOREACH is not safe for deletion, so we do this crap */
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, freelist.head)
 	{
 		client_p = ptr->data;
 		authd_abort_client(client_p);
-		rb_dlinkDestroy(ptr, &freelist);
+		op_dlinkDestroy(ptr, &freelist);
 	}
 }
 
 /* Send a new DNSBL entry to authd */
 void
-add_dnsbl_entry(const char *host, const char *reason, uint8_t iptype, rb_dlink_list *filters)
+add_dnsbl_entry(const char *host, const char *reason, uint8_t iptype, op_dlink_list *filters)
 {
-	rb_dlink_node *ptr;
-	struct DNSBLEntryStats *stats = rb_malloc(sizeof(*stats));
+	op_dlink_node *ptr;
+	struct DNSBLEntryStats *stats = op_malloc(sizeof(*stats));
 	char filterbuf[BUFSIZE] = "*";
 	size_t s = 0;
 
 	if(dnsbl_stats == NULL)
-		dnsbl_stats = rb_dictionary_create("dnsbl statistics", rb_strcasecmp);
+		dnsbl_stats = op_dictionary_create("dnsbl statistics", op_strcasecmp);
 
 	/* Build a list of comma-separated values for authd.
 	 * We don't check for validity - do it elsewhere.
 	 */
-	RB_DLINK_FOREACH(ptr, filters->head)
+	OP_DLINK_FOREACH(ptr, filters->head)
 	{
 		char *filter = ptr->data;
 		size_t filterlen = strlen(filter) + 1;
@@ -605,36 +605,36 @@ add_dnsbl_entry(const char *host, const char *reason, uint8_t iptype, rb_dlink_l
 	if(s)
 		filterbuf[s - 1] = '\0';
 
-	stats->host = rb_strdup(host);
+	stats->host = op_strdup(host);
 	stats->iptype = iptype;
 	stats->hits = 0;
-	rb_dictionary_add(dnsbl_stats, stats->host, stats);
+	op_dictionary_add(dnsbl_stats, stats->host, stats);
 
-	rb_helper_write(authd_helper, "O rbl %s %hhu %s :%s", host, iptype, filterbuf, reason);
+	op_helper_write(authd_helper, "O rbl %s %hhu %s :%s", host, iptype, filterbuf, reason);
 }
 
 /* Delete a DNSBL entry. */
 void
 del_dnsbl_entry(const char *host)
 {
-	struct DNSBLEntryStats *stats = rb_dictionary_retrieve(dnsbl_stats, host);
+	struct DNSBLEntryStats *stats = op_dictionary_retrieve(dnsbl_stats, host);
 	if(stats != NULL)
 	{
-		rb_dictionary_delete(dnsbl_stats, host);
-		rb_free(stats->host);
-		rb_free(stats);
+		op_dictionary_delete(dnsbl_stats, host);
+		op_free(stats->host);
+		op_free(stats);
 	}
 
-	rb_helper_write(authd_helper, "O rbl_del %s", host);
+	op_helper_write(authd_helper, "O rbl_del %s", host);
 }
 
 static void
-dnsbl_delete_elem(rb_dictionary_element *delem, void *unused)
+dnsbl_delete_elem(op_dictionary_element *delem, void *unused)
 {
 	struct DNSBLEntryStats *stats = delem->data;
 
-	rb_free(stats->host);
-	rb_free(stats);
+	op_free(stats->host);
+	op_free(stats);
 }
 
 /* Delete all the DNSBL entries. */
@@ -642,10 +642,10 @@ void
 del_dnsbl_entry_all(void)
 {
 	if(dnsbl_stats != NULL)
-		rb_dictionary_destroy(dnsbl_stats, dnsbl_delete_elem, NULL);
+		op_dictionary_destroy(dnsbl_stats, dnsbl_delete_elem, NULL);
 	dnsbl_stats = NULL;
 
-	rb_helper_write(authd_helper, "O rbl_del_all");
+	op_helper_write(authd_helper, "O rbl_del_all");
 }
 
 /* Adjust an authd timeout value */
@@ -655,7 +655,7 @@ set_authd_timeout(const char *key, int timeout)
 	if(timeout <= 0)
 		return false;
 
-	rb_helper_write(authd_helper, "O %s %d", key, timeout);
+	op_helper_write(authd_helper, "O %s %d", key, timeout);
 	return true;
 }
 
@@ -663,7 +663,7 @@ set_authd_timeout(const char *key, int timeout)
 void
 rdns_check_enable(bool enabled)
 {
-	rb_helper_write(authd_helper, "O rdns_enabled %d", enabled ? 1 : 0);
+	op_helper_write(authd_helper, "O rdns_enabled %d", enabled ? 1 : 0);
 }
 
 /* Create an OPM listener
@@ -676,16 +676,16 @@ conf_create_opm_listener(const char *ip, uint16_t port)
 	char ipbuf[HOSTIPLEN];
 	struct OPMListener *listener;
 
-	rb_strlcpy(ipbuf, ip, sizeof(ipbuf));
+	op_strlcpy(ipbuf, ip, sizeof(ipbuf));
 	if(ipbuf[0] == ':')
 	{
 		memmove(ipbuf + 1, ipbuf, sizeof(ipbuf) - 1);
 		ipbuf[0] = '0';
 	}
 
-	/* I am much too lazy to use rb_inet_pton and GET_SS_FAMILY for now --Elizafox */
+	/* I am much too lazy to use op_inet_pton and GET_SS_FAMILY for now --Elizafox */
 	listener = &opm_listeners[(strchr(ipbuf, ':') != NULL ? LISTEN_IPV6 : LISTEN_IPV4)];
-	rb_strlcpy(listener->ipaddr, ipbuf, sizeof(listener->ipaddr));
+	op_strlcpy(listener->ipaddr, ipbuf, sizeof(listener->ipaddr));
 	listener->port = port;
 }
 
@@ -695,7 +695,7 @@ create_opm_listener(const char *ip, uint16_t port)
 	char ipbuf[HOSTIPLEN];
 
 	/* XXX duplicated in conf_create_opm_listener */
-	rb_strlcpy(ipbuf, ip, sizeof(ipbuf));
+	op_strlcpy(ipbuf, ip, sizeof(ipbuf));
 	if(ipbuf[0] == ':')
 	{
 		memmove(ipbuf + 1, ipbuf, sizeof(ipbuf) - 1);
@@ -703,21 +703,21 @@ create_opm_listener(const char *ip, uint16_t port)
 	}
 
 	conf_create_opm_listener(ip, port);
-	rb_helper_write(authd_helper, "O opm_listener %s %hu", ipbuf, port);
+	op_helper_write(authd_helper, "O opm_listener %s %hu", ipbuf, port);
 }
 
 void
 delete_opm_listener_all(void)
 {
 	memset(&opm_listeners, 0, sizeof(opm_listeners));
-	rb_helper_write(authd_helper, "O opm_listener_del_all");
+	op_helper_write(authd_helper, "O opm_listener_del_all");
 }
 
 /* Disable all OPM scans */
 void
 opm_check_enable(bool enabled)
 {
-	rb_helper_write(authd_helper, "O opm_enabled %d", enabled ? 1 : 0);
+	op_helper_write(authd_helper, "O opm_enabled %d", enabled ? 1 : 0);
 }
 
 /* Create an OPM proxy scanner
@@ -727,53 +727,53 @@ opm_check_enable(bool enabled)
 void
 conf_create_opm_proxy_scanner(const char *type, uint16_t port)
 {
-	struct OPMScanner *scanner = rb_malloc(sizeof(struct OPMScanner));
+	struct OPMScanner *scanner = op_malloc(sizeof(struct OPMScanner));
 
-	rb_strlcpy(scanner->type, type, sizeof(scanner->type));
+	op_strlcpy(scanner->type, type, sizeof(scanner->type));
 	scanner->port = port;
-	rb_dlinkAdd(scanner, &scanner->node, &opm_list);
+	op_dlinkAdd(scanner, &scanner->node, &opm_list);
 }
 
 void
 create_opm_proxy_scanner(const char *type, uint16_t port)
 {
 	conf_create_opm_proxy_scanner(type, port);
-	rb_helper_write(authd_helper, "O opm_scanner %s %hu", type, port);
+	op_helper_write(authd_helper, "O opm_scanner %s %hu", type, port);
 }
 
 void
 delete_opm_proxy_scanner(const char *type, uint16_t port)
 {
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, opm_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, opm_list.head)
 	{
 		struct OPMScanner *scanner = ptr->data;
 
-		if(rb_strncasecmp(scanner->type, type, sizeof(scanner->type)) == 0 &&
+		if(op_strncasecmp(scanner->type, type, sizeof(scanner->type)) == 0 &&
 			scanner->port == port)
 		{
-			rb_dlinkDelete(ptr, &opm_list);
-			rb_free(scanner);
+			op_dlinkDelete(ptr, &opm_list);
+			op_free(scanner);
 			break;
 		}
 	}
 
-	rb_helper_write(authd_helper, "O opm_scanner_del %s %hu", type, port);
+	op_helper_write(authd_helper, "O opm_scanner_del %s %hu", type, port);
 }
 
 void
 delete_opm_proxy_scanner_all(void)
 {
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, opm_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, opm_list.head)
 	{
 		struct OPMScanner *scanner = ptr->data;
 
-		rb_dlinkDelete(ptr, &opm_list);
-		rb_free(scanner);
+		op_dlinkDelete(ptr, &opm_list);
+		op_free(scanner);
 	}
 
-	rb_helper_write(authd_helper, "O opm_scanner_del_all");
+	op_helper_write(authd_helper, "O opm_scanner_del_all");
 }

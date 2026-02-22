@@ -327,7 +327,7 @@ eb_group(const char *data, struct Client *client_p,
 	struct Property *prop = propertyset_find(&client_p->user->prop_list, "member-of");
 	if (prop == NULL)
 		return EXTBAN_NOMATCH;
-	return rb_strcasestr(prop->value, data) != NULL ? EXTBAN_MATCH : EXTBAN_NOMATCH;
+	return op_strcasestr(prop->value, data) != NULL ? EXTBAN_MATCH : EXTBAN_NOMATCH;
 }
 
 /* $j:<channel>  -- matches users who are banned from (cannot join) the given channel */

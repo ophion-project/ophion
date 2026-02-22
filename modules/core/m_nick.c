@@ -144,7 +144,7 @@ mr_nick(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	}
 
 	/* copy the nick and terminate it */
-	rb_strlcpy(nick, parv[1], ConfigFileEntry.nicklen);
+	op_strlcpy(nick, parv[1], ConfigFileEntry.nicklen);
 
 	/* check the nickname is ok (allow UTF-8 for IRCX clients) */
 	if(!clean_nick(nick, 1, IsIRCX(source_p)))
@@ -162,7 +162,7 @@ mr_nick(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		return;
 	}
 
-	if(rb_dictionary_find(nd_dict, nick))
+	if(op_dictionary_find(nd_dict, nick))
 	{
 		sendto_one(source_p, form_str(ERR_UNAVAILRESOURCE),
 			   me.name, EmptyString(source_p->name) ? "*" : source_p->name, nick);
@@ -172,7 +172,7 @@ mr_nick(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	if((target_p = find_named_client(nick)) == NULL)
 		set_initial_nick(client_p, source_p, nick);
 	else if(source_p == target_p)
-		rb_strlcpy(source_p->name, nick, sizeof(source_p->name));
+		op_strlcpy(source_p->name, nick, sizeof(source_p->name));
 	else
 		sendto_one(source_p, form_str(ERR_NICKNAMEINUSE), me.name, "*", nick);
 }
@@ -204,7 +204,7 @@ m_nick(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	}
 
 	/* terminate nick to NICKLEN, we dont want clean_nick() to error! */
-	rb_strlcpy(nick, parv[1], ConfigFileEntry.nicklen);
+	op_strlcpy(nick, parv[1], ConfigFileEntry.nicklen);
 
 	/* check the nickname is ok (allow UTF-8 for IRCX clients) */
 	if(!clean_nick(nick, 1, IsIRCX(source_p)))
@@ -221,7 +221,7 @@ m_nick(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		return;
 	}
 
-	if(rb_dictionary_find(nd_dict, nick))
+	if(op_dictionary_find(nd_dict, nick))
 	{
 		sendto_one(source_p, form_str(ERR_UNAVAILRESOURCE),
 			   me.name, EmptyString(source_p->name) ? "*" : source_p->name, nick);
@@ -615,15 +615,15 @@ set_initial_nick(struct Client *client_p, struct Client *source_p, char *nick)
 	char note[NICKLEN + 10];
 
 	/* This had to be copied here to avoid problems.. */
-	source_p->tsinfo = rb_current_time();
+	source_p->tsinfo = op_current_time();
 	if(source_p->name[0])
 		del_from_client_hash(source_p->name, source_p);
 
-	rb_strlcpy(source_p->name, nick, sizeof(source_p->name));
+	op_strlcpy(source_p->name, nick, sizeof(source_p->name));
 	add_to_client_hash(nick, source_p);
 
 	snprintf(note, sizeof(note), "Nick: %s", nick);
-	rb_note(client_p->localClient->F, note);
+	op_note(client_p->localClient->F, note);
 
 	if(source_p->flags & FLAGS_SENTUSER)
 	{
@@ -637,7 +637,7 @@ change_local_nick(struct Client *client_p, struct Client *source_p,
 		char *nick, int dosend)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	struct Channel *chptr;
 	char note[NICKLEN + 10];
 	int samenick;
@@ -653,10 +653,10 @@ change_local_nick(struct Client *client_p, struct Client *source_p,
 					nick, chptr->chname);
 			return;
 		}
-		if((source_p->localClient->last_nick_change + ConfigFileEntry.max_nick_time) < rb_current_time())
+		if((source_p->localClient->last_nick_change + ConfigFileEntry.max_nick_time) < op_current_time())
 			source_p->localClient->number_of_nick_changes = 0;
 
-		source_p->localClient->last_nick_change = rb_current_time();
+		source_p->localClient->last_nick_change = op_current_time();
 		source_p->localClient->number_of_nick_changes++;
 
 		if(ConfigFileEntry.anti_nick_flood && !IsOperGeneral(source_p) &&
@@ -675,10 +675,10 @@ change_local_nick(struct Client *client_p, struct Client *source_p,
 	if(!samenick)
 	{
 		/* force the TS to increase -- jilles */
-		if (source_p->tsinfo >= rb_current_time())
+		if (source_p->tsinfo >= op_current_time())
 			source_p->tsinfo++;
 		else
-			source_p->tsinfo = rb_current_time();
+			source_p->tsinfo = op_current_time();
 		monitor_signoff(source_p);
 		/* we only do bancache for local users -- jilles */
 		if(source_p->user)
@@ -712,7 +712,7 @@ change_local_nick(struct Client *client_p, struct Client *source_p,
 
 	/* Finally, add to hash */
 	del_from_client_hash(source_p->name, source_p);
-	rb_strlcpy(source_p->name, nick, sizeof(source_p->name));
+	op_strlcpy(source_p->name, nick, sizeof(source_p->name));
 	add_to_client_hash(nick, source_p);
 
 	if(!samenick)
@@ -725,16 +725,16 @@ change_local_nick(struct Client *client_p, struct Client *source_p,
 	 * to clear a clients own list of accepted clients.  So just remove
 	 * them from everyone elses list --anfl
 	 */
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, source_p->on_allow_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, source_p->on_allow_list.head)
 	{
 		target_p = ptr->data;
 
-		rb_dlinkFindDestroy(source_p, &target_p->localClient->allow_list);
-		rb_dlinkDestroy(ptr, &source_p->on_allow_list);
+		op_dlinkFindDestroy(source_p, &target_p->localClient->allow_list);
+		op_dlinkDestroy(ptr, &source_p->on_allow_list);
 	}
 
 	snprintf(note, sizeof(note), "Nick: %s", nick);
-	rb_note(client_p->localClient->F, note);
+	op_note(client_p->localClient->F, note);
 
 	return;
 }
@@ -753,7 +753,7 @@ change_remote_nick(struct Client *client_p, struct Client *source_p,
 	/* client changing their nick - dont reset ts if its same */
 	if(!samenick)
 	{
-		source_p->tsinfo = newts ? newts : rb_current_time();
+		source_p->tsinfo = newts ? newts : op_current_time();
 		monitor_signoff(source_p);
 	}
 
@@ -778,10 +778,10 @@ change_remote_nick(struct Client *client_p, struct Client *source_p,
 	del_from_client_hash(source_p->name, source_p);
 
 	/* invalidate nick delay when a remote client uses the nick.. */
-	if((nd = rb_dictionary_retrieve(nd_dict, nick)))
+	if((nd = op_dictionary_retrieve(nd_dict, nick)))
 		free_nd_entry(nd);
 
-	rb_strlcpy(source_p->name, nick, sizeof(source_p->name));
+	op_strlcpy(source_p->name, nick, sizeof(source_p->name));
 	add_to_client_hash(nick, source_p);
 
 	if(!samenick)
@@ -1056,36 +1056,36 @@ register_client(struct Client *client_p, struct Client *server,
 
 	source_p = make_client(client_p);
 	user = make_user(source_p);
-	rb_dlinkAddTail(source_p, &source_p->node, &global_client_list);
+	op_dlinkAddTail(source_p, &source_p->node, &global_client_list);
 
 	source_p->hopcount = atoi(parv[2]);
 	source_p->tsinfo = newts;
 
-	rb_strlcpy(source_p->name, nick, sizeof(source_p->name));
-	rb_strlcpy(source_p->username, parv[5], sizeof(source_p->username));
-	rb_strlcpy(source_p->host, parv[6], sizeof(source_p->host));
-	rb_strlcpy(source_p->orighost, source_p->host, sizeof(source_p->orighost));
+	op_strlcpy(source_p->name, nick, sizeof(source_p->name));
+	op_strlcpy(source_p->username, parv[5], sizeof(source_p->username));
+	op_strlcpy(source_p->host, parv[6], sizeof(source_p->host));
+	op_strlcpy(source_p->orighost, source_p->host, sizeof(source_p->orighost));
 
 	if(parc == 12)
 	{
-		rb_strlcpy(source_p->info, parv[11], sizeof(source_p->info));
-		rb_strlcpy(source_p->sockhost, parv[7], sizeof(source_p->sockhost));
-		rb_strlcpy(source_p->id, parv[8], sizeof(source_p->id));
+		op_strlcpy(source_p->info, parv[11], sizeof(source_p->info));
+		op_strlcpy(source_p->sockhost, parv[7], sizeof(source_p->sockhost));
+		op_strlcpy(source_p->id, parv[8], sizeof(source_p->id));
 		add_to_id_hash(source_p->id, source_p);
 		if (strcmp(parv[9], "*"))
 		{
-			rb_strlcpy(source_p->orighost, parv[9], sizeof(source_p->orighost));
+			op_strlcpy(source_p->orighost, parv[9], sizeof(source_p->orighost));
 			if (irccmp(source_p->host, source_p->orighost))
 				SetDynSpoof(source_p);
 		}
 		if (strcmp(parv[10], "*"))
-			rb_strlcpy(source_p->user->suser, parv[10], sizeof(source_p->user->suser));
+			op_strlcpy(source_p->user->suser, parv[10], sizeof(source_p->user->suser));
 	}
 	else if(parc == 10)
 	{
-		rb_strlcpy(source_p->info, parv[9], sizeof(source_p->info));
-		rb_strlcpy(source_p->sockhost, parv[7], sizeof(source_p->sockhost));
-		rb_strlcpy(source_p->id, parv[8], sizeof(source_p->id));
+		op_strlcpy(source_p->info, parv[9], sizeof(source_p->info));
+		op_strlcpy(source_p->sockhost, parv[7], sizeof(source_p->sockhost));
+		op_strlcpy(source_p->id, parv[8], sizeof(source_p->id));
 		add_to_id_hash(source_p->id, source_p);
 	}
 	else
@@ -1094,7 +1094,7 @@ register_client(struct Client *client_p, struct Client *server,
 	}
 
 	/* remove any nd entries for this nick */
-	if((nd = rb_dictionary_retrieve(nd_dict, nick)))
+	if((nd = op_dictionary_retrieve(nd_dict, nick)))
 		free_nd_entry(nd);
 
 	add_to_client_hash(nick, source_p);
@@ -1109,9 +1109,9 @@ register_client(struct Client *client_p, struct Client *server,
 		if(flag & UMODE_SERVICE)
 		{
 			int hit = 0;
-			rb_dlink_node *ptr;
+			op_dlink_node *ptr;
 
-			RB_DLINK_FOREACH(ptr, service_list.head)
+			OP_DLINK_FOREACH(ptr, service_list.head)
 			{
 				if(!irccmp((const char *) ptr->data, server->name))
 				{
@@ -1140,7 +1140,7 @@ register_client(struct Client *client_p, struct Client *server,
 	}
 
 	if(IsOper(source_p) && !IsService(source_p))
-		rb_dlinkAddAlloc(source_p, &oper_list);
+		op_dlinkAddAlloc(source_p, &oper_list);
 
 	SetRemoteClient(source_p);
 
@@ -1149,7 +1149,7 @@ register_client(struct Client *client_p, struct Client *server,
 
 	source_p->servptr = server;
 
-	rb_dlinkAdd(source_p, &source_p->lnode, &source_p->servptr->serv->users);
+	op_dlinkAdd(source_p, &source_p->lnode, &source_p->servptr->serv->users);
 
 	call_hook(h_new_remote_user, source_p);
 

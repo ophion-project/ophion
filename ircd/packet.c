@@ -115,7 +115,7 @@ parse_client_queued(struct Client *client_p)
 
 		while(client_p->localClient->sent_parsed < limit)
 		{
-			dolen = rb_linebuf_get(&client_p->localClient->buf_recvq,
+			dolen = op_linebuf_get(&client_p->localClient->buf_recvq,
 					       readBuf, READBUF_SIZE,
 					       LINEBUF_COMPLETE, LINEBUF_PARSED);
 			if(dolen <= 0 || IsAnyDead(client_p))
@@ -153,7 +153,7 @@ parse_client_queued(struct Client *client_p)
 	{
 		while(!IsAnyDead(client_p))
 		{
-			dolen = rb_linebuf_get(&client_p->localClient->buf_recvq,
+			dolen = op_linebuf_get(&client_p->localClient->buf_recvq,
 					       readBuf, READBUF_SIZE,
 					       LINEBUF_COMPLETE, LINEBUF_PARSED);
 			if(dolen <= 0)
@@ -170,12 +170,12 @@ parse_client_queued(struct Client *client_p)
 		int cost  = client_msg_cost();
 
 		/* Honour the post-registration grace window. */
-		if(rb_current_time() >= client_p->localClient->firsttime +
+		if(op_current_time() >= client_p->localClient->firsttime +
 		                        ConfigFileEntry.post_registration_delay)
 		{
 			while(client_p->localClient->sent_parsed < limit)
 			{
-				dolen = rb_linebuf_get(&client_p->localClient->buf_recvq,
+				dolen = op_linebuf_get(&client_p->localClient->buf_recvq,
 						       readBuf, READBUF_SIZE,
 						       LINEBUF_COMPLETE, LINEBUF_PARSED);
 				if(!dolen)
@@ -211,7 +211,7 @@ flood_endgrace(struct Client *client_p)
 }
 
 /*
- * flood_recalc - called every second via rb_event.
+ * flood_recalc - called every second via op_event.
  *
  * Decrements each client's flood token counter by one tick, then attempts
  * to parse any queued lines that are now affordable.
@@ -219,14 +219,14 @@ flood_endgrace(struct Client *client_p)
 void
 flood_recalc(void *unused)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 	struct Client *client_p;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, lclient_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, lclient_list.head)
 	{
 		client_p = ptr->data;
 
-		if(rb_unlikely(IsMe(client_p)) || rb_unlikely(client_p->localClient == NULL))
+		if(op_unlikely(IsMe(client_p)) || op_unlikely(client_p->localClient == NULL))
 			continue;
 
 		if(IsFloodDone(client_p))
@@ -239,11 +239,11 @@ flood_recalc(void *unused)
 
 		parse_client_queued(client_p);
 
-		if(rb_unlikely(IsAnyDead(client_p)))
+		if(op_unlikely(IsAnyDead(client_p)))
 			continue;
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, unknown_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, unknown_list.head)
 	{
 		client_p = ptr->data;
 
@@ -265,7 +265,7 @@ flood_recalc(void *unused)
  * the client's receive queue overflows its flood limit, or an error occurs.
  */
 void
-read_packet(rb_fde_t *F, void *data)
+read_packet(op_fde_t *F, void *data)
 {
 	struct Client *client_p = data;
 	int length;
@@ -275,13 +275,13 @@ read_packet(rb_fde_t *F, void *data)
 		if(IsAnyDead(client_p))
 			return;
 
-		length = rb_read(client_p->localClient->F, readBuf, READBUF_SIZE);
+		length = op_read(client_p->localClient->F, readBuf, READBUF_SIZE);
 
 		if(length < 0)
 		{
-			if(rb_ignore_errno(errno))
-				rb_setselect(client_p->localClient->F,
-					     RB_SELECT_READ, read_packet, client_p);
+			if(op_ignore_errno(errno))
+				op_setselect(client_p->localClient->F,
+					     OP_SELECT_READ, read_packet, client_p);
 			else
 				error_exit_client(client_p, length);
 			return;
@@ -295,7 +295,7 @@ read_packet(rb_fde_t *F, void *data)
 
 		/* Update the last-seen timestamp and clear the ping-sent flag.
 		 * Cache the clock value so we only read it once per iteration. */
-		time_t now = rb_current_time();
+		time_t now = op_current_time();
 		if(client_p->localClient->lasttime < now)
 			client_p->localClient->lasttime = now;
 		client_p->flags &= ~FLAGS_PINGSENT;
@@ -304,7 +304,7 @@ read_packet(rb_fde_t *F, void *data)
 		 * don't treat NUL as a line terminator. */
 		int binary = (IsHandshake(client_p) || IsUnknown(client_p)) ? 1 : 0;
 
-		rb_linebuf_parse(&client_p->localClient->buf_recvq,
+		op_linebuf_parse(&client_p->localClient->buf_recvq,
 				 readBuf, length, binary);
 
 		if(IsAnyDead(client_p))
@@ -317,7 +317,7 @@ read_packet(rb_fde_t *F, void *data)
 
 		/* Flood check: drop clients whose receive queue is too deep. */
 		if(!IsAnyServer(client_p) &&
-		   rb_linebuf_alloclen(&client_p->localClient->buf_recvq) >
+		   op_linebuf_alloclen(&client_p->localClient->buf_recvq) >
 		   ConfigFileEntry.client_flood_max_lines)
 		{
 			if(!(ConfigFileEntry.no_oper_flood && IsOperGeneral(client_p)))
@@ -331,10 +331,10 @@ read_packet(rb_fde_t *F, void *data)
 		 * Re-arm the read event and return.  SCTP delivers framed
 		 * packets, so a full-sized read there does not imply more data. */
 		if(length < READBUF_SIZE &&
-		   !(rb_get_type(client_p->localClient->F) & RB_FD_SCTP))
+		   !(op_get_type(client_p->localClient->F) & OP_FD_SCTP))
 		{
-			rb_setselect(client_p->localClient->F,
-				     RB_SELECT_READ, read_packet, client_p);
+			op_setselect(client_p->localClient->F,
+				     OP_SELECT_READ, read_packet, client_p);
 			return;
 		}
 	}

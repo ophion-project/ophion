@@ -64,7 +64,7 @@ parseargs(int *argc, char * const **argv, struct lgetopt *opts)
 				switch (opts[i].argtype)
 				{
 				case YESNO:
-					*((bool *) opts[i].argloc) = TRUE;
+					*((bool *) opts[i].argloc) = true;
 					break;
 				case INTEGER:
 					if(*argc < 2)

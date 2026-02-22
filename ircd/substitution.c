@@ -52,50 +52,50 @@ struct substitution_variable
 /*
  * substitution_append_var
  *
- * Inputs       - A variable list (rb_dlink_list), name -> value for mapping to make
+ * Inputs       - A variable list (op_dlink_list), name -> value for mapping to make
  * Output       - none
  * Side Effects - Adds a name->value mapping to a list.
  */
-void substitution_append_var(rb_dlink_list *varlist, const char *name, const char *value)
+void substitution_append_var(op_dlink_list *varlist, const char *name, const char *value)
 {
-	struct substitution_variable *tmp = rb_malloc(sizeof(struct substitution_variable));
+	struct substitution_variable *tmp = op_malloc(sizeof(struct substitution_variable));
 
-	tmp->name = rb_strdup(name);
-	tmp->value = rb_strdup(value);
+	tmp->name = op_strdup(name);
+	tmp->value = op_strdup(value);
 
-	rb_dlinkAddAlloc(tmp, varlist);
+	op_dlinkAddAlloc(tmp, varlist);
 }
 
 /*
  * substitution_free
  *
- * Inputs       - A rb_dlink_list of markup variables to free.
+ * Inputs       - A op_dlink_list of markup variables to free.
  * Outputs      - none
  * Side Effects - Empties a list of markup variables.
  */
-void substitution_free(rb_dlink_list *varlist)
+void substitution_free(op_dlink_list *varlist)
 {
-	rb_dlink_node *nptr, *nptr2;
+	op_dlink_node *nptr, *nptr2;
 
-	RB_DLINK_FOREACH_SAFE(nptr, nptr2, varlist->head)
+	OP_DLINK_FOREACH_SAFE(nptr, nptr2, varlist->head)
 	{
 		struct substitution_variable *tmp = (struct substitution_variable *) nptr->data;
 
-		rb_dlinkDestroy(nptr, varlist);
-		rb_free(tmp->name);
-		rb_free(tmp->value);
-		rb_free(tmp);
+		op_dlinkDestroy(nptr, varlist);
+		op_free(tmp->name);
+		op_free(tmp->value);
+		op_free(tmp);
 	}
 }
 
 /*
  * substitution_parse
  *
- * Inputs       - A markup string, rb_dlink-list of markup values
+ * Inputs       - A markup string, op_dlink-list of markup values
  * Output       - A string which has been markup-replaced.
  * Side Effects - Strings larger than BUFSIZE are terminated.
  */
-char *substitution_parse(const char *fmt, rb_dlink_list *varlist)
+char *substitution_parse(const char *fmt, op_dlink_list *varlist)
 {
 	static char buf[BUFSIZE];
 	const char *ptr;
@@ -107,7 +107,7 @@ char *substitution_parse(const char *fmt, rb_dlink_list *varlist)
 		} else if (*(ptr + 1) == '{') {
 			char varname[BUFSIZE] = { 0 };
 			char *vptr = varname;
-			rb_dlink_node *nptr;
+			op_dlink_node *nptr;
 
 			/* break out ${var} */
 			for (ptr += 2; *ptr != '\0'; ptr++) {
@@ -121,11 +121,11 @@ char *substitution_parse(const char *fmt, rb_dlink_list *varlist)
 				}
 			}
 
-			RB_DLINK_FOREACH(nptr, varlist->head) {
+			OP_DLINK_FOREACH(nptr, varlist->head) {
 				struct substitution_variable *val = (struct substitution_variable *) nptr->data;
 
-				if (!rb_strcasecmp(varname, val->name)) {
-					rb_strlcpy(bptr, val->value, sizeof(buf) - (bptr - buf));
+				if (!op_strcasecmp(varname, val->name)) {
+					op_strlcpy(bptr, val->value, sizeof(buf) - (bptr - buf));
 					bptr += strlen(val->value);
 					if (bptr >= &buf[sizeof(buf)]) {
 						bptr = &buf[sizeof(buf) - 1];

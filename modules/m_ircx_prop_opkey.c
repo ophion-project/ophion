@@ -67,10 +67,10 @@ h_prop_channel_join(void *vdata)
 	if (!MyClient(source_p))
 		return;
 
-	if (rb_likely(data->key == NULL))
+	if (op_likely(data->key == NULL))
 		return;
 
-	rb_dlink_list *prop_list = &chptr->prop_list;
+	op_dlink_list *prop_list = &chptr->prop_list;
 	struct Property *prop = propertyset_find(prop_list, "HOSTKEY");
 
 	if (prop == NULL)
@@ -94,6 +94,6 @@ h_prop_authorize(void *vdata)
 	if (!IsChanPrefix(*data->target))
 		return;
 
-	if (!rb_strcasecmp(data->key, "OPKEY") || !rb_strcasecmp(data->key, "HOSTKEY"))
+	if (!op_strcasecmp(data->key, "OPKEY") || !op_strcasecmp(data->key, "HOSTKEY"))
 		data->approved = data->alevel >= CHFL_CHANOP;
 }

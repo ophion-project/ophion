@@ -214,7 +214,7 @@ ms_etb(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 					      (long)chptr->channelts,
 					      chptr->chname, use_id(source_p));
 			if (EmptyString(newtopic) ||
-					newtopicts >= rb_current_time() - 60)
+					newtopicts >= op_current_time() - 60)
 				sendto_server(client_p, chptr, CAP_TS6, CAP_EOPMOD,
 					      ":%s TOPIC %s :%s",
 					      use_id(source_p),

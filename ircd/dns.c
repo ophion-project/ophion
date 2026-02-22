@@ -23,7 +23,7 @@
  */
 
 #include "stdinc.h"
-#include "rb_lib.h"
+#include "op_lib.h"
 #include "client.h"
 #include "ircd_defs.h"
 #include "parse.h"
@@ -59,10 +59,10 @@ struct dnsstatreq
 };
 
 /* These serve as a form of sparse array */
-static rb_dictionary *query_dict;
-static rb_dictionary *stat_dict;
+static op_dictionary *query_dict;
+static op_dictionary *stat_dict;
 
-rb_dlink_list nameservers;
+op_dlink_list nameservers;
 
 static uint32_t query_id = 0;
 static uint32_t stat_id = 0;
@@ -80,7 +80,7 @@ assign_id(uint32_t *id)
 static void
 handle_dns_failure(uint32_t xid)
 {
-	struct dnsreq *req = rb_dictionary_retrieve(query_dict, RB_UINT_TO_POINTER(xid));
+	struct dnsreq *req = op_dictionary_retrieve(query_dict, OP_UINT_TO_POINTER(xid));
 	s_assert(req);
 
 	if(req == NULL || req->callback == NULL)
@@ -94,7 +94,7 @@ handle_dns_failure(uint32_t xid)
 static void
 handle_dns_stat_failure(uint32_t xid)
 {
-	struct dnsstatreq *req = rb_dictionary_retrieve(stat_dict, RB_UINT_TO_POINTER(xid));
+	struct dnsstatreq *req = op_dictionary_retrieve(stat_dict, OP_UINT_TO_POINTER(xid));
 	s_assert(req);
 
 	if(req == NULL || req->callback == NULL)
@@ -109,7 +109,7 @@ handle_dns_stat_failure(uint32_t xid)
 void
 cancel_lookup(uint32_t xid)
 {
-	struct dnsreq *req = rb_dictionary_retrieve(query_dict, RB_UINT_TO_POINTER(xid));
+	struct dnsreq *req = op_dictionary_retrieve(query_dict, OP_UINT_TO_POINTER(xid));
 	s_assert(req);
 
 	if (req == NULL)
@@ -122,7 +122,7 @@ cancel_lookup(uint32_t xid)
 void
 cancel_dns_stats(uint32_t xid)
 {
-	struct dnsstatreq *req = rb_dictionary_retrieve(stat_dict, RB_UINT_TO_POINTER(xid));
+	struct dnsstatreq *req = op_dictionary_retrieve(stat_dict, OP_UINT_TO_POINTER(xid));
 	s_assert(req);
 
 	if (req == NULL)
@@ -136,13 +136,13 @@ cancel_dns_stats(uint32_t xid)
 uint32_t
 lookup_hostname(const char *hostname, int aftype, DNSCB callback, void *data)
 {
-	struct dnsreq *req = rb_malloc(sizeof(struct dnsreq));
+	struct dnsreq *req = op_malloc(sizeof(struct dnsreq));
 	int aft;
 	uint32_t rid = assign_id(&query_id);
 
 	check_authd();
 
-	rb_dictionary_add(query_dict, RB_UINT_TO_POINTER(rid), req);
+	op_dictionary_add(query_dict, OP_UINT_TO_POINTER(rid), req);
 
 	req->callback = callback;
 	req->data = data;
@@ -159,13 +159,13 @@ lookup_hostname(const char *hostname, int aftype, DNSCB callback, void *data)
 uint32_t
 lookup_ip(const char *addr, int aftype, DNSCB callback, void *data)
 {
-	struct dnsreq *req = rb_malloc(sizeof(struct dnsreq));
+	struct dnsreq *req = op_malloc(sizeof(struct dnsreq));
 	int aft;
 	uint32_t rid = assign_id(&query_id);
 
 	check_authd();
 
-	rb_dictionary_add(query_dict, RB_UINT_TO_POINTER(rid), req);
+	op_dictionary_add(query_dict, OP_UINT_TO_POINTER(rid), req);
 
 	req->callback = callback;
 	req->data = data;
@@ -182,12 +182,12 @@ lookup_ip(const char *addr, int aftype, DNSCB callback, void *data)
 static uint32_t
 get_nameservers(DNSLISTCB callback, void *data)
 {
-	struct dnsstatreq *req = rb_malloc(sizeof(struct dnsstatreq));
+	struct dnsstatreq *req = op_malloc(sizeof(struct dnsstatreq));
 	uint32_t qid = assign_id(&stat_id);
 
 	check_authd();
 
-	rb_dictionary_add(stat_dict, RB_UINT_TO_POINTER(qid), req);
+	op_dictionary_add(stat_dict, OP_UINT_TO_POINTER(qid), req);
 
 	req->callback = callback;
 	req->data = data;
@@ -210,7 +210,7 @@ dns_results_callback(const char *callid, const char *status, const char *type, c
 		return;
 
 	rid = (uint32_t)lrid;
-	req = rb_dictionary_retrieve(query_dict, RB_UINT_TO_POINTER(rid));
+	req = op_dictionary_retrieve(query_dict, OP_UINT_TO_POINTER(rid));
 	if(req == NULL)
 		return;
 
@@ -229,8 +229,8 @@ dns_results_callback(const char *callid, const char *status, const char *type, c
 
 	req->callback(results, st, aft, req->data);
 
-	rb_free(req);
-	rb_dictionary_delete(query_dict, RB_UINT_TO_POINTER(rid));
+	op_free(req);
+	op_dictionary_delete(query_dict, OP_UINT_TO_POINTER(rid));
 }
 
 void
@@ -245,7 +245,7 @@ dns_stats_results_callback(const char *callid, const char *status, int resc, con
 		return;
 
 	qid = (uint32_t)lqid;
-	req = rb_dictionary_retrieve(stat_dict, RB_UINT_TO_POINTER(qid));
+	req = op_dictionary_retrieve(stat_dict, OP_UINT_TO_POINTER(qid));
 
 	s_assert(req);
 	if (req == NULL)
@@ -274,8 +274,8 @@ dns_stats_results_callback(const char *callid, const char *status, int resc, con
 	/* Query complete */
 	req->callback(resc, resv, st, req->data);
 
-	rb_free(req);
-	rb_dictionary_delete(stat_dict, RB_UINT_TO_POINTER(qid));
+	op_free(req);
+	op_dictionary_delete(stat_dict, OP_UINT_TO_POINTER(qid));
 }
 
 static void
@@ -283,17 +283,17 @@ stats_results_callback(int resc, const char *resv[], int status, void *data)
 {
 	if(status == 0)
 	{
-		rb_dlink_node *n, *tn;
+		op_dlink_node *n, *tn;
 
-		RB_DLINK_FOREACH_SAFE(n, tn, nameservers.head)
+		OP_DLINK_FOREACH_SAFE(n, tn, nameservers.head)
 		{
 			/* Clean up old nameservers */
-			rb_free(n->data);
-			rb_dlinkDestroy(n, &nameservers);
+			op_free(n->data);
+			op_dlinkDestroy(n, &nameservers);
 		}
 
 		for(int i = 0; i < resc; i++)
-			rb_dlinkAddAlloc(rb_strdup(resv[i]), &nameservers);
+			op_dlinkAddAlloc(op_strdup(resv[i]), &nameservers);
 	}
 	else
 	{
@@ -306,8 +306,8 @@ stats_results_callback(int resc, const char *resv[], int status, void *data)
 void
 init_dns(void)
 {
-	query_dict = rb_dictionary_create("dns queries", rb_uint32cmp);
-	stat_dict = rb_dictionary_create("dns stat queries", rb_uint32cmp);
+	query_dict = op_dictionary_create("dns queries", op_uint32cmp);
+	stat_dict = op_dictionary_create("dns stat queries", op_uint32cmp);
 	(void)get_nameservers(stats_results_callback, NULL);
 }
 
@@ -315,7 +315,7 @@ void
 reload_nameservers(void)
 {
 	check_authd();
-	rb_helper_write(authd_helper, "R D");
+	op_helper_write(authd_helper, "R D");
 	(void)get_nameservers(stats_results_callback, NULL);
 }
 
@@ -328,7 +328,7 @@ submit_dns(uint32_t nid, char type, const char *addr)
 		handle_dns_failure(nid);
 		return;
 	}
-	rb_helper_write(authd_helper, "D %x %c %s", nid, type, addr);
+	op_helper_write(authd_helper, "D %x %c %s", nid, type, addr);
 }
 
 static void
@@ -339,5 +339,5 @@ submit_dns_stat(uint32_t nid)
 		handle_dns_stat_failure(nid);
 		return;
 	}
-	rb_helper_write(authd_helper, "S %x D", nid);
+	op_helper_write(authd_helper, "S %x D", nid);
 }

@@ -86,15 +86,15 @@ dump_map(struct Client *client_p, struct Client *root_p, char *pbuf)
 {
 	int cnt = 0, i = 0, len, frac;
 	struct Client *server_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	*pbuf = '\0';
 
-	rb_strlcat(pbuf, root_p->name, BUFSIZE);
+	op_strlcat(pbuf, root_p->name, BUFSIZE);
 	if (has_id(root_p))
 	{
-		rb_strlcat(pbuf, "[", BUFSIZE);
-		rb_strlcat(pbuf, root_p->id, BUFSIZE);
-		rb_strlcat(pbuf, "]", BUFSIZE);
+		op_strlcat(pbuf, "[", BUFSIZE);
+		op_strlcat(pbuf, root_p->id, BUFSIZE);
+		op_strlcat(pbuf, "]", BUFSIZE);
 	}
 	len = strlen(buf);
 	buf[len] = ' ';
@@ -107,16 +107,16 @@ dump_map(struct Client *client_p, struct Client *root_p, char *pbuf)
 		}
 	}
 
-	frac = (1000 * rb_dlink_list_length(&root_p->serv->users) + Count.total / 2) / Count.total;
+	frac = (1000 * op_dlink_list_length(&root_p->serv->users) + Count.total / 2) / Count.total;
 	snprintf(buf + USER_COL, BUFSIZE - USER_COL,
-		 " | Users: %5lu (%2d.%1d%%)", rb_dlink_list_length(&root_p->serv->users),
+		 " | Users: %5lu (%2d.%1d%%)", op_dlink_list_length(&root_p->serv->users),
 		 frac / 10, frac % 10);
 
 	sendto_one_numeric(client_p, RPL_MAP, form_str(RPL_MAP), buf);
 
 	if(root_p->serv->servers.head != NULL)
 	{
-		cnt += rb_dlink_list_length(&root_p->serv->servers);
+		cnt += op_dlink_list_length(&root_p->serv->servers);
 
 		if(cnt)
 		{
@@ -129,7 +129,7 @@ dump_map(struct Client *client_p, struct Client *root_p, char *pbuf)
 		}
 	}
 	i = 1;
-	RB_DLINK_FOREACH(ptr, root_p->serv->servers.head)
+	OP_DLINK_FOREACH(ptr, root_p->serv->servers.head)
 	{
 		server_p = ptr->data;
 		*pbuf = ' ';
@@ -154,13 +154,13 @@ static void
 flattened_map(struct Client *client_p)
 {
 	char buf[BUFSIZE];
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct Client *target_p;
 	int i, len;
 	unsigned long cnt = 0;
 
 	/* First display me as the root */
-	rb_strlcpy(buf, me.name, BUFSIZE);
+	op_strlcpy(buf, me.name, BUFSIZE);
 	len = strlen(buf);
 	buf[len] = ' ';
 
@@ -173,13 +173,13 @@ flattened_map(struct Client *client_p)
 	}
 
 	snprintf(buf + USER_COL, BUFSIZE - USER_COL,
-		" | Users: %5lu (%4.1f%%)", rb_dlink_list_length(&me.serv->users),
-		100 * (float) rb_dlink_list_length(&me.serv->users) / (float) Count.total);
+		" | Users: %5lu (%4.1f%%)", op_dlink_list_length(&me.serv->users),
+		100 * (float) op_dlink_list_length(&me.serv->users) / (float) Count.total);
 
 	sendto_one_numeric(client_p, RPL_MAP, form_str(RPL_MAP), buf);
 
 	/* Next, we run through every other server and list them */
-	RB_DLINK_FOREACH(ptr, global_serv_list.head)
+	OP_DLINK_FOREACH(ptr, global_serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -193,12 +193,12 @@ flattened_map(struct Client *client_p)
 		if(!ConfigServerHide.disable_hidden && IsHidden(target_p))
 			continue;
 
-		if (cnt == rb_dlink_list_length(&global_serv_list))
-			rb_strlcpy(buf, " `- ", BUFSIZE);
+		if (cnt == op_dlink_list_length(&global_serv_list))
+			op_strlcpy(buf, " `- ", BUFSIZE);
 		else
-			rb_strlcpy(buf, " |- ", BUFSIZE);
+			op_strlcpy(buf, " |- ", BUFSIZE);
 
-		rb_strlcat(buf, target_p->name, BUFSIZE);
+		op_strlcat(buf, target_p->name, BUFSIZE);
 		len = strlen(buf);
 		buf[len] = ' ';
 
@@ -211,8 +211,8 @@ flattened_map(struct Client *client_p)
 		}
 
 		snprintf(buf + USER_COL, BUFSIZE - USER_COL,
-			" | Users: %5lu (%4.1f%%)", rb_dlink_list_length(&target_p->serv->users),
-			100 * (float) rb_dlink_list_length(&target_p->serv->users) / (float) Count.total);
+			" | Users: %5lu (%4.1f%%)", op_dlink_list_length(&target_p->serv->users),
+			100 * (float) op_dlink_list_length(&target_p->serv->users) / (float) Count.total);
 
 		sendto_one_numeric(client_p, RPL_MAP, form_str(RPL_MAP), buf);
 	}

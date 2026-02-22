@@ -41,14 +41,14 @@ struct Class
 	int con_freq;
 	int ping_freq;
 	int total;
-	rb_patricia_tree_t *ip_limits;
+	op_patricia_tree_t *ip_limits;
 	int cidr_ipv4_bitlen;
 	int cidr_ipv6_bitlen;
 	int cidr_amount;
 
 };
 
-extern rb_dlink_list class_list;
+extern op_dlink_list class_list;
 extern struct Class *default_class;
 
 #define ClassName(x)	((x)->class_name)

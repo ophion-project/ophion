@@ -40,25 +40,25 @@
 #include "hostmask.h"
 #include "newconf.h"
 #include "hash.h"
-#include "rb_dictionary.h"
-#include "rb_radixtree.h"
+#include "op_dictionary.h"
+#include "op_radixtree.h"
 #include "s_assert.h"
 #include "logger.h"
 #include "dns.h"
 
-rb_dlink_list shared_conf_list;
-rb_dlink_list cluster_conf_list;
-rb_dlink_list oper_conf_list;
-rb_dlink_list hubleaf_conf_list;
-rb_dlink_list server_conf_list;
-rb_dlink_list xline_conf_list;
-rb_dlink_list resv_conf_list;	/* nicks only! */
-rb_dlink_list nd_list;		/* nick delay */
-rb_dlink_list tgchange_list;
+op_dlink_list shared_conf_list;
+op_dlink_list cluster_conf_list;
+op_dlink_list oper_conf_list;
+op_dlink_list hubleaf_conf_list;
+op_dlink_list server_conf_list;
+op_dlink_list xline_conf_list;
+op_dlink_list resv_conf_list;	/* nicks only! */
+op_dlink_list nd_list;		/* nick delay */
+op_dlink_list tgchange_list;
 
-rb_patricia_tree_t *tgchange_tree;
+op_patricia_tree_t *tgchange_tree;
 
-static rb_bh *nd_heap = NULL;
+static op_bh *nd_heap = NULL;
 
 static void expire_temp_rxlines(void *unused);
 static void expire_nd_entries(void *unused);
@@ -69,51 +69,51 @@ struct ev_entry *expire_temp_rxlines_ev = NULL;
 void
 init_s_newconf(void)
 {
-	tgchange_tree = rb_new_patricia(PATRICIA_BITS);
-	nd_heap = rb_bh_create(sizeof(struct nd_entry), ND_HEAP_SIZE, "nd_heap");
-	expire_nd_entries_ev = rb_event_addish("expire_nd_entries", expire_nd_entries, NULL, 30);
-	expire_temp_rxlines_ev = rb_event_addish("expire_temp_rxlines", expire_temp_rxlines, NULL, 60);
+	tgchange_tree = op_new_patricia(PATRICIA_BITS);
+	nd_heap = op_bh_create(sizeof(struct nd_entry), ND_HEAP_SIZE, "nd_heap");
+	expire_nd_entries_ev = op_event_addish("expire_nd_entries", expire_nd_entries, NULL, 30);
+	expire_temp_rxlines_ev = op_event_addish("expire_temp_rxlines", expire_temp_rxlines, NULL, 60);
 }
 
 void
 clear_s_newconf(void)
 {
 	struct server_conf *server_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, shared_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, shared_conf_list.head)
 	{
 		/* ptr here is ptr->data->node */
-		rb_dlinkDelete(ptr, &shared_conf_list);
+		op_dlinkDelete(ptr, &shared_conf_list);
 		free_remote_conf(ptr->data);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, cluster_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, cluster_conf_list.head)
 	{
-		rb_dlinkDelete(ptr, &cluster_conf_list);
+		op_dlinkDelete(ptr, &cluster_conf_list);
 		free_remote_conf(ptr->data);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, hubleaf_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, hubleaf_conf_list.head)
 	{
-		rb_dlinkDelete(ptr, &hubleaf_conf_list);
+		op_dlinkDelete(ptr, &hubleaf_conf_list);
 		free_remote_conf(ptr->data);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, oper_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, oper_conf_list.head)
 	{
 		free_oper_conf(ptr->data);
-		rb_dlinkDestroy(ptr, &oper_conf_list);
+		op_dlinkDestroy(ptr, &oper_conf_list);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, server_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, server_conf_list.head)
 	{
 		server_p = ptr->data;
 
 		if(!server_p->servers)
 		{
-			rb_dlinkDelete(ptr, &server_conf_list);
+			op_dlinkDelete(ptr, &server_conf_list);
 			free_server_conf(ptr->data);
 		}
 		else
@@ -125,9 +125,9 @@ void
 clear_s_newconf_bans(void)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -135,10 +135,10 @@ clear_s_newconf_bans(void)
 			continue;
 
 		free_conf(aconf);
-		rb_dlinkDestroy(ptr, &xline_conf_list);
+		op_dlinkDestroy(ptr, &xline_conf_list);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, resv_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, resv_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -147,7 +147,7 @@ clear_s_newconf_bans(void)
 			continue;
 
 		free_conf(aconf);
-		rb_dlinkDestroy(ptr, &resv_conf_list);
+		op_dlinkDestroy(ptr, &resv_conf_list);
 	}
 
 	clear_resv_hash();
@@ -156,7 +156,7 @@ clear_s_newconf_bans(void)
 struct remote_conf *
 make_remote_conf(void)
 {
-	struct remote_conf *remote_p = rb_malloc(sizeof(struct remote_conf));
+	struct remote_conf *remote_p = op_malloc(sizeof(struct remote_conf));
 	return remote_p;
 }
 
@@ -167,10 +167,10 @@ free_remote_conf(struct remote_conf *remote_p)
 	if(remote_p == NULL)
 		return;
 
-	rb_free(remote_p->username);
-	rb_free(remote_p->host);
-	rb_free(remote_p->server);
-	rb_free(remote_p);
+	op_free(remote_p->username);
+	op_free(remote_p->host);
+	op_free(remote_p->server);
+	op_free(remote_p);
 }
 
 bool
@@ -178,9 +178,9 @@ find_shared_conf(const char *username, const char *host,
 		const char *server, int flags)
 {
 	struct remote_conf *shared_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, shared_conf_list.head)
+	OP_DLINK_FOREACH(ptr, shared_conf_list.head)
 	{
 		shared_p = ptr->data;
 
@@ -224,13 +224,13 @@ cluster_generic(struct Client *source_p, const char *command,
 	char buffer[BUFSIZE];
 	struct remote_conf *shared_p;
 	va_list args;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	va_start(args, format);
 	vsnprintf(buffer, sizeof(buffer), format, args);
 	va_end(args);
 
-	RB_DLINK_FOREACH(ptr, cluster_conf_list.head)
+	OP_DLINK_FOREACH(ptr, cluster_conf_list.head)
 	{
 		shared_p = ptr->data;
 
@@ -249,7 +249,7 @@ cluster_generic(struct Client *source_p, const char *command,
 struct oper_conf *
 make_oper_conf(void)
 {
-	struct oper_conf *oper_p = rb_malloc(sizeof(struct oper_conf));
+	struct oper_conf *oper_p = op_malloc(sizeof(struct oper_conf));
 	return oper_p;
 }
 
@@ -260,40 +260,40 @@ free_oper_conf(struct oper_conf *oper_p)
 	if(oper_p == NULL)
 		return;
 
-	rb_free(oper_p->username);
-	rb_free(oper_p->host);
-	rb_free(oper_p->name);
-	rb_free(oper_p->certfp);
-	rb_free(oper_p->vhost);
+	op_free(oper_p->username);
+	op_free(oper_p->host);
+	op_free(oper_p->name);
+	op_free(oper_p->certfp);
+	op_free(oper_p->vhost);
 
 	if(oper_p->passwd)
 	{
 		memset(oper_p->passwd, 0, strlen(oper_p->passwd));
-		rb_free(oper_p->passwd);
+		op_free(oper_p->passwd);
 	}
 
 #ifdef HAVE_LIBCRYPTO
-	rb_free(oper_p->rsa_pubkey_file);
+	op_free(oper_p->rsa_pubkey_file);
 
 	if(oper_p->rsa_pubkey)
 		RSA_free(oper_p->rsa_pubkey);
 #endif
 
-	rb_free(oper_p);
+	op_free(oper_p);
 }
 
 struct oper_conf *
 find_oper_conf(const char *username, const char *host, const char *locip, const char *name)
 {
 	struct oper_conf *oper_p;
-	struct rb_sockaddr_storage ip, cip;
+	struct op_sockaddr_storage ip, cip;
 	char addr[HOSTLEN+1];
 	int bits, cbits;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	parse_netmask(locip, &cip, &cbits);
 
-	RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+	OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 	{
 		oper_p = ptr->data;
 
@@ -301,7 +301,7 @@ find_oper_conf(const char *username, const char *host, const char *locip, const 
 		if(irccmp(oper_p->name, name) || !match(oper_p->username, username))
 			continue;
 
-		rb_strlcpy(addr, oper_p->host, sizeof(addr));
+		op_strlcpy(addr, oper_p->host, sizeof(addr));
 
 		if(parse_netmask(addr, &ip, &bits) != HM_HOST)
 		{
@@ -324,7 +324,7 @@ find_oper_conf(const char *username, const char *host, const char *locip, const 
 struct server_conf *
 make_server_conf(void)
 {
-	struct server_conf *server_p = rb_malloc(sizeof(struct server_conf));
+	struct server_conf *server_p = op_malloc(sizeof(struct server_conf));
 
 	SET_SS_FAMILY(&server_p->connect4, AF_UNSPEC);
 	SET_SS_LEN(&server_p->connect4, sizeof(struct sockaddr_in));
@@ -353,21 +353,21 @@ free_server_conf(struct server_conf *server_p)
 	if(!EmptyString(server_p->passwd))
 	{
 		memset(server_p->passwd, 0, strlen(server_p->passwd));
-		rb_free(server_p->passwd);
+		op_free(server_p->passwd);
 	}
 
 	if(!EmptyString(server_p->spasswd))
 	{
 		memset(server_p->spasswd, 0, strlen(server_p->spasswd));
-		rb_free(server_p->spasswd);
+		op_free(server_p->spasswd);
 	}
 
-	rb_free(server_p->name);
-	rb_free(server_p->connect_host);
-	rb_free(server_p->bind_host);
-	rb_free(server_p->class_name);
-	rb_free(server_p->certfp);
-	rb_free(server_p);
+	op_free(server_p->name);
+	op_free(server_p->connect_host);
+	op_free(server_p->bind_host);
+	op_free(server_p->class_name);
+	op_free(server_p->certfp);
+	op_free(server_p);
 }
 
 /*
@@ -388,14 +388,14 @@ conf_connect_dns_callback(const char *result, int status, int aftype, void *data
 	if(aftype == AF_INET)
 	{
 		if(status == 1)
-			rb_inet_pton_sock(result, &server_p->connect4);
+			op_inet_pton_sock(result, &server_p->connect4);
 
 		server_p->dns_query_connect4 = 0;
 	}
 	else if(aftype == AF_INET6)
 	{
 		if(status == 1)
-			rb_inet_pton_sock(result, &server_p->connect6);
+			op_inet_pton_sock(result, &server_p->connect6);
 
 		server_p->dns_query_connect6 = 0;
 	}
@@ -419,14 +419,14 @@ conf_bind_dns_callback(const char *result, int status, int aftype, void *data)
 	if(aftype == AF_INET)
 	{
 		if(status == 1)
-			rb_inet_pton_sock(result, &server_p->bind4);
+			op_inet_pton_sock(result, &server_p->bind4);
 
 		server_p->dns_query_bind4 = 0;
 	}
 	else if(aftype == AF_INET6)
 	{
 		if(status == 1)
-			rb_inet_pton_sock(result, &server_p->bind6);
+			op_inet_pton_sock(result, &server_p->bind6);
 
 		server_p->dns_query_bind6 = 0;
 	}
@@ -437,7 +437,7 @@ add_server_conf(struct server_conf *server_p)
 {
 	if(EmptyString(server_p->class_name))
 	{
-		server_p->class_name = rb_strdup("default");
+		server_p->class_name = op_strdup("default");
 		server_p->class = default_class;
 		return;
 	}
@@ -449,8 +449,8 @@ add_server_conf(struct server_conf *server_p)
 		conf_report_error("Warning connect::class invalid for %s",
 				server_p->name);
 
-		rb_free(server_p->class_name);
-		server_p->class_name = rb_strdup("default");
+		op_free(server_p->class_name);
+		server_p->class_name = op_strdup("default");
 	}
 
 	if(server_p->connect_host && !strpbrk(server_p->connect_host, "*?"))
@@ -474,9 +474,9 @@ struct server_conf *
 find_server_conf(const char *name)
 {
 	struct server_conf *server_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, server_conf_list.head)
+	OP_DLINK_FOREACH(ptr, server_conf_list.head)
 	{
 		server_p = ptr->data;
 
@@ -527,7 +527,7 @@ detach_server_conf(struct Client *client_p)
 		if(MaxUsers(server_p->class) < 0 && CurrUsers(server_p->class) <= 0)
 			free_class(server_p->class);
 
-		rb_dlinkDelete(&server_p->node, &server_conf_list);
+		op_dlinkDelete(&server_p->node, &server_conf_list);
 		free_server_conf(server_p);
 	}
 }
@@ -574,9 +574,9 @@ struct ConfItem *
 find_xline(const char *gecos, int counter)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH(ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -595,9 +595,9 @@ struct ConfItem *
 find_xline_mask(const char *gecos)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH(ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -641,9 +641,9 @@ struct ConfItem *
 find_nick_resv(const char *name)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, resv_conf_list.head)
+	OP_DLINK_FOREACH(ptr, resv_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -661,9 +661,9 @@ struct ConfItem *
 find_nick_resv_mask(const char *name)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, resv_conf_list.head)
+	OP_DLINK_FOREACH(ptr, resv_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -779,57 +779,57 @@ static void
 expire_temp_rxlines(void *unused)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
-	rb_radixtree_iteration_state state;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
+	op_radixtree_iteration_state state;
 
-	RB_RADIXTREE_FOREACH(aconf, &state, resv_tree)
+	OP_RADIXTREE_FOREACH(aconf, &state, resv_tree)
 	{
 		if(aconf->lifetime != 0)
 			continue;
-		if(aconf->hold && aconf->hold <= rb_current_time())
+		if(aconf->hold && aconf->hold <= op_current_time())
 		{
 			if(ConfigFileEntry.tkline_expire_notices)
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,
 						"Temporary RESV for [%s] expired",
 						aconf->host);
 
-			rb_radixtree_delete(resv_tree, aconf->host);
+			op_radixtree_delete(resv_tree, aconf->host);
 			free_conf(aconf);
 		}
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, resv_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, resv_conf_list.head)
 	{
 		aconf = ptr->data;
 
 		if(aconf->lifetime != 0)
 			continue;
-		if(aconf->hold && aconf->hold <= rb_current_time())
+		if(aconf->hold && aconf->hold <= op_current_time())
 		{
 			if(ConfigFileEntry.tkline_expire_notices)
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,
 						"Temporary RESV for [%s] expired",
 						aconf->host);
 			free_conf(aconf);
-			rb_dlinkDestroy(ptr, &resv_conf_list);
+			op_dlinkDestroy(ptr, &resv_conf_list);
 		}
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 
 		if(aconf->lifetime != 0)
 			continue;
-		if(aconf->hold && aconf->hold <= rb_current_time())
+		if(aconf->hold && aconf->hold <= op_current_time())
 		{
 			if(ConfigFileEntry.tkline_expire_notices)
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,
 						"Temporary X-line for [%s] expired",
 						aconf->host);
 			free_conf(aconf);
-			rb_dlinkDestroy(ptr, &xline_conf_list);
+			op_dlinkDestroy(ptr, &xline_conf_list);
 		}
 	}
 }
@@ -837,7 +837,7 @@ expire_temp_rxlines(void *unused)
 unsigned long
 get_nd_count(void)
 {
-	return(rb_dlink_list_length(&nd_list));
+	return(op_dlink_list_length(&nd_list));
 }
 
 void
@@ -845,44 +845,44 @@ add_nd_entry(const char *name)
 {
 	struct nd_entry *nd;
 
-	if(rb_dictionary_find(nd_dict, name) != NULL)
+	if(op_dictionary_find(nd_dict, name) != NULL)
 		return;
 
-	nd = rb_bh_alloc(nd_heap);
+	nd = op_bh_alloc(nd_heap);
 
-	rb_strlcpy(nd->name, name, sizeof(nd->name));
-	nd->expire = rb_current_time() + ConfigFileEntry.nick_delay;
+	op_strlcpy(nd->name, name, sizeof(nd->name));
+	nd->expire = op_current_time() + ConfigFileEntry.nick_delay;
 
 	/* this list is ordered */
-	rb_dlinkAddTail(nd, &nd->lnode, &nd_list);
+	op_dlinkAddTail(nd, &nd->lnode, &nd_list);
 
-	rb_dictionary_add(nd_dict, nd->name, nd);
+	op_dictionary_add(nd_dict, nd->name, nd);
 }
 
 void
 free_nd_entry(struct nd_entry *nd)
 {
-	rb_dictionary_delete(nd_dict, nd->name);
+	op_dictionary_delete(nd_dict, nd->name);
 
-	rb_dlinkDelete(&nd->lnode, &nd_list);
-	rb_bh_free(nd_heap, nd);
+	op_dlinkDelete(&nd->lnode, &nd_list);
+	op_bh_free(nd_heap, nd);
 }
 
 void
 expire_nd_entries(void *unused)
 {
 	struct nd_entry *nd;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, nd_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, nd_list.head)
 	{
 		nd = ptr->data;
 
 		/* this list is ordered - we can stop when we hit the first
 		 * entry that doesnt expire..
 		 */
-		if(nd->expire > rb_current_time())
+		if(nd->expire > op_current_time())
 			return;
 
 		free_nd_entry(nd);
@@ -893,29 +893,29 @@ void
 add_tgchange(const char *host)
 {
 	tgchange *target;
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 
 	if(find_tgchange(host))
 		return;
 
-	target = rb_malloc(sizeof(tgchange));
+	target = op_malloc(sizeof(tgchange));
 	pnode = make_and_lookup(tgchange_tree, host);
 
 	pnode->data = target;
 	target->pnode = pnode;
 
-	target->ip = rb_strdup(host);
-	target->expiry = rb_current_time() + (60*60*12);
+	target->ip = op_strdup(host);
+	target->expiry = op_current_time() + (60*60*12);
 
-	rb_dlinkAdd(target, &target->node, &tgchange_list);
+	op_dlinkAdd(target, &target->node, &tgchange_list);
 }
 
 tgchange *
 find_tgchange(const char *host)
 {
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 
-	if((pnode = rb_match_exact_string(tgchange_tree, host)))
+	if((pnode = op_match_exact_string(tgchange_tree, host)))
 		return pnode->data;
 
 	return NULL;

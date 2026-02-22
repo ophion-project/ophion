@@ -37,13 +37,13 @@
 
 #include "defaults.h"
 
-/* For those unfamiliar with GNU format attributes, a is the 1 based
- * argument number of the format string, and b is the 1 based argument
- * number of the variadic ... */
-#ifdef __GNUC__
-#define AFP(a,b) __attribute__((format (printf, a, b)))
-#else
-#define AFP(a,b)
+/* printf-format attribute (may already be defined by op_lib.h). */
+#ifndef AFP
+# ifdef __GNUC__
+#  define AFP(a, b)  __attribute__((format(printf, a, b)))
+# else
+#  define AFP(a, b)
+# endif
 #endif
 
 /*

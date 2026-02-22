@@ -43,7 +43,7 @@ struct dns_query
 {
 	struct DNSQuery query;
 	query_type type;
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 	uint64_t id;
 
 	DNSCB callback;

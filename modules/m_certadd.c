@@ -74,12 +74,12 @@ DECLARE_MODULE_AV2(m_certadd, NULL, NULL, certadd_clist, NULL, NULL, NULL, NULL,
 static struct svc_certfp *
 find_certfp_on_account(struct svc_account *acct, const char *fp)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, acct->certfps.head)
+	OP_DLINK_FOREACH(ptr, acct->certfps.head)
 	{
 		struct svc_certfp *c = ptr->data;
-		if(rb_strcasecmp(c->fingerprint, fp) == 0)
+		if(op_strcasecmp(c->fingerprint, fp) == 0)
 			return c;
 	}
 
@@ -270,7 +270,7 @@ m_certlist(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	if(rb_dlink_list_length(&acct->certfps) == 0)
+	if(op_dlink_list_length(&acct->certfps) == 0)
 	{
 		svc_notice(source_p, "Services",
 			"No certificate fingerprints are registered on your account.");
@@ -280,10 +280,10 @@ m_certlist(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	svc_notice(source_p, "Services",
 		"Certificate fingerprints for account \2%s\2:", acct->name);
 
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int n = 1;
 
-	RB_DLINK_FOREACH(ptr, acct->certfps.head)
+	OP_DLINK_FOREACH(ptr, acct->certfps.head)
 	{
 		struct svc_certfp *c = ptr->data;
 		svc_notice(source_p, "Services",

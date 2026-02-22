@@ -35,7 +35,7 @@ uint64_t query_count = 0;
 struct dns_query *
 lookup_ip(const char *host, int aftype, DNSCB callback, void *data)
 {
-	struct dns_query *query = rb_malloc(sizeof(struct dns_query));
+	struct dns_query *query = op_malloc(sizeof(struct dns_query));
 	int g_type;
 
 	if(aftype == AF_INET)
@@ -50,7 +50,7 @@ lookup_ip(const char *host, int aftype, DNSCB callback, void *data)
 	}
 	else
 	{
-		rb_free(query);
+		op_free(query);
 		return NULL;
 	}
 
@@ -70,12 +70,12 @@ lookup_ip(const char *host, int aftype, DNSCB callback, void *data)
 struct dns_query *
 lookup_hostname(const char *ip, DNSCB callback, void *data)
 {
-	struct dns_query *query = rb_malloc(sizeof(struct dns_query));
+	struct dns_query *query = op_malloc(sizeof(struct dns_query));
 	int aftype;
 
-	if(!rb_inet_pton_sock(ip, &query->addr))
+	if(!op_inet_pton_sock(ip, &query->addr))
 	{
-		rb_free(query);
+		op_free(query);
 		return NULL;
 	}
 
@@ -87,7 +87,7 @@ lookup_hostname(const char *ip, DNSCB callback, void *data)
 		query->type = QUERY_PTR_AAAA;
 	else
 	{
-		rb_free(query);
+		op_free(query);
 		return NULL;
 	}
 
@@ -131,12 +131,12 @@ handle_lookup_ip_reply(void *data, struct DNSReply *reply)
 	{
 	case QUERY_A:
 		if(GET_SS_FAMILY(&reply->addr) == AF_INET)
-			rb_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, sizeof(ip));
+			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, sizeof(ip));
 		break;
 	case QUERY_AAAA:
 		if(GET_SS_FAMILY(&reply->addr) == AF_INET6)
 		{
-			rb_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, sizeof(ip));
+			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, sizeof(ip));
 			if(ip[0] == ':')
 			{
 				memmove(&ip[1], ip, strlen(ip));
@@ -154,7 +154,7 @@ end:
 	if(query->callback)
 		query->callback(ip, ip[0] != '*', query->type, query->data);
 
-	rb_free(query);
+	op_free(query);
 }
 
 /* Callback from gethost_byaddr */
@@ -205,7 +205,7 @@ end:
 		 *         false = DNS lookup failed/timed out */
 		query->callback(hostname, reply != NULL, query->type, query->data);
 
-	rb_free(query);
+	op_free(query);
 }
 
 static void
@@ -221,19 +221,19 @@ submit_dns_answer(const char *reply, bool status, query_type type, void *data)
 
 	if(reply == NULL || !status)
 	{
-		rb_helper_write(authd_helper, "E %s E %c *", id, type);
-		rb_free(id);
+		op_helper_write(authd_helper, "E %s E %c *", id, type);
+		op_free(id);
 		return;
 	}
 
-	rb_helper_write(authd_helper, "E %s O %c %s", id, type, reply);
-	rb_free(id);
+	op_helper_write(authd_helper, "E %s O %c %s", id, type, reply);
+	op_free(id);
 }
 
 void
 handle_resolve_dns(int parc, char *parv[])
 {
-	char *id = rb_strdup(parv[1]);
+	char *id = op_strdup(parv[1]);
 	char qtype = *parv[2];
 	char *record = parv[3];
 	int aftype = AF_INET;
@@ -277,7 +277,7 @@ enumerate_nameservers(uint32_t rid, const char letter)
 		char addr[HOSTIPLEN];
 		size_t addrlen;
 
-		rb_inet_ntop_sock((struct sockaddr *)&irc_nsaddr_list[i], addr, sizeof(addr));
+		op_inet_ntop_sock((struct sockaddr *)&irc_nsaddr_list[i], addr, sizeof(addr));
 
 		if (!addr[0])
 		{

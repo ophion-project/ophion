@@ -77,7 +77,7 @@ m_accept(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	build_nicklist(source_p, addbuf, delbuf, parv[1]);
 
 	/* parse the delete list */
-	for (nick = rb_strtok_r(delbuf, ",", &p); nick != NULL; nick = rb_strtok_r(NULL, ",", &p))
+	for (nick = op_strtok_r(delbuf, ",", &p); nick != NULL; nick = op_strtok_r(NULL, ",", &p))
 	{
 		/* shouldnt happen, but lets be paranoid */
 		if((target_p = find_named_person(nick)) == NULL)
@@ -95,15 +95,15 @@ m_accept(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 			continue;
 		}
 
-		rb_dlinkFindDestroy(target_p, &source_p->localClient->allow_list);
-		rb_dlinkFindDestroy(source_p, &target_p->on_allow_list);
+		op_dlinkFindDestroy(target_p, &source_p->localClient->allow_list);
+		op_dlinkFindDestroy(source_p, &target_p->on_allow_list);
 	}
 
 	/* get the number of accepts they have */
-	accept_num = rb_dlink_list_length(&source_p->localClient->allow_list);
+	accept_num = op_dlink_list_length(&source_p->localClient->allow_list);
 
 	/* parse the add list */
-	for (nick = rb_strtok_r(addbuf, ",", &p); nick; nick = rb_strtok_r(NULL, ",", &p), accept_num++)
+	for (nick = op_strtok_r(addbuf, ",", &p); nick; nick = op_strtok_r(NULL, ",", &p), accept_num++)
 	{
 		/* shouldnt happen, but lets be paranoid */
 		if((target_p = find_named_person(nick)) == NULL)
@@ -157,7 +157,7 @@ build_nicklist(struct Client *source_p, char *addbuf, char *delbuf, const char *
 	del = lenadd = lendel = 0;
 
 	/* build list of clients to add into addbuf, clients to remove in delbuf */
-	for (name = rb_strtok_r(n, ",", &p); name; name = rb_strtok_r(NULL, ",", &p), del = 0)
+	for (name = op_strtok_r(n, ",", &p); name; name = op_strtok_r(NULL, ",", &p), del = 0)
 	{
 		if(*name == '-')
 		{
@@ -204,8 +204,8 @@ build_nicklist(struct Client *source_p, char *addbuf, char *delbuf, const char *
 static void
 add_accept(struct Client *source_p, struct Client *target_p)
 {
-	rb_dlinkAddAlloc(target_p, &source_p->localClient->allow_list);
-	rb_dlinkAddAlloc(source_p, &target_p->on_allow_list);
+	op_dlinkAddAlloc(target_p, &source_p->localClient->allow_list);
+	op_dlinkAddAlloc(source_p, &target_p->on_allow_list);
 }
 
 
@@ -219,7 +219,7 @@ add_accept(struct Client *source_p, struct Client *target_p)
 static void
 list_accepts(struct Client *source_p)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct Client *target_p;
 	char nicks[BUFSIZE];
 	int len = 0;
@@ -229,7 +229,7 @@ list_accepts(struct Client *source_p)
 	*nicks = '\0';
 	len2 = strlen(source_p->name) + 10;
 
-	RB_DLINK_FOREACH(ptr, source_p->localClient->allow_list.head)
+	OP_DLINK_FOREACH(ptr, source_p->localClient->allow_list.head)
 	{
 		target_p = ptr->data;
 

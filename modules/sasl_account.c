@@ -134,7 +134,7 @@ sasl_acct_plain_step(struct sasl_session *sess,
 		struct oper_conf   *oper_p = NULL;
 
 		if(svc_authenticate_password(authcid, passwd, &acct, &oper_p)) {
-			rb_strlcpy(sess->authzid, acct->name,
+			op_strlcpy(sess->authzid, acct->name,
 			           sizeof(sess->authzid));
 
 			if(oper_p != NULL)
@@ -166,7 +166,7 @@ sasl_acct_plain_step(struct sasl_session *sess,
 		return SASL_MRESULT_FAILURE;
 	}
 
-	rb_strlcpy(sess->authzid, authcid, sizeof(sess->authzid));
+	op_strlcpy(sess->authzid, authcid, sizeof(sess->authzid));
 	sess->client->localClient->pending_oper = oper_p;
 
 	return SASL_MRESULT_SUCCESS;
@@ -248,10 +248,10 @@ sasl_acct_external_step(struct sasl_session *sess,
 		 */
 		if(svc_authenticate_certfp(certfp, authzid, &acct, &oper_p)) {
 			if(acct != NULL) {
-				rb_strlcpy(sess->authzid, acct->name,
+				op_strlcpy(sess->authzid, acct->name,
 				           sizeof(sess->authzid));
 			} else if(oper_p != NULL) {
-				rb_strlcpy(sess->authzid, oper_p->name,
+				op_strlcpy(sess->authzid, oper_p->name,
 				           sizeof(sess->authzid));
 			}
 
@@ -290,7 +290,7 @@ sasl_acct_external_step(struct sasl_session *sess,
 		}
 	}
 
-	rb_strlcpy(sess->authzid, oper_p->name, sizeof(sess->authzid));
+	op_strlcpy(sess->authzid, oper_p->name, sizeof(sess->authzid));
 	sess->client->localClient->pending_oper = oper_p;
 
 	return SASL_MRESULT_SUCCESS;

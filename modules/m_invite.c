@@ -248,17 +248,17 @@ m_invite(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 static bool
 add_invite(struct Channel *chptr, struct Client *who)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	/* already invited? */
-	RB_DLINK_FOREACH(ptr, who->user->invited.head)
+	OP_DLINK_FOREACH(ptr, who->user->invited.head)
 	{
 		if(ptr->data == chptr)
 			return false;
 	}
 
 	/* ok, if their invite list is too long, remove the tail */
-	if((int)rb_dlink_list_length(&who->user->invited) >=
+	if((int)op_dlink_list_length(&who->user->invited) >=
 	   ConfigChannel.max_chans_per_user)
 	{
 		ptr = who->user->invited.tail;
@@ -266,10 +266,10 @@ add_invite(struct Channel *chptr, struct Client *who)
 	}
 
 	/* add user to channel invite list */
-	rb_dlinkAddAlloc(who, &chptr->invites);
+	op_dlinkAddAlloc(who, &chptr->invites);
 
 	/* add channel to user invite list */
-	rb_dlinkAddAlloc(chptr, &who->user->invited);
+	op_dlinkAddAlloc(chptr, &who->user->invited);
 
 	return true;
 }

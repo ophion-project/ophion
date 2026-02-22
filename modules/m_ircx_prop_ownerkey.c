@@ -69,10 +69,10 @@ h_prop_channel_join(void *vdata)
 	if (!MyClient(source_p))
 		return;
 
-	if (rb_likely(data->key == NULL))
+	if (op_likely(data->key == NULL))
 		return;
 
-	rb_dlink_list *prop_list = &chptr->prop_list;
+	op_dlink_list *prop_list = &chptr->prop_list;
 	struct Property *prop = propertyset_find(prop_list, "OWNERKEY");
 
 	if (prop == NULL)
@@ -93,7 +93,7 @@ h_prop_authorize(void *vdata)
 	if (!IsChanPrefix(*data->target))
 		return;
 
-	if (!rb_strcasecmp(data->key, "OWNERKEY"))
+	if (!op_strcasecmp(data->key, "OWNERKEY"))
 		data->approved = data->alevel >= CHFL_ADMIN;
 }
 
@@ -116,6 +116,6 @@ h_prop_change_ownerkey(void *vdata)
 	if (!IsChanPrefix(*data->target))
 		return;
 
-	if (!rb_strcasecmp(data->key, "OWNERKEY"))
+	if (!op_strcasecmp(data->key, "OWNERKEY"))
 		data->min_broadcast_alevel = CHFL_ADMIN;
 }

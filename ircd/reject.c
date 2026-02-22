@@ -34,17 +34,17 @@
 #include "match.h"
 #include "hash.h"
 
-static rb_patricia_tree_t *reject_tree;
-static rb_dlink_list delay_exit;
-static rb_dlink_list reject_list;
-static rb_dlink_list throttle_list;
-static rb_patricia_tree_t *throttle_tree;
+static op_patricia_tree_t *reject_tree;
+static op_dlink_list delay_exit;
+static op_dlink_list reject_list;
+static op_dlink_list throttle_list;
+static op_patricia_tree_t *throttle_tree;
 static void throttle_expires(void *unused);
 
 
 typedef struct _reject_data
 {
-	rb_dlink_node rnode;
+	op_dlink_node rnode;
 	struct ConfItem *aconf;
 	const char *reason;
 	time_t time;
@@ -54,15 +54,15 @@ typedef struct _reject_data
 
 typedef struct _delay_data
 {
-	rb_dlink_node node;
-	rb_fde_t *F;
+	op_dlink_node node;
+	op_fde_t *F;
 	struct ConfItem *aconf;
 	const char *reason;
 } delay_t;
 
 typedef struct _throttle
 {
-	rb_dlink_node node;
+	op_dlink_node node;
 	time_t last;
 	int count;
 } throttle_t;
@@ -70,7 +70,7 @@ typedef struct _throttle
 unsigned long
 delay_exit_length(void)
 {
-	return rb_dlink_list_length(&delay_exit);
+	return op_dlink_list_length(&delay_exit);
 }
 
 static void
@@ -81,18 +81,18 @@ reject_free(reject_t *rdata)
 	if (aconf)
 		deref_conf(aconf);
 
-	rb_free(rdata);
+	op_free(rdata);
 }
 
 static void
 reject_exit(void *unused)
 {
 	static char dynamic_reason[BUFSIZE];
-	rb_dlink_node *ptr, *ptr_next;
+	op_dlink_node *ptr, *ptr_next;
 	delay_t *ddata;
 	static const char *errbuf = "ERROR :Closing Link: (*** Banned (cache))\r\n";
 
-	RB_DLINK_FOREACH_SAFE(ptr, ptr_next, delay_exit.head)
+	OP_DLINK_FOREACH_SAFE(ptr, ptr_next, delay_exit.head)
 	{
 		ddata = ptr->data;
 
@@ -102,7 +102,7 @@ reject_exit(void *unused)
 		{
 			snprintf(dynamic_reason, BUFSIZE, form_str(ERR_YOUREBANNEDCREEP) "\r\n",
 				me.name, "*", get_user_ban_reason(ddata->aconf));
-			rb_write(ddata->F, dynamic_reason, strlen(dynamic_reason));
+			op_write(ddata->F, dynamic_reason, strlen(dynamic_reason));
 
 			deref_conf(ddata->aconf);
 		}
@@ -110,12 +110,12 @@ reject_exit(void *unused)
 		{
 			snprintf(dynamic_reason, BUFSIZE, ":%s 465 %s :%s\r\n",
 				me.name, "*", ddata->reason);
-			rb_write(ddata->F, dynamic_reason, strlen(dynamic_reason));
+			op_write(ddata->F, dynamic_reason, strlen(dynamic_reason));
 		}
 
-		rb_write(ddata->F, errbuf, strlen(errbuf));
-		rb_close(ddata->F);
-		rb_free(ddata);
+		op_write(ddata->F, errbuf, strlen(errbuf));
+		op_close(ddata->F);
+		op_free(ddata);
 	}
 
 	delay_exit.head = delay_exit.tail = NULL;
@@ -125,44 +125,44 @@ reject_exit(void *unused)
 static void
 reject_expires(void *unused)
 {
-	rb_dlink_node *ptr, *next;
-	rb_patricia_node_t *pnode;
+	op_dlink_node *ptr, *next;
+	op_patricia_node_t *pnode;
 	reject_t *rdata;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
 	{
 		pnode = ptr->data;
 		rdata = pnode->data;
 
-		if(rdata->time + ConfigFileEntry.reject_duration > rb_current_time())
+		if(rdata->time + ConfigFileEntry.reject_duration > op_current_time())
 			continue;
 
-		rb_dlinkDelete(ptr, &reject_list);
+		op_dlinkDelete(ptr, &reject_list);
 		reject_free(rdata);
-		rb_patricia_remove(reject_tree, pnode);
+		op_patricia_remove(reject_tree, pnode);
 	}
 }
 
 void
 init_reject(void)
 {
-	reject_tree = rb_new_patricia(PATRICIA_BITS);
-	throttle_tree = rb_new_patricia(PATRICIA_BITS);
-	rb_event_add("reject_exit", reject_exit, NULL, DELAYED_EXIT_TIME);
-	rb_event_add("reject_expires", reject_expires, NULL, 60);
-	rb_event_add("throttle_expires", throttle_expires, NULL, 10);
+	reject_tree = op_new_patricia(PATRICIA_BITS);
+	throttle_tree = op_new_patricia(PATRICIA_BITS);
+	op_event_add("reject_exit", reject_exit, NULL, DELAYED_EXIT_TIME);
+	op_event_add("reject_expires", reject_expires, NULL, 60);
+	op_event_add("throttle_expires", throttle_expires, NULL, 10);
 }
 
 unsigned long
 throttle_size(void)
 {
 	unsigned long count;
-	rb_dlink_node *ptr;
-	rb_patricia_node_t *pnode;
+	op_dlink_node *ptr;
+	op_patricia_node_t *pnode;
 	throttle_t *t;
 
 	count = 0;
-	RB_DLINK_FOREACH(ptr, throttle_list.head)
+	OP_DLINK_FOREACH(ptr, throttle_list.head)
 	{
 		pnode = ptr->data;
 		t = pnode->data;
@@ -176,7 +176,7 @@ throttle_size(void)
 void
 add_reject(struct Client *client_p, const char *mask1, const char *mask2, struct ConfItem *aconf, const char *reason)
 {
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 	reject_t *rdata;
 	uint32_t hashv;
 
@@ -190,10 +190,10 @@ add_reject(struct Client *client_p, const char *mask1, const char *mask2, struct
 	if (mask2 != NULL)
 		hashv ^= fnv_hash_upper((const unsigned char *)mask2, 32);
 
-	if((pnode = rb_match_ip(reject_tree, (struct sockaddr *)&client_p->localClient->ip)) != NULL)
+	if((pnode = op_match_ip(reject_tree, (struct sockaddr *)&client_p->localClient->ip)) != NULL)
 	{
 		rdata = pnode->data;
-		rdata->time = rb_current_time();
+		rdata->time = op_current_time();
 		rdata->count++;
 	}
 	else
@@ -202,9 +202,9 @@ add_reject(struct Client *client_p, const char *mask1, const char *mask2, struct
 		if(GET_SS_FAMILY(&client_p->localClient->ip) == AF_INET6)
 			bitlen = 128;
 		pnode = make_and_lookup_ip(reject_tree, (struct sockaddr *)&client_p->localClient->ip, bitlen);
-		pnode->data = rdata = rb_malloc(sizeof(reject_t));
-		rb_dlinkAddTail(pnode, &rdata->rnode, &reject_list);
-		rdata->time = rb_current_time();
+		pnode->data = rdata = op_malloc(sizeof(reject_t));
+		op_dlinkAddTail(pnode, &rdata->rnode, &reject_list);
+		rdata->time = op_current_time();
 		rdata->count = 1;
 		rdata->aconf = NULL;
 		rdata->reason = NULL;
@@ -228,9 +228,9 @@ add_reject(struct Client *client_p, const char *mask1, const char *mask2, struct
 }
 
 int
-check_reject(rb_fde_t *F, struct sockaddr *addr)
+check_reject(op_fde_t *F, struct sockaddr *addr)
 {
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 	reject_t *rdata;
 	delay_t *ddata;
 
@@ -238,27 +238,27 @@ check_reject(rb_fde_t *F, struct sockaddr *addr)
 	if (ConfigFileEntry.reject_after_count == 0 || ConfigFileEntry.reject_duration == 0)
 		return 0;
 
-	pnode = rb_match_ip(reject_tree, addr);
+	pnode = op_match_ip(reject_tree, addr);
 	if (pnode == NULL)
 		return 0;
 
 	rdata = pnode->data;
-	rdata->time = rb_current_time();
+	rdata->time = op_current_time();
 
 	if (rdata->count <= (unsigned long)ConfigFileEntry.reject_after_count)
 		return 0;
 
 	if (rdata->aconf != NULL && rdata->aconf->status & CONF_ILLEGAL)
 	{
-		rb_dlinkDelete(&rdata->rnode, &reject_list);
+		op_dlinkDelete(&rdata->rnode, &reject_list);
 		reject_free(rdata);
-		rb_patricia_remove(reject_tree, pnode);
+		op_patricia_remove(reject_tree, pnode);
 		return 0;
 	}
 
-	ddata = rb_malloc(sizeof(delay_t));
+	ddata = op_malloc(sizeof(delay_t));
 	ServerStats.is_rej++;
-	rb_setselect(F, RB_SELECT_WRITE | RB_SELECT_READ, NULL, NULL);
+	op_setselect(F, OP_SELECT_WRITE | OP_SELECT_READ, NULL, NULL);
 	if (rdata->aconf)
 	{
 		ddata->aconf = rdata->aconf;
@@ -276,14 +276,14 @@ check_reject(rb_fde_t *F, struct sockaddr *addr)
 		ddata->reason = NULL;
 	}
 	ddata->F = F;
-	rb_dlinkAdd(ddata, &ddata->node, &delay_exit);
+	op_dlinkAdd(ddata, &ddata->node, &delay_exit);
 	return 1;
 }
 
 int
 is_reject_ip(struct sockaddr *addr)
 {
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 	reject_t *rdata;
 	int duration;
 
@@ -291,14 +291,14 @@ is_reject_ip(struct sockaddr *addr)
 	if(ConfigFileEntry.reject_after_count == 0 || ConfigFileEntry.reject_duration == 0)
 		return 0;
 
-	pnode = rb_match_ip(reject_tree, addr);
+	pnode = op_match_ip(reject_tree, addr);
 	if(pnode != NULL)
 	{
 		rdata = pnode->data;
 
 		if(rdata->count > (unsigned long)ConfigFileEntry.reject_after_count)
 		{
-			duration = rdata->time + ConfigFileEntry.reject_duration - rb_current_time();
+			duration = rdata->time + ConfigFileEntry.reject_duration - op_current_time();
 			return duration > 0 ? duration : 1;
 		}
 	}
@@ -308,35 +308,35 @@ is_reject_ip(struct sockaddr *addr)
 void
 flush_reject(void)
 {
-	rb_dlink_node *ptr, *next;
-	rb_patricia_node_t *pnode;
+	op_dlink_node *ptr, *next;
+	op_patricia_node_t *pnode;
 	reject_t *rdata;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
 	{
 		pnode = ptr->data;
 		rdata = pnode->data;
-		rb_dlinkDelete(ptr, &reject_list);
+		op_dlinkDelete(ptr, &reject_list);
 		reject_free(rdata);
-		rb_patricia_remove(reject_tree, pnode);
+		op_patricia_remove(reject_tree, pnode);
 	}
 }
 
 int
 remove_reject_ip(const char *ip)
 {
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 
 	/* Reject is disabled */
 	if(ConfigFileEntry.reject_after_count == 0 || ConfigFileEntry.reject_duration == 0)
 		return -1;
 
-	if((pnode = rb_match_string(reject_tree, ip)) != NULL)
+	if((pnode = op_match_string(reject_tree, ip)) != NULL)
 	{
 		reject_t *rdata = pnode->data;
-		rb_dlinkDelete(&rdata->rnode, &reject_list);
+		op_dlinkDelete(&rdata->rnode, &reject_list);
 		reject_free(rdata);
-		rb_patricia_remove(reject_tree, pnode);
+		op_patricia_remove(reject_tree, pnode);
 		return 1;
 	}
 	return 0;
@@ -345,8 +345,8 @@ remove_reject_ip(const char *ip)
 int
 remove_reject_mask(const char *mask1, const char *mask2)
 {
-	rb_dlink_node *ptr, *next;
-	rb_patricia_node_t *pnode;
+	op_dlink_node *ptr, *next;
+	op_patricia_node_t *pnode;
 	reject_t *rdata;
 	uint32_t hashv;
 	int n = 0;
@@ -356,15 +356,15 @@ remove_reject_mask(const char *mask1, const char *mask2)
 		hashv ^= fnv_hash_upper((const unsigned char *)mask1, 32);
 	if (mask2 != NULL)
 		hashv ^= fnv_hash_upper((const unsigned char *)mask2, 32);
-	RB_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, reject_list.head)
 	{
 		pnode = ptr->data;
 		rdata = pnode->data;
 		if (rdata->mask_hashv == hashv)
 		{
-			rb_dlinkDelete(ptr, &reject_list);
+			op_dlinkDelete(ptr, &reject_list);
 			reject_free(rdata);
-			rb_patricia_remove(reject_tree, pnode);
+			op_patricia_remove(reject_tree, pnode);
 			n++;
 		}
 	}
@@ -375,9 +375,9 @@ int
 throttle_add(struct sockaddr *addr)
 {
 	throttle_t *t;
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 
-	if((pnode = rb_match_ip(throttle_tree, addr)) != NULL)
+	if((pnode = op_match_ip(throttle_tree, addr)) != NULL)
 	{
 		t = pnode->data;
 
@@ -387,19 +387,19 @@ throttle_add(struct sockaddr *addr)
 			return 1;
 		}
 		/* Stop penalizing them after they've been throttled */
-		t->last = rb_current_time();
+		t->last = op_current_time();
 		t->count++;
 
 	} else {
 		int bitlen = 32;
 		if(GET_SS_FAMILY(addr) == AF_INET6)
 			bitlen = 128;
-		t = rb_malloc(sizeof(throttle_t));
-		t->last = rb_current_time();
+		t = op_malloc(sizeof(throttle_t));
+		t->last = op_current_time();
 		t->count = 1;
 		pnode = make_and_lookup_ip(throttle_tree, addr, bitlen);
 		pnode->data = t;
-		rb_dlinkAdd(pnode, &t->node, &throttle_list);
+		op_dlinkAdd(pnode, &t->node, &throttle_list);
 	}
 	return 0;
 }
@@ -408,15 +408,15 @@ int
 is_throttle_ip(struct sockaddr *addr)
 {
 	throttle_t *t;
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 	int duration;
 
-	if((pnode = rb_match_ip(throttle_tree, addr)) != NULL)
+	if((pnode = op_match_ip(throttle_tree, addr)) != NULL)
 	{
 		t = pnode->data;
 		if(t->count > ConfigFileEntry.throttle_count)
 		{
-			duration = t->last + ConfigFileEntry.throttle_duration - rb_current_time();
+			duration = t->last + ConfigFileEntry.throttle_duration - op_current_time();
 			return duration > 0 ? duration : 1;
 		}
 	}
@@ -426,39 +426,39 @@ is_throttle_ip(struct sockaddr *addr)
 void
 flush_throttle(void)
 {
-	rb_dlink_node *ptr, *next;
-	rb_patricia_node_t *pnode;
+	op_dlink_node *ptr, *next;
+	op_patricia_node_t *pnode;
 	throttle_t *t;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, throttle_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, throttle_list.head)
 	{
 		pnode = ptr->data;
 		t = pnode->data;
 
-		rb_dlinkDelete(ptr, &throttle_list);
-		rb_free(t);
-		rb_patricia_remove(throttle_tree, pnode);
+		op_dlinkDelete(ptr, &throttle_list);
+		op_free(t);
+		op_patricia_remove(throttle_tree, pnode);
 	}
 }
 
 static void
 throttle_expires(void *unused)
 {
-	rb_dlink_node *ptr, *next;
-	rb_patricia_node_t *pnode;
+	op_dlink_node *ptr, *next;
+	op_patricia_node_t *pnode;
 	throttle_t *t;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, throttle_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, throttle_list.head)
 	{
 		pnode = ptr->data;
 		t = pnode->data;
 
-		if(t->last + ConfigFileEntry.throttle_duration > rb_current_time())
+		if(t->last + ConfigFileEntry.throttle_duration > op_current_time())
 			continue;
 
-		rb_dlinkDelete(ptr, &throttle_list);
-		rb_free(t);
-		rb_patricia_remove(throttle_tree, pnode);
+		op_dlinkDelete(ptr, &throttle_list);
+		op_free(t);
+		op_patricia_remove(throttle_tree, pnode);
 	}
 }
 

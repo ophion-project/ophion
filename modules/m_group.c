@@ -107,7 +107,7 @@ m_group(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	/* Check nick group limit. */
 	if(services.maxnicks > 0 &&
-	   (int)rb_dlink_list_length(&acct->nicks) >= services.maxnicks)
+	   (int)op_dlink_list_length(&acct->nicks) >= services.maxnicks)
 	{
 		svc_notice(source_p, "Services",
 			"Your account has reached the maximum number of "
@@ -116,7 +116,7 @@ m_group(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	/* Add the nick to the group. */
-	time_t now = rb_current_time();
+	time_t now = op_current_time();
 	if(!svc_db_nick_add(nick, acct->name))
 	{
 		svc_notice(source_p, "Services",
@@ -184,7 +184,7 @@ m_ungroup(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	/* Verify the nick belongs to this account — O(1) radixtree lookup
 	 * instead of an O(n) linear scan through acct->nicks.             */
-	struct svc_nick *sn_chk = rb_radixtree_retrieve(svc_nick_dict, nick);
+	struct svc_nick *sn_chk = op_radixtree_retrieve(svc_nick_dict, nick);
 	if(sn_chk == NULL || irccmp(sn_chk->account, acct->name) != 0)
 	{
 		svc_notice(source_p, "Services",

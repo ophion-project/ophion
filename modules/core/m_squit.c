@@ -163,7 +163,7 @@ find_squit(struct Client *client_p, struct Client *source_p, const char *server)
 	static struct squit_parms found_squit;
 	struct Client *target_p = NULL;
 	struct Client *p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	/* must ALWAYS be reset */
 	found_squit.target_p = NULL;
@@ -175,7 +175,7 @@ find_squit(struct Client *client_p, struct Client *source_p, const char *server)
 	 ** when the command is issued by an oper.
 	 */
 
-	RB_DLINK_FOREACH(ptr, global_serv_list.head)
+	OP_DLINK_FOREACH(ptr, global_serv_list.head)
 	{
 		p = ptr->data;
 		if(IsServer(p) || IsMe(p))

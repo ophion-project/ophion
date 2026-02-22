@@ -71,8 +71,8 @@ h_oper_vhost_umode_changed(void *vdata)
 		return;
 
 	/* find the matching oper_conf to get the vhost */
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 	{
 		struct oper_conf *oper_p = ptr->data;
 

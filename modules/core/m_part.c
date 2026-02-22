@@ -83,9 +83,9 @@ m_part(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	reason[0] = '\0';
 
 	if(parc > 2)
-		rb_strlcpy(reason, parv[2], sizeof(reason));
+		op_strlcpy(reason, parv[2], sizeof(reason));
 
-	name = rb_strtok_r(s, ",", &p);
+	name = op_strtok_r(s, ",", &p);
 
 	/* Finish the flood grace period... */
 	if(MyClient(source_p) && !IsFloodDone(source_p))
@@ -94,7 +94,7 @@ m_part(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	while(name)
 	{
 		part_one_client(client_p, source_p, name, reason);
-		name = rb_strtok_r(NULL, ",", &p);
+		name = op_strtok_r(NULL, ",", &p);
 	}
 }
 
@@ -194,7 +194,7 @@ can_send_part(struct Client *source_p, struct Channel *chptr, struct membership 
 	/* Allow chanops to bypass anti_spam_exit_message_time for part messages. */
 	if (is_chanop(msptr))
 		return true;
-	return (source_p->localClient->firsttime + ConfigFileEntry.anti_spam_exit_message_time) < rb_current_time();
+	return (source_p->localClient->firsttime + ConfigFileEntry.anti_spam_exit_message_time) < op_current_time();
 }
 
 /*

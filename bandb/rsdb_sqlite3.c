@@ -33,7 +33,7 @@
 
 #include <sqlite3.h>
 
-struct sqlite3 *rb_bandb;
+struct sqlite3 *op_bandb;
 
 rsdb_error_cb *error_cb;
 
@@ -65,14 +65,14 @@ rsdb_init(rsdb_error_cb * ecb)
 	bandb_dbpath_env = getenv("BANDB_DBPATH");
 
 	if(bandb_dbpath_env != NULL)
-		rb_strlcpy(dbpath, bandb_dbpath_env, sizeof(dbpath));
+		op_strlcpy(dbpath, bandb_dbpath_env, sizeof(dbpath));
 	else
-		rb_strlcpy(dbpath, DBPATH, sizeof(dbpath));
+		op_strlcpy(dbpath, DBPATH, sizeof(dbpath));
 
-	if(sqlite3_open(dbpath, &rb_bandb) != SQLITE_OK)
+	if(sqlite3_open(dbpath, &op_bandb) != SQLITE_OK)
 	{
 		snprintf(errbuf, sizeof(errbuf), "Unable to open sqlite database: %s",
-			    sqlite3_errmsg(rb_bandb));
+			    sqlite3_errmsg(op_bandb));
 		mlog(errbuf);
 		return -1;
 	}
@@ -104,12 +104,12 @@ rsdb_init(rsdb_error_cb * ecb)
 	 *
 	 * temp_store=MEMORY: keep temporary tables in RAM.
 	 */
-	sqlite3_exec(rb_bandb, "PRAGMA journal_mode=WAL",   NULL, NULL, NULL);
-	sqlite3_exec(rb_bandb, "PRAGMA synchronous=NORMAL", NULL, NULL, NULL);
-	sqlite3_exec(rb_bandb, "PRAGMA busy_timeout=5000",  NULL, NULL, NULL);
-	sqlite3_exec(rb_bandb, "PRAGMA cache_size=-8192",   NULL, NULL, NULL);
-	sqlite3_exec(rb_bandb, "PRAGMA mmap_size=33554432", NULL, NULL, NULL);
-	sqlite3_exec(rb_bandb, "PRAGMA temp_store=MEMORY",  NULL, NULL, NULL);
+	sqlite3_exec(op_bandb, "PRAGMA journal_mode=WAL",   NULL, NULL, NULL);
+	sqlite3_exec(op_bandb, "PRAGMA synchronous=NORMAL", NULL, NULL, NULL);
+	sqlite3_exec(op_bandb, "PRAGMA busy_timeout=5000",  NULL, NULL, NULL);
+	sqlite3_exec(op_bandb, "PRAGMA cache_size=-8192",   NULL, NULL, NULL);
+	sqlite3_exec(op_bandb, "PRAGMA mmap_size=33554432", NULL, NULL, NULL);
+	sqlite3_exec(op_bandb, "PRAGMA temp_store=MEMORY",  NULL, NULL, NULL);
 
 	return 0;
 }
@@ -117,8 +117,8 @@ rsdb_init(rsdb_error_cb * ecb)
 void
 rsdb_shutdown(void)
 {
-	if(rb_bandb)
-		sqlite3_close(rb_bandb);
+	if(op_bandb)
+		sqlite3_close(op_bandb);
 }
 
 const char *
@@ -170,7 +170,7 @@ rsdb_exec(rsdb_callback cb, const char *format, ...)
 
 	/* busy_timeout (set in rsdb_init) handles SQLITE_BUSY waits
 	 * automatically; no manual retry loop is needed here. */
-	if((i = sqlite3_exec(rb_bandb, buf, (cb ? rsdb_callback_func : NULL), (void *)((uintptr_t)cb), &errmsg)))
+	if((i = sqlite3_exec(op_bandb, buf, (cb ? rsdb_callback_func : NULL), (void *)((uintptr_t)cb), &errmsg)))
 	{
 		mlog("fatal error: problem with db file: %s", errmsg);
 	}
@@ -182,7 +182,7 @@ rsdb_exec(rsdb_callback cb, const char *format, ...)
  * The old implementation used sqlite3_get_table(), which is deprecated
  * since SQLite 3.x and loads the entire result set into a single flat
  * array managed by SQLite's allocator.  We now use sqlite3_prepare_v2()
- * + sqlite3_step() with rb_strdup()'d column values so that:
+ * + sqlite3_step() with op_strdup()'d column values so that:
  *
  *   1. The result data is owned by us (freed in rsdb_exec_fetch_end).
  *   2. We iterate the result set one row at a time, avoiding the
@@ -218,10 +218,10 @@ rsdb_exec_fetch(struct rsdb_table *table, const char *format, ...)
 		return;
 	}
 
-	if(sqlite3_prepare_v2(rb_bandb, buf, -1, &stmt, NULL) != SQLITE_OK)
+	if(sqlite3_prepare_v2(op_bandb, buf, -1, &stmt, NULL) != SQLITE_OK)
 	{
 		mlog("fatal error: sqlite3_prepare_v2 failed: %s",
-		     sqlite3_errmsg(rb_bandb));
+		     sqlite3_errmsg(op_bandb));
 		return;
 	}
 
@@ -229,7 +229,7 @@ rsdb_exec_fetch(struct rsdb_table *table, const char *format, ...)
 	table->col_count = ncol;
 
 	capacity  = 16;
-	table->row = rb_malloc(sizeof(char **) * capacity);
+	table->row = op_malloc(sizeof(char **) * capacity);
 
 	while((rc = sqlite3_step(stmt)) == SQLITE_ROW)
 	{
@@ -239,14 +239,14 @@ rsdb_exec_fetch(struct rsdb_table *table, const char *format, ...)
 		if(table->row_count >= capacity)
 		{
 			capacity *= 2;
-			table->row = rb_realloc(table->row, sizeof(char **) * capacity);
+			table->row = op_realloc(table->row, sizeof(char **) * capacity);
 		}
 
-		row = rb_malloc(sizeof(char *) * ncol);
+		row = op_malloc(sizeof(char *) * ncol);
 		for(j = 0; j < ncol; j++)
 		{
 			const char *val = (const char *)sqlite3_column_text(stmt, j);
-			row[j] = rb_strdup(val ? val : "");
+			row[j] = op_strdup(val ? val : "");
 		}
 		table->row[table->row_count++] = row;
 	}
@@ -256,12 +256,12 @@ rsdb_exec_fetch(struct rsdb_table *table, const char *format, ...)
 	if(rc != SQLITE_DONE)
 	{
 		mlog("fatal error: sqlite3_step failed: %s",
-		     sqlite3_errmsg(rb_bandb));
+		     sqlite3_errmsg(op_bandb));
 	}
 
 	if(table->row_count == 0)
 	{
-		rb_free(table->row);
+		op_free(table->row);
 		table->row = NULL;
 	}
 }
@@ -274,10 +274,10 @@ rsdb_exec_fetch_end(struct rsdb_table *table)
 	for(i = 0; i < table->row_count; i++)
 	{
 		for(j = 0; j < table->col_count; j++)
-			rb_free(table->row[i][j]);
-		rb_free(table->row[i]);
+			op_free(table->row[i][j]);
+		op_free(table->row[i]);
 	}
-	rb_free(table->row);
+	op_free(table->row);
 
 	table->row = NULL;
 	/* row_count is intentionally left intact: callers (e.g. check_schema)

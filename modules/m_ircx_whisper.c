@@ -114,7 +114,7 @@ m_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	/* dedicated rate limiting for WHISPER (not shared with PRIVMSG) */
 	if (MyClient(source_p) && !IsOper(source_p))
 	{
-		time_t now = rb_current_time();
+		time_t now = op_current_time();
 		if (now - source_p->localClient->last_whisper_time < WHISPER_RATE_WINDOW)
 		{
 			if (source_p->localClient->whisper_count > WHISPER_RATE_MAX)

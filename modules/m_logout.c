@@ -75,7 +75,7 @@ m_logout(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	char old_account[NICKLEN + 1];
-	rb_strlcpy(old_account, source_p->user->suser, sizeof(old_account));
+	op_strlcpy(old_account, source_p->user->suser, sizeof(old_account));
 
 	/* Clear the account field. */
 	source_p->user->suser[0] = '\0';

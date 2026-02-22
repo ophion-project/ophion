@@ -42,17 +42,17 @@
 
 struct ConfItem;
 
-extern rb_dlink_list cluster_conf_list;
-extern rb_dlink_list shared_conf_list;
-extern rb_dlink_list oper_conf_list;
-extern rb_dlink_list hubleaf_conf_list;
-extern rb_dlink_list server_conf_list;
-extern rb_dlink_list xline_conf_list;
-extern rb_dlink_list resv_conf_list;
-extern rb_dlink_list nd_list;
-extern rb_dlink_list tgchange_list;
+extern op_dlink_list cluster_conf_list;
+extern op_dlink_list shared_conf_list;
+extern op_dlink_list oper_conf_list;
+extern op_dlink_list hubleaf_conf_list;
+extern op_dlink_list server_conf_list;
+extern op_dlink_list xline_conf_list;
+extern op_dlink_list resv_conf_list;
+extern op_dlink_list nd_list;
+extern op_dlink_list tgchange_list;
 
-extern struct _rb_patricia_tree_t *tgchange_tree;
+extern struct _op_patricia_tree_t *tgchange_tree;
 
 extern void init_s_newconf(void);
 extern void clear_s_newconf(void);
@@ -62,8 +62,8 @@ typedef struct
 {
 	char *ip;
 	time_t expiry;
-	rb_patricia_node_t *pnode;
-	rb_dlink_node node;
+	op_patricia_node_t *pnode;
+	op_dlink_node node;
 } tgchange;
 
 void add_tgchange(const char *host);
@@ -76,7 +76,7 @@ struct remote_conf
 	char *host;
 	char *server;
 	int flags;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /* flags used in shared/cluster */
@@ -184,9 +184,9 @@ struct server_conf
 {
 	char *name;
 	char *connect_host;
-	struct rb_sockaddr_storage connect4;
+	struct op_sockaddr_storage connect4;
 	uint16_t dns_query_connect4;
-	struct rb_sockaddr_storage connect6;
+	struct op_sockaddr_storage connect6;
 	uint16_t dns_query_connect6;
 	char *passwd;
 	char *spasswd;
@@ -198,14 +198,14 @@ struct server_conf
 
 	int aftype;
 	char *bind_host;
-	struct rb_sockaddr_storage bind4;
+	struct op_sockaddr_storage bind4;
 	uint16_t dns_query_bind4;
-	struct rb_sockaddr_storage bind6;
+	struct op_sockaddr_storage bind6;
 	uint16_t dns_query_bind6;
 
 	char *class_name;
 	struct Class *class;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 #define SERVER_ILLEGAL		0x0001
@@ -254,7 +254,7 @@ struct nd_entry
 {
 	char name[NICKLEN+1];
 	time_t expire;
-	rb_dlink_node lnode;	/* node in ll */
+	op_dlink_node lnode;	/* node in ll */
 };
 
 extern void add_nd_entry(const char *name);

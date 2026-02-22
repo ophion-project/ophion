@@ -204,7 +204,7 @@ do_ghost(struct Client *source_p, const char *target_nick,
 			(long)source_p->tsinfo);
 
 		del_from_client_hash(source_p->name, source_p);
-		rb_strlcpy(source_p->name, target_nick, NICKLEN);
+		op_strlcpy(source_p->name, target_nick, NICKLEN);
 		add_to_client_hash(source_p->name, source_p);
 
 		monitor_signon(source_p);

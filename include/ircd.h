@@ -28,7 +28,7 @@
 #include "defaults.h"
 
 struct Client;
-struct rb_dlink_list;
+struct op_dlink_list;
 
 struct SetOptions
 {
@@ -73,7 +73,7 @@ extern bool opers_see_all_users; /* sno_farconnect.so loaded, operspy without
 				    accountability, etc */
 
 extern struct Client me;
-extern rb_dlink_list global_client_list;
+extern op_dlink_list global_client_list;
 extern struct Client *local[];
 extern struct Counter Count;
 extern int default_server_capabs;
@@ -91,13 +91,13 @@ extern int split_users;
 extern int split_servers;
 extern int eob_count;
 
-extern rb_dlink_list unknown_list;
-extern rb_dlink_list lclient_list;
-extern rb_dlink_list serv_list;
-extern rb_dlink_list global_serv_list;
-extern rb_dlink_list local_oper_list;
-extern rb_dlink_list oper_list;
-extern rb_dlink_list dead_list;
+extern op_dlink_list unknown_list;
+extern op_dlink_list lclient_list;
+extern op_dlink_list serv_list;
+extern op_dlink_list global_serv_list;
+extern op_dlink_list local_oper_list;
+extern op_dlink_list oper_list;
+extern op_dlink_list dead_list;
 
 extern int testing_conf;
 

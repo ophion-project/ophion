@@ -37,9 +37,9 @@ DECLARE_MODULE_AV2(m_register, NULL, NULL, register_clist, NULL, NULL, NULL, NUL
 
 /* ---- salt/hash helpers -------------------------------------------------- */
 
-/* rb_random_uint32 is not exported from libircd; use rb_get_random instead */
-extern int rb_get_random(void *buf, size_t len);
-static uint32_t rand_u32(void) { uint32_t v; rb_get_random(&v, sizeof(v)); return v; }
+/* op_random_uint32 is not exported from libircd; use op_get_random instead */
+extern int op_get_random(void *buf, size_t len);
+static uint32_t rand_u32(void) { uint32_t v; op_get_random(&v, sizeof(v)); return v; }
 
 static const char salt_chars[] =
 	"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -146,7 +146,7 @@ m_register(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	char salt[21];
 	build_sha512_salt(salt, sizeof(salt));
 
-	const char *hash = rb_crypt(password, salt);
+	const char *hash = op_crypt(password, salt);
 	if(hash == NULL)
 	{
 		svc_notice(source_p, "Services",
@@ -167,7 +167,7 @@ m_register(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	svc_db_nick_add(nick, nick);
 
 	/* Mark the client as identified. */
-	rb_strlcpy(source_p->user->suser, acct->name,
+	op_strlcpy(source_p->user->suser, acct->name,
 		   sizeof(source_p->user->suser));
 
 	/* Propagate account to other servers. */

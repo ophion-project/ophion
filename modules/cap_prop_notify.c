@@ -68,7 +68,7 @@ cap_prop_notify_change(hook_data_prop_activity *data)
 		snprintf(prefix, sizeof prefix, "%s!%s@%s",
 			data->client->name, data->client->username, data->client->host);
 	else
-		rb_strlcpy(prefix, data->client->name, sizeof prefix);
+		op_strlcpy(prefix, data->client->name, sizeof prefix);
 
 	if (IsChanPrefix(*data->target))
 	{

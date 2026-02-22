@@ -71,7 +71,7 @@ event_flag_from_name(const char *name)
 {
 	for (int i = 0; event_types[i].name != NULL; i++)
 	{
-		if (!rb_strcasecmp(name, event_types[i].name))
+		if (!op_strcasecmp(name, event_types[i].name))
 			return event_types[i].flag;
 	}
 	return 0;
@@ -94,19 +94,19 @@ event_name_from_flag(unsigned int flag)
  * name, or server name) using glob patterns.
  */
 struct event_sub {
-	rb_dlink_node node;
+	op_dlink_node node;
 	struct Client *client;
 	unsigned int events;		/* bitmask of EVENT_* */
 	char mask[256];			/* subject glob, default * */
 };
 
-static rb_dlink_list event_subscribers = { NULL, NULL, 0 };
+static op_dlink_list event_subscribers = { NULL, NULL, 0 };
 
 static struct event_sub *
 find_event_sub(struct Client *client_p)
 {
-	rb_dlink_node *iter;
-	RB_DLINK_FOREACH(iter, event_subscribers.head)
+	op_dlink_node *iter;
+	OP_DLINK_FOREACH(iter, event_subscribers.head)
 	{
 		struct event_sub *sub = iter->data;
 		if (sub->client == client_p)
@@ -122,11 +122,11 @@ get_or_create_event_sub(struct Client *client_p)
 	if (sub != NULL)
 		return sub;
 
-	sub = rb_malloc(sizeof(*sub));
+	sub = op_malloc(sizeof(*sub));
 	sub->client = client_p;
 	sub->events = 0;
-	rb_strlcpy(sub->mask, "*", sizeof(sub->mask));
-	rb_dlinkAdd(sub, &sub->node, &event_subscribers);
+	op_strlcpy(sub->mask, "*", sizeof(sub->mask));
+	op_dlinkAdd(sub, &sub->node, &event_subscribers);
 	return sub;
 }
 
@@ -137,8 +137,8 @@ remove_event_sub(struct Client *client_p)
 	if (sub == NULL)
 		return;
 
-	rb_dlinkDelete(&sub->node, &event_subscribers);
-	rb_free(sub);
+	op_dlinkDelete(&sub->node, &event_subscribers);
+	op_free(sub);
 }
 
 /*
@@ -149,7 +149,7 @@ static void
 dispatch_event_subj(unsigned int event_flag, const char *subject,
                     const char *fmt, ...)
 {
-	rb_dlink_node *iter;
+	op_dlink_node *iter;
 	char buf[BUFSIZE];
 	va_list args;
 
@@ -157,7 +157,7 @@ dispatch_event_subj(unsigned int event_flag, const char *subject,
 	vsnprintf(buf, sizeof(buf), fmt, args);
 	va_end(args);
 
-	RB_DLINK_FOREACH(iter, event_subscribers.head)
+	OP_DLINK_FOREACH(iter, event_subscribers.head)
 	{
 		struct event_sub *sub = iter->data;
 
@@ -244,7 +244,7 @@ h_event_channel_create(void *vdata)
 	struct Channel *chptr = data->chptr;
 	struct Client *client_p = data->client;
 
-	if (rb_dlink_list_length(&chptr->members) == 1 &&
+	if (op_dlink_list_length(&chptr->members) == 1 &&
 	    is_chanop(find_channel_membership(chptr, client_p)))
 	{
 		dispatch_event_subj(EVENT_CHANNEL, chptr->chname,
@@ -359,7 +359,7 @@ h_event_umode_changed(void *vdata)
 	{
 		const char *newmodes = format_umodes(source_p->umodes);
 		char oldstr[64];
-		rb_strlcpy(oldstr, format_umodes(data->oldumodes), sizeof(oldstr));
+		op_strlcpy(oldstr, format_umodes(data->oldumodes), sizeof(oldstr));
 		DISPATCH_USER(EVENT_USER, source_p,
 			"MODE %s %s (was %s)",
 			source_p->name, newmodes, oldstr);
@@ -632,7 +632,7 @@ m_event(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		return;
 	}
 
-	if (parc < 2 || !rb_strcasecmp(parv[1], "LIST"))
+	if (parc < 2 || !op_strcasecmp(parv[1], "LIST"))
 	{
 		/* EVENT LIST [<event>] */
 		struct event_sub *sub = find_event_sub(source_p);
@@ -671,7 +671,7 @@ m_event(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		return;
 	}
 
-	if (!rb_strcasecmp(parv[1], "ADD"))
+	if (!op_strcasecmp(parv[1], "ADD"))
 	{
 		if (parc < 3)
 		{
@@ -708,14 +708,14 @@ m_event(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		sub->events |= flag;
 
 		if (parc >= 4 && !EmptyString(parv[3]))
-			rb_strlcpy(sub->mask, parv[3], sizeof(sub->mask));
+			op_strlcpy(sub->mask, parv[3], sizeof(sub->mask));
 
 		sendto_one_numeric(source_p, RPL_EVENTADD,
 			form_str(RPL_EVENTADD), parv[2], sub->mask);
 		return;
 	}
 
-	if (!rb_strcasecmp(parv[1], "DELETE"))
+	if (!op_strcasecmp(parv[1], "DELETE"))
 	{
 		if (parc < 3)
 		{
@@ -770,12 +770,12 @@ ircx_event_init(void)
 static void
 ircx_event_deinit(void)
 {
-	rb_dlink_node *n, *tn;
-	RB_DLINK_FOREACH_SAFE(n, tn, event_subscribers.head)
+	op_dlink_node *n, *tn;
+	OP_DLINK_FOREACH_SAFE(n, tn, event_subscribers.head)
 	{
 		struct event_sub *sub = n->data;
-		rb_dlinkDelete(n, &event_subscribers);
-		rb_free(sub);
+		op_dlinkDelete(n, &event_subscribers);
+		op_free(sub);
 	}
 }
 

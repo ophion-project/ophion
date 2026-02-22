@@ -55,8 +55,8 @@ DECLARE_MODULE_AV2(m_drop, NULL, NULL, drop_clist, NULL, NULL, NULL, NULL, drop_
 static struct oper_conf *
 find_oper_conf_by_name(const char *name)
 {
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 	{
 		struct oper_conf *o = ptr->data;
 		if (irccmp(o->name, name) == 0)
@@ -83,8 +83,8 @@ oper_conf_is_admin(struct oper_conf *oconf)
 static void
 logout_all_clients(const char *account_name)
 {
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		struct Client *c = ptr->data;
 		if (!IsPerson(c))
@@ -107,14 +107,14 @@ static void
 do_account_drop(struct svc_account *acct)
 {
 	char name[NICKLEN + 1];
-	rb_strlcpy(name, acct->name, sizeof(name));
+	op_strlcpy(name, acct->name, sizeof(name));
 
 	/* Remove all grouped nicks */
-	rb_dlink_node *ptr, *next;
-	RB_DLINK_FOREACH_SAFE(ptr, next, acct->nicks.head)
+	op_dlink_node *ptr, *next;
+	OP_DLINK_FOREACH_SAFE(ptr, next, acct->nicks.head)
 	{
 		struct svc_nick *sn = ptr->data;
-		rb_radixtree_delete(svc_nick_dict, sn->nick);
+		op_radixtree_delete(svc_nick_dict, sn->nick);
 		svc_db_nick_delete(sn->nick);
 		svc_sync_nick_ungroup(sn->nick);
 	}
@@ -195,7 +195,7 @@ m_drop(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		}
 
 		char dropped_by[NICKLEN + 1];
-		rb_strlcpy(dropped_by, source_p->name, sizeof(dropped_by));
+		op_strlcpy(dropped_by, source_p->name, sizeof(dropped_by));
 
 		ilog(L_MAIN, "DROP %s forced by oper %s!%s@%s",
 			acct->name,
@@ -206,7 +206,7 @@ m_drop(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			acct->name, dropped_by);
 
 		char dropped_name[NICKLEN + 1];
-		rb_strlcpy(dropped_name, acct->name, sizeof(dropped_name));
+		op_strlcpy(dropped_name, acct->name, sizeof(dropped_name));
 
 		do_account_drop(acct);
 
@@ -245,7 +245,7 @@ m_drop(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	char dropped_name[NICKLEN + 1];
-	rb_strlcpy(dropped_name, acct->name, sizeof(dropped_name));
+	op_strlcpy(dropped_name, acct->name, sizeof(dropped_name));
 
 	ilog(L_MAIN, "DROP %s by self (%s!%s@%s)",
 		dropped_name,

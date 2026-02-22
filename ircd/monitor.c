@@ -35,18 +35,18 @@
 #include "hash.h"
 #include "numeric.h"
 #include "send.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 
-static rb_radixtree *monitor_tree;
-static rb_bh *monitor_heap;
+static op_radixtree *monitor_tree;
+static op_bh *monitor_heap;
 
 void
 init_monitor(void)
 {
-	monitor_tree = rb_radixtree_create("monitor lists", irccasecanon);
+	monitor_tree = op_radixtree_create("monitor lists", irccasecanon);
 	/* Pool-allocate monitor entries to avoid per-connection malloc overhead
 	 * when clients add/remove MONITOR entries frequently.               */
-	monitor_heap = rb_bh_create(sizeof(struct monitor), 256, "monitor_heap");
+	monitor_heap = op_bh_create(sizeof(struct monitor), 256, "monitor_heap");
 }
 
 struct monitor *
@@ -54,15 +54,15 @@ find_monitor(const char *name, int add)
 {
 	struct monitor *monptr;
 
-	monptr = rb_radixtree_retrieve(monitor_tree, name);
+	monptr = op_radixtree_retrieve(monitor_tree, name);
 	if (monptr != NULL)
 		return monptr;
 
 	if(add)
 	{
-		monptr = rb_bh_alloc(monitor_heap);
-		rb_strlcpy(monptr->name, name, sizeof(monptr->name));
-		rb_radixtree_add(monitor_tree, monptr->name, monptr);
+		monptr = op_bh_alloc(monitor_heap);
+		op_strlcpy(monptr->name, name, sizeof(monptr->name));
+		op_radixtree_add(monitor_tree, monptr->name, monptr);
 
 		return monptr;
 	}
@@ -73,11 +73,11 @@ find_monitor(const char *name, int add)
 void
 free_monitor(struct monitor *monptr)
 {
-	if (rb_dlink_list_length(&monptr->users) > 0)
+	if (op_dlink_list_length(&monptr->users) > 0)
 		return;
 
-	rb_radixtree_delete(monitor_tree, monptr->name);
-	rb_bh_free(monitor_heap, monptr);
+	op_radixtree_delete(monitor_tree, monptr->name);
+	op_bh_free(monitor_heap, monptr);
 }
 
 /* monitor_signon()
@@ -126,14 +126,14 @@ void
 clear_monitor(struct Client *client_p)
 {
 	struct monitor *monptr;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->localClient->monitor_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->localClient->monitor_list.head)
 	{
 		monptr = ptr->data;
 
-		rb_dlinkFindDestroy(client_p, &monptr->users);
-		rb_free_rb_dlink_node(ptr);
+		op_dlinkFindDestroy(client_p, &monptr->users);
+		op_free_dlink_node(ptr);
 
 		free_monitor(monptr);
 	}

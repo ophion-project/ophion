@@ -98,7 +98,7 @@ static struct ClientCapability capdata_multiline = {
 /* ------------------------------------------------------------------ */
 
 struct ml_line {
-	char *text;		/* message text (rb_strdup'd) */
+	char *text;		/* message text (op_strdup'd) */
 	bool concat;		/* draft/multiline-concat tag was present */
 };
 
@@ -167,11 +167,11 @@ find_batch(struct Client *client_p)
 static struct ml_batch *
 create_batch(struct Client *client_p, const char *ref, const char *target)
 {
-	struct ml_batch *b = rb_malloc(sizeof(*b));
+	struct ml_batch *b = op_malloc(sizeof(*b));
 	memset(b, 0, sizeof(*b));
 	b->client_p = client_p;
-	rb_strlcpy(b->ref, ref, sizeof(b->ref));
-	rb_strlcpy(b->target, target, sizeof(b->target));
+	op_strlcpy(b->ref, ref, sizeof(b->ref));
+	op_strlcpy(b->target, target, sizeof(b->target));
 	b->next = open_batches;
 	open_batches = b;
 	return b;
@@ -193,9 +193,9 @@ destroy_batch(struct ml_batch *batch)
 	}
 
 	for (i = 0; i < batch->nlines; i++)
-		rb_free(batch->lines[i].text);
+		op_free(batch->lines[i].text);
 
-	rb_free(batch);
+	op_free(batch);
 }
 
 /* ------------------------------------------------------------------ */
@@ -209,7 +209,7 @@ generate_batch_id(char *buf, size_t buflen)
 {
 	static const char chars[] =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-	uint32_t r = (uint32_t)rb_current_time() ^ (uint32_t)(uintptr_t)buf;
+	uint32_t r = (uint32_t)op_current_time() ^ (uint32_t)(uintptr_t)buf;
 	r ^= ++batch_id_counter;
 
 	size_t i;
@@ -270,14 +270,14 @@ hook_client_exit(void *data)
 /*
  * Build the fallback lines for non-multiline clients.
  * Merges concat lines and skips blank lines.
- * Returns the number of merged lines. Caller must rb_free each entry.
+ * Returns the number of merged lines. Caller must op_free each entry.
  */
 static int
 build_fallback_lines(struct ml_batch *batch, char **out, int max)
 {
 	int n = 0;
 	size_t buflen = MULTILINE_MAX_BYTES + 512;
-	char *buf = rb_malloc(buflen);
+	char *buf = op_malloc(buflen);
 	size_t pos = 0;
 	int i;
 
@@ -292,7 +292,7 @@ build_fallback_lines(struct ml_batch *batch, char **out, int max)
 			if (pos > 0 && n < max)
 			{
 				buf[pos] = '\0';
-				out[n++] = rb_strdup(buf);
+				out[n++] = op_strdup(buf);
 			}
 			pos = 0;
 		}
@@ -309,10 +309,10 @@ build_fallback_lines(struct ml_batch *batch, char **out, int max)
 	if (pos > 0 && n < max)
 	{
 		buf[pos] = '\0';
-		out[n++] = rb_strdup(buf);
+		out[n++] = op_strdup(buf);
 	}
 
-	rb_free(buf);
+	op_free(buf);
 	return n;
 }
 
@@ -369,7 +369,7 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 
 	/* Reset idle time */
 	if (MyClient(source_p) && batch->msgtype != MESSAGE_TYPE_NOTICE)
-		source_p->localClient->last = rb_current_time();
+		source_p->localClient->last = op_current_time();
 
 	cmdname = (batch->msgtype == MESSAGE_TYPE_NOTICE) ? "NOTICE" : "PRIVMSG";
 
@@ -470,7 +470,7 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 
 	/* Free fallback lines */
 	for (i = 0; i < nfallback; i++)
-		rb_free(fallback[i]);
+		op_free(fallback[i]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -504,7 +504,7 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 
 	/* Reset idle time */
 	if (MyClient(source_p) && batch->msgtype != MESSAGE_TYPE_NOTICE)
-		source_p->localClient->last = rb_current_time();
+		source_p->localClient->last = op_current_time();
 
 	/* Target change check */
 	if (MyClient(source_p) && !IsOperGeneral(source_p) &&
@@ -621,7 +621,7 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 	}
 
 	for (i = 0; i < nfallback; i++)
-		rb_free(fallback[i]);
+		op_free(fallback[i]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -779,7 +779,7 @@ batch_handler(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		}
 
 		/* Buffer the line */
-		batch->lines[batch->nlines].text = rb_strdup(text);
+		batch->lines[batch->nlines].text = op_strdup(text);
 		batch->lines[batch->nlines].concat = has_concat;
 		batch->nlines++;
 		batch->total_bytes += text_len;

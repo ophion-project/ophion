@@ -59,7 +59,7 @@ struct Mode {
 
 /* A channel on the network. */
 struct Channel {
-	rb_dlink_node  node;           /* link in global_channel_list */
+	op_dlink_node  node;           /* link in global_channel_list */
 	struct Mode    mode;
 	char          *mode_lock;      /* MLOCK string, or NULL */
 	char          *topic;          /* current topic text, or NULL */
@@ -67,14 +67,14 @@ struct Channel {
 	time_t         topic_time;     /* TS of the last topic set */
 	time_t         last_knock;     /* TS of last KNOCK (flood guard) */
 
-	rb_dlink_list  members;        /* all members (remote + local) */
-	rb_dlink_list  locmembers;     /* local members only */
+	op_dlink_list  members;        /* all members (remote + local) */
+	op_dlink_list  locmembers;     /* local members only */
 
-	rb_dlink_list  invites;        /* clients holding an /INVITE */
-	rb_dlink_list  banlist;        /* +b ban list */
-	rb_dlink_list  exceptlist;     /* +e exception list */
-	rb_dlink_list  invexlist;      /* +I invite-exception list */
-	rb_dlink_list  quietlist;      /* +Z quiet list */
+	op_dlink_list  invites;        /* clients holding an /INVITE */
+	op_dlink_list  banlist;        /* +b ban list */
+	op_dlink_list  exceptlist;     /* +e exception list */
+	op_dlink_list  invexlist;      /* +I invite-exception list */
+	op_dlink_list  quietlist;      /* +Z quiet list */
 
 	/* Flood control (leaky bucket). */
 	time_t         first_received_message_time;
@@ -95,16 +95,16 @@ struct Channel {
 	unsigned int   last_checked_type;
 	int            last_checked_result;
 
-	rb_dlink_list  prop_list;      /* channel properties (PROP) */
-	rb_dlink_list  access_list;    /* channel access list (ACL) */
+	op_dlink_list  prop_list;      /* channel properties (PROP) */
+	op_dlink_list  access_list;    /* channel access list (ACL) */
 };
 
 /* Per-user membership record linking a client to a channel. */
 struct membership {
-	rb_dlink_node  channode;       /* link in chptr->members */
-	rb_dlink_node  locchannode;    /* link in chptr->locmembers (local only) */
-	rb_dlink_node  usernode;       /* link in client_p->user->channel */
-	rb_dlink_node  hashnode;       /* link in membership_hash bucket */
+	op_dlink_node  channode;       /* link in chptr->members */
+	op_dlink_node  locchannode;    /* link in chptr->locmembers (local only) */
+	op_dlink_node  usernode;       /* link in client_p->user->channel */
+	op_dlink_node  hashnode;       /* link in membership_hash bucket */
 
 	struct Channel *chptr;
 	struct Client  *client_p;
@@ -130,7 +130,7 @@ struct Ban {
 	char          *who;      /* setter nick!user@host */
 	time_t         when;     /* timestamp when set */
 	char          *forward;  /* forward channel for this ban, or NULL */
-	rb_dlink_node  node;
+	op_dlink_node  node;
 };
 
 /* A channel access-list entry. */
@@ -139,7 +139,7 @@ struct AccessEntry {
 	char          *who;
 	time_t         when;
 	unsigned int   flags;
-	rb_dlink_node  node;
+	op_dlink_node  node;
 };
 
 /* -------------------------------------------------------------------------
@@ -274,7 +274,7 @@ typedef int (*ExtbanFunc)(const char *data, struct Client *client_p,
  * Global channel list
  * ---------------------------------------------------------------------- */
 
-extern rb_dlink_list global_channel_list;
+extern op_dlink_list global_channel_list;
 
 /* -------------------------------------------------------------------------
  * Function declarations — initialisation
@@ -297,7 +297,7 @@ void        free_ban(struct Ban *bptr);
  * ---------------------------------------------------------------------- */
 
 void destroy_channel(struct Channel *chptr);
-void free_channel_list(rb_dlink_list *list);
+void free_channel_list(op_dlink_list *list);
 
 /* -------------------------------------------------------------------------
  * Function declarations — membership
@@ -413,10 +413,10 @@ void set_channel_mlock(struct Client *client_p, struct Client *source_p,
 
 bool add_id(struct Client *source_p, struct Channel *chptr,
 	    const char *banid, const char *forward,
-	    rb_dlink_list *list, long mode_type);
+	    op_dlink_list *list, long mode_type);
 
 struct Ban *del_id(struct Channel *chptr, const char *banid,
-		   rb_dlink_list *list, long mode_type);
+		   op_dlink_list *list, long mode_type);
 
 /* -------------------------------------------------------------------------
  * Function declarations — extbans

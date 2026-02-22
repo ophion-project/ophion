@@ -28,7 +28,7 @@
  */
 
 #ifdef _WIN32
-#include <rb_lib.h>
+#include <op_lib.h>
 #include "getaddrinfo.h"
 #include "stdinc.h"
 
@@ -94,14 +94,14 @@ static const struct explore explore[] = {
 #define PTON_MAX	16
 
 static bool str_isnumber(const char *);
-static int explore_null(const struct rb_addrinfo *,
-	const char *, struct rb_addrinfo **);
-static int explore_numeric(const struct rb_addrinfo *, const char *,
-	const char *, struct rb_addrinfo **);
-static struct rb_addrinfo *get_ai(const struct rb_addrinfo *,
+static int explore_null(const struct op_addrinfo *,
+	const char *, struct op_addrinfo **);
+static int explore_numeric(const struct op_addrinfo *, const char *,
+	const char *, struct op_addrinfo **);
+static struct op_addrinfo *get_ai(const struct op_addrinfo *,
 	const struct afd *, const char *);
-static int get_portmatch(const struct rb_addrinfo *, const char *);
-static int get_port(struct rb_addrinfo *, const char *, int);
+static int get_portmatch(const struct op_addrinfo *, const char *);
+static int get_port(struct op_addrinfo *, const char *, int);
 static const struct afd *find_afd(int);
 #if 0
 /* We will need this should we ever want gai_strerror() */
@@ -168,16 +168,16 @@ gai_strerror(int ecode)
 #endif
 
 void
-rb_freeaddrinfo(struct rb_addrinfo *ai)
+op_freeaddrinfo(struct op_addrinfo *ai)
 {
-	struct rb_addrinfo *next;
+	struct op_addrinfo *next;
 
 	do {
 		next = ai->ai_next;
 		if (ai->ai_canonname)
-			rb_free(ai->ai_canonname);
+			op_free(ai->ai_canonname);
 		/* no need to free(ai->ai_addr) */
-		rb_free(ai);
+		op_free(ai);
 		ai = next;
 	} while (ai);
 }
@@ -200,15 +200,15 @@ str_isnumber(const char *p)
 }
 
 int
-rb_getaddrinfo(const char *hostname, const char *servname,
-		const struct rb_addrinfo *hints, struct rb_addrinfo **res)
+op_getaddrinfo(const char *hostname, const char *servname,
+		const struct op_addrinfo *hints, struct op_addrinfo **res)
 {
-  struct rb_addrinfo sentinel;
-  struct rb_addrinfo *cur;
+  struct op_addrinfo sentinel;
+  struct op_addrinfo *cur;
   int error = 0;
-  struct rb_addrinfo ai;
-  struct rb_addrinfo ai0;
-  struct rb_addrinfo *pai;
+  struct op_addrinfo ai;
+  struct op_addrinfo ai0;
+  struct op_addrinfo *pai;
   const struct explore *ex;
 
   memset(&sentinel, 0, sizeof(sentinel));
@@ -356,7 +356,7 @@ rb_getaddrinfo(const char *hostname, const char *servname,
  free:
  bad:
 	if (sentinel.ai_next)
-		rb_freeaddrinfo(sentinel.ai_next);
+		op_freeaddrinfo(sentinel.ai_next);
 	*res = NULL;
 	return error;
 }
@@ -367,12 +367,12 @@ rb_getaddrinfo(const char *hostname, const char *servname,
  * non-passive socket -> localhost (127.0.0.1 or ::1)
  */
 static int
-explore_null(const struct rb_addrinfo *pai, const char *servname, struct rb_addrinfo **res)
+explore_null(const struct op_addrinfo *pai, const char *servname, struct op_addrinfo **res)
 {
   int s;
   const struct afd *afd;
-  struct rb_addrinfo *cur;
-  struct rb_addrinfo sentinel;
+  struct op_addrinfo *cur;
+  struct op_addrinfo sentinel;
   int error;
 
 	*res = NULL;
@@ -421,7 +421,7 @@ explore_null(const struct rb_addrinfo *pai, const char *servname, struct rb_addr
 
 free:
 	if (sentinel.ai_next)
-		rb_freeaddrinfo(sentinel.ai_next);
+		op_freeaddrinfo(sentinel.ai_next);
 	return error;
 }
 
@@ -429,12 +429,12 @@ free:
  * numeric hostname
  */
 static int
-explore_numeric(const struct rb_addrinfo *pai, const char *hostname,
-		const char *servname, struct rb_addrinfo **res)
+explore_numeric(const struct op_addrinfo *pai, const char *hostname,
+		const char *servname, struct op_addrinfo **res)
 {
   const struct afd *afd;
-  struct rb_addrinfo *cur;
-  struct rb_addrinfo sentinel;
+  struct op_addrinfo *cur;
+  struct op_addrinfo sentinel;
   int error;
   char pton[PTON_MAX];
 
@@ -455,7 +455,7 @@ explore_numeric(const struct rb_addrinfo *pai, const char *hostname,
 	switch (afd->a_af) {
 #if 0 /*X/Open spec*/
 	case AF_INET:
-		if (rb_inet_pton
+		if (op_inet_pton
 		if (inet_aton(hostname, (struct in_addr *)pton) == 1) {
 			if (pai->ai_family == afd->a_af ||
 			    pai->ai_family == PF_UNSPEC /*?*/) {
@@ -469,7 +469,7 @@ explore_numeric(const struct rb_addrinfo *pai, const char *hostname,
 		break;
 #endif
 	default:
-		if (rb_inet_pton(afd->a_af, hostname, pton) == 1) {
+		if (op_inet_pton(afd->a_af, hostname, pton) == 1) {
 			if (pai->ai_family == afd->a_af ||
 			    pai->ai_family == PF_UNSPEC /*?*/) {
 				GET_AI(cur->ai_next, afd, pton);
@@ -488,22 +488,22 @@ explore_numeric(const struct rb_addrinfo *pai, const char *hostname,
 free:
 bad:
 	if (sentinel.ai_next)
-		rb_freeaddrinfo(sentinel.ai_next);
+		op_freeaddrinfo(sentinel.ai_next);
 	return error;
 }
 
-static struct rb_addrinfo *
-get_ai(const struct rb_addrinfo *pai, const struct afd *afd, const char *addr)
+static struct op_addrinfo *
+get_ai(const struct op_addrinfo *pai, const struct afd *afd, const char *addr)
 {
   char *p;
-  struct rb_addrinfo *ai;
+  struct op_addrinfo *ai;
 
-    ai = (struct rb_addrinfo *)rb_malloc(sizeof(struct rb_addrinfo)
+    ai = (struct op_addrinfo *)op_malloc(sizeof(struct op_addrinfo)
 		+ (afd->a_socklen));
 	if (ai == NULL)
 		return NULL;
 
-	memcpy(ai, pai, sizeof(struct rb_addrinfo));
+	memcpy(ai, pai, sizeof(struct op_addrinfo));
 	ai->ai_addr = (struct sockaddr *)(void *)(ai + 1);
 	memset(ai->ai_addr, 0, (size_t)afd->a_socklen);
 	ai->ai_addrlen = afd->a_socklen;
@@ -514,15 +514,15 @@ get_ai(const struct rb_addrinfo *pai, const struct afd *afd, const char *addr)
 }
 
 static int
-get_portmatch(const struct rb_addrinfo *ai, const char *servname)
+get_portmatch(const struct op_addrinfo *ai, const char *servname)
 {
-  struct rb_addrinfo xai;
-  memcpy(&xai, ai, sizeof(struct rb_addrinfo));
+  struct op_addrinfo xai;
+  memcpy(&xai, ai, sizeof(struct op_addrinfo));
   return(get_port(&xai, servname, 1));
 }
 
 static int
-get_port(struct rb_addrinfo *ai, const char *servname, int matchonly)
+get_port(struct op_addrinfo *ai, const char *servname, int matchonly)
 {
   const char *proto;
   struct servent *sp;

@@ -140,7 +140,7 @@ m_displaymsg(struct MsgBuf *msgbuf_p, struct Client *source_p, const char *chann
 	char text3[BUFSIZE];
 	char text2[BUFSIZE];
 
-	rb_strlcpy(nick3, nick, sizeof nick3);
+	op_strlcpy(nick3, nick, sizeof nick3);
 
 	if(!IsFloodDone(source_p))
 		flood_endgrace(source_p);

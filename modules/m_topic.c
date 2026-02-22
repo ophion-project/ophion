@@ -127,14 +127,14 @@ m_topic(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		{
 			char topic[TOPICLEN + 1];
 			char topic_info[USERHOST_REPLYLEN];
-			rb_strlcpy(topic, parv[2], sizeof(topic));
+			op_strlcpy(topic, parv[2], sizeof(topic));
 			sprintf(topic_info, "%s!%s@%s",
 					source_p->name, source_p->username, source_p->host);
 
 			if (ConfigChannel.strip_topic_colors)
 				strip_colour(topic);
 
-			set_channel_topic(chptr, topic, topic_info, rb_current_time());
+			set_channel_topic(chptr, topic, topic_info, op_current_time());
 
 			sendto_server(client_p, chptr, CAP_TS6, NOCAPS,
 					":%s TOPIC %s :%s",

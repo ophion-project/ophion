@@ -90,7 +90,7 @@ date(void)
 	time_t lclock;
 	int minswest;
 
-	lclock = rb_current_time();
+	lclock = op_current_time();
 	gm = gmtime(&lclock);
 	memcpy((void *) &gmbuf, (void *) gm, sizeof(gmbuf));
 	gm = &gmbuf;

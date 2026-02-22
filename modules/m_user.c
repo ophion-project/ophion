@@ -76,8 +76,8 @@ mr_user(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		*p = '\0';
 
 	snprintf(buf, sizeof(buf), "%s %s", parv[2], parv[3]);
-	rb_free(source_p->localClient->fullcaps);
-	source_p->localClient->fullcaps = rb_strdup(buf);
+	op_free(source_p->localClient->fullcaps);
+	source_p->localClient->fullcaps = op_strdup(buf);
 
 	do_local_user(client_p, source_p, parv[1], parv[4]);
 }
@@ -93,10 +93,10 @@ do_local_user(struct Client *client_p, struct Client *source_p,
 
 	source_p->flags |= FLAGS_SENTUSER;
 
-	rb_strlcpy(source_p->info, realname, sizeof(source_p->info));
+	op_strlcpy(source_p->info, realname, sizeof(source_p->info));
 
 	if(!IsGotId(source_p))
-		rb_strlcpy(source_p->username, username, sizeof(source_p->username));
+		op_strlcpy(source_p->username, username, sizeof(source_p->username));
 
 	if(source_p->name[0])
 	{

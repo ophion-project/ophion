@@ -46,11 +46,11 @@
 #include "propertyset.h"
 
 struct Property *
-propertyset_find(const rb_dlink_list *prop_list, const char *name)
+propertyset_find(const op_dlink_list *prop_list, const char *name)
 {
-	rb_dlink_node *cur;
+	op_dlink_node *cur;
 
-	RB_DLINK_FOREACH(cur, prop_list->head)
+	OP_DLINK_FOREACH(cur, prop_list->head)
 	{
 		struct Property *prop = cur->data;
 
@@ -62,20 +62,20 @@ propertyset_find(const rb_dlink_list *prop_list, const char *name)
 }
 
 static void
-propertyset_delete_one(rb_dlink_list *prop_list, struct Property *prop)
+propertyset_delete_one(op_dlink_list *prop_list, struct Property *prop)
 {
 	s_assert(prop != NULL);
 
-	rb_dlinkDelete(&prop->prop_node, prop_list);
+	op_dlinkDelete(&prop->prop_node, prop_list);
 
-	rb_free(prop->name);
-	rb_free(prop->value);
-	rb_free(prop->setter);
-	rb_free(prop);
+	op_free(prop->name);
+	op_free(prop->value);
+	op_free(prop->setter);
+	op_free(prop);
 }
 
 void
-propertyset_delete(rb_dlink_list *prop_list, const char *name)
+propertyset_delete(op_dlink_list *prop_list, const char *name)
 {
 	struct Property *prop = propertyset_find(prop_list, name);
 
@@ -86,29 +86,29 @@ propertyset_delete(rb_dlink_list *prop_list, const char *name)
 }
 
 void
-propertyset_clear(rb_dlink_list *prop_list)
+propertyset_clear(op_dlink_list *prop_list)
 {
-	rb_dlink_node *cur, *next;
+	op_dlink_node *cur, *next;
 
-	RB_DLINK_FOREACH_SAFE(cur, next, prop_list->head)
+	OP_DLINK_FOREACH_SAFE(cur, next, prop_list->head)
 		propertyset_delete_one(prop_list, cur->data);
 }
 
 struct Property *
-propertyset_add(rb_dlink_list *prop_list, const char *name, const char *value, struct Client *setter_p)
+propertyset_add(op_dlink_list *prop_list, const char *name, const char *value, struct Client *setter_p)
 {
 	struct Property *prop;
 
 	/* propertyset_add() actually behaves as an upsert. */
 	propertyset_delete(prop_list, name);
 
-	prop = rb_malloc(sizeof(*prop));
-	prop->set_at = rb_current_time();
-	prop->name = rb_strdup(name);
-	prop->value = rb_strdup(value);
-	prop->setter = rb_strdup(setter_p->name);
+	prop = op_malloc(sizeof(*prop));
+	prop->set_at = op_current_time();
+	prop->name = op_strdup(name);
+	prop->value = op_strdup(value);
+	prop->setter = op_strdup(setter_p->name);
 
-	rb_dlinkAdd(prop, &prop->prop_node, prop_list);
+	op_dlinkAdd(prop, &prop->prop_node, prop_list);
 
 	return prop;
 }

@@ -45,8 +45,8 @@
  * Command dictionaries
  * ---------------------------------------------------------------------- */
 
-rb_dictionary *cmd_dict   = NULL;
-rb_dictionary *alias_dict = NULL;
+op_dictionary *cmd_dict   = NULL;
+op_dictionary *alias_dict = NULL;
 
 /* Client-initiated batch handler callback (set by modules, e.g. m_multiline). */
 client_batch_handler_fn client_batch_handler = NULL;
@@ -115,11 +115,11 @@ reconstruct_parv(int parc, const char *parv[])
 {
 	static char tmpbuf[BUFSIZE];
 
-	rb_strlcpy(tmpbuf, parv[0], BUFSIZE);
+	op_strlcpy(tmpbuf, parv[0], BUFSIZE);
 	for (int i = 1; i < parc; i++)
 	{
-		rb_strlcat(tmpbuf, " ",    BUFSIZE);
-		rb_strlcat(tmpbuf, parv[i], BUFSIZE);
+		op_strlcat(tmpbuf, " ",    BUFSIZE);
+		op_strlcat(tmpbuf, parv[i], BUFSIZE);
 	}
 	return tmpbuf;
 }
@@ -187,7 +187,7 @@ parse(struct Client *client_p, char *pbuffer, char *bufend)
 	}
 	else
 	{
-		mptr = rb_dictionary_retrieve(cmd_dict, msgbuf.cmd);
+		mptr = op_dictionary_retrieve(cmd_dict, msgbuf.cmd);
 		if (!mptr || !mptr->cmd)
 		{
 			if (IsPerson(from))
@@ -298,7 +298,7 @@ handle_encap(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	     struct Client *source_p, const char *command,
 	     int parc, const char *parv[])
 {
-	struct Message *mptr = rb_dictionary_retrieve(cmd_dict, command);
+	struct Message *mptr = op_dictionary_retrieve(cmd_dict, command);
 	if (mptr == NULL || mptr->cmd == NULL)
 		return;
 
@@ -319,7 +319,7 @@ handle_encap(struct MsgBuf *msgbuf_p, struct Client *client_p,
 void
 clear_hash_parse(void)
 {
-	cmd_dict = rb_dictionary_create("command", rb_strcasecmp);
+	cmd_dict = op_dictionary_create("command", op_strcasecmp);
 }
 
 void
@@ -329,7 +329,7 @@ mod_add_cmd(struct Message *msg)
 	if (msg == NULL)
 		return;
 
-	if (rb_dictionary_find(cmd_dict, msg->cmd) != NULL)
+	if (op_dictionary_find(cmd_dict, msg->cmd) != NULL)
 	{
 		ilog(L_MAIN, "Add command: %s already exists", msg->cmd);
 		s_assert(0);
@@ -340,7 +340,7 @@ mod_add_cmd(struct Message *msg)
 	msg->rcount = 0;
 	msg->bytes  = 0;
 
-	rb_dictionary_add(cmd_dict, msg->cmd, msg);
+	op_dictionary_add(cmd_dict, msg->cmd, msg);
 }
 
 void
@@ -350,7 +350,7 @@ mod_del_cmd(struct Message *msg)
 	if (msg == NULL)
 		return;
 
-	if (rb_dictionary_delete(cmd_dict, msg->cmd) == NULL)
+	if (op_dictionary_delete(cmd_dict, msg->cmd) == NULL)
 	{
 		ilog(L_MAIN, "Delete command: %s not found", msg->cmd);
 		s_assert(0);

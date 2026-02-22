@@ -38,7 +38,7 @@ h_chm_nocolour(void *vdata)
 
 	if (data->chptr->mode.mode & mode_nocolour)
 	{
-		rb_strlcpy(colour_strip_buf, data->text, sizeof colour_strip_buf);
+		op_strlcpy(colour_strip_buf, data->text, sizeof colour_strip_buf);
 		strip_colour(colour_strip_buf);
 		data->text = colour_strip_buf;
 	}
@@ -56,7 +56,7 @@ h_chm_noctcp(void *vdata)
 		return;
 
 	if (*data->text == '\001' &&
-	    rb_strncasecmp(data->text + 1, "ACTION ", 7) &&
+	    op_strncasecmp(data->text + 1, "ACTION ", 7) &&
 	    data->chptr->mode.mode & mode_noctcp)
 	{
 		sendto_one_numeric(data->source_p, ERR_CANNOTSENDTOCHAN,
@@ -65,9 +65,9 @@ h_chm_noctcp(void *vdata)
 		return;
 	}
 
-	if (rb_dlink_list_length(&data->chptr->locmembers) >
+	if (op_dlink_list_length(&data->chptr->locmembers) >
 	    (unsigned)(GlobalSetOptions.floodcount / 2))
-		data->source_p->large_ctcp_sent = rb_current_time();
+		data->source_p->large_ctcp_sent = op_current_time();
 }
 
 /* +O -- oper-only channel: only IRC operators may join */

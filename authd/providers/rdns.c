@@ -20,7 +20,7 @@
  */
 
 #include "stdinc.h"
-#include "rb_commio.h"
+#include "op_commio.h"
 #include "authd.h"
 #include "provider.h"
 #include "notice.h"
@@ -44,11 +44,11 @@ typedef struct
 	char ip[HOSTIPLEN + 1];		/* dictionary key — stable pointer */
 	char hostname[HOSTLEN + 1];	/* "" → use IP */
 	time_t expires;
-	rb_dlink_node node;
+	op_dlink_node node;
 } rdns_cache_entry_t;
 
-static rb_dictionary *rdns_cache;
-static rb_dlink_list  rdns_cache_list;
+static op_dictionary *rdns_cache;
+static op_dlink_list  rdns_cache_list;
 
 typedef struct
 {
@@ -63,16 +63,16 @@ static bool rdns_enabled = true;
 static rdns_cache_entry_t *
 rdns_cache_get(const char *ip)
 {
-	rdns_cache_entry_t *e = rb_dictionary_retrieve(rdns_cache, ip);
+	rdns_cache_entry_t *e = op_dictionary_retrieve(rdns_cache, ip);
 
 	if(e == NULL)
 		return NULL;
 
-	if(e->expires < rb_current_time())
+	if(e->expires < op_current_time())
 	{
-		rb_dlinkDelete(&e->node, &rdns_cache_list);
-		rb_dictionary_delete(rdns_cache, e->ip);
-		rb_free(e);
+		op_dlinkDelete(&e->node, &rdns_cache_list);
+		op_dictionary_delete(rdns_cache, e->ip);
+		op_free(e);
 		return NULL;
 	}
 
@@ -85,28 +85,28 @@ rdns_cache_put(const char *ip, const char *hostname)
 {
 	rdns_cache_entry_t *e;
 
-	e = rb_dictionary_retrieve(rdns_cache, ip);
+	e = op_dictionary_retrieve(rdns_cache, ip);
 	if(e != NULL)
 	{
-		rb_dlinkDelete(&e->node, &rdns_cache_list);
-		rb_dictionary_delete(rdns_cache, e->ip);
-		rb_free(e);
+		op_dlinkDelete(&e->node, &rdns_cache_list);
+		op_dictionary_delete(rdns_cache, e->ip);
+		op_free(e);
 	}
-	else if(rb_dlink_list_length(&rdns_cache_list) >= RDNS_CACHE_MAX)
+	else if(op_dlink_list_length(&rdns_cache_list) >= RDNS_CACHE_MAX)
 	{
 		rdns_cache_entry_t *oldest = rdns_cache_list.head->data;
-		rb_dlinkDelete(&oldest->node, &rdns_cache_list);
-		rb_dictionary_delete(rdns_cache, oldest->ip);
-		rb_free(oldest);
+		op_dlinkDelete(&oldest->node, &rdns_cache_list);
+		op_dictionary_delete(rdns_cache, oldest->ip);
+		op_free(oldest);
 	}
 
-	e = rb_malloc(sizeof(*e));
-	rb_strlcpy(e->ip, ip, sizeof(e->ip));
-	rb_strlcpy(e->hostname, hostname != NULL ? hostname : "", sizeof(e->hostname));
-	e->expires = rb_current_time() + RDNS_CACHE_TTL;
+	e = op_malloc(sizeof(*e));
+	op_strlcpy(e->ip, ip, sizeof(e->ip));
+	op_strlcpy(e->hostname, hostname != NULL ? hostname : "", sizeof(e->hostname));
+	e->expires = op_current_time() + RDNS_CACHE_TTL;
 
-	rb_dictionary_add(rdns_cache, e->ip, e);
-	rb_dlinkAddTail(e, &e->node, &rdns_cache_list);
+	op_dictionary_add(rdns_cache, e->ip, e);
+	op_dlinkAddTail(e, &e->node, &rdns_cache_list);
 }
 
 /* ---------- resolution finish ------------------------------------------- */
@@ -115,7 +115,7 @@ rdns_cache_put(const char *ip, const char *hostname)
 static void
 rdns_finish_host(struct auth_client *auth, const char *hostname)
 {
-	rb_strlcpy(auth->hostname, hostname, sizeof(auth->hostname));
+	op_strlcpy(auth->hostname, hostname, sizeof(auth->hostname));
 	notice_client(auth->cid, "*** Found your hostname: %s", hostname);
 }
 
@@ -126,7 +126,7 @@ rdns_finish(struct auth_client *auth, user_query_t *query)
 	if(query != NULL)
 	{
 		cancel_query(query->query);
-		rb_free(query);
+		op_free(query);
 		set_provider_data(auth, SELF_PID, NULL);
 		set_provider_timeout_absolute(auth, SELF_PID, 0);
 		auth_client_unref(auth);	/* paired with ref in rdns_start */
@@ -177,7 +177,7 @@ rdns_cancel(struct auth_client *auth)
 static bool
 rdns_init(void)
 {
-	rdns_cache = rb_dictionary_create("rdns cache", strcasecmp);
+	rdns_cache = op_dictionary_create("rdns cache", strcasecmp);
 	return true;
 }
 
@@ -185,22 +185,22 @@ static void
 rdns_destroy(void)
 {
 	struct auth_client *auth;
-	rb_dictionary_iter iter;
-	rb_dlink_node *ptr, *nptr;
+	op_dictionary_iter iter;
+	op_dlink_node *ptr, *nptr;
 
-	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
+	OP_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
 		rdns_cancel(auth);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, rdns_cache_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, rdns_cache_list.head)
 	{
 		rdns_cache_entry_t *e = ptr->data;
-		rb_dlinkDelete(ptr, &rdns_cache_list);
-		rb_free(e);
+		op_dlinkDelete(ptr, &rdns_cache_list);
+		op_free(e);
 	}
 
-	rb_dictionary_destroy(rdns_cache, NULL, NULL);
+	op_dictionary_destroy(rdns_cache, NULL, NULL);
 	rdns_cache = NULL;
 }
 
@@ -208,7 +208,7 @@ static bool
 rdns_start(struct auth_client *auth)
 {
 	/* Default hostname to the client IP; a successful lookup overrides it. */
-	rb_strlcpy(auth->hostname, auth->c_ip, sizeof(auth->hostname));
+	op_strlcpy(auth->hostname, auth->c_ip, sizeof(auth->hostname));
 
 	if(!rdns_enabled)
 	{
@@ -227,7 +227,7 @@ rdns_start(struct auth_client *auth)
 	}
 
 	/* Slow path: issue the DNS lookup. */
-	user_query_t *query = rb_malloc(sizeof(*query));
+	user_query_t *query = op_malloc(sizeof(*query));
 	auth_client_ref(auth);
 	set_provider_data(auth, SELF_PID, query);
 	set_provider_timeout_relative(auth, SELF_PID, rdns_timeout);

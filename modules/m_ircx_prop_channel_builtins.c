@@ -137,7 +137,7 @@ h_prop_list_append(void *vdata)
 	if (key_matches(data->keys, "MEMBERCOUNT"))
 	{
 		snprintf(buf, sizeof buf, "%lu",
-			(unsigned long)rb_dlink_list_length(&chptr->members));
+			(unsigned long)op_dlink_list_length(&chptr->members));
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
 			data->target, "MEMBERCOUNT", buf);
 	}
@@ -212,30 +212,30 @@ h_prop_chan_write(void *vdata)
 		return;
 
 	/* read-only properties: deny all writes */
-	if (!rb_strcasecmp(data->key, "OID") ||
-	    !rb_strcasecmp(data->key, "NAME") ||
-	    !rb_strcasecmp(data->key, "CREATION"))
+	if (!op_strcasecmp(data->key, "OID") ||
+	    !op_strcasecmp(data->key, "NAME") ||
+	    !op_strcasecmp(data->key, "CREATION"))
 	{
 		data->approved = 0;
 		return;
 	}
 
 	/* TOPIC: requires chanop to write */
-	if (!rb_strcasecmp(data->key, "TOPIC"))
+	if (!op_strcasecmp(data->key, "TOPIC"))
 	{
 		data->approved = data->alevel >= CHFL_CHANOP;
 		return;
 	}
 
 	/* MEMBERKEY: requires chanop to write */
-	if (!rb_strcasecmp(data->key, "MEMBERKEY"))
+	if (!op_strcasecmp(data->key, "MEMBERKEY"))
 	{
 		data->approved = data->alevel >= CHFL_CHANOP;
 		return;
 	}
 
 	/* MEMBERLIMIT: requires chanop; value must be a non-negative integer */
-	if (!rb_strcasecmp(data->key, "MEMBERLIMIT"))
+	if (!op_strcasecmp(data->key, "MEMBERLIMIT"))
 	{
 		if (data->alevel < CHFL_CHANOP)
 		{
@@ -253,14 +253,14 @@ h_prop_chan_write(void *vdata)
 	}
 
 	/* PICS: content rating string — requires chanop to write */
-	if (!rb_strcasecmp(data->key, "PICS"))
+	if (!op_strcasecmp(data->key, "PICS"))
 	{
 		data->approved = data->alevel >= CHFL_CHANOP;
 		return;
 	}
 
 	/* LAG: 0-2 second fake lag — requires chanop; validate range */
-	if (!rb_strcasecmp(data->key, "LAG"))
+	if (!op_strcasecmp(data->key, "LAG"))
 	{
 		if (data->alevel < CHFL_CHANOP)
 		{
@@ -278,7 +278,7 @@ h_prop_chan_write(void *vdata)
 	}
 
 	/* CLIENT: client metadata — requires chanop to write */
-	if (!rb_strcasecmp(data->key, "CLIENT"))
+	if (!op_strcasecmp(data->key, "CLIENT"))
 	{
 		data->approved = data->alevel >= CHFL_CHANOP;
 		return;
@@ -298,11 +298,11 @@ h_prop_show(void *vdata)
 	if (!IsChanPrefix(*data->target))
 		return;
 
-	if (!rb_strcasecmp(data->key, "MEMBERKEY"))
+	if (!op_strcasecmp(data->key, "MEMBERKEY"))
 		data->approved = 0;
 
 	/* CLIENT is visible only to channel operators */
-	if (!rb_strcasecmp(data->key, "CLIENT"))
+	if (!op_strcasecmp(data->key, "CLIENT"))
 	{
 		struct Channel *chptr2 = find_channel(data->target);
 		if (chptr2 == NULL)
@@ -339,13 +339,13 @@ h_prop_change(void *vdata)
 		snprintf(prefix, sizeof prefix, "%s!%s@%s",
 			data->client->name, data->client->username, data->client->host);
 	else
-		rb_strlcpy(prefix, data->client->name, sizeof prefix);
+		op_strlcpy(prefix, data->client->name, sizeof prefix);
 
 	/* TOPIC property -> channel topic */
-	if (!rb_strcasecmp(data->key, "TOPIC"))
+	if (!op_strcasecmp(data->key, "TOPIC"))
 	{
 		const char *topic_val = data->value ? data->value : "";
-		set_channel_topic(chptr, topic_val, prefix, rb_current_time());
+		set_channel_topic(chptr, topic_val, prefix, op_current_time());
 
 		/* notify local channel members of the topic change */
 		sendto_channel_local((struct Client *)data->client, ALL_MEMBERS, chptr,
@@ -356,7 +356,7 @@ h_prop_change(void *vdata)
 	}
 
 	/* MEMBERKEY property -> +k/-k mode */
-	if (!rb_strcasecmp(data->key, "MEMBERKEY"))
+	if (!op_strcasecmp(data->key, "MEMBERKEY"))
 	{
 		if (data->value && *data->value)
 		{
@@ -370,12 +370,12 @@ h_prop_change(void *vdata)
 		}
 
 		/* remove from prop_list since this is stored as a mode */
-		propertyset_delete((rb_dlink_list *)data->prop_list, "MEMBERKEY");
+		propertyset_delete((op_dlink_list *)data->prop_list, "MEMBERKEY");
 		return;
 	}
 
 	/* MEMBERLIMIT property -> +l/-l mode (mirrors MEMBERKEY pattern exactly) */
-	if (!rb_strcasecmp(data->key, "MEMBERLIMIT"))
+	if (!op_strcasecmp(data->key, "MEMBERLIMIT"))
 	{
 		if (data->value && *data->value && atoi(data->value) > 0)
 		{
@@ -389,7 +389,7 @@ h_prop_change(void *vdata)
 		}
 
 		/* remove from prop_list since this is stored as a mode */
-		propertyset_delete((rb_dlink_list *)data->prop_list, "MEMBERLIMIT");
+		propertyset_delete((op_dlink_list *)data->prop_list, "MEMBERLIMIT");
 		return;
 	}
 }

@@ -8,7 +8,7 @@
 typedef struct
 {
 	char *name;
-	rb_dlink_list hooks;
+	op_dlink_list hooks;
 } hook;
 
 enum hook_priority
@@ -104,7 +104,7 @@ typedef struct
 {
 	const struct Client *client;
 	int alevel;			// for client props, 1 if client == source_p
-	const rb_dlink_list *prop_list;
+	const op_dlink_list *prop_list;
 	const char *target;
 	const char *key;
 	const char *value;

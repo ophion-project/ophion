@@ -23,7 +23,7 @@
 
 #include "stdinc.h"
 #include "authd.h"
-#include "rb_dictionary.h"
+#include "op_dictionary.h"
 
 #define MAX_PROVIDERS 32	/* This should be enough */
 
@@ -50,11 +50,11 @@ struct auth_client
 
 	char l_ip[HOSTIPLEN + 1];		/* Listener IP address */
 	uint16_t l_port;			/* Listener port */
-	struct rb_sockaddr_storage l_addr;	/* Listener address/port */
+	struct op_sockaddr_storage l_addr;	/* Listener address/port */
 
 	char c_ip[HOSTIPLEN + 1];		/* Client IP address */
 	uint16_t c_port;			/* Client port */
-	struct rb_sockaddr_storage c_addr;	/* Client address/port */
+	struct op_sockaddr_storage c_addr;	/* Client address/port */
 
 	char hostname[HOSTLEN + 1];		/* Used for DNS lookup */
 	char username[USERLEN + 1];		/* Username sent to ircd (always "*") */
@@ -83,7 +83,7 @@ struct auth_stats_handler
 
 struct auth_provider
 {
-	rb_dlink_node node;
+	op_dlink_node node;
 
 	uint32_t id;			/* Provider ID */
 
@@ -107,8 +107,8 @@ extern struct auth_provider rdns_provider;
 extern struct auth_provider dnsbl_provider;
 extern struct auth_provider opm_provider;
 
-extern rb_dlink_list auth_providers;
-extern rb_dictionary *auth_clients;
+extern op_dlink_list auth_providers;
+extern op_dictionary *auth_clients;
 
 void load_provider(struct auth_provider *provider);
 void unload_provider(struct auth_provider *provider);
@@ -143,9 +143,9 @@ auth_client_unref(struct auth_client *auth)
 static inline struct auth_provider *
 find_provider(const char *name)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, auth_providers.head)
+	OP_DLINK_FOREACH(ptr, auth_providers.head)
 	{
 		struct auth_provider *provider = ptr->data;
 
@@ -224,7 +224,7 @@ set_provider_data(struct auth_client *auth, uint32_t id, void *data)
 static inline void
 set_provider_timeout_relative(struct auth_client *auth, uint32_t id, time_t timeout)
 {
-	auth->data[id].timeout = timeout + rb_current_time();
+	auth->data[id].timeout = timeout + op_current_time();
 }
 
 /* Set timeout value in absolute time (Unix timestamp)

@@ -104,7 +104,7 @@ check_flood_generic(struct Client *source_p,
                     int eff_count, int eff_time,
                     const char *op_name)
 {
-	time_t now = rb_current_time();
+	time_t now = op_current_time();
 
 	if(now - *last_time >= eff_time)
 	{

@@ -8,13 +8,13 @@
 #ifndef INCLUDED_monitor_h
 #define INCLUDED_monitor_h
 
-struct rb_bh;
+struct op_bh;
 
 struct monitor
 {
 	char name[NICKLEN];
-	rb_dlink_list users;
-	rb_dlink_node node;
+	op_dlink_list users;
+	op_dlink_node node;
 	unsigned int hashv;
 };
 

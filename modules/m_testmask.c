@@ -72,7 +72,7 @@ mo_testmask(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	char *name, *username, *hostname;
 	const char *sockhost;
 	char *gecos = NULL;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	name = LOCAL_COPY(parv[1]);
 	collapse(name);
@@ -107,7 +107,7 @@ mo_testmask(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		collapse_esc(gecos);
 	}
 
-	RB_DLINK_FOREACH(ptr, global_client_list.head)
+	OP_DLINK_FOREACH(ptr, global_client_list.head)
 	{
 		target_p = ptr->data;
 

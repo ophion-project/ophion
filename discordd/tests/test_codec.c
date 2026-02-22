@@ -227,11 +227,11 @@ test_json_obj(void)
  *
  * Verify that the lines ircd_write() would produce have the expected number
  * of space-delimited fields when parsed by a simple splitter (mimicking
- * rb_string_to_array from librb).
+ * op_string_to_array from libop).
  * ---------------------------------------------------------------------- */
 
 /*
- * A minimal reimplementation of rb_string_to_array so this test is fully
+ * A minimal reimplementation of op_string_to_array so this test is fully
  * self-contained.
  */
 static int

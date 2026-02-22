@@ -30,14 +30,14 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <rb_lib.h>
+#include <op_lib.h>
 #include "stdinc.h"
 #include "match.h"
 #include "hash.h"
 #include "operhash.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 
-static rb_radixtree *operhash_tree = NULL;
+static op_radixtree *operhash_tree = NULL;
 
 struct operhash_entry
 {
@@ -48,7 +48,7 @@ struct operhash_entry
 void
 init_operhash(void)
 {
-	operhash_tree = rb_radixtree_create("operhash", NULL);
+	operhash_tree = op_radixtree_create("operhash", NULL);
 }
 
 const char *
@@ -60,30 +60,30 @@ operhash_add(const char *name)
 	if(EmptyString(name))
 		return NULL;
 
-	if((ohash = (struct operhash_entry *) rb_radixtree_retrieve(operhash_tree, name)) != NULL)
+	if((ohash = (struct operhash_entry *) op_radixtree_retrieve(operhash_tree, name)) != NULL)
 	{
 		ohash->refcount++;
 		return ohash->name;
 	}
 
 	len = strlen(name) + 1;
-	ohash = rb_malloc(sizeof(struct operhash_entry) + len);
+	ohash = op_malloc(sizeof(struct operhash_entry) + len);
 	ohash->refcount = 1;
 	memcpy(ohash->name, name, len);
-	rb_radixtree_add(operhash_tree, ohash->name, ohash);
+	op_radixtree_add(operhash_tree, ohash->name, ohash);
 	return ohash->name;
 }
 
 const char *
 operhash_find(const char *name)
 {
-	return rb_radixtree_retrieve(operhash_tree, name);
+	return op_radixtree_retrieve(operhash_tree, name);
 }
 
 void
 operhash_delete(const char *name)
 {
-	struct operhash_entry *ohash = rb_radixtree_retrieve(operhash_tree, name);
+	struct operhash_entry *ohash = op_radixtree_retrieve(operhash_tree, name);
 
 	if(ohash == NULL)
 		return;
@@ -91,7 +91,7 @@ operhash_delete(const char *name)
 	ohash->refcount--;
 	if(ohash->refcount == 0)
 	{
-		rb_radixtree_delete(operhash_tree, ohash->name);
-		rb_free(ohash);
+		op_radixtree_delete(operhash_tree, ohash->name);
+		op_free(ohash);
 	}
 }

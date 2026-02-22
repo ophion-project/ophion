@@ -154,10 +154,10 @@ static void
 do_etrace(struct Client *source_p, int ipv4, int ipv6)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	/* report all direct connections */
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		target_p = ptr->data;
 
@@ -180,9 +180,9 @@ do_etrace(struct Client *source_p, int ipv4, int ipv6)
 static void
 do_etrace_full(struct Client *source_p)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		do_single_etrace(source_p, ptr->data);
 	}
@@ -228,7 +228,7 @@ m_chantrace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	struct membership *msptr;
 	const char *sockhost;
 	const char *name;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int operspy = 0;
 
 	name = parv[1];
@@ -264,7 +264,7 @@ m_chantrace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, chptr->members.head)
+	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		msptr = ptr->data;
 		target_p = msptr->client_p;
@@ -289,15 +289,15 @@ m_chantrace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 }
 
 static void
-match_masktrace(struct Client *source_p, rb_dlink_list *list,
+match_masktrace(struct Client *source_p, op_dlink_list *list,
 	const char *username, const char *hostname, const char *name,
 	const char *gecos)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	const char *sockhost;
 
-	RB_DLINK_FOREACH(ptr, list->head)
+	OP_DLINK_FOREACH(ptr, list->head)
 	{
 		target_p = ptr->data;
 		if(!IsPerson(target_p))
@@ -384,10 +384,10 @@ mo_masktrace(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *so
 		if (!ConfigFileEntry.operspy_dont_care_user_info)
 		{
 			char buf[512];
-			rb_strlcpy(buf, mask, sizeof(buf));
+			op_strlcpy(buf, mask, sizeof(buf));
 			if(!EmptyString(gecos)) {
-				rb_strlcat(buf, " ", sizeof(buf));
-				rb_strlcat(buf, gecos, sizeof(buf));
+				op_strlcat(buf, " ", sizeof(buf));
+				op_strlcat(buf, gecos, sizeof(buf));
 			}
 
 			report_operspy(source_p, "MASKTRACE", buf);

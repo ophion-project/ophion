@@ -49,7 +49,7 @@
 #include "monitor.h"
 #include "reject.h"
 #include "scache.h"
-#include "rb_dictionary.h"
+#include "op_dictionary.h"
 #include "sslproc.h"
 #include "wsproc.h"
 #include "s_assert.h"
@@ -62,8 +62,8 @@
  * Module-level state
  * ---------------------------------------------------------------------- */
 
-static void check_pings_list(rb_dlink_list *list);
-static void check_unknowns_list(rb_dlink_list *list);
+static void check_pings_list(op_dlink_list *list);
+static void check_unknowns_list(op_dlink_list *list);
 static void free_exited_clients(void *unused);
 static void exit_aborted_clients(void *unused);
 
@@ -76,30 +76,30 @@ static int qs_server(struct Client *, struct Client *, struct Client *, const ch
 
 static EVH check_pings;
 
-static rb_bh *client_heap  = NULL;
-static rb_bh *lclient_heap = NULL;
-static rb_bh *pclient_heap = NULL;
-static rb_bh *user_heap    = NULL;
-static rb_bh *away_heap    = NULL;
+static op_bh *client_heap  = NULL;
+static op_bh *lclient_heap = NULL;
+static op_bh *pclient_heap = NULL;
+static op_bh *user_heap    = NULL;
+static op_bh *away_heap    = NULL;
 
 static char     current_uid[IDLEN];
 static uint32_t current_connid = 0;
 static int      uid_flipped    = 0;
 
-rb_dictionary *nd_dict = NULL;
+op_dictionary *nd_dict = NULL;
 
-rb_dlink_list dead_list;
+op_dlink_list dead_list;
 #ifdef DEBUG_EXITED_CLIENTS
-static rb_dlink_list dead_remote_list;
+static op_dlink_list dead_remote_list;
 #endif
 
 struct abort_client {
-	rb_dlink_node  node;
+	op_dlink_node  node;
 	struct Client *client;
 	char           notice[REASONLEN];
 };
 
-static rb_dlink_list abort_list;
+static op_dlink_list abort_list;
 
 /* -------------------------------------------------------------------------
  * Initialisation
@@ -108,18 +108,18 @@ static rb_dlink_list abort_list;
 void
 init_client(void)
 {
-	client_heap  = rb_bh_create(sizeof(struct Client),   CLIENT_HEAP_SIZE,  "client_heap");
-	lclient_heap = rb_bh_create(sizeof(struct LocalUser), LCLIENT_HEAP_SIZE, "lclient_heap");
-	pclient_heap = rb_bh_create(sizeof(struct PreClient), PCLIENT_HEAP_SIZE, "pclient_heap");
-	user_heap    = rb_bh_create(sizeof(struct User),      USER_HEAP_SIZE,    "user_heap");
-	away_heap    = rb_bh_create(AWAYLEN,                  AWAY_HEAP_SIZE,    "away_heap");
+	client_heap  = op_bh_create(sizeof(struct Client),   CLIENT_HEAP_SIZE,  "client_heap");
+	lclient_heap = op_bh_create(sizeof(struct LocalUser), LCLIENT_HEAP_SIZE, "lclient_heap");
+	pclient_heap = op_bh_create(sizeof(struct PreClient), PCLIENT_HEAP_SIZE, "pclient_heap");
+	user_heap    = op_bh_create(sizeof(struct User),      USER_HEAP_SIZE,    "user_heap");
+	away_heap    = op_bh_create(AWAYLEN,                  AWAY_HEAP_SIZE,    "away_heap");
 
-	rb_event_addish("check_pings",          check_pings,          NULL, 30);
-	rb_event_addish("free_exited_clients",  &free_exited_clients, NULL,  4);
-	rb_event_addish("exit_aborted_clients", exit_aborted_clients, NULL,  1);
-	rb_event_add("flood_recalc",            flood_recalc,         NULL,  1);
+	op_event_addish("check_pings",          check_pings,          NULL, 30);
+	op_event_addish("free_exited_clients",  &free_exited_clients, NULL,  4);
+	op_event_addish("exit_aborted_clients", exit_aborted_clients, NULL,  1);
+	op_event_add("flood_recalc",            flood_recalc,         NULL,  1);
 
-	nd_dict = rb_dictionary_create("nickdelay", irccmp);
+	nd_dict = op_dictionary_create("nickdelay", irccmp);
 }
 
 /* -------------------------------------------------------------------------
@@ -141,7 +141,7 @@ connid_get(struct Client *client_p)
 	}
 
 	add_to_cli_connid_hash(client_p, current_connid);
-	rb_dlinkAddAlloc(RB_UINT_TO_POINTER(current_connid),
+	op_dlinkAddAlloc(OP_UINT_TO_POINTER(current_connid),
 			 &client_p->localClient->connids);
 	return current_connid;
 }
@@ -158,13 +158,13 @@ connid_put(uint32_t id)
 		return;
 
 	del_from_cli_connid_hash(id);
-	rb_dlinkFindDestroy(RB_UINT_TO_POINTER(id), &client_p->localClient->connids);
+	op_dlinkFindDestroy(OP_UINT_TO_POINTER(id), &client_p->localClient->connids);
 }
 
 void
 client_release_connids(struct Client *client_p)
 {
-	rb_dlink_node *ptr, *ptr2;
+	op_dlink_node *ptr, *ptr2;
 
 	if (client_p->localClient->connids.head)
 		s_assert(MyConnect(client_p));
@@ -172,8 +172,8 @@ client_release_connids(struct Client *client_p)
 	if (!MyConnect(client_p))
 		return;
 
-	RB_DLINK_FOREACH_SAFE(ptr, ptr2, client_p->localClient->connids.head)
-		connid_put(RB_POINTER_TO_UINT(ptr->data));
+	OP_DLINK_FOREACH_SAFE(ptr, ptr2, client_p->localClient->connids.head)
+		connid_put(OP_POINTER_TO_UINT(ptr->data));
 }
 
 /* -------------------------------------------------------------------------
@@ -183,21 +183,21 @@ client_release_connids(struct Client *client_p)
 struct Client *
 make_client(struct Client *from)
 {
-	struct Client *client_p = rb_bh_alloc(client_heap);
+	struct Client *client_p = op_bh_alloc(client_heap);
 
 	if (from == NULL)
 	{
 		/* Local client: allocate full per-connection state. */
 		client_p->from = client_p;
 
-		struct LocalUser *lc = rb_bh_alloc(lclient_heap);
+		struct LocalUser *lc = op_bh_alloc(lclient_heap);
 		SetMyConnect(client_p);
 		client_p->localClient = lc;
-		lc->lasttime = lc->firsttime = rb_current_time();
+		lc->lasttime = lc->firsttime = op_current_time();
 		lc->F = NULL;
 
-		client_p->preClient = rb_bh_alloc(pclient_heap);
-		rb_dlinkAdd(client_p, &lc->tnode, &unknown_list);
+		client_p->preClient = op_bh_alloc(pclient_heap);
+		op_dlinkAdd(client_p, &lc->tnode, &unknown_list);
 	}
 	else
 	{
@@ -207,7 +207,7 @@ make_client(struct Client *from)
 	}
 
 	SetUnknown(client_p);
-	rb_strlcpy(client_p->username, "unknown", sizeof(client_p->username));
+	op_strlcpy(client_p->username, "unknown", sizeof(client_p->username));
 	return client_p;
 }
 
@@ -219,9 +219,9 @@ free_pre_client(struct Client *client_p)
 		return;
 
 	s_assert(client_p->preClient->auth.cid == 0);
-	rb_free(client_p->preClient->auth.data);
-	rb_free(client_p->preClient->auth.reason);
-	rb_bh_free(pclient_heap, client_p->preClient);
+	op_free(client_p->preClient->auth.data);
+	op_free(client_p->preClient->auth.reason);
+	op_bh_free(pclient_heap, client_p->preClient);
 	client_p->preClient = NULL;
 }
 
@@ -246,27 +246,27 @@ free_local_client(struct Client *client_p)
 	client_release_connids(client_p);
 
 	if (lc->F != NULL)
-		rb_close(lc->F);
+		op_close(lc->F);
 
 	if (lc->passwd)
 	{
 		memset(lc->passwd, 0, strlen(lc->passwd));
-		rb_free(lc->passwd);
+		op_free(lc->passwd);
 	}
 
-	rb_free(lc->auth_user);
-	rb_free(lc->challenge);
-	rb_free(lc->fullcaps);
-	rb_free(lc->mangledhost);
+	op_free(lc->auth_user);
+	op_free(lc->challenge);
+	op_free(lc->fullcaps);
+	op_free(lc->mangledhost);
 
 	if (IsSSL(client_p))
 		ssld_decrement_clicount(lc->ssl_ctl);
-	rb_free(lc->cipher_string);
+	op_free(lc->cipher_string);
 
 	if (lc->ws_ctl != NULL)
 		wsockd_decrement_clicount(lc->ws_ctl);
 
-	rb_bh_free(lclient_heap, lc);
+	op_bh_free(lclient_heap, lc);
 	client_p->localClient = NULL;
 }
 
@@ -277,8 +277,8 @@ free_client(struct Client *client_p)
 	s_assert(&me != client_p);
 	free_local_client(client_p);
 	free_pre_client(client_p);
-	rb_free(client_p->certfp);
-	rb_bh_free(client_heap, client_p);
+	op_free(client_p->certfp);
+	op_bh_free(client_heap, client_p);
 }
 
 /* -------------------------------------------------------------------------
@@ -294,11 +294,11 @@ check_pings(void *notused)
 }
 
 static void
-check_pings_list(rb_dlink_list *list)
+check_pings_list(op_dlink_list *list)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
 	{
 		struct Client *client_p = ptr->data;
 
@@ -306,7 +306,7 @@ check_pings_list(rb_dlink_list *list)
 			continue;
 
 		int ping = get_client_ping(client_p);
-		time_t idle = rb_current_time() - client_p->localClient->lasttime;
+		time_t idle = op_current_time() - client_p->localClient->lasttime;
 
 		if (ping >= idle)
 			continue;
@@ -331,18 +331,18 @@ check_pings_list(rb_dlink_list *list)
 		{
 			client_p->flags |= FLAGS_PINGSENT;
 			/* Back-date lasttime so the 2*ping window starts now. */
-			client_p->localClient->lasttime = rb_current_time() - ping;
+			client_p->localClient->lasttime = op_current_time() - ping;
 			sendto_one(client_p, "PING :%s", me.name);
 		}
 	}
 }
 
 static void
-check_unknowns_list(rb_dlink_list *list)
+check_unknowns_list(op_dlink_list *list)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
 	{
 		struct Client *client_p = ptr->data;
 
@@ -354,7 +354,7 @@ check_unknowns_list(rb_dlink_list *list)
 			continue;
 
 		int timeout = ConfigFileEntry.connect_timeout;
-		if ((rb_current_time() - client_p->localClient->firsttime) > timeout)
+		if ((op_current_time() - client_p->localClient->firsttime) > timeout)
 		{
 			if (IsAnyServer(client_p))
 			{
@@ -416,9 +416,9 @@ check_banned_lines(void)
 void
 check_klines(void)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
 	{
 		struct Client   *client_p = ptr->data;
 		struct ConfItem *aconf;
@@ -446,14 +446,14 @@ check_klines(void)
 void
 check_one_kline(struct ConfItem *kline)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	int masktype, bits;
-	struct rb_sockaddr_storage sockaddr;
+	struct op_sockaddr_storage sockaddr;
 	struct sockaddr_in ip4;
 
 	masktype = parse_netmask(kline->host, (struct sockaddr_storage *)&sockaddr, &bits);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
 	{
 		struct Client *client_p = ptr->data;
 		int matched = 0;
@@ -471,7 +471,7 @@ check_one_kline(struct ConfItem *kline)
 				continue;
 			if (client_p->localClient->ip.ss_family == AF_INET6 &&
 			    sockaddr.ss_family == AF_INET &&
-			    rb_ipv4_from_ipv6((struct sockaddr_in6 *)&client_p->localClient->ip, &ip4) &&
+			    op_ipv4_from_ipv6((struct sockaddr_in6 *)&client_p->localClient->ip, &ip4) &&
 			    comp_with_mask_sock((struct sockaddr *)&ip4, (struct sockaddr *)&sockaddr, bits))
 				matched = 1;
 			else if (client_p->localClient->ip.ss_family == sockaddr.ss_family &&
@@ -511,9 +511,9 @@ check_one_kline(struct ConfItem *kline)
 void
 check_dlines(void)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
 	{
 		struct Client   *client_p = ptr->data;
 		struct ConfItem *aconf;
@@ -532,7 +532,7 @@ check_dlines(void)
 	}
 
 	/* D-lines also apply to unknown (unregistered) clients. */
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, unknown_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, unknown_list.head)
 	{
 		struct Client   *client_p = ptr->data;
 		struct ConfItem *aconf;
@@ -549,9 +549,9 @@ check_dlines(void)
 void
 check_xlines(void)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
 	{
 		struct Client   *client_p = ptr->data;
 		struct ConfItem *aconf;
@@ -582,12 +582,12 @@ check_xlines(void)
 void
 resv_nick_fnc(const char *mask, const char *reason, int temp_time)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
 	if (!ConfigFileEntry.resv_fnc)
 		return;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head)
 	{
 		struct Client *client_p = ptr->data;
 		struct Client *target_p;
@@ -618,7 +618,7 @@ resv_nick_fnc(const char *mask, const char *reason, int temp_time)
 				":*** Nick %s is no longer available on this server.",
 				client_p->name);
 
-		client_p->tsinfo = rb_current_time();
+		client_p->tsinfo = op_current_time();
 		whowas_add_history(client_p, 1);
 		monitor_signoff(client_p);
 		invalidate_bancache_user(client_p);
@@ -630,20 +630,20 @@ resv_nick_fnc(const char *mask, const char *reason, int temp_time)
 			":%s NICK %s :%ld", use_id(client_p), nick, (long)client_p->tsinfo);
 
 		del_from_client_hash(client_p->name, client_p);
-		rb_strlcpy(client_p->name, nick, sizeof(client_p->name));
+		op_strlcpy(client_p->name, nick, sizeof(client_p->name));
 		add_to_client_hash(nick, client_p);
 		monitor_signon(client_p);
 
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->on_allow_list.head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->on_allow_list.head)
 		{
 			target_p = ptr->data;
-			rb_dlinkFindDestroy(client_p, &target_p->localClient->allow_list);
-			rb_dlinkDestroy(ptr, &client_p->on_allow_list);
+			op_dlinkFindDestroy(client_p, &target_p->localClient->allow_list);
+			op_dlinkDestroy(ptr, &client_p->on_allow_list);
 		}
 
 		char note[NICKLEN + 10];
 		snprintf(note, sizeof note, "Nick: %s", nick);
-		rb_note(client_p->localClient->F, note);
+		op_note(client_p->localClient->F, note);
 	}
 }
 
@@ -660,7 +660,7 @@ server_link_nick_fnc(const char *server_name)
 	char new_nick[NICKLEN + 1];
 	bool found = false;
 
-	rb_strlcpy(new_nick, server_name, sizeof new_nick);
+	op_strlcpy(new_nick, server_name, sizeof new_nick);
 	for (int attempt = 0; attempt < 3; attempt++)
 	{
 		size_t len = strlen(new_nick);
@@ -683,7 +683,7 @@ server_link_nick_fnc(const char *server_name)
 		const char *tail   = idlen >= 4 ? id + idlen - 4 : id;
 		snprintf(new_nick, sizeof new_nick, "Guest%s", tail);
 		if (find_named_client(new_nick) != NULL)
-			rb_strlcpy(new_nick, victim->id, sizeof new_nick);
+			op_strlcpy(new_nick, victim->id, sizeof new_nick);
 	}
 
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -695,7 +695,7 @@ server_link_nick_fnc(const char *server_name)
 		"that is linking to the network. You have been renamed to \002%s\002.",
 		victim->name, new_nick);
 
-	victim->tsinfo = rb_current_time();
+	victim->tsinfo = op_current_time();
 	whowas_add_history(victim, 1);
 	monitor_signoff(victim);
 	invalidate_bancache_user(victim);
@@ -707,13 +707,13 @@ server_link_nick_fnc(const char *server_name)
 		":%s NICK %s :%ld", use_id(victim), new_nick, (long)victim->tsinfo);
 
 	del_from_client_hash(victim->name, victim);
-	rb_strlcpy(victim->name, new_nick, sizeof victim->name);
+	op_strlcpy(victim->name, new_nick, sizeof victim->name);
 	add_to_client_hash(new_nick, victim);
 	monitor_signon(victim);
 
 	char note[NICKLEN + 10];
 	snprintf(note, sizeof note, "Nick: %s", new_nick);
-	rb_note(victim->localClient->F, note);
+	op_note(victim->localClient->F, note);
 
 	return true;
 }
@@ -934,7 +934,7 @@ make_user(struct Client *client_p)
 {
 	if (!client_p->user)
 	{
-		client_p->user = rb_bh_alloc(user_heap);
+		client_p->user = op_bh_alloc(user_heap);
 		client_p->user->refcnt = 1;
 	}
 	return client_p->user;
@@ -944,7 +944,7 @@ struct Server *
 make_server(struct Client *client_p)
 {
 	if (!client_p->serv)
-		client_p->serv = rb_malloc(sizeof(struct Server));
+		client_p->serv = op_malloc(sizeof(struct Server));
 	return client_p->serv;
 }
 
@@ -957,8 +957,8 @@ free_user(struct User *user, struct Client *client_p)
 		return;
 
 	if (user->away)
-		rb_free((char *)user->away);
-	rb_free(user->opername);
+		op_free((char *)user->away);
+	op_free(user->opername);
 	if (user->privset)
 		privilegeset_unref(user->privset);
 
@@ -975,21 +975,21 @@ free_user(struct User *user, struct Client *client_p)
 			user,
 			user->invited.head,
 			user->channel.head,
-			rb_dlink_list_length(&user->channel),
+			op_dlink_list_length(&user->channel),
 			user->refcnt);
 		s_assert(!user->refcnt);
 		s_assert(!user->invited.head);
 		s_assert(!user->channel.head);
 	}
 
-	rb_bh_free(user_heap, user);
+	op_bh_free(user_heap, user);
 }
 
 void
 allocate_away(struct Client *client_p)
 {
 	if (client_p->user->away == NULL)
-		client_p->user->away = rb_bh_alloc(away_heap);
+		client_p->user->away = op_bh_alloc(away_heap);
 }
 
 void
@@ -997,7 +997,7 @@ free_away(struct Client *client_p)
 {
 	if (client_p->user != NULL && client_p->user->away != NULL)
 	{
-		rb_bh_free(away_heap, client_p->user->away);
+		op_bh_free(away_heap, client_p->user->away);
 		client_p->user->away = NULL;
 	}
 }
@@ -1009,24 +1009,24 @@ free_away(struct Client *client_p)
 void
 del_all_accepts(struct Client *client_p)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	struct Client *target_p;
 
 	if (MyClient(client_p) && client_p->localClient->allow_list.head)
 	{
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->localClient->allow_list.head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->localClient->allow_list.head)
 		{
 			target_p = ptr->data;
-			rb_dlinkFindDestroy(client_p, &target_p->on_allow_list);
-			rb_dlinkDestroy(ptr, &client_p->localClient->allow_list);
+			op_dlinkFindDestroy(client_p, &target_p->on_allow_list);
+			op_dlinkDestroy(ptr, &client_p->localClient->allow_list);
 		}
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->on_allow_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->on_allow_list.head)
 	{
 		target_p = ptr->data;
-		rb_dlinkFindDestroy(client_p, &target_p->localClient->allow_list);
-		rb_dlinkDestroy(ptr, &client_p->on_allow_list);
+		op_dlinkFindDestroy(client_p, &target_p->localClient->allow_list);
+		op_dlinkDestroy(ptr, &client_p->on_allow_list);
 	}
 }
 
@@ -1075,7 +1075,7 @@ uid_restart:
 	else
 		current_uid[i]++;
 out:
-	if (rb_unlikely(uid_flipped) && find_id(current_uid) != NULL)
+	if (op_unlikely(uid_flipped) && find_id(current_uid) != NULL)
 		goto uid_restart;
 
 	return current_uid;
@@ -1089,7 +1089,7 @@ void
 count_local_client_memory(size_t *count, size_t *local_client_memory_used)
 {
 	size_t lusage;
-	rb_bh_usage(lclient_heap, count, NULL, &lusage, NULL);
+	op_bh_usage(lclient_heap, count, NULL, &lusage, NULL);
 	*local_client_memory_used = lusage + *count * (sizeof(void *) + sizeof(struct Client));
 }
 
@@ -1097,8 +1097,8 @@ void
 count_remote_client_memory(size_t *count, size_t *remote_client_memory_used)
 {
 	size_t lcount, rcount;
-	rb_bh_usage(lclient_heap, &lcount, NULL, NULL, NULL);
-	rb_bh_usage(client_heap,  &rcount, NULL, NULL, NULL);
+	op_bh_usage(lclient_heap, &lcount, NULL, NULL, NULL);
+	op_bh_usage(client_heap,  &rcount, NULL, NULL, NULL);
 	*count = rcount - lcount;
 	*remote_client_memory_used = *count * (sizeof(void *) + sizeof(struct Client));
 }
@@ -1141,8 +1141,8 @@ release_client_state(struct Client *client_p)
 	{
 		if (client_p->serv->user != NULL)
 			free_user(client_p->serv->user, client_p);
-		rb_free(client_p->serv->fullcaps);
-		rb_free(client_p->serv);
+		op_free(client_p->serv->fullcaps);
+		op_free(client_p->serv);
 	}
 }
 
@@ -1159,7 +1159,7 @@ remove_client_from_list(struct Client *client_p)
 	if (client_p->node.prev == NULL && client_p->node.next == NULL)
 		return;
 
-	rb_dlinkDelete(&client_p->node, &global_client_list);
+	op_dlinkDelete(&client_p->node, &global_client_list);
 	update_client_exit_stats(client_p);
 }
 
@@ -1170,18 +1170,18 @@ remove_client_from_list(struct Client *client_p)
 static void
 free_exited_clients(void *unused)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, dead_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, dead_list.head)
 	{
 		struct Client *target_p = ptr->data;
 
 #ifdef DEBUG_EXITED_CLIENTS
 		{
-			rb_dlink_node *aptr;
+			op_dlink_node *aptr;
 			int found = 0;
 
-			RB_DLINK_FOREACH(aptr, abort_list.head)
+			OP_DLINK_FOREACH(aptr, abort_list.head)
 			{
 				struct abort_client *abt = aptr->data;
 				if (abt->client == target_p)
@@ -1200,7 +1200,7 @@ free_exited_clients(void *unused)
 			}
 			if (found)
 			{
-				rb_dlinkDestroy(ptr, &dead_list);
+				op_dlinkDestroy(ptr, &dead_list);
 				continue;
 			}
 		}
@@ -1210,17 +1210,17 @@ free_exited_clients(void *unused)
 		{
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				"Warning: null client on dead_list!");
-			rb_dlinkDestroy(ptr, &dead_list);
+			op_dlinkDestroy(ptr, &dead_list);
 			continue;
 		}
 
 		release_client_state(target_p);
 		free_client(target_p);
-		rb_dlinkDestroy(ptr, &dead_list);
+		op_dlinkDestroy(ptr, &dead_list);
 	}
 
 #ifdef DEBUG_EXITED_CLIENTS
-	RB_DLINK_FOREACH_SAFE(ptr, next, dead_remote_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, dead_remote_list.head)
 	{
 		struct Client *target_p = ptr->data;
 
@@ -1228,13 +1228,13 @@ free_exited_clients(void *unused)
 		{
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				"Warning: null client on dead_remote_list!");
-			rb_dlinkDestroy(ptr, &dead_remote_list);
+			op_dlinkDestroy(ptr, &dead_remote_list);
 			continue;
 		}
 
 		release_client_state(target_p);
 		free_client(target_p);
-		rb_dlinkDestroy(ptr, &dead_remote_list);
+		op_dlinkDestroy(ptr, &dead_remote_list);
 	}
 #endif
 }
@@ -1242,14 +1242,14 @@ free_exited_clients(void *unused)
 void
 exit_aborted_clients(void *unused)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, abort_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, abort_list.head)
 	{
 		struct abort_client *abt = ptr->data;
 
 #ifdef DEBUG_EXITED_CLIENTS
-		if (rb_dlinkFind(abt->client, &dead_list))
+		if (op_dlinkFind(abt->client, &dead_list))
 		{
 			s_assert(0);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -1265,7 +1265,7 @@ exit_aborted_clients(void *unused)
 #endif
 
 		s_assert(*((unsigned long *)abt->client) != 0xdeadbeef);
-		rb_dlinkDelete(ptr, &abort_list);
+		op_dlinkDelete(ptr, &abort_list);
 
 		if (IsAnyServer(abt->client))
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -1275,7 +1275,7 @@ exit_aborted_clients(void *unused)
 		/* Clear FLAGS_CLOSING so exit_client() will actually run. */
 		abt->client->flags &= ~FLAGS_CLOSING;
 		exit_client(abt->client, abt->client, &me, abt->notice);
-		rb_free(abt);
+		op_free(abt);
 	}
 }
 
@@ -1286,10 +1286,10 @@ dead_link(struct Client *client_p, int sendqex)
 	if (IsDead(client_p) || IsClosing(client_p) || IsMe(client_p))
 		return;
 
-	struct abort_client *abt = rb_malloc(sizeof *abt);
+	struct abort_client *abt = op_malloc(sizeof *abt);
 
 	if (sendqex)
-		rb_strlcpy(abt->notice, "Max SendQ exceeded", sizeof abt->notice);
+		op_strlcpy(abt->notice, "Max SendQ exceeded", sizeof abt->notice);
 	else
 		snprintf(abt->notice, sizeof abt->notice,
 			"Write error: %s", strerror(errno));
@@ -1298,7 +1298,7 @@ dead_link(struct Client *client_p, int sendqex)
 	SetIOError(client_p);
 	SetDead(client_p);
 	SetClosing(client_p);
-	rb_dlinkAdd(abt, &abt->node, &abort_list);
+	op_dlinkAdd(abt, &abt->node, &abort_list);
 }
 
 /* -------------------------------------------------------------------------
@@ -1309,10 +1309,10 @@ static inline void
 exit_generic_client(struct Client *client_p, struct Client *source_p,
 		    struct Client *from, const char *comment)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
 	if (IsOper(source_p))
-		rb_dlinkFindDestroy(source_p, &oper_list);
+		op_dlinkFindDestroy(source_p, &oper_list);
 
 	/*
 	 * Auditorium mode (+x) QUIT filtering: in +x channels, non-op/voiced
@@ -1324,9 +1324,9 @@ exit_generic_client(struct Client *client_p, struct Client *source_p,
 	if (chmode_flags['x'])
 	{
 		bool has_auditorium = false;
-		rb_dlink_node *aptr;
+		op_dlink_node *aptr;
 
-		RB_DLINK_FOREACH(aptr, source_p->user->channel.head)
+		OP_DLINK_FOREACH(aptr, source_p->user->channel.head)
 		{
 			struct membership *amsp  = aptr->data;
 			struct Channel    *achptr = amsp->chptr;
@@ -1340,10 +1340,10 @@ exit_generic_client(struct Client *client_p, struct Client *source_p,
 
 		if (has_auditorium)
 		{
-			rb_dlink_node *cptr, *cnext, *uptr, *unext;
+			op_dlink_node *cptr, *cnext, *uptr, *unext;
 			++current_serial;
 
-			RB_DLINK_FOREACH_SAFE(cptr, cnext, source_p->user->channel.head)
+			OP_DLINK_FOREACH_SAFE(cptr, cnext, source_p->user->channel.head)
 			{
 				struct membership *mscptr = cptr->data;
 				struct Channel    *chptr  = mscptr->chptr;
@@ -1351,7 +1351,7 @@ exit_generic_client(struct Client *client_p, struct Client *source_p,
 					(chptr->mode.mode & chmode_flags['x']) &&
 					!is_chanop_voiced(mscptr);
 
-				RB_DLINK_FOREACH_SAFE(uptr, unext, chptr->locmembers.head)
+				OP_DLINK_FOREACH_SAFE(uptr, unext, chptr->locmembers.head)
 				{
 					struct membership *msptr   = uptr->data;
 					struct Client     *target_p = msptr->client_p;
@@ -1389,7 +1389,7 @@ exit_generic_client(struct Client *client_p, struct Client *source_p,
 	s_assert(source_p->user->channel.head == NULL);
 
 	/* Clean up invites. */
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, source_p->user->invited.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, source_p->user->invited.head)
 		del_invite(ptr->data, source_p);
 
 	del_all_accepts(source_p);
@@ -1416,7 +1416,7 @@ exit_remote_client(struct Client *client_p, struct Client *source_p,
 	exit_generic_client(client_p, source_p, from, comment);
 
 	if (source_p->servptr && source_p->servptr->serv)
-		rb_dlinkDelete(&source_p->lnode, &source_p->servptr->serv->users);
+		op_dlinkDelete(&source_p->lnode, &source_p->servptr->serv->users);
 
 	if ((source_p->flags & FLAGS_KILLED) == 0)
 		sendto_server(client_p, NULL, CAP_TS6, NOCAPS,
@@ -1424,9 +1424,9 @@ exit_remote_client(struct Client *client_p, struct Client *source_p,
 
 	SetDead(source_p);
 #ifdef DEBUG_EXITED_CLIENTS
-	rb_dlinkAddAlloc(source_p, &dead_remote_list);
+	op_dlinkAddAlloc(source_p, &dead_remote_list);
 #else
-	rb_dlinkAddAlloc(source_p, &dead_list);
+	op_dlinkAddAlloc(source_p, &dead_list);
 #endif
 	return CLIENT_EXITED;
 }
@@ -1436,7 +1436,7 @@ exit_unknown_client(struct Client *client_p, struct Client *source_p,
 		    struct Client *from, const char *comment)
 {
 	authd_abort_client(source_p);
-	rb_dlinkDelete(&source_p->localClient->tnode, &unknown_list);
+	op_dlinkDelete(&source_p->localClient->tnode, &unknown_list);
 
 	if (!IsIOError(source_p))
 		sendto_one(source_p, "ERROR :Closing Link: %s (%s)",
@@ -1452,7 +1452,7 @@ exit_unknown_client(struct Client *client_p, struct Client *source_p,
 		del_from_client_hash(source_p->name, source_p);
 	remove_client_from_list(source_p);
 	SetDead(source_p);
-	rb_dlinkAddAlloc(source_p, &dead_list);
+	op_dlinkAddAlloc(source_p, &dead_list);
 	return CLIENT_EXITED;
 }
 
@@ -1460,14 +1460,14 @@ static void
 recurse_remove_clients(struct Client *source_p, const char *comment)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr, *ptr_next;
+	op_dlink_node *ptr, *ptr_next;
 
 	if (IsMe(source_p) || source_p->serv == NULL)
 		return;
 
 	if (ConfigFileEntry.nick_delay > 0)
 	{
-		RB_DLINK_FOREACH_SAFE(ptr, ptr_next, source_p->serv->users.head)
+		OP_DLINK_FOREACH_SAFE(ptr, ptr_next, source_p->serv->users.head)
 		{
 			target_p = ptr->data;
 			target_p->flags |= FLAGS_KILLED;
@@ -1478,7 +1478,7 @@ recurse_remove_clients(struct Client *source_p, const char *comment)
 	}
 	else
 	{
-		RB_DLINK_FOREACH_SAFE(ptr, ptr_next, source_p->serv->users.head)
+		OP_DLINK_FOREACH_SAFE(ptr, ptr_next, source_p->serv->users.head)
 		{
 			target_p = ptr->data;
 			target_p->flags |= FLAGS_KILLED;
@@ -1487,7 +1487,7 @@ recurse_remove_clients(struct Client *source_p, const char *comment)
 		}
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, ptr_next, source_p->serv->servers.head)
+	OP_DLINK_FOREACH_SAFE(ptr, ptr_next, source_p->serv->servers.head)
 	{
 		target_p = ptr->data;
 		recurse_remove_clients(target_p, comment);
@@ -1500,9 +1500,9 @@ remove_dependents(struct Client *client_p, struct Client *source_p,
 		  struct Client *from, const char *comment,
 		  const char *comment1)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, serv_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, serv_list.head)
 	{
 		struct Client *to = ptr->data;
 		if (IsMe(to) || to == source_p->from || to == client_p)
@@ -1521,7 +1521,7 @@ exit_remote_server(struct Client *client_p, struct Client *source_p,
 	char newcomment[BUFSIZE];
 
 	if (ConfigServerHide.flatten_links)
-		rb_strlcpy(comment1, "*.net *.split", sizeof comment1);
+		op_strlcpy(comment1, "*.net *.split", sizeof comment1);
 	else
 		snprintf(comment1, sizeof comment1, "%s %s",
 			source_p->servptr->name, source_p->name);
@@ -1533,8 +1533,8 @@ exit_remote_server(struct Client *client_p, struct Client *source_p,
 	remove_dependents(client_p, source_p, from,
 		IsPerson(from) ? newcomment : comment, comment1);
 
-	rb_dlinkDelete(&source_p->lnode, &source_p->servptr->serv->servers);
-	rb_dlinkFindDestroy(source_p, &global_serv_list);
+	op_dlinkDelete(&source_p->lnode, &source_p->servptr->serv->servers);
+	op_dlinkFindDestroy(source_p, &global_serv_list);
 
 	struct Client *target_p = source_p->from;
 	if (target_p != NULL && IsServer(target_p) &&
@@ -1551,9 +1551,9 @@ exit_remote_server(struct Client *client_p, struct Client *source_p,
 
 	SetDead(source_p);
 #ifdef DEBUG_EXITED_CLIENTS
-	rb_dlinkAddAlloc(source_p, &dead_remote_list);
+	op_dlinkAddAlloc(source_p, &dead_remote_list);
 #else
-	rb_dlinkAddAlloc(source_p, &dead_list);
+	op_dlinkAddAlloc(source_p, &dead_list);
 #endif
 	return 0;
 }
@@ -1563,11 +1563,11 @@ qs_server(struct Client *client_p, struct Client *source_p,
 	  struct Client *from, const char *comment)
 {
 	if (source_p->servptr && source_p->servptr->serv)
-		rb_dlinkDelete(&source_p->lnode, &source_p->servptr->serv->servers);
+		op_dlinkDelete(&source_p->lnode, &source_p->servptr->serv->servers);
 	else
 		s_assert(0);
 
-	rb_dlinkFindDestroy(source_p, &global_serv_list);
+	op_dlinkFindDestroy(source_p, &global_serv_list);
 
 	if (has_id(source_p))
 		del_from_id_hash(source_p->id, source_p);
@@ -1576,7 +1576,7 @@ qs_server(struct Client *client_p, struct Client *source_p,
 	scache_split(source_p->serv->nameinfo);
 
 	SetDead(source_p);
-	rb_dlinkAddAlloc(source_p, &dead_list);
+	op_dlinkAddAlloc(source_p, &dead_list);
 	return 0;
 }
 
@@ -1587,8 +1587,8 @@ exit_local_server(struct Client *client_p, struct Client *source_p,
 	char comment1[HOSTLEN * 2 + 2];
 	char newcomment[BUFSIZE];
 
-	rb_dlinkDelete(&source_p->localClient->tnode, &serv_list);
-	rb_dlinkFindDestroy(source_p, &global_serv_list);
+	op_dlinkDelete(&source_p->localClient->tnode, &serv_list);
+	op_dlinkFindDestroy(source_p, &global_serv_list);
 
 	unsigned int sendk = source_p->localClient->sendK;
 	unsigned int recvk = source_p->localClient->receiveK;
@@ -1605,14 +1605,14 @@ exit_local_server(struct Client *client_p, struct Client *source_p,
 			source_p->name, comment);
 
 	if (source_p->servptr && source_p->servptr->serv)
-		rb_dlinkDelete(&source_p->lnode, &source_p->servptr->serv->servers);
+		op_dlinkDelete(&source_p->lnode, &source_p->servptr->serv->servers);
 	else
 		s_assert(0);
 
 	close_connection(source_p);
 
 	if (ConfigServerHide.flatten_links)
-		rb_strlcpy(comment1, "*.net *.split", sizeof comment1);
+		op_strlcpy(comment1, "*.net *.split", sizeof comment1);
 	else
 		snprintf(comment1, sizeof comment1, "%s %s",
 			source_p->servptr->name, source_p->name);
@@ -1624,11 +1624,11 @@ exit_local_server(struct Client *client_p, struct Client *source_p,
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
 		"%s was connected for %ld seconds.  %d/%d sendK/recvK.",
 		source_p->name,
-		(long)rb_current_time() - source_p->localClient->firsttime,
+		(long)op_current_time() - source_p->localClient->firsttime,
 		sendk, recvk);
 	ilog(L_SERVER, "%s was connected for %ld seconds.  %d/%d sendK/recvK.",
 		source_p->name,
-		(long)rb_current_time() - source_p->localClient->firsttime,
+		(long)op_current_time() - source_p->localClient->firsttime,
 		sendk, recvk);
 
 	if (has_id(source_p))
@@ -1638,7 +1638,7 @@ exit_local_server(struct Client *client_p, struct Client *source_p,
 	scache_split(source_p->serv->nameinfo);
 
 	SetDead(source_p);
-	rb_dlinkAddAlloc(source_p, &dead_list);
+	op_dlinkAddAlloc(source_p, &dead_list);
 	return 0;
 }
 
@@ -1652,11 +1652,11 @@ exit_local_client(struct Client *client_p, struct Client *source_p,
 	clear_monitor(source_p);
 
 	s_assert(IsPerson(source_p));
-	rb_dlinkDelete(&source_p->localClient->tnode, &lclient_list);
-	rb_dlinkDelete(&source_p->lnode, &me.serv->users);
+	op_dlinkDelete(&source_p->localClient->tnode, &lclient_list);
+	op_dlinkDelete(&source_p->lnode, &me.serv->users);
 
 	if (IsOper(source_p))
-		rb_dlinkFindDestroy(source_p, &local_oper_list);
+		op_dlinkFindDestroy(source_p, &local_oper_list);
 
 	sendto_realops_snomask(SNO_CCONN, L_ALL,
 		"Client exiting: %s (%s@%s) [%s] [%s]",
@@ -1669,9 +1669,9 @@ exit_local_client(struct Client *client_p, struct Client *source_p,
 		show_ip(NULL, source_p) ? source_p->sockhost : "255.255.255.255",
 		comment);
 
-	unsigned long on_for = rb_current_time() - source_p->localClient->firsttime;
+	unsigned long on_for = op_current_time() - source_p->localClient->firsttime;
 	ilog(L_USER, "%s (%3lu:%02lu:%02lu): %s!%s@%s %s %d/%d",
-		rb_ctime(rb_current_time(), tbuf, sizeof tbuf),
+		op_ctime(op_current_time(), tbuf, sizeof tbuf),
 		on_for / 3600, (on_for % 3600) / 60, on_for % 60,
 		source_p->name, source_p->username, source_p->host,
 		source_p->sockhost,
@@ -1686,7 +1686,7 @@ exit_local_client(struct Client *client_p, struct Client *source_p,
 			":%s QUIT :%s", use_id(source_p), comment);
 
 	SetDead(source_p);
-	rb_dlinkAddAlloc(source_p, &dead_list);
+	op_dlinkAddAlloc(source_p, &dead_list);
 	return CLIENT_EXITED;
 }
 
@@ -1755,7 +1755,7 @@ close_connection(struct Client *client_p)
 		ServerStats.is_sv++;
 		ServerStats.is_sbs += client_p->localClient->sendB;
 		ServerStats.is_sbr += client_p->localClient->receiveB;
-		ServerStats.is_sti += (unsigned long long)(rb_current_time() -
+		ServerStats.is_sti += (unsigned long long)(op_current_time() -
 				       client_p->localClient->firsttime);
 
 		struct server_conf *server_p = find_server_conf(client_p->name);
@@ -1772,7 +1772,7 @@ close_connection(struct Client *client_p)
 		ServerStats.is_cl++;
 		ServerStats.is_cbs += client_p->localClient->sendB;
 		ServerStats.is_cbr += client_p->localClient->receiveB;
-		ServerStats.is_cti += (unsigned long long)(rb_current_time() -
+		ServerStats.is_cti += (unsigned long long)(op_current_time() -
 				       client_p->localClient->firsttime);
 	}
 	else
@@ -1784,12 +1784,12 @@ close_connection(struct Client *client_p)
 	{
 		if (!IsIOError(client_p))
 			send_queued(client_p);
-		rb_close(client_p->localClient->F);
+		op_close(client_p->localClient->F);
 		client_p->localClient->F = NULL;
 	}
 
-	rb_sendbuf_donebuf(&client_p->localClient->buf_sendq);
-	rb_linebuf_donebuf(&client_p->localClient->buf_recvq);
+	op_sendbuf_donebuf(&client_p->localClient->buf_sendq);
+	op_linebuf_donebuf(&client_p->localClient->buf_recvq);
 	detach_conf(client_p);
 	detach_server_conf(client_p);
 
@@ -1802,7 +1802,7 @@ void
 error_exit_client(struct Client *client_p, int error)
 {
 	char errmsg[255];
-	int current_error = rb_get_sockerr(client_p->localClient->F);
+	int current_error = op_get_sockerr(client_p->localClient->F);
 
 	SetIOError(client_p);
 
@@ -1831,7 +1831,7 @@ error_exit_client(struct Client *client_p, int error)
 	}
 
 	if (error == 0)
-		rb_strlcpy(errmsg, "Remote host closed the connection", sizeof errmsg);
+		op_strlcpy(errmsg, "Remote host closed the connection", sizeof errmsg);
 	else
 		snprintf(errmsg, sizeof errmsg,
 			"Read error: %s", strerror(current_error));

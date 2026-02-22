@@ -52,11 +52,11 @@ static void
 mo_close(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *ptr_next;
+	op_dlink_node *ptr;
+	op_dlink_node *ptr_next;
 	int closed = 0;
 
-	RB_DLINK_FOREACH_SAFE(ptr, ptr_next, unknown_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, ptr_next, unknown_list.head)
 	{
 		target_p = ptr->data;
 

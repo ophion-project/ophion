@@ -81,14 +81,14 @@
 #include "send.h"
 
 static char allowed_chantypes[BUFSIZE];
-rb_dlink_list isupportlist;
+op_dlink_list isupportlist;
 
 struct isupportitem
 {
 	const char *name;
 	const char *(*func)(const void *);
 	const void *param;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 void
@@ -96,21 +96,21 @@ add_isupport(const char *name, const char *(*func)(const void *), const void *pa
 {
 	struct isupportitem *item;
 
-	item = rb_malloc(sizeof(struct isupportitem));
+	item = op_malloc(sizeof(struct isupportitem));
 	item->name = name;
 	item->func = func;
 	item->param = param;
-	rb_dlinkAddTail(item, &item->node, &isupportlist);
+	op_dlinkAddTail(item, &item->node, &isupportlist);
 }
 
 const void *
 change_isupport(const char *name, const char *(*func)(const void *), const void *param)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct isupportitem *item;
 	const void *oldvalue = NULL;
 
-	RB_DLINK_FOREACH(ptr, isupportlist.head)
+	OP_DLINK_FOREACH(ptr, isupportlist.head)
 	{
 		item = ptr->data;
 
@@ -132,17 +132,17 @@ change_isupport(const char *name, const char *(*func)(const void *), const void 
 void
 delete_isupport(const char *name)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	struct isupportitem *item;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, isupportlist.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, isupportlist.head)
 	{
 		item = ptr->data;
 
 		if (!strcmp(item->name, name))
 		{
-			rb_dlinkDelete(ptr, &isupportlist);
-			rb_free(item);
+			op_dlinkDelete(ptr, &isupportlist);
+			op_free(item);
 		}
 	}
 }
@@ -151,7 +151,7 @@ delete_isupport(const char *name)
 void
 show_isupport(struct Client *client_p)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct isupportitem *item;
 	const char *value;
 	char buf[512];
@@ -168,7 +168,7 @@ show_isupport(struct Client *client_p)
 	extra_space += strlen(me.name) + 1 + strlen(form_str(RPL_ISUPPORT));
 
 	nchars = extra_space, nparams = 0, buf[0] = '\0';
-	RB_DLINK_FOREACH(ptr, isupportlist.head)
+	OP_DLINK_FOREACH(ptr, isupportlist.head)
 	{
 		item = ptr->data;
 		value = (*item->func)(item->param);
@@ -181,12 +181,12 @@ show_isupport(struct Client *client_p)
 			nchars = extra_space, nparams = 0, buf[0] = '\0';
 		}
 		if (nparams > 0)
-			rb_strlcat(buf, " ", sizeof buf), nchars++;
-		rb_strlcat(buf, item->name, sizeof buf);
+			op_strlcat(buf, " ", sizeof buf), nchars++;
+		op_strlcat(buf, item->name, sizeof buf);
 		if (!EmptyString(value))
 		{
-			rb_strlcat(buf, "=", sizeof buf);
-			rb_strlcat(buf, value, sizeof buf);
+			op_strlcat(buf, "=", sizeof buf);
+			op_strlcat(buf, value, sizeof buf);
 		}
 		nchars += l;
 		nparams++;

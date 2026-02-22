@@ -40,7 +40,7 @@ struct Property {
 	time_t set_at;
 	char *setter;
 
-	rb_dlink_node prop_node;
+	op_dlink_node prop_node;
 };
 
 enum PropMatchRequest {
@@ -54,7 +54,7 @@ struct PropMatch {
 	const char *key;
 	const char *value;		/* proposed value for SET operations; NULL otherwise */
 	void *target;
-	rb_dlink_list *prop_list;
+	op_dlink_list *prop_list;
 	enum PropMatchRequest match_request;
 	enum PropMatchRequest match_grant;
 	bool redistribute;
@@ -64,9 +64,9 @@ struct PropMatch {
 	time_t update_ts;
 };
 
-struct Property *propertyset_add(rb_dlink_list *prop_list, const char *name, const char *value, struct Client *setter_p);
-void propertyset_delete(rb_dlink_list *prop_list, const char *name);
-struct Property *propertyset_find(const rb_dlink_list *prop_list, const char *name);
-void propertyset_clear(rb_dlink_list *prop_list);
+struct Property *propertyset_add(op_dlink_list *prop_list, const char *name, const char *value, struct Client *setter_p);
+void propertyset_delete(op_dlink_list *prop_list, const char *name);
+struct Property *propertyset_find(const op_dlink_list *prop_list, const char *name);
+void propertyset_clear(op_dlink_list *prop_list);
 
 #endif

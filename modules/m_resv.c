@@ -136,7 +136,7 @@ mo_resv(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		if(match(target_server, me.name) == 0)
 			return;
 	}
-	else if(!propagated && rb_dlink_list_length(&cluster_conf_list) > 0)
+	else if(!propagated && op_dlink_list_length(&cluster_conf_list) > 0)
 		cluster_resv(source_p, temp_time, name, reason);
 
 	if(propagated && temp_time == 0)
@@ -217,15 +217,15 @@ parse_resv(struct Client *source_p, const char *name, const char *reason, int te
 		aconf = make_conf();
 		aconf->status = CONF_RESV_CHANNEL;
 		aconf->port = 0;
-		aconf->created = rb_current_time();
-		aconf->host = rb_strdup(name);
-		aconf->passwd = rb_strdup(reason);
+		aconf->created = op_current_time();
+		aconf->host = op_strdup(name);
+		aconf->passwd = op_strdup(reason);
 		aconf->info.oper = operhash_add(get_oper_name(source_p));
 
 		if(propagated)
 		{
 			aconf->flags |= CONF_FLAGS_MYOPER | CONF_FLAGS_TEMPORARY;
-			aconf->hold = rb_current_time() + temp_time;
+			aconf->hold = op_current_time() + temp_time;
 			aconf->lifetime = aconf->hold;
 			replace_old_ban(aconf);
 			add_prop_ban(aconf);
@@ -248,7 +248,7 @@ parse_resv(struct Client *source_p, const char *name, const char *reason, int te
 		}
 		else if(temp_time > 0)
 		{
-			aconf->hold = rb_current_time() + temp_time;
+			aconf->hold = op_current_time() + temp_time;
 
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					       "%s added temporary %d min. RESV for [%s] [%s]",
@@ -301,15 +301,15 @@ parse_resv(struct Client *source_p, const char *name, const char *reason, int te
 		aconf = make_conf();
 		aconf->status = CONF_RESV_NICK;
 		aconf->port = 0;
-		aconf->created = rb_current_time();
-		aconf->host = rb_strdup(name);
-		aconf->passwd = rb_strdup(reason);
+		aconf->created = op_current_time();
+		aconf->host = op_strdup(name);
+		aconf->passwd = op_strdup(reason);
 		aconf->info.oper = operhash_add(get_oper_name(source_p));
 
 		if(propagated)
 		{
 			aconf->flags |= CONF_FLAGS_MYOPER | CONF_FLAGS_TEMPORARY;
-			aconf->hold = rb_current_time() + temp_time;
+			aconf->hold = op_current_time() + temp_time;
 			aconf->lifetime = aconf->hold;
 			replace_old_ban(aconf);
 			add_prop_ban(aconf);
@@ -332,7 +332,7 @@ parse_resv(struct Client *source_p, const char *name, const char *reason, int te
 		}
 		else if(temp_time > 0)
 		{
-			aconf->hold = rb_current_time() + temp_time;
+			aconf->hold = op_current_time() + temp_time;
 
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					       "%s added temporary %d min. RESV for [%s] [%s]",
@@ -355,7 +355,7 @@ parse_resv(struct Client *source_p, const char *name, const char *reason, int te
 			bandb_add(BANDB_RESV, source_p, aconf->host, NULL, aconf->passwd, NULL, 0);
 		}
 
-		rb_dlinkAddAlloc(aconf, &resv_conf_list);
+		op_dlinkAddAlloc(aconf, &resv_conf_list);
 		resv_nick_fnc(aconf->host, aconf->passwd, temp_time);
 	}
 	else
@@ -384,9 +384,9 @@ static void
 cluster_resv(struct Client *source_p, int temp_time, const char *name, const char *reason)
 {
 	struct remote_conf *shared_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, cluster_conf_list.head)
+	OP_DLINK_FOREACH(ptr, cluster_conf_list.head)
 	{
 		shared_p = ptr->data;
 
@@ -447,7 +447,7 @@ mo_unresv(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		propagated = 0;
 	}
 #if 0
-	else if(rb_dlink_list_length(&cluster_conf_list) > 0)
+	else if(op_dlink_list_length(&cluster_conf_list) > 0)
 		cluster_generic(source_p, "UNRESV", SHARED_UNRESV, CAP_CLUSTER, "%s", parv[1]);
 #endif
 	/* cluster{} moved to remove_resv */
@@ -502,14 +502,14 @@ static void
 remove_resv(struct Client *source_p, const char *name, int propagated)
 {
 	struct ConfItem *aconf = NULL;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	time_t now;
 
 	if(IsChannelName(name))
 	{
 		if((aconf = hash_find_resv(name)) == NULL)
 		{
-			if(propagated && rb_dlink_list_length(&cluster_conf_list))
+			if(propagated && op_dlink_list_length(&cluster_conf_list))
 				cluster_generic(source_p, "UNRESV", SHARED_UNRESV, CAP_CLUSTER, "%s", name);
 
 			sendto_one_notice(source_p, ":No RESV for %s", name);
@@ -530,7 +530,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 					       "%s has removed the global RESV for: [%s]",
 					       get_oper_name(source_p), name);
 			ilog(L_KLINE, "UR %s %s", get_oper_name(source_p), name);
-			now = rb_current_time();
+			now = op_current_time();
 			if(aconf->created < now)
 				aconf->created = now;
 			else
@@ -548,7 +548,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 			deactivate_conf(aconf, now);
 			return;
 		}
-		else if(propagated && rb_dlink_list_length(&cluster_conf_list) > 0)
+		else if(propagated && op_dlink_list_length(&cluster_conf_list) > 0)
 			cluster_generic(source_p, "UNRESV", SHARED_UNRESV, CAP_CLUSTER, "%s", name);
 
 		sendto_one_notice(source_p, ":RESV for [%s] is removed", name);
@@ -570,7 +570,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 	}
 	else
 	{
-		RB_DLINK_FOREACH(ptr, resv_conf_list.head)
+		OP_DLINK_FOREACH(ptr, resv_conf_list.head)
 		{
 			aconf = ptr->data;
 
@@ -582,7 +582,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 
 		if(aconf == NULL)
 		{
-			if(propagated && rb_dlink_list_length(&cluster_conf_list))
+			if(propagated && op_dlink_list_length(&cluster_conf_list))
 				cluster_generic(source_p, "UNRESV", SHARED_UNRESV, CAP_CLUSTER, "%s", name);
 
 			sendto_one_notice(source_p, ":No RESV for %s", name);
@@ -603,7 +603,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 					       "%s has removed the global RESV for: [%s]",
 					       get_oper_name(source_p), name);
 			ilog(L_KLINE, "UR %s %s", get_oper_name(source_p), name);
-			now = rb_current_time();
+			now = op_current_time();
 			if(aconf->created < now)
 				aconf->created = now;
 			else
@@ -621,7 +621,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 			deactivate_conf(aconf, now);
 			return;
 		}
-		else if(propagated && rb_dlink_list_length(&cluster_conf_list) > 0)
+		else if(propagated && op_dlink_list_length(&cluster_conf_list) > 0)
 			cluster_generic(source_p, "UNRESV", SHARED_UNRESV, CAP_CLUSTER, "%s", name);
 
 		sendto_one_notice(source_p, ":RESV for [%s] is removed", name);
@@ -640,7 +640,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 					       get_oper_name(source_p), name);
 		}
 		/* already have ptr from the loop above.. */
-		rb_dlinkDestroy(ptr, &resv_conf_list);
+		op_dlinkDestroy(ptr, &resv_conf_list);
 	}
 	free_conf(aconf);
 

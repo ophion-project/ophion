@@ -90,12 +90,12 @@ h_prop_burst_client(void *vdata)
 	hook_data_client *hclientinfo = vdata;
 	struct Client *client_p = hclientinfo->client;
 	struct Client *burst_p = hclientinfo->target;
-	rb_dlink_node *it;
+	op_dlink_node *it;
 
 	if (burst_p->user == NULL)
 		return;
 
-	if (rb_dlink_list_length(&burst_p->user->prop_list) == 0)
+	if (op_dlink_list_length(&burst_p->user->prop_list) == 0)
 		return;
 
 	if (IsCapable(client_p, CAP_BPROP))
@@ -108,7 +108,7 @@ h_prop_burst_client(void *vdata)
 			me.id, use_id(burst_p), (long)burst_p->tsinfo);
 		t = buf + mlen;
 
-		RB_DLINK_FOREACH(it, burst_p->user->prop_list.head)
+		OP_DLINK_FOREACH(it, burst_p->user->prop_list.head)
 		{
 			struct Property *prop = it->data;
 			char entry[BUFSIZE];
@@ -155,7 +155,7 @@ h_prop_burst_client(void *vdata)
 	}
 	else
 	{
-		RB_DLINK_FOREACH(it, burst_p->user->prop_list.head)
+		OP_DLINK_FOREACH(it, burst_p->user->prop_list.head)
 		{
 			struct Property *prop = it->data;
 

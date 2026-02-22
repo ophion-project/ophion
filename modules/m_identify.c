@@ -91,7 +91,7 @@ m_identify_channel(struct Client *source_p, const char *channame,
 
 	/* OWNERKEY → +q (channel owner) */
 	prop = propertyset_find(&chptr->prop_list, "OWNERKEY");
-	if(prop != NULL && !rb_strcasecmp(prop->value, key))
+	if(prop != NULL && !op_strcasecmp(prop->value, key))
 	{
 		if(is_admin(msptr))
 		{
@@ -112,7 +112,7 @@ m_identify_channel(struct Client *source_p, const char *channame,
 	prop = propertyset_find(&chptr->prop_list, "HOSTKEY");
 	if(prop == NULL)
 		prop = propertyset_find(&chptr->prop_list, "OPKEY");
-	if(prop != NULL && !rb_strcasecmp(prop->value, key))
+	if(prop != NULL && !op_strcasecmp(prop->value, key))
 	{
 		if(is_chanop(msptr))
 		{
@@ -130,7 +130,7 @@ m_identify_channel(struct Client *source_p, const char *channame,
 	}
 
 	/* MEMBERKEY / live +k → +v */
-	if(*chptr->mode.key && !rb_strcasecmp(chptr->mode.key, key))
+	if(*chptr->mode.key && !op_strcasecmp(chptr->mode.key, key))
 	{
 		if(is_voiced(msptr))
 		{
@@ -153,15 +153,15 @@ m_identify_channel(struct Client *source_p, const char *channame,
 	{
 		struct svc_chanreg *reg = svc_chanreg_find(chptr->chname);
 		if(reg != NULL && reg->mlock_key[0] != '\0'
-		   && !rb_strcasecmp(reg->mlock_key, key))
+		   && !op_strcasecmp(reg->mlock_key, key))
 		{
 			uint32_t ca = 0;
-			rb_dlink_node *n;
-			RB_DLINK_FOREACH(n, reg->access.head)
+			op_dlink_node *n;
+			OP_DLINK_FOREACH(n, reg->access.head)
 			{
 				struct svc_chanaccess *ca_e = n->data;
 				if(source_p->user
-				   && rb_strcasecmp(ca_e->entity,
+				   && op_strcasecmp(ca_e->entity,
 				                    source_p->user->suser) == 0)
 				{
 					ca |= ca_e->flags;
@@ -243,7 +243,7 @@ m_identify_account(struct Client *source_p, const char *account,
 	}
 
 	/* Mark client as identified */
-	rb_strlcpy(source_p->user->suser, acct->name,
+	op_strlcpy(source_p->user->suser, acct->name,
 	           sizeof(source_p->user->suser));
 
 	/* Propagate to other servers */
@@ -331,7 +331,7 @@ m_identify(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	/* Optional trailing -noprivs flag suppresses automatic oper-up */
 	bool noprivs = (parc >= 2 &&
-	                !rb_strcasecmp(parv[parc - 1], "-noprivs"));
+	                !op_strcasecmp(parv[parc - 1], "-noprivs"));
 	int effective_parc = noprivs ? parc - 1 : parc;
 
 	const char *account, *password;

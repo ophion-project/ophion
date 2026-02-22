@@ -65,14 +65,14 @@ m_mkpasswd(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 	else
 		hashtype = parv[2];
 
-	if((last_used + ConfigFileEntry.pace_wait) > rb_current_time())
+	if((last_used + ConfigFileEntry.pace_wait) > op_current_time())
 	{
 		/* safe enough to give this on a local connect only */
 		sendto_one(source_p, form_str(RPL_LOAD2HI), me.name, source_p->name, "MKPASSWD");
 		return;
 	}
 	else
-		last_used = rb_current_time();
+		last_used = op_current_time();
 
 	if(!irccmp(hashtype, "SHA256"))
 		salt = make_sha256_salt(16);
@@ -87,7 +87,7 @@ m_mkpasswd(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 	}
 
-	crypted = rb_crypt(parv[1], salt);
+	crypted = op_crypt(parv[1], salt);
 	sendto_one_notice(source_p, ":Hash [%s] for %s: %s", hashtype, parv[1], crypted ? crypted : "???");
 }
 
@@ -127,7 +127,7 @@ mo_mkpasswd(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		return;
 	}
 
-	crypted = rb_crypt(parv[1], salt);
+	crypted = op_crypt(parv[1], salt);
 	sendto_one_notice(source_p, ":Hash [%s] for %s: %s", hashtype, parv[1], crypted ? crypted : "???");
 }
 

@@ -89,7 +89,7 @@ is_profile_key(const char *key)
 {
 	for (const char **k = allowed_profile_keys; *k != NULL; k++)
 	{
-		if (!rb_strcasecmp(key, *k))
+		if (!op_strcasecmp(key, *k))
 			return true;
 	}
 	return false;
@@ -143,7 +143,7 @@ h_prop_list_append(void *vdata)
 		return;
 
 	/* emit NICK as a virtual read-only property */
-	if (data->keys == NULL || rb_strcasestr(data->keys, "NICK") != NULL)
+	if (data->keys == NULL || op_strcasestr(data->keys, "NICK") != NULL)
 	{
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
 			data->target, "NICK", target_p->name);

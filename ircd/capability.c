@@ -20,10 +20,10 @@
 
 #include "stdinc.h"
 #include "capability.h"
-#include "rb_dictionary.h"
+#include "op_dictionary.h"
 #include "s_assert.h"
 
-static rb_dlink_list capability_indexes = { NULL, NULL, 0 };
+static op_dlink_list capability_indexes = { NULL, NULL, 0 };
 
 struct CapabilityEntry *
 capability_find(struct CapabilityIndex *idx, const char *cap)
@@ -32,7 +32,7 @@ capability_find(struct CapabilityIndex *idx, const char *cap)
 	if (cap == NULL)
 		return NULL;
 
-	return rb_dictionary_retrieve(idx->cap_dict, cap);
+	return op_dictionary_retrieve(idx->cap_dict, cap);
 }
 
 unsigned int
@@ -44,7 +44,7 @@ capability_get(struct CapabilityIndex *idx, const char *cap, void **ownerdata)
 	if (cap == NULL)
 		return 0;
 
-	entry = rb_dictionary_retrieve(idx->cap_dict, cap);
+	entry = op_dictionary_retrieve(idx->cap_dict, cap);
 	if (entry != NULL && !(entry->flags & CAP_ORPHANED))
 	{
 		if (ownerdata != NULL)
@@ -64,7 +64,7 @@ capability_put(struct CapabilityIndex *idx, const char *cap, void *ownerdata)
 	if (!idx->highest_bit)
 		return 0xFFFFFFFF;
 
-	if ((entry = rb_dictionary_retrieve(idx->cap_dict, cap)) != NULL)
+	if ((entry = op_dictionary_retrieve(idx->cap_dict, cap)) != NULL)
 	{
 		entry->flags &= ~CAP_ORPHANED;
 		if (ownerdata != NULL)
@@ -75,13 +75,13 @@ capability_put(struct CapabilityIndex *idx, const char *cap, void *ownerdata)
 		return (1 << entry->value);
 	}
 
-	entry = rb_malloc(sizeof(struct CapabilityEntry));
-	entry->cap = rb_strdup(cap);
+	entry = op_malloc(sizeof(struct CapabilityEntry));
+	entry->cap = op_strdup(cap);
 	entry->flags = 0;
 	entry->value = idx->highest_bit;
 	entry->ownerdata = ownerdata;
 
-	rb_dictionary_add(idx->cap_dict, entry->cap, entry);
+	op_dictionary_add(idx->cap_dict, entry->cap, entry);
 
 	idx->highest_bit++;
 	if (idx->highest_bit % (sizeof(unsigned int) * 8) == 0)
@@ -112,7 +112,7 @@ capability_orphan(struct CapabilityIndex *idx, const char *cap)
 
 	s_assert(idx != NULL);
 
-	entry = rb_dictionary_retrieve(idx->cap_dict, cap);
+	entry = op_dictionary_retrieve(idx->cap_dict, cap);
 	if (entry != NULL)
 	{
 		entry->flags &= ~CAP_REQUIRED;
@@ -128,19 +128,19 @@ capability_require(struct CapabilityIndex *idx, const char *cap)
 
 	s_assert(idx != NULL);
 
-	entry = rb_dictionary_retrieve(idx->cap_dict, cap);
+	entry = op_dictionary_retrieve(idx->cap_dict, cap);
 	if (entry != NULL)
 		entry->flags |= CAP_REQUIRED;
 }
 
 static void
-capability_destroy(rb_dictionary_element *delem, void *privdata)
+capability_destroy(op_dictionary_element *delem, void *privdata)
 {
 	s_assert(delem != NULL);
 
 	struct CapabilityEntry *entry = delem->data;
-	rb_free((char *)entry->cap);
-	rb_free(entry);
+	op_free((char *)entry->cap);
+	op_free(entry);
 }
 
 struct CapabilityIndex *
@@ -148,12 +148,12 @@ capability_index_create(const char *name)
 {
 	struct CapabilityIndex *idx;
 
-	idx = rb_malloc(sizeof(struct CapabilityIndex));
+	idx = op_malloc(sizeof(struct CapabilityIndex));
 	idx->name = name;
-	idx->cap_dict = rb_dictionary_create(name, rb_strcasecmp);
+	idx->cap_dict = op_dictionary_create(name, op_strcasecmp);
 	idx->highest_bit = 1;
 
-	rb_dlinkAdd(idx, &idx->node, &capability_indexes);
+	op_dlinkAdd(idx, &idx->node, &capability_indexes);
 
 	return idx;
 }
@@ -163,16 +163,16 @@ capability_index_destroy(struct CapabilityIndex *idx)
 {
 	s_assert(idx != NULL);
 
-	rb_dlinkDelete(&idx->node, &capability_indexes);
+	op_dlinkDelete(&idx->node, &capability_indexes);
 
-	rb_dictionary_destroy(idx->cap_dict, capability_destroy, NULL);
-	rb_free(idx);
+	op_dictionary_destroy(idx->cap_dict, capability_destroy, NULL);
+	op_free(idx);
 }
 
 const char *
 capability_index_list(struct CapabilityIndex *idx, unsigned int cap_mask)
 {
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct CapabilityEntry *entry;
 	static char buf[BUFSIZE];
 	char *t = buf;
@@ -182,7 +182,7 @@ capability_index_list(struct CapabilityIndex *idx, unsigned int cap_mask)
 
 	*t = '\0';
 
-	RB_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
+	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
 		if ((1 << entry->value) & cap_mask)
 		{
@@ -200,13 +200,13 @@ capability_index_list(struct CapabilityIndex *idx, unsigned int cap_mask)
 unsigned int
 capability_index_mask(struct CapabilityIndex *idx)
 {
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct CapabilityEntry *entry;
 	unsigned int mask = 0;
 
 	s_assert(idx != NULL);
 
-	RB_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
+	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
 		if (!(entry->flags & CAP_ORPHANED))
 			mask |= (1 << entry->value);
@@ -218,13 +218,13 @@ capability_index_mask(struct CapabilityIndex *idx)
 unsigned int
 capability_index_get_required(struct CapabilityIndex *idx)
 {
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct CapabilityEntry *entry;
 	unsigned int mask = 0;
 
 	s_assert(idx != NULL);
 
-	RB_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
+	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
 		if (!(entry->flags & CAP_ORPHANED) && (entry->flags & CAP_REQUIRED))
 			mask |= (1 << entry->value);
@@ -236,19 +236,19 @@ capability_index_get_required(struct CapabilityIndex *idx)
 void
 capability_index_stats(void (*cb)(const char *line, void *privdata), void *privdata)
 {
-	rb_dlink_node *node;
+	op_dlink_node *node;
 	char buf[BUFSIZE];
 
-	RB_DLINK_FOREACH(node, capability_indexes.head)
+	OP_DLINK_FOREACH(node, capability_indexes.head)
 	{
 		struct CapabilityIndex *idx = node->data;
-		rb_dictionary_iter iter;
+		op_dictionary_iter iter;
 		struct CapabilityEntry *entry;
 
 		snprintf(buf, sizeof buf, "'%s': allocated bits - %d", idx->name, (idx->highest_bit - 1));
 		cb(buf, privdata);
 
-		RB_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
+		OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 		{
 			snprintf(buf, sizeof buf, "bit %d: '%s'", entry->value, entry->cap);
 			cb(buf, privdata);
@@ -259,6 +259,6 @@ capability_index_stats(void (*cb)(const char *line, void *privdata), void *privd
 		cb(buf, privdata);
 	}
 
-	snprintf(buf, sizeof buf, "%ld capability indexes", rb_dlink_list_length(&capability_indexes));
+	snprintf(buf, sizeof buf, "%ld capability indexes", op_dlink_list_length(&capability_indexes));
 	cb(buf, privdata);
 }

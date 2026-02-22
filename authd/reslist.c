@@ -29,7 +29,7 @@
  */
 
 #ifdef _WIN32
-#include <rb_lib.h>
+#include <op_lib.h>
 
 #include <windows.h>
 #include <iphlpapi.h>
@@ -123,7 +123,7 @@ get_iphlpapi_dns_info(char *ret_buf, size_t ret_size)
 
 /*
  * Warning: returns a dynamically allocated buffer, the user MUST
- * use free() / rb_free() if the function returns 1
+ * use free() / op_free() if the function returns 1
  */
 static int
 get_res_nt(HKEY hKey, const char *subkey, char **obuf)
@@ -135,18 +135,18 @@ get_res_nt(HKEY hKey, const char *subkey, char **obuf)
 	result = RegQueryValueEx(hKey, subkey, 0, NULL, NULL, &size);
 	if((result != ERROR_SUCCESS && result != ERROR_MORE_DATA) || !size)
 		return 0;
-	*obuf = rb_malloc(size + 1);
+	*obuf = op_malloc(size + 1);
 	if(!*obuf)
 		return 0;
 
 	if(RegQueryValueEx(hKey, subkey, 0, NULL, (LPBYTE) * obuf, &size) != ERROR_SUCCESS)
 	{
-		rb_free(*obuf);
+		op_free(*obuf);
 		return 0;
 	}
 	if(size == 1)
 	{
-		rb_free(*obuf);
+		op_free(*obuf);
 		return 0;
 	}
 	return 1;
@@ -223,24 +223,24 @@ get_windows_nameservers(void)
 				     KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS, &subkey);
 			if(get_res_nt(mykey, NAMESERVER, &line))
 			{
-				rb_strlcpy(namelist, line, sizeof(namelist));
+				op_strlcpy(namelist, line, sizeof(namelist));
 				return namelist;
 			}
 			else if(get_res_nt(mykey, DHCPNAMESERVER, &line))
 			{
-				rb_strlcpy(namelist, line, sizeof(namelist));
-				rb_free(line);
+				op_strlcpy(namelist, line, sizeof(namelist));
+				op_free(line);
 			}
 			/* Try the interfaces */
 			else if(get_res_interfaces_nt(subkey, NAMESERVER, &line))
 			{
-				rb_strlcpy(namelist, line, sizeof(namelist));
-				rb_free(line);
+				op_strlcpy(namelist, line, sizeof(namelist));
+				op_free(line);
 			}
 			else if(get_res_interfaces_nt(subkey, DHCPNAMESERVER, &line))
 			{
-				rb_strlcpy(namelist, line, sizeof(namelist));
-				rb_free(line);
+				op_strlcpy(namelist, line, sizeof(namelist));
+				op_free(line);
 			}
 			RegCloseKey(subkey);
 			RegCloseKey(mykey);
@@ -257,12 +257,12 @@ get_windows_nameservers(void)
 			{
 				if(bytes)
 				{
-					line = (char *)rb_malloc(bytes + 1);
+					line = (char *)op_malloc(bytes + 1);
 					if(RegQueryValueEx(mykey, NAMESERVER, NULL, &data_type,
 							   (unsigned char *)line, &bytes) ==
 					   ERROR_SUCCESS)
 					{
-						rb_strlcpy(namelist, line, sizeof(namelist));
+						op_strlcpy(namelist, line, sizeof(namelist));
 					}
 					free(line);
 				}

@@ -130,8 +130,8 @@ foreach module : modules
   shared_module(module,
     '@0@.c'.format(module),
     c_args: ['-fvisibility=hidden'],
-    link_with: [librb_lib, ircd_lib],
-    include_directories: [librb_inc, base_inc],
+    link_with: [libop_lib, ircd_lib],
+    include_directories: [libop_inc, base_inc],
     name_prefix: '',
     install: true,
     install_dir: autoload_dir)
@@ -142,8 +142,8 @@ if wolfssl_dep.found()
     'm_challenge.c',
     c_args: ['-fvisibility=hidden'],
     dependencies: [wolfssl_dep],
-    link_with: [librb_lib, ircd_lib],
-    include_directories: [librb_inc, base_inc],
+    link_with: [libop_lib, ircd_lib],
+    include_directories: [libop_inc, base_inc],
     name_prefix: '',
     install: true,
     install_dir: autoload_dir)

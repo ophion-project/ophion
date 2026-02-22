@@ -32,7 +32,7 @@
  * January 2016 --kaniini
  */
 
-#include <rb_lib.h>
+#include <op_lib.h>
 #include "setup.h"
 #include "res.h"
 #include "reslib.h"
@@ -61,7 +61,7 @@ struct in_addr ipv4_addr;
 
 struct reslist
 {
-	rb_dlink_node node;
+	op_dlink_node node;
 	int id;
 	time_t ttl;
 	char type;
@@ -71,13 +71,13 @@ struct reslist
 	time_t sentat;
 	time_t timeout;
 	int lastns;	/* index of last server sent to */
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 	char *name;
 	struct DNSQuery *query;	/* query callback for this request */
 };
 
-static rb_fde_t *res_fd;
-static rb_dlink_list request_list = { NULL, NULL, 0 };
+static op_fde_t *res_fd;
+static op_dlink_list request_list = { NULL, NULL, 0 };
 static int ns_failure_count[IRCD_MAXNS]; /* timeouts and invalid/failed replies */
 
 static void rem_request(struct reslist *request);
@@ -85,7 +85,7 @@ static struct reslist *make_request(struct DNSQuery *query);
 static void gethost_byname_type_fqdn(const char *name, struct DNSQuery *query,
 		int type);
 static void do_query_name(struct DNSQuery *query, const char *name, struct reslist *request, int);
-static void do_query_number(struct DNSQuery *query, const struct rb_sockaddr_storage *,
+static void do_query_number(struct DNSQuery *query, const struct op_sockaddr_storage *,
 			    struct reslist *request);
 static void query_name(struct reslist *request);
 static int send_res_msg(const char *buf, int len, int count);
@@ -108,7 +108,7 @@ static uint16_t generate_random_id(void);
  *      slightly modified for charybdis, mr_flea oct12
  */
 static int
-res_ourserver(const struct rb_sockaddr_storage *inp)
+res_ourserver(const struct op_sockaddr_storage *inp)
 {
 	const struct sockaddr_in6 *v6;
 	const struct sockaddr_in6 *v6in = (const struct sockaddr_in6 *)inp;
@@ -118,7 +118,7 @@ res_ourserver(const struct rb_sockaddr_storage *inp)
 
 	for(ns = 0; ns < irc_nscount; ns++)
 	{
-		const struct rb_sockaddr_storage *srv = &irc_nsaddr_list[ns];
+		const struct op_sockaddr_storage *srv = &irc_nsaddr_list[ns];
 		v6 = (const struct sockaddr_in6 *)srv;
 		v4 = (const struct sockaddr_in *)srv;
 
@@ -157,13 +157,13 @@ res_ourserver(const struct rb_sockaddr_storage *inp)
  */
 static time_t timeout_query_list(time_t now)
 {
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 	struct reslist *request;
 	time_t next_time = 0;
 	time_t timeout = 0;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, request_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, request_list.head)
 	{
 		request = ptr->data;
 		timeout = request->sentat + request->timeout;
@@ -190,7 +190,7 @@ static time_t timeout_query_list(time_t now)
  */
 static void timeout_resolver(void *notused)
 {
-	timeout_query_list(rb_current_time());
+	timeout_query_list(op_current_time());
 }
 
 static struct ev_entry *timeout_resolver_ev = NULL;
@@ -209,13 +209,13 @@ static void start_resolver(void)
 
 	if (res_fd == NULL)
 	{
-		if ((res_fd = rb_socket(GET_SS_FAMILY(&irc_nsaddr_list[0]), SOCK_DGRAM, 0,
+		if ((res_fd = op_socket(GET_SS_FAMILY(&irc_nsaddr_list[0]), SOCK_DGRAM, 0,
 			       "UDP resolver socket")) == NULL)
 			return;
 
 		/* At the moment, the resolver FD data is global .. */
-		rb_setselect(res_fd, RB_SELECT_READ, res_readreply, NULL);
-		timeout_resolver_ev = rb_event_add("timeout_resolver", timeout_resolver, NULL, 1);
+		op_setselect(res_fd, OP_SELECT_READ, res_readreply, NULL);
+		timeout_resolver_ev = op_event_add("timeout_resolver", timeout_resolver, NULL, 1);
 	}
 }
 
@@ -225,7 +225,7 @@ static void start_resolver(void)
 void init_resolver(void)
 {
 #ifdef HAVE_SRAND48
-	srand48(rb_current_time());
+	srand48(op_current_time());
 #endif
 	start_resolver();
 }
@@ -235,9 +235,9 @@ void init_resolver(void)
  */
 void restart_resolver(void)
 {
-	rb_close(res_fd);
+	op_close(res_fd);
 	res_fd = NULL;
-	rb_event_delete(timeout_resolver_ev);	/* -ddosen */
+	op_event_delete(timeout_resolver_ev);	/* -ddosen */
 	start_resolver();
 }
 
@@ -270,9 +270,9 @@ static void add_local_domain(char *hname, size_t size)
  */
 static void rem_request(struct reslist *request)
 {
-	rb_dlinkDelete(&request->node, &request_list);
-	rb_free(request->name);
-	rb_free(request);
+	op_dlinkDelete(&request->node, &request_list);
+	op_free(request->name);
+	op_free(request);
 }
 
 /*
@@ -280,9 +280,9 @@ static void rem_request(struct reslist *request)
  */
 static struct reslist *make_request(struct DNSQuery *query)
 {
-	struct reslist *request = rb_malloc(sizeof(struct reslist));
+	struct reslist *request = op_malloc(sizeof(struct reslist));
 
-	request->sentat = rb_current_time();
+	request->sentat = op_current_time();
 	request->retries = 3;
 	request->timeout = 4;	/* start at 4 and exponential inc. */
 	request->query = query;
@@ -298,7 +298,7 @@ static struct reslist *make_request(struct DNSQuery *query)
 	 */
 	request->id = generate_random_id();
 
-	rb_dlinkAdd(request, &request->node, &request_list);
+	op_dlinkAdd(request, &request->node, &request_list);
 
 	return request;
 }
@@ -348,7 +348,7 @@ static int send_res_msg(const char *msg, int len, int rcount)
 		ns = (i + rcount - 1) % irc_nscount;
 		if (ns_failure_count[ns] && retrycnt % retryfreq(ns_failure_count[ns]))
 			continue;
-		if (sendto(rb_get_fd(res_fd), msg, len, 0,
+		if (sendto(op_get_fd(res_fd), msg, len, 0,
 		     (struct sockaddr *)&(irc_nsaddr_list[ns]),
 				GET_SS_LEN(&irc_nsaddr_list[ns])) == len)
 			return ns;
@@ -360,7 +360,7 @@ static int send_res_msg(const char *msg, int len, int rcount)
 		ns = (i + rcount - 1) % irc_nscount;
 		if (!ns_failure_count[ns])
 			continue;
-		if (sendto(rb_get_fd(res_fd), msg, len, 0,
+		if (sendto(op_get_fd(res_fd), msg, len, 0,
 		     (struct sockaddr *)&(irc_nsaddr_list[ns]),
 				GET_SS_LEN(&irc_nsaddr_list[ns])) == len)
 			return ns;
@@ -374,10 +374,10 @@ static int send_res_msg(const char *msg, int len, int rcount)
  */
 static struct reslist *find_id(int id)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct reslist *request;
 
-	RB_DLINK_FOREACH(ptr, request_list.head)
+	OP_DLINK_FOREACH(ptr, request_list.head)
 	{
 		request = ptr->data;
 
@@ -395,7 +395,7 @@ generate_random_id(void)
 
 	do
 	{
-		rb_get_random(&id, sizeof(id));
+		op_get_random(&id, sizeof(id));
 		if(id == 0xffff)
 			continue;
 	}
@@ -411,7 +411,7 @@ void gethost_byname_type(const char *name, struct DNSQuery *query, int type)
 	char fqdn[IRCD_RES_HOSTLEN + 1];
 	assert(name != 0);
 
-	rb_strlcpy(fqdn, name, sizeof fqdn);
+	op_strlcpy(fqdn, name, sizeof fqdn);
 	add_local_domain(fqdn, IRCD_RES_HOSTLEN);
 	gethost_byname_type_fqdn(fqdn, query, type);
 }
@@ -429,7 +429,7 @@ static void gethost_byname_type_fqdn(const char *name, struct DNSQuery *query,
 /*
  * gethost_byaddr - get host name from address
  */
-void gethost_byaddr(const struct rb_sockaddr_storage *addr, struct DNSQuery *query)
+void gethost_byaddr(const struct op_sockaddr_storage *addr, struct DNSQuery *query)
 {
 	do_query_number(query, addr, NULL);
 }
@@ -443,16 +443,16 @@ static void do_query_name(struct DNSQuery *query, const char *name, struct resli
 	if (request == NULL)
 	{
 		request = make_request(query);
-		request->name = rb_strdup(name);
+		request->name = op_strdup(name);
 	}
 
-	rb_strlcpy(request->queryname, name, sizeof(request->queryname));
+	op_strlcpy(request->queryname, name, sizeof(request->queryname));
 	request->type = type;
 	query_name(request);
 }
 
 /* Build an rDNS style query - if suffix is NULL, use the appropriate .arpa zone */
-void build_rdns(char *buf, size_t size, const struct rb_sockaddr_storage *addr, const char *suffix)
+void build_rdns(char *buf, size_t size, const struct op_sockaddr_storage *addr, const char *suffix)
 {
 	const unsigned char *cp;
 
@@ -504,14 +504,14 @@ void build_rdns(char *buf, size_t size, const struct rb_sockaddr_storage *addr, 
 /*
  * do_query_number - Use this to do reverse IP# lookups.
  */
-static void do_query_number(struct DNSQuery *query, const struct rb_sockaddr_storage *addr,
+static void do_query_number(struct DNSQuery *query, const struct op_sockaddr_storage *addr,
 			    struct reslist *request)
 {
 	if (request == NULL)
 	{
 		request = make_request(query);
-		memcpy(&request->addr, addr, sizeof(struct rb_sockaddr_storage));
-		request->name = (char *)rb_malloc(IRCD_RES_HOSTLEN + 1);
+		memcpy(&request->addr, addr, sizeof(struct op_sockaddr_storage));
+		request->name = (char *)op_malloc(IRCD_RES_HOSTLEN + 1);
 	}
 
 	build_rdns(request->queryname, IRCD_RES_HOSTLEN + 1, addr, NULL);
@@ -585,7 +585,7 @@ static int check_question(struct reslist *request, HEADER * header, char *buf, c
 			  sizeof(hostbuf));
 	if (n <= 0)
 		return 0;
-	if (rb_strcasecmp(hostbuf, request->queryname))
+	if (op_strcasecmp(hostbuf, request->queryname))
 		return 0;
 	return 1;
 }
@@ -699,7 +699,7 @@ static int proc_answer(struct reslist *request, HEADER * header, char *buf, char
 			else if (n == 0)
 				return (0);	/* no more answers left */
 
-			rb_strlcpy(request->name, hostbuf, IRCD_RES_HOSTLEN + 1);
+			op_strlcpy(request->name, hostbuf, IRCD_RES_HOSTLEN + 1);
 
 			return (1);
 		}
@@ -714,7 +714,7 @@ static int proc_answer(struct reslist *request, HEADER * header, char *buf, char
  * res_read_single_reply - read a dns reply from the nameserver and process it.
  * Return value: 1 if a packet was read, 0 otherwise
  */
-static int res_read_single_reply(rb_fde_t *F, void *data)
+static int res_read_single_reply(op_fde_t *F, void *data)
 {
 	char buf[sizeof(HEADER) + MAXPACKET]
 		/* Sparc and alpha need 16bit-alignment for accessing header->id
@@ -730,11 +730,11 @@ static int res_read_single_reply(rb_fde_t *F, void *data)
 	struct DNSReply *reply = NULL;
 	int rc;
 	int answer_count;
-	socklen_t len = sizeof(struct rb_sockaddr_storage);
-	struct rb_sockaddr_storage lsin;
+	socklen_t len = sizeof(struct op_sockaddr_storage);
+	struct op_sockaddr_storage lsin;
 	int ns;
 
-	rc = recvfrom(rb_get_fd(F), buf, sizeof(buf), 0, (struct sockaddr *)&lsin, &len);
+	rc = recvfrom(op_get_fd(F), buf, sizeof(buf), 0, (struct sockaddr *)&lsin, &len);
 
 	/* No packet */
 	if (rc == 0 || rc == -1)
@@ -848,7 +848,7 @@ static int res_read_single_reply(rb_fde_t *F, void *data)
 			 */
 			reply = make_dnsreply(request);
 			(*request->query->callback) (request->query->ptr, reply);
-			rb_free(reply);
+			op_free(reply);
 			rem_request(request);
 		}
 
@@ -864,20 +864,20 @@ static int res_read_single_reply(rb_fde_t *F, void *data)
 }
 
 static void
-res_readreply(rb_fde_t *F, void *data)
+res_readreply(op_fde_t *F, void *data)
 {
 	while (res_read_single_reply(F, data))
 		;
-	rb_setselect(F, RB_SELECT_READ, res_readreply, NULL);
+	op_setselect(F, OP_SELECT_READ, res_readreply, NULL);
 }
 
 static struct DNSReply *
 make_dnsreply(struct reslist *request)
 {
 	struct DNSReply *cp;
-	lrb_assert(request != 0);
+	lop_assert(request != 0);
 
-	cp = (struct DNSReply *)rb_malloc(sizeof(struct DNSReply));
+	cp = (struct DNSReply *)op_malloc(sizeof(struct DNSReply));
 
 	cp->h_name = request->name;
 	memcpy(&cp->addr, &request->addr, sizeof(cp->addr));

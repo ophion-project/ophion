@@ -75,9 +75,9 @@ svc_access_upsert(struct svc_chanreg *reg, const char *channel,
                   const char *setter)
 {
 	struct svc_chanaccess *sca = NULL;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, reg->access.head)
+	OP_DLINK_FOREACH(ptr, reg->access.head)
 	{
 		struct svc_chanaccess *ca = ptr->data;
 		if (irccmp(ca->entity, entity) == 0)
@@ -89,15 +89,15 @@ svc_access_upsert(struct svc_chanreg *reg, const char *channel,
 
 	if (sca == NULL)
 	{
-		sca = rb_malloc(sizeof(*sca));
+		sca = op_malloc(sizeof(*sca));
 		memset(sca, 0, sizeof(*sca));
-		rb_dlinkAdd(sca, &sca->node, &reg->access);
+		op_dlinkAdd(sca, &sca->node, &reg->access);
 	}
 
-	rb_strlcpy(sca->entity, entity, sizeof(sca->entity));
+	op_strlcpy(sca->entity, entity, sizeof(sca->entity));
 	sca->flags  = ca_flags;
-	rb_strlcpy(sca->setter, setter,  sizeof(sca->setter));
-	sca->set_ts = rb_current_time();
+	op_strlcpy(sca->setter, setter,  sizeof(sca->setter));
+	sca->set_ts = op_current_time();
 
 	svc_db_chanaccess_add(channel, sca);
 }
@@ -109,15 +109,15 @@ static void
 svc_access_delete(struct svc_chanreg *reg, const char *channel,
                   const char *entity)
 {
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, reg->access.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, reg->access.head)
 	{
 		struct svc_chanaccess *ca = ptr->data;
 		if (irccmp(ca->entity, entity) == 0)
 		{
-			rb_dlinkDelete(ptr, &reg->access);
-			rb_free(ca);
+			op_dlinkDelete(ptr, &reg->access);
+			op_free(ca);
 			break;
 		}
 	}
@@ -261,7 +261,7 @@ static int
 ae_pair_cmp(const void *key, const void *ptr)
 {
 	const struct AccessLevel *alev = ptr;
-	return rb_strcasecmp(key, alev->level);
+	return op_strcasecmp(key, alev->level);
 }
 
 static unsigned int
@@ -348,7 +348,7 @@ static void
 handle_access_list(struct Channel *chptr, struct Client *source_p, const char *level)
 {
 	unsigned int level_match = ae_level_from_name(level);
-	const rb_dlink_node *iter;
+	const op_dlink_node *iter;
 
 	/*
 	 * If the level argument is not a known level name, treat it
@@ -370,7 +370,7 @@ handle_access_list(struct Channel *chptr, struct Client *source_p, const char *l
 	/* show access_list entries (membership levels: OWNER/HOST/OP/VOICE) */
 	if (level_match != ACCESS_DENY_FLAG && level_match != ACCESS_GRANT_FLAG)
 	{
-		RB_DLINK_FOREACH(iter, chptr->access_list.head)
+		OP_DLINK_FOREACH(iter, chptr->access_list.head)
 		{
 			const struct AccessEntry *ae = iter->data;
 
@@ -389,7 +389,7 @@ handle_access_list(struct Channel *chptr, struct Client *source_p, const char *l
 	/* show ban list entries as DENY level */
 	if (!level_match || level_match == ACCESS_DENY_FLAG)
 	{
-		RB_DLINK_FOREACH(iter, chptr->banlist.head)
+		OP_DLINK_FOREACH(iter, chptr->banlist.head)
 		{
 			const struct Ban *ban = iter->data;
 
@@ -404,7 +404,7 @@ handle_access_list(struct Channel *chptr, struct Client *source_p, const char *l
 	/* show invite exception list entries as GRANT level */
 	if (!level_match || level_match == ACCESS_GRANT_FLAG)
 	{
-		RB_DLINK_FOREACH(iter, chptr->invexlist.head)
+		OP_DLINK_FOREACH(iter, chptr->invexlist.head)
 		{
 			const struct Ban *ban = iter->data;
 
@@ -419,7 +419,7 @@ handle_access_list(struct Channel *chptr, struct Client *source_p, const char *l
 	/* show quiet list entries as QUIET level */
 	if (!level_match || level_match == ACCESS_QUIET_FLAG)
 	{
-		RB_DLINK_FOREACH(iter, chptr->quietlist.head)
+		OP_DLINK_FOREACH(iter, chptr->quietlist.head)
 		{
 			const struct Ban *ban = iter->data;
 
@@ -446,7 +446,7 @@ handle_access_clear(struct Channel *chptr, struct Client *source_p, const char *
 		return;
 	}
 
-	rb_dlink_node *iter, *next;
+	op_dlink_node *iter, *next;
 
 	/* clear access_list entries (membership levels) */
 	if (level_match != ACCESS_DENY_FLAG && level_match != ACCESS_GRANT_FLAG)
@@ -454,7 +454,7 @@ handle_access_clear(struct Channel *chptr, struct Client *source_p, const char *
 		struct svc_chanreg *reg = (services.enabled && MyClient(source_p))
 		                         ? svc_chanreg_find(chptr->chname) : NULL;
 
-		RB_DLINK_FOREACH_SAFE(iter, next, chptr->access_list.head)
+		OP_DLINK_FOREACH_SAFE(iter, next, chptr->access_list.head)
 		{
 			struct AccessEntry *ae = iter->data;
 
@@ -476,12 +476,12 @@ handle_access_clear(struct Channel *chptr, struct Client *source_p, const char *
 	/* clear ban list entries (DENY level) via mode infrastructure */
 	if (!level_match || level_match == ACCESS_DENY_FLAG)
 	{
-		RB_DLINK_FOREACH_SAFE(iter, next, chptr->banlist.head)
+		OP_DLINK_FOREACH_SAFE(iter, next, chptr->banlist.head)
 		{
 			struct Ban *ban = iter->data;
 			char mask_copy[BANLEN + 1];
 
-			rb_strlcpy(mask_copy, ban->banstr, sizeof(mask_copy));
+			op_strlcpy(mask_copy, ban->banstr, sizeof(mask_copy));
 
 			const char *para[] = {"-b", mask_copy};
 			set_channel_mode(source_p, &me, chptr, NULL, 2, para);
@@ -491,12 +491,12 @@ handle_access_clear(struct Channel *chptr, struct Client *source_p, const char *
 	/* clear invite exception list entries (GRANT level) via mode infrastructure */
 	if (!level_match || level_match == ACCESS_GRANT_FLAG)
 	{
-		RB_DLINK_FOREACH_SAFE(iter, next, chptr->invexlist.head)
+		OP_DLINK_FOREACH_SAFE(iter, next, chptr->invexlist.head)
 		{
 			struct Ban *ban = iter->data;
 			char mask_copy[BANLEN + 1];
 
-			rb_strlcpy(mask_copy, ban->banstr, sizeof(mask_copy));
+			op_strlcpy(mask_copy, ban->banstr, sizeof(mask_copy));
 
 			const char *para[] = {"-I", mask_copy};
 			set_channel_mode(source_p, &me, chptr, NULL, 2, para);
@@ -506,12 +506,12 @@ handle_access_clear(struct Channel *chptr, struct Client *source_p, const char *
 	/* clear quiet list entries (QUIET level) via mode infrastructure */
 	if (!level_match || level_match == ACCESS_QUIET_FLAG)
 	{
-		RB_DLINK_FOREACH_SAFE(iter, next, chptr->quietlist.head)
+		OP_DLINK_FOREACH_SAFE(iter, next, chptr->quietlist.head)
 		{
 			struct Ban *ban = iter->data;
 			char mask_copy[BANLEN + 1];
 
-			rb_strlcpy(mask_copy, ban->banstr, sizeof(mask_copy));
+			op_strlcpy(mask_copy, ban->banstr, sizeof(mask_copy));
 
 			const char *para[] = {"-Z", mask_copy};
 			set_channel_mode(source_p, &me, chptr, NULL, 2, para);
@@ -553,14 +553,14 @@ handle_access_delete(struct Channel *chptr, struct Client *source_p, const char 
 		 * stored as invite exceptions (+I), and QUIET entries are
 		 * stored in the quiet list (+Z).
 		 */
-		rb_dlink_list *lists[] = { &chptr->banlist, &chptr->invexlist, &chptr->quietlist };
+		op_dlink_list *lists[] = { &chptr->banlist, &chptr->invexlist, &chptr->quietlist };
 		const char *level_names[] = { "DENY", "GRANT", "QUIET" };
 		const char *modestrs[] = { "-b", "-I", "-Z" };
-		rb_dlink_node *ptr;
+		op_dlink_node *ptr;
 
 		for (size_t i = 0; i < ARRAY_SIZE(lists); i++)
 		{
-			RB_DLINK_FOREACH(ptr, lists[i]->head)
+			OP_DLINK_FOREACH(ptr, lists[i]->head)
 			{
 				struct Ban *b = ptr->data;
 
@@ -614,7 +614,7 @@ handle_access_delete(struct Channel *chptr, struct Client *source_p, const char 
 		ae->mask);
 
 	char saved_mask[BANLEN + 1];
-	rb_strlcpy(saved_mask, ae->mask, sizeof(saved_mask));
+	op_strlcpy(saved_mask, ae->mask, sizeof(saved_mask));
 
 	channel_access_delete(chptr, saved_mask);
 
@@ -738,7 +738,7 @@ handle_access_upsert(struct Channel *chptr, struct Client *source_p, const char 
 	}
 
 	/* only enforce ACL limit on non-upsert condition */
-	if (rb_dlink_list_length(&chptr->access_list) + 1 > (unsigned long)ConfigChannel.max_access &&
+	if (op_dlink_list_length(&chptr->access_list) + 1 > (unsigned long)ConfigChannel.max_access &&
 	    channel_access_find(chptr, mask) == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_ACCESS_TOOMANY, form_str(ERR_ACCESS_TOOMANY),
@@ -878,7 +878,7 @@ static void
 handle_access_sync(struct Channel *chptr, struct Client *source_p)
 {
 	const struct membership *source_msptr = find_channel_membership(chptr, source_p);
-	const rb_dlink_node *iter;
+	const op_dlink_node *iter;
 
 	if (source_msptr == NULL || !is_admin(source_msptr))
 	{
@@ -887,7 +887,7 @@ handle_access_sync(struct Channel *chptr, struct Client *source_p)
 		return;
 	}
 
-	RB_DLINK_FOREACH(iter, chptr->members.head)
+	OP_DLINK_FOREACH(iter, chptr->members.head)
 	{
 		const struct membership *msptr = iter->data;
 
@@ -920,11 +920,11 @@ m_access(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		return;
 	}
 
-	if (parv[2] == NULL || !rb_strcasecmp(parv[2], "LIST"))
+	if (parv[2] == NULL || !op_strcasecmp(parv[2], "LIST"))
 		handle_access_list(chptr, source_p, parv[3]);
-	else if (!rb_strcasecmp(parv[2], "ADD"))
+	else if (!op_strcasecmp(parv[2], "ADD"))
 		handle_access_upsert(chptr, source_p, parv[3], parv[4]);
-	else if (!rb_strcasecmp(parv[2], "DEL") || !rb_strcasecmp(parv[2], "DELETE"))
+	else if (!op_strcasecmp(parv[2], "DEL") || !op_strcasecmp(parv[2], "DELETE"))
 	{
 		/* Accept both: ACCESS #chan DELETE mask
 		 *         and: ACCESS #chan DELETE level mask
@@ -932,9 +932,9 @@ m_access(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		const char *mask = (parc > 4 && parv[4] != NULL) ? parv[4] : parv[3];
 		handle_access_delete(chptr, source_p, mask);
 	}
-	else if (!rb_strcasecmp(parv[2], "CLEAR"))
+	else if (!op_strcasecmp(parv[2], "CLEAR"))
 		handle_access_clear(chptr, source_p, parv[3]);
-	else if (!rb_strcasecmp(parv[2], "SYNC"))
+	else if (!op_strcasecmp(parv[2], "SYNC"))
 		handle_access_sync(chptr, source_p);
 }
 
@@ -1074,9 +1074,9 @@ h_access_burst_channel(void *vdata)
 	hook_data_channel *hchaninfo = vdata;
 	struct Channel *chptr = hchaninfo->chptr;
 	struct Client *client_p = hchaninfo->client;
-	rb_dlink_node *it;
+	op_dlink_node *it;
 
-	if (rb_dlink_list_length(&chptr->access_list) == 0)
+	if (op_dlink_list_length(&chptr->access_list) == 0)
 		return;
 
 	if (IsCapable(client_p, CAP_BPROP))
@@ -1089,7 +1089,7 @@ h_access_burst_channel(void *vdata)
 			me.id, chptr->chname, (long)chptr->channelts);
 		t = buf + mlen;
 
-		RB_DLINK_FOREACH(it, chptr->access_list.head)
+		OP_DLINK_FOREACH(it, chptr->access_list.head)
 		{
 			struct AccessEntry *ae = it->data;
 			const char *level_name = ae_level_name(ae->flags);
@@ -1138,7 +1138,7 @@ h_access_burst_channel(void *vdata)
 	}
 	else
 	{
-		RB_DLINK_FOREACH(it, chptr->access_list.head)
+		OP_DLINK_FOREACH(it, chptr->access_list.head)
 		{
 			struct AccessEntry *ae = it->data;
 

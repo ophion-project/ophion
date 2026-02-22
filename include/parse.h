@@ -25,7 +25,7 @@
 #ifndef OPHION_PARSE_H
 #define OPHION_PARSE_H
 
-#include "rb_dictionary.h"
+#include "op_dictionary.h"
 
 /* -------------------------------------------------------------------------
  * Forward declarations
@@ -39,8 +39,8 @@ struct MsgBuf;
  * Command dictionary handles
  * ---------------------------------------------------------------------- */
 
-extern rb_dictionary *cmd_dict;    /* registered IRC commands */
-extern rb_dictionary *alias_dict;  /* server-side command aliases */
+extern op_dictionary *cmd_dict;    /* registered IRC commands */
+extern op_dictionary *alias_dict;  /* server-side command aliases */
 
 /* -------------------------------------------------------------------------
  * Parse context globals

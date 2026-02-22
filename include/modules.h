@@ -48,7 +48,7 @@ struct module
 	char *path;
 	int mapi_version;
 	void *mapi_header; /* actually struct mapi_mheader_av<mapi_version> */
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 #define MAPI_MAGIC_HDR	0x4D410000
@@ -156,7 +156,7 @@ extern bool load_a_module(const char *, bool, int, bool);
 extern struct module *findmodule_byname(const char *);
 extern void init_modules(void);
 
-extern rb_dlink_list module_list;
-extern rb_dlink_list mod_paths;
+extern op_dlink_list module_list;
+extern op_dlink_list mod_paths;
 
 #endif /* INCLUDED_modules_h */

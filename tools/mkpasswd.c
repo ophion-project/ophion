@@ -15,7 +15,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include "rb_lib.h"
+#include "op_lib.h"
 #ifndef __MINGW32__
 #include <pwd.h>
 #endif
@@ -190,24 +190,24 @@ main(int argc, char *argv[])
 			return 1;
 		}
 
-		hashed = rb_crypt(plaintext, salt);
+		hashed = op_crypt(plaintext, salt);
 	}
 	else
 	{
 		plaintext = getpass("plaintext: ");
-		hashed = rb_crypt(plaintext, salt);
+		hashed = op_crypt(plaintext, salt);
 		if (!hashed)
 		{
-			fprintf(stderr, "rb_crypt() failed\n");
+			fprintf(stderr, "op_crypt() failed\n");
 			return 1;
 		}
 		hashed = strdup(hashed);
 
 		plaintext = getpass("again: ");
-		hashed2 = rb_crypt(plaintext, salt);
+		hashed2 = op_crypt(plaintext, salt);
 		if (!hashed2)
 		{
-			fprintf(stderr, "rb_crypt() failed\n");
+			fprintf(stderr, "op_crypt() failed\n");
 			return 1;
 		}
 

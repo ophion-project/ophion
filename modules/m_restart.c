@@ -108,7 +108,7 @@ static void
 do_restart(struct Client *source_p, const char *servername)
 {
 	char buf[BUFSIZE];
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct Client *target_p;
 
 	if(irccmp(servername, me.name))
@@ -117,14 +117,14 @@ do_restart(struct Client *source_p, const char *servername)
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		target_p = ptr->data;
 
 		sendto_one_notice(target_p, ":Server Restarting. %s", get_client_name(source_p, HIDE_IP));
 	}
 
-	RB_DLINK_FOREACH(ptr, serv_list.head)
+	OP_DLINK_FOREACH(ptr, serv_list.head)
 	{
 		target_p = ptr->data;
 

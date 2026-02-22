@@ -77,9 +77,9 @@ verify_logfile_access(const char *filename)
 {
 	char *dirname, *d;
 	char buf[512];
-	d = rb_dirname(filename);
+	d = op_dirname(filename);
 	dirname = LOCAL_COPY(d);
-	rb_free(d);
+	op_free(d);
 
 	if(access(dirname, F_OK) == -1)
 	{
@@ -180,7 +180,7 @@ ilog(ilogfile dest, const char *format, ...)
 	va_end(args);
 
 	snprintf(buf2, sizeof(buf2), "%s %s\n",
-			smalldate(rb_current_time()), buf);
+			smalldate(op_current_time()), buf);
 
 	if(fputs(buf2, logfile) < 0)
 	{

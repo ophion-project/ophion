@@ -64,13 +64,13 @@ static unsigned int CLICAP_READ_MARKER = 0;
 /*
  * Per-client read markers stored in a two-level dictionary:
  *   client_markers: client UID (string) -> struct marker_state *
- *   marker_state->targets: lowercase target name -> timestamp (rb_strdup'd)
+ *   marker_state->targets: lowercase target name -> timestamp (op_strdup'd)
  */
 struct marker_state {
-	rb_dictionary *targets;
+	op_dictionary *targets;
 };
 
-static rb_dictionary *client_markers = NULL;
+static op_dictionary *client_markers = NULL;
 
 static void m_markread(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void hook_channel_join(void *);
@@ -111,12 +111,12 @@ get_marker_state(struct Client *client_p, bool create)
 	const char *uid = use_id(client_p);
 	struct marker_state *ms;
 
-	ms = rb_dictionary_retrieve(client_markers, uid);
+	ms = op_dictionary_retrieve(client_markers, uid);
 	if (ms == NULL && create)
 	{
-		ms = rb_malloc(sizeof(*ms));
-		ms->targets = rb_dictionary_create("read_marker_targets", rb_strcasecmp);
-		rb_dictionary_add(client_markers, rb_strdup(uid), ms);
+		ms = op_malloc(sizeof(*ms));
+		ms->targets = op_dictionary_create("read_marker_targets", op_strcasecmp);
+		op_dictionary_add(client_markers, op_strdup(uid), ms);
 	}
 	return ms;
 }
@@ -126,30 +126,30 @@ get_stored_timestamp(struct marker_state *ms, const char *target)
 {
 	if (ms == NULL)
 		return NULL;
-	return rb_dictionary_retrieve(ms->targets, target);
+	return op_dictionary_retrieve(ms->targets, target);
 }
 
 static void
 set_stored_timestamp(struct marker_state *ms, const char *target, const char *ts)
 {
-	rb_dictionary_element *elem = rb_dictionary_find(ms->targets, target);
+	op_dictionary_element *elem = op_dictionary_find(ms->targets, target);
 	if (elem != NULL)
 	{
 		void *old_key = (void *)elem->key;
-		void *old_data = rb_dictionary_delete(ms->targets, target);
-		rb_free(old_key);
-		rb_free(old_data);
+		void *old_data = op_dictionary_delete(ms->targets, target);
+		op_free(old_key);
+		op_free(old_data);
 	}
 
-	/* rb_dictionary stores the key pointer, so we must dup it */
-	rb_dictionary_add(ms->targets, rb_strdup(target), rb_strdup(ts));
+	/* op_dictionary stores the key pointer, so we must dup it */
+	op_dictionary_add(ms->targets, op_strdup(target), op_strdup(ts));
 }
 
 static void
-free_target_entry(rb_dictionary_element *delem, void *privdata)
+free_target_entry(op_dictionary_element *delem, void *privdata)
 {
-	rb_free((void *)delem->key);
-	rb_free(delem->data);
+	op_free((void *)delem->key);
+	op_free(delem->data);
 }
 
 static void
@@ -157,8 +157,8 @@ free_marker_state(struct marker_state *ms)
 {
 	if (ms == NULL)
 		return;
-	rb_dictionary_destroy(ms->targets, free_target_entry, NULL);
-	rb_free(ms);
+	op_dictionary_destroy(ms->targets, free_target_entry, NULL);
+	op_free(ms);
 }
 
 /* ------------------------------------------------------------------ */
@@ -166,16 +166,16 @@ free_marker_state(struct marker_state *ms)
 /* ------------------------------------------------------------------ */
 
 static void
-free_client_entry(rb_dictionary_element *delem, void *privdata)
+free_client_entry(op_dictionary_element *delem, void *privdata)
 {
-	rb_free((void *)delem->key);
+	op_free((void *)delem->key);
 	free_marker_state(delem->data);
 }
 
 static int
 modinit(void)
 {
-	client_markers = rb_dictionary_create("read_marker_clients", rb_strcasecmp);
+	client_markers = op_dictionary_create("read_marker_clients", op_strcasecmp);
 	return 0;
 }
 
@@ -184,7 +184,7 @@ moddeinit(void)
 {
 	if (client_markers != NULL)
 	{
-		rb_dictionary_destroy(client_markers, free_client_entry, NULL);
+		op_dictionary_destroy(client_markers, free_client_entry, NULL);
 		client_markers = NULL;
 	}
 }
@@ -311,7 +311,7 @@ hook_client_exit(void *data)
 {
 	hook_data_client_exit *info = data;
 	struct Client *target_p = info->target;
-	rb_dictionary_element *elem;
+	op_dictionary_element *elem;
 	struct marker_state *ms;
 	const char *uid;
 	void *saved_key;
@@ -320,12 +320,12 @@ hook_client_exit(void *data)
 		return;
 
 	uid = use_id(target_p);
-	elem = rb_dictionary_find(client_markers, uid);
+	elem = op_dictionary_find(client_markers, uid);
 	if (elem == NULL)
 		return;
 
 	saved_key = (void *)elem->key;
-	ms = rb_dictionary_delete(client_markers, uid);
-	rb_free(saved_key);
+	ms = op_dictionary_delete(client_markers, uid);
+	op_free(saved_key);
 	free_marker_state(ms);
 }

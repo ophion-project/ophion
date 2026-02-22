@@ -56,20 +56,20 @@ int ratelimit_client(struct Client *client_p, unsigned int penalty)
 	if (!client_p->localClient->ratelimit)
 	{
 		/* Not initialized yet - do it now. */
-		client_p->localClient->ratelimit = rb_current_time() - ConfigFileEntry.max_ratelimit_tokens;
+		client_p->localClient->ratelimit = op_current_time() - ConfigFileEntry.max_ratelimit_tokens;
 	}
 
 	/* Don't make it impossible to execute anything. */
 	if (penalty > (unsigned int)ConfigFileEntry.max_ratelimit_tokens)
 		penalty = ConfigFileEntry.max_ratelimit_tokens;
 
-	if (client_p->localClient->ratelimit <= rb_current_time() - ConfigFileEntry.max_ratelimit_tokens)
+	if (client_p->localClient->ratelimit <= op_current_time() - ConfigFileEntry.max_ratelimit_tokens)
 	{
-		client_p->localClient->ratelimit = rb_current_time() - ConfigFileEntry.max_ratelimit_tokens + penalty;
+		client_p->localClient->ratelimit = op_current_time() - ConfigFileEntry.max_ratelimit_tokens + penalty;
 		return 1;
 	}
 
-	if (client_p->localClient->ratelimit + penalty > rb_current_time())
+	if (client_p->localClient->ratelimit + penalty > op_current_time())
 	{
 		ServerStats.is_rl++;
 		return 0;

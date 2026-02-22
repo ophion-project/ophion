@@ -191,7 +191,7 @@ hunt_server(struct Client *client_p, struct Client *source_p,
 	    const char *command, int server, int parc, const char *parv[])
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	const char *saved;
 	char *target_name;
 	bool wilds;
@@ -216,7 +216,7 @@ hunt_server(struct Client *client_p, struct Client *source_p,
 
 	if(target_p == NULL && wilds)
 	{
-		RB_DLINK_FOREACH(ptr, global_serv_list.head)
+		OP_DLINK_FOREACH(ptr, global_serv_list.head)
 		{
 			if(match(target_name, ((struct Client *)(ptr->data))->name))
 			{
@@ -258,13 +258,13 @@ try_connections(void *unused)
 {
 	struct server_conf *server_p = NULL;
 	struct server_conf *tmp_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	bool connecting = false;
 
 	if(GlobalSetOptions.autoconn == 0)
 		return;
 
-	RB_DLINK_FOREACH(ptr, server_conf_list.head)
+	OP_DLINK_FOREACH(ptr, server_conf_list.head)
 	{
 		tmp_p = ptr->data;
 
@@ -276,10 +276,10 @@ try_connections(void *unused)
 			continue;
 
 		/* Skip entries still cooling down from a previous attempt. */
-		if(tmp_p->hold > rb_current_time())
+		if(tmp_p->hold > op_current_time())
 			continue;
 
-		tmp_p->hold = rb_current_time() + get_con_freq(tmp_p->class);
+		tmp_p->hold = op_current_time() + get_con_freq(tmp_p->class);
 
 		/* Connect only if the server isn't already linked and the
 		 * class has room.  Pick the first eligible candidate. */
@@ -297,8 +297,8 @@ try_connections(void *unused)
 
 	/* Rotate the chosen entry to the tail so the next scan tries a
 	 * different server if multiple are eligible. */
-	rb_dlinkDelete(&server_p->node, &server_conf_list);
-	rb_dlinkAddTail(server_p, &server_p->node, &server_conf_list);
+	op_dlinkDelete(&server_p->node, &server_conf_list);
+	op_dlinkAddTail(server_p, &server_p->node, &server_conf_list);
 
 	/* Log before connecting; the callback may log an error immediately. */
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -312,7 +312,7 @@ check_server(const char *name, struct Client *client_p)
 {
 	struct server_conf *server_p = NULL;
 	struct server_conf *tmp_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int error = -1;
 	const char *encr;
 	bool name_matched = false;
@@ -327,9 +327,9 @@ check_server(const char *name, struct Client *client_p)
 	if(strlen(name) > HOSTLEN)
 		return -4;
 
-	RB_DLINK_FOREACH(ptr, server_conf_list.head)
+	OP_DLINK_FOREACH(ptr, server_conf_list.head)
 	{
-		struct rb_sockaddr_storage client_addr;
+		struct op_sockaddr_storage client_addr;
 
 		tmp_p = ptr->data;
 
@@ -341,7 +341,7 @@ check_server(const char *name, struct Client *client_p)
 
 		name_matched = true;
 
-		if(rb_inet_pton_sock(client_p->sockhost, &client_addr) <= 0)
+		if(op_inet_pton_sock(client_p->sockhost, &client_addr) <= 0)
 			SET_SS_FAMILY(&client_addr, AF_UNSPEC);
 
 		if((tmp_p->connect_host && match(tmp_p->connect_host, client_p->host))
@@ -359,7 +359,7 @@ check_server(const char *name, struct Client *client_p)
 			{
 				if(ServerConfEncrypted(tmp_p))
 				{
-					encr = rb_crypt(client_p->localClient->passwd,
+					encr = op_crypt(client_p->localClient->passwd,
 									tmp_p->passwd);
 					if(encr != NULL && !strcmp(tmp_p->passwd, encr))
 					{
@@ -375,7 +375,7 @@ check_server(const char *name, struct Client *client_p)
 
 			if(tmp_p->certfp)
 			{
-				if(!client_p->certfp || rb_strcasecmp(tmp_p->certfp, client_p->certfp) != 0) {
+				if(!client_p->certfp || op_strcasecmp(tmp_p->certfp, client_p->certfp) != 0) {
 					certfp_failed = true;
 					continue;
 				}
@@ -442,13 +442,13 @@ burst_ban(struct Client *client_p)
 	char operbuf[NICKLEN + USERLEN + HOSTLEN + HOSTLEN + 5];
 	char *p;
 	size_t melen;
-	rb_dictionary_iter state;
+	op_dictionary_iter state;
 
 	melen = strlen(me.name);
-	RB_DICTIONARY_FOREACH(aconf, &state, prop_bans_dict)
+	OP_DICTIONARY_FOREACH(aconf, &state, prop_bans_dict)
 	{
 		/* Skip expired stuff. */
-		if(aconf->lifetime < rb_current_time())
+		if(aconf->lifetime < op_current_time())
 			continue;
 		switch(aconf->status & ~CONF_ILLEGAL)
 		{
@@ -467,7 +467,7 @@ burst_ban(struct Client *client_p)
 			 * to other servers, so rewrite to our server
 			 * name.
 			 */
-			rb_strlcpy(operbuf, aconf->info.oper, sizeof operbuf);
+			op_strlcpy(operbuf, aconf->info.oper, sizeof operbuf);
 			p = strrchr(operbuf, '{');
 			if (p != NULL &&
 					operbuf + sizeof operbuf - p > (ptrdiff_t)(melen + 2))
@@ -500,9 +500,9 @@ burst_ban(struct Client *client_p)
  */
 static void
 burst_modes_TS6(struct Client *client_p, struct Channel *chptr,
-		rb_dlink_list *list, char flag)
+		op_dlink_list *list, char flag)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct Ban *banptr;
 	char *t;
 	int tlen;
@@ -513,7 +513,7 @@ burst_modes_TS6(struct Client *client_p, struct Channel *chptr,
 				    me.id, (long) chptr->channelts, chptr->chname, flag);
 	t = buf + mlen;
 
-	RB_DLINK_FOREACH(ptr, list->head)
+	OP_DLINK_FOREACH(ptr, list->head)
 	{
 		banptr = ptr->data;
 
@@ -557,10 +557,10 @@ burst_users_TS6(struct Client *client_p, hook_data_client *hinfo)
 {
 	char ubuf[BUFSIZE];
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	bool euid = IsCapable(client_p, CAP_EUID);
 
-	RB_DLINK_FOREACH(ptr, global_client_list.head)
+	OP_DLINK_FOREACH(ptr, global_client_list.head)
 	{
 		target_p = ptr->data;
 
@@ -636,12 +636,12 @@ burst_channels_TS6(struct Client *client_p, hook_data_channel *hinfo)
 {
 	struct Channel *chptr;
 	struct membership *msptr;
-	rb_dlink_node *ptr;
-	rb_dlink_node *uptr;
+	op_dlink_node *ptr;
+	op_dlink_node *uptr;
 	char *t;
 	int tlen, mlen, cur_len;
 
-	RB_DLINK_FOREACH(ptr, global_channel_list.head)
+	OP_DLINK_FOREACH(ptr, global_channel_list.head)
 	{
 		chptr = ptr->data;
 
@@ -654,7 +654,7 @@ burst_channels_TS6(struct Client *client_p, hook_data_channel *hinfo)
 				channel_modes(chptr, client_p));
 		t = buf + mlen;
 
-		RB_DLINK_FOREACH(uptr, chptr->members.head)
+		OP_DLINK_FOREACH(uptr, chptr->members.head)
 		{
 			msptr = uptr->data;
 
@@ -678,19 +678,19 @@ burst_channels_TS6(struct Client *client_p, hook_data_channel *hinfo)
 			t += tlen;
 		}
 
-		if(rb_dlink_list_length(&chptr->members) > 0)
+		if(op_dlink_list_length(&chptr->members) > 0)
 			*(t - 1) = '\0'; /* trim trailing space */
 		sendto_one(client_p, "%s", buf);
 
-		if(rb_dlink_list_length(&chptr->banlist) > 0)
+		if(op_dlink_list_length(&chptr->banlist) > 0)
 			burst_modes_TS6(client_p, chptr, &chptr->banlist, 'b');
 
 		if(IsCapable(client_p, CAP_EX) &&
-		   rb_dlink_list_length(&chptr->exceptlist) > 0)
+		   op_dlink_list_length(&chptr->exceptlist) > 0)
 			burst_modes_TS6(client_p, chptr, &chptr->exceptlist, 'e');
 
 		if(IsCapable(client_p, CAP_IE) &&
-		   rb_dlink_list_length(&chptr->invexlist) > 0)
+		   op_dlink_list_length(&chptr->invexlist) > 0)
 			burst_modes_TS6(client_p, chptr, &chptr->invexlist, 'I');
 
 		if(IsCapable(client_p, CAP_TB) && chptr->topic != NULL)
@@ -744,16 +744,16 @@ show_capabilities(struct Client *target_p)
 	*msgbuf = '\0';
 
 	if(has_id(target_p))
-		rb_strlcpy(msgbuf, " TS6", sizeof(msgbuf));
+		op_strlcpy(msgbuf, " TS6", sizeof(msgbuf));
 
 	if(IsSSL(target_p))
-		rb_strlcat(msgbuf, " SSL", sizeof(msgbuf));
+		op_strlcat(msgbuf, " SSL", sizeof(msgbuf));
 
 	if(!IsServer(target_p) || !target_p->serv->caps)	/* short circuit if no caps */
 		return msgbuf + 1;
 
-	rb_strlcat(msgbuf, " ", sizeof(msgbuf));
-	rb_strlcat(msgbuf, capability_index_list(serv_capindex, target_p->serv->caps), sizeof(msgbuf));
+	op_strlcat(msgbuf, " ", sizeof(msgbuf));
+	op_strlcat(msgbuf, capability_index_list(serv_capindex, target_p->serv->caps), sizeof(msgbuf));
 
 	return msgbuf + 1;
 }
@@ -771,7 +771,7 @@ server_estab(struct Client *client_p)
 	struct Client *target_p;
 	struct server_conf *server_p;
 	hook_data_client hdata;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char note[HOSTLEN + 15];
 
 	s_assert(client_p != NULL);
@@ -791,7 +791,7 @@ server_estab(struct Client *client_p)
 	{
 		memset(client_p->localClient->passwd, 0,
 		       strlen(client_p->localClient->passwd));
-		rb_free(client_p->localClient->passwd);
+		op_free(client_p->localClient->passwd);
 		client_p->localClient->passwd = NULL;
 	}
 
@@ -814,19 +814,19 @@ server_estab(struct Client *client_p)
 			   (me.info[0]) ? (me.info) : "IRCers United");
 	}
 
-	if(!rb_set_buffers(client_p->localClient->F, READBUF_SIZE))
-		ilog_error("rb_set_buffers failed for server");
+	if(!op_set_buffers(client_p->localClient->F, READBUF_SIZE))
+		ilog_error("op_set_buffers failed for server");
 
 	client_p->servptr = &me;
 
 	if(IsAnyDead(client_p))
 		return CLIENT_EXITED;
 
-	sendto_one(client_p, "SVINFO %d %d 0 :%ld", TS_CURRENT, TS_MIN, (long int)rb_current_time());
+	sendto_one(client_p, "SVINFO %d %d 0 :%ld", TS_CURRENT, TS_MIN, (long int)op_current_time());
 
-	rb_dlinkAdd(client_p, &client_p->lnode, &me.serv->servers);
-	rb_dlinkMoveNode(&client_p->localClient->tnode, &unknown_list, &serv_list);
-	rb_dlinkAddTailAlloc(client_p, &global_serv_list);
+	op_dlinkAdd(client_p, &client_p->lnode, &me.serv->servers);
+	op_dlinkMoveNode(&client_p->localClient->tnode, &unknown_list, &serv_list);
+	op_dlinkAddTailAlloc(client_p, &global_serv_list);
 
 	if(has_id(client_p))
 		add_to_id_hash(client_p->id, client_p);
@@ -840,19 +840,19 @@ server_estab(struct Client *client_p)
 
 	if(client_p->localClient->fullcaps)
 	{
-		client_p->serv->fullcaps = rb_strdup(client_p->localClient->fullcaps);
-		rb_free(client_p->localClient->fullcaps);
+		client_p->serv->fullcaps = op_strdup(client_p->localClient->fullcaps);
+		op_free(client_p->localClient->fullcaps);
 		client_p->localClient->fullcaps = NULL;
 	}
 
 	client_p->serv->nameinfo = scache_connect(client_p->name, client_p->info, IsHidden(client_p));
-	client_p->localClient->firsttime = rb_current_time();
+	client_p->localClient->firsttime = op_current_time();
 	/* fixing eob timings.. -gnp */
 
-	if((rb_dlink_list_length(&lclient_list) + rb_dlink_list_length(&serv_list)) >
+	if((op_dlink_list_length(&lclient_list) + op_dlink_list_length(&serv_list)) >
 	   (unsigned long)MaxConnectionCount)
-		MaxConnectionCount = rb_dlink_list_length(&lclient_list) +
-					rb_dlink_list_length(&serv_list);
+		MaxConnectionCount = op_dlink_list_length(&lclient_list) +
+					op_dlink_list_length(&serv_list);
 
 	/* Show the real host/IP to admins */
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -868,10 +868,10 @@ server_estab(struct Client *client_p)
 	call_hook(h_server_introduced, &hdata);
 
 	snprintf(note, sizeof(note), "Server: %s", client_p->name);
-	rb_note(client_p->localClient->F, note);
+	op_note(client_p->localClient->F, note);
 
 	/* Notify all existing servers about the new link. */
-	RB_DLINK_FOREACH(ptr, serv_list.head)
+	OP_DLINK_FOREACH(ptr, serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -904,7 +904,7 @@ server_estab(struct Client *client_p)
 	}
 
 	/* Propagate topology: send the new server the rest of the network. */
-	RB_DLINK_FOREACH(ptr, global_serv_list.head)
+	OP_DLINK_FOREACH(ptr, global_serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -1011,7 +1011,7 @@ serv_connect(struct server_conf *server_p, struct Client *by)
 	struct sockaddr_storage sa_connect[2];
 	struct sockaddr_storage sa_bind[2];
 	char note[HOSTLEN + 10];
-	rb_fde_t *F;
+	op_fde_t *F;
 
 	s_assert(server_p != NULL);
 
@@ -1027,15 +1027,15 @@ serv_connect(struct server_conf *server_p, struct Client *by)
 	{
 		char buf2[HOSTLEN + 1];
 		buf[0] = buf2[0] = '\0';
-		rb_inet_ntop_sock((struct sockaddr *)&sa_connect[0], buf, sizeof(buf));
-		rb_inet_ntop_sock((struct sockaddr *)&sa_connect[1], buf2, sizeof(buf2));
+		op_inet_ntop_sock((struct sockaddr *)&sa_connect[0], buf, sizeof(buf));
+		op_inet_ntop_sock((struct sockaddr *)&sa_connect[1], buf2, sizeof(buf2));
 		ilog(L_SERVER, "Connect to *[%s] @%s&%s", server_p->name, buf, buf2);
 	}
 	else
 #endif
 	{
 		buf[0] = '\0';
-		rb_inet_ntop_sock((struct sockaddr *)&sa_connect[0], buf, sizeof(buf));
+		op_inet_ntop_sock((struct sockaddr *)&sa_connect[0], buf, sizeof(buf));
 		ilog(L_SERVER, "Connect to *[%s] @%s", server_p->name, buf);
 	}
 
@@ -1067,10 +1067,10 @@ serv_connect(struct server_conf *server_p, struct Client *by)
 	/* Open the socket. */
 #ifdef HAVE_LIBSCTP
 	if(ServerConfSCTP(server_p))
-		F = rb_socket(AF_INET6, SOCK_STREAM, IPPROTO_SCTP, NULL);
+		F = op_socket(AF_INET6, SOCK_STREAM, IPPROTO_SCTP, NULL);
 	else
 #endif
-		F = rb_socket(GET_SS_FAMILY(&sa_connect[0]), SOCK_STREAM, IPPROTO_TCP, NULL);
+		F = op_socket(GET_SS_FAMILY(&sa_connect[0]), SOCK_STREAM, IPPROTO_TCP, NULL);
 
 	if(F == NULL)
 	{
@@ -1079,33 +1079,33 @@ serv_connect(struct server_conf *server_p, struct Client *by)
 	}
 
 	snprintf(note, sizeof(note), "Server: %s", server_p->name);
-	rb_note(F, note);
+	op_note(F, note);
 
 	/* Build the outgoing client. */
 	client_p = make_client(NULL);
-	rb_strlcpy(client_p->name, server_p->name, sizeof(client_p->name));
-	rb_strlcpy(client_p->host,
+	op_strlcpy(client_p->name, server_p->name, sizeof(client_p->name));
+	op_strlcpy(client_p->host,
 		   server_p->connect_host ? server_p->connect_host : buf,
 		   sizeof(client_p->host));
-	rb_strlcpy(client_p->sockhost, buf, sizeof(client_p->sockhost));
+	op_strlcpy(client_p->sockhost, buf, sizeof(client_p->sockhost));
 	client_p->localClient->F = F;
 
 	SET_SS_PORT(&sa_connect[0], htons(server_p->port));
 	SET_SS_PORT(&sa_connect[1], htons(server_p->port));
 
-	if(!rb_set_buffers(client_p->localClient->F, READBUF_SIZE))
+	if(!op_set_buffers(client_p->localClient->F, READBUF_SIZE))
 		ilog_error("setting the buffer size for a server connection");
 
 	/* Attach config before the callback fires to prevent null-deref. */
 	attach_server_conf(client_p, server_p);
 
 	make_server(client_p);
-	rb_strlcpy(client_p->serv->by,
+	op_strlcpy(client_p->serv->by,
 		   (by != NULL && IsClient(by)) ? by->name : "AutoConn.",
 		   sizeof(client_p->serv->by));
 
 	SetConnecting(client_p);
-	rb_dlinkAddTail(client_p, &client_p->node, &global_client_list);
+	op_dlinkAddTail(client_p, &client_p->node, &global_client_list);
 
 	/* Fill in any missing bind addresses from global server info. */
 	for(int i = 0; i < 2; i++)
@@ -1122,7 +1122,7 @@ serv_connect(struct server_conf *server_p, struct Client *by)
 #ifdef HAVE_LIBSCTP
 	if(ServerConfSCTP(server_p))
 	{
-		rb_connect_sctp(client_p->localClient->F,
+		op_connect_sctp(client_p->localClient->F,
 			sa_connect, ARRAY_SIZE(sa_connect),
 			sa_bind, ARRAY_SIZE(sa_bind),
 			ServerConfSSL(server_p) ? serv_connect_ssl_callback
@@ -1132,7 +1132,7 @@ serv_connect(struct server_conf *server_p, struct Client *by)
 	else
 #endif
 	{
-		rb_connect_tcp(client_p->localClient->F,
+		op_connect_tcp(client_p->localClient->F,
 			(struct sockaddr *)&sa_connect[0],
 			GET_SS_FAMILY(&sa_bind[0]) == AF_UNSPEC
 				? NULL : (struct sockaddr *)&sa_bind[0],
@@ -1144,25 +1144,25 @@ serv_connect(struct server_conf *server_p, struct Client *by)
 }
 
 static void
-serv_connect_ssl_callback(rb_fde_t *F, int status, void *data)
+serv_connect_ssl_callback(op_fde_t *F, int status, void *data)
 {
 	struct Client *client_p = data;
-	rb_fde_t *xF[2];
+	op_fde_t *xF[2];
 
-	rb_connect_sockaddr(F, (struct sockaddr *)&client_p->localClient->ip,
+	op_connect_sockaddr(F, (struct sockaddr *)&client_p->localClient->ip,
 			    sizeof(client_p->localClient->ip));
 
-	if(status != RB_OK)
+	if(status != OP_OK)
 	{
 		serv_connect_callback(F, status, data);
 		return;
 	}
 
-	if(rb_socketpair(AF_UNIX, SOCK_STREAM, 0, &xF[0], &xF[1],
+	if(op_socketpair(AF_UNIX, SOCK_STREAM, 0, &xF[0], &xF[1],
 			 "Outgoing ssld connection") == -1)
 	{
-		ilog_error("rb_socketpair failed for server");
-		serv_connect_callback(F, RB_ERROR, data);
+		ilog_error("op_socketpair failed for server");
+		serv_connect_callback(F, OP_ERROR, data);
 		return;
 	}
 
@@ -1172,7 +1172,7 @@ serv_connect_ssl_callback(rb_fde_t *F, int status, void *data)
 							     connid_get(client_p));
 	if(client_p->localClient->ssl_ctl == NULL)
 	{
-		serv_connect_callback(client_p->localClient->F, RB_ERROR, data);
+		serv_connect_callback(client_p->localClient->F, OP_ERROR, data);
 		return;
 	}
 	SetSSL(client_p);
@@ -1193,7 +1193,7 @@ serv_connect_ssl_open_callback(struct Client *client_p, int status)
  * and begins reading from the new link.
  */
 static void
-serv_connect_callback(rb_fde_t *F, int status, void *data)
+serv_connect_callback(op_fde_t *F, int status, void *data)
 {
 	struct Client *client_p = data;
 	struct server_conf *server_p;
@@ -1211,37 +1211,37 @@ serv_connect_callback(rb_fde_t *F, int status, void *data)
 
 	/* Record the peer address for non-SSL connections (SSL callback does it). */
 	if(client_p->localClient->ssl_ctl == NULL)
-		rb_connect_sockaddr(F, (struct sockaddr *)&client_p->localClient->ip,
+		op_connect_sockaddr(F, (struct sockaddr *)&client_p->localClient->ip,
 				    sizeof(client_p->localClient->ip));
 
 	snomask_scope = is_remote_connect(client_p) ? L_NETWIDE : L_ALL;
 
-	if(status != RB_OK)
+	if(status != OP_OK)
 	{
-		if(status == RB_ERR_TIMEOUT || status == RB_ERROR_SSL)
+		if(status == OP_ERR_TIMEOUT || status == OP_ERROR_SSL)
 		{
 			/* No errno for timeout/SSL errors. */
 			sendto_realops_snomask(SNO_GENERAL, snomask_scope,
 					"Error connecting to %s[%s]: %s",
 					client_p->name, client_p->sockhost,
-					rb_errstr(status));
+					op_errstr(status));
 			ilog(L_SERVER, "Error connecting to %s[%s]: %s",
 				client_p->name, client_p->sockhost,
-				rb_errstr(status));
+				op_errstr(status));
 		}
 		else
 		{
-			const char *errstr = strerror(rb_get_sockerr(F));
+			const char *errstr = strerror(op_get_sockerr(F));
 			sendto_realops_snomask(SNO_GENERAL, snomask_scope,
 					"Error connecting to %s[%s]: %s (%s)",
 					client_p->name, client_p->sockhost,
-					rb_errstr(status), errstr);
+					op_errstr(status), errstr);
 			ilog(L_SERVER, "Error connecting to %s[%s]: %s (%s)",
 				client_p->name, client_p->sockhost,
-				rb_errstr(status), errstr);
+				op_errstr(status), errstr);
 		}
 
-		exit_client(client_p, client_p, &me, rb_errstr(status));
+		exit_client(client_p, client_p, &me, op_errstr(status));
 		return;
 	}
 
@@ -1255,7 +1255,7 @@ serv_connect_callback(rb_fde_t *F, int status, void *data)
 
 	if(server_p->certfp != NULL &&
 	   (client_p->certfp == NULL ||
-	    rb_strcasecmp(server_p->certfp, client_p->certfp) != 0))
+	    op_strcasecmp(server_p->certfp, client_p->certfp) != 0))
 	{
 		sendto_realops_snomask(SNO_GENERAL, snomask_scope,
 			"Connection to %s has invalid certificate fingerprint %s",

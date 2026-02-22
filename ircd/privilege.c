@@ -29,7 +29,7 @@
 #include "logger.h"
 #include "send.h"
 
-static rb_dlink_list privilegeset_list = {NULL, NULL, 0};
+static op_dlink_list privilegeset_list = {NULL, NULL, 0};
 
 int
 privilegeset_in_set(struct PrivilegeSet *set, const char *priv)
@@ -43,15 +43,15 @@ privilegeset_in_set(struct PrivilegeSet *set, const char *priv)
 static struct PrivilegeSet *
 privilegeset_get_any(const char *name)
 {
-	rb_dlink_node *iter;
+	op_dlink_node *iter;
 
 	s_assert(name != NULL);
 
-	RB_DLINK_FOREACH(iter, privilegeset_list.head)
+	OP_DLINK_FOREACH(iter, privilegeset_list.head)
 	{
 		struct PrivilegeSet *set = (struct PrivilegeSet *) iter->data;
 
-		if (!rb_strcasecmp(set->name, name))
+		if (!op_strcasecmp(set->name, name))
 			return set;
 	}
 
@@ -69,18 +69,18 @@ privilegeset_set_new(const char *name, const char *privs, PrivilegeFlags flags)
 		if (!(set->status & CONF_ILLEGAL))
 			ilog(L_MAIN, "Duplicate privset %s", name);
 		set->status &= ~CONF_ILLEGAL;
-		rb_free(set->privs);
+		op_free(set->privs);
 	}
 	else
 	{
-		set = rb_malloc(sizeof(struct PrivilegeSet));
+		set = op_malloc(sizeof(struct PrivilegeSet));
 		set->status = 0;
 		set->refs = 0;
-		set->name = rb_strdup(name);
+		set->name = op_strdup(name);
 
-		rb_dlinkAdd(set, &set->node, &privilegeset_list);
+		op_dlinkAdd(set, &set->node, &privilegeset_list);
 	}
-	set->privs = rb_strdup(privs);
+	set->privs = op_strdup(privs);
 	set->flags = flags;
 
 	return set;
@@ -101,19 +101,19 @@ privilegeset_extend(struct PrivilegeSet *parent, const char *name, const char *p
 		if (!(set->status & CONF_ILLEGAL))
 			ilog(L_MAIN, "Duplicate privset %s", name);
 		set->status &= ~CONF_ILLEGAL;
-		rb_free(set->privs);
+		op_free(set->privs);
 	}
 	else
 	{
-		set = rb_malloc(sizeof(struct PrivilegeSet));
+		set = op_malloc(sizeof(struct PrivilegeSet));
 		set->status = 0;
 		set->refs = 0;
-		set->name = rb_strdup(name);
+		set->name = op_strdup(name);
 
-		rb_dlinkAdd(set, &set->node, &privilegeset_list);
+		op_dlinkAdd(set, &set->node, &privilegeset_list);
 	}
 	set->flags = flags;
-	set->privs = rb_malloc(strlen(parent->privs) + 1 + strlen(privs) + 1);
+	set->privs = op_malloc(strlen(parent->privs) + 1 + strlen(privs) + 1);
 	strcpy(set->privs, parent->privs);
 	strcat(set->privs, " ");
 	strcat(set->privs, privs);
@@ -154,20 +154,20 @@ privilegeset_unref(struct PrivilegeSet *set)
 				set->name);
 	if (set->refs == 0 && set->status & CONF_ILLEGAL)
 	{
-		rb_dlinkDelete(&set->node, &privilegeset_list);
+		op_dlinkDelete(&set->node, &privilegeset_list);
 
-		rb_free(set->name);
-		rb_free(set->privs);
-		rb_free(set);
+		op_free(set->name);
+		op_free(set->privs);
+		op_free(set);
 	}
 }
 
 void
 privilegeset_mark_all_illegal(void)
 {
-	rb_dlink_node *iter;
+	op_dlink_node *iter;
 
-	RB_DLINK_FOREACH(iter, privilegeset_list.head)
+	OP_DLINK_FOREACH(iter, privilegeset_list.head)
 	{
 		struct PrivilegeSet *set = (struct PrivilegeSet *) iter->data;
 
@@ -176,8 +176,8 @@ privilegeset_mark_all_illegal(void)
 			continue;
 
 		set->status |= CONF_ILLEGAL;
-		rb_free(set->privs);
-		set->privs = rb_strdup("");
+		op_free(set->privs);
+		set->privs = op_strdup("");
 		/* but do not free it yet */
 	}
 }
@@ -185,9 +185,9 @@ privilegeset_mark_all_illegal(void)
 void
 privilegeset_delete_all_illegal(void)
 {
-	rb_dlink_node *iter, *next;
+	op_dlink_node *iter, *next;
 
-	RB_DLINK_FOREACH_SAFE(iter, next, privilegeset_list.head)
+	OP_DLINK_FOREACH_SAFE(iter, next, privilegeset_list.head)
 	{
 		struct PrivilegeSet *set = (struct PrivilegeSet *) iter->data;
 
@@ -199,9 +199,9 @@ privilegeset_delete_all_illegal(void)
 void
 privilegeset_report(struct Client *source_p)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, privilegeset_list.head)
+	OP_DLINK_FOREACH(ptr, privilegeset_list.head)
 	{
 		struct PrivilegeSet *set = ptr->data;
 

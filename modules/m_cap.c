@@ -101,7 +101,7 @@ clicap_find(const char *data, int *negate, int *finished)
 
 	if(data)
 	{
-		rb_strlcpy(buf, data, sizeof(buf));
+		op_strlcpy(buf, data, sizeof(buf));
 		p = buf;
 	}
 
@@ -159,10 +159,10 @@ clicap_generate(struct Client *source_p, const char *subcmd, int flags)
 	int len_prefix;
 	int max_list;
 	struct CapabilityEntry *entry;
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 
 	buf_prefix[0] = '\0';
-	len_prefix = rb_snprintf_try_append(buf_prefix, sizeof(buf_prefix),
+	len_prefix = op_snprintf_try_append(buf_prefix, sizeof(buf_prefix),
 			":%s CAP %s %s",
 			me.name,
 			EmptyString(source_p->name) ? "*" : source_p->name,
@@ -177,7 +177,7 @@ clicap_generate(struct Client *source_p, const char *subcmd, int flags)
 	buf_list[0] = '\0';
 	max_list = sizeof(buf_prefix) - len_prefix - strlen(str_cont);
 
-	RB_DICTIONARY_FOREACH(entry, &iter, cli_capindex->cap_dict) {
+	OP_DICTIONARY_FOREACH(entry, &iter, cli_capindex->cap_dict) {
 		struct ClientCapability *clicap = entry->ownerdata;
 		const char *data = NULL;
 
@@ -191,7 +191,7 @@ clicap_generate(struct Client *source_p, const char *subcmd, int flags)
 			data = clicap->data(source_p);
 
 		for (int attempts = 0; attempts < 2; attempts++) {
-			if (rb_snprintf_try_append(buf_list, max_list, "%s%s%s%s",
+			if (op_snprintf_try_append(buf_list, max_list, "%s%s%s%s",
 					buf_list[0] == '\0' ? "" : " ", /* space between caps */
 					entry->cap,
 					data != NULL ? "=" : "", /* '=' between cap and data */
@@ -314,7 +314,7 @@ cap_req(struct Client *source_p, const char *arg)
 		return;
 
 	buf_prefix[0] = '\0';
-	len_prefix = rb_snprintf_try_append(buf_prefix, sizeof(buf_prefix),
+	len_prefix = op_snprintf_try_append(buf_prefix, sizeof(buf_prefix),
 			":%s CAP %s ACK",
 			me.name,
 			EmptyString(source_p->name) ? "*" : source_p->name);
@@ -358,7 +358,7 @@ cap_req(struct Client *source_p, const char *arg)
 		}
 
 		for (int attempts = 0; attempts < 2; attempts++) {
-			if (rb_snprintf_try_append(buf_list[i], max_list, "%s%s%s",
+			if (op_snprintf_try_append(buf_list[i], max_list, "%s%s%s",
 					buf_list[i][0] == '\0' ? "" : " ", /* space between caps */
 					type,
 					cap->cap) < 0

@@ -30,7 +30,7 @@ enum sasl_mechanism_result {
 struct sasl_mechanism;
 
 struct sasl_session {
-	rb_dlink_node node;
+	op_dlink_node node;
 	struct Client *client;
 
 	const struct sasl_mechanism *mech;

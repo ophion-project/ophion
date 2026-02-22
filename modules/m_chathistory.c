@@ -131,8 +131,8 @@ struct history_ring {
  * channel_history: keyed by lowercased channel name
  * dm_history:      keyed by "lower(nick1):lower(nick2)" with nick1 < nick2
  */
-static rb_dictionary *channel_history;
-static rb_dictionary *dm_history;
+static op_dictionary *channel_history;
+static op_dictionary *dm_history;
 
 /* ------------------------------------------------------------------ */
 /* Global msgid state                                                  */
@@ -246,8 +246,8 @@ static void
 make_dm_key(char *buf, size_t buflen, const char *nick1, const char *nick2)
 {
 	char low1[NICKLEN + 1], low2[NICKLEN + 1];
-	rb_strlcpy(low1, nick1, sizeof(low1));
-	rb_strlcpy(low2, nick2, sizeof(low2));
+	op_strlcpy(low1, nick1, sizeof(low1));
+	op_strlcpy(low2, nick2, sizeof(low2));
 
 	/* lowercase both */
 	for (char *p = low1; *p; p++) *p = irctolower(*p);
@@ -263,21 +263,21 @@ make_dm_key(char *buf, size_t buflen, const char *nick1, const char *nick2)
  * Get or create a history ring for a given dictionary + key.
  */
 static struct history_ring *
-get_ring(rb_dictionary *dict, const char *key, bool create)
+get_ring(op_dictionary *dict, const char *key, bool create)
 {
-	struct history_ring *ring = rb_dictionary_retrieve(dict, key);
+	struct history_ring *ring = op_dictionary_retrieve(dict, key);
 	if (ring != NULL)
 		return ring;
 	if (!create)
 		return NULL;
 
-	ring = rb_malloc(sizeof(*ring));
-	ring->entries = rb_malloc(sizeof(struct history_entry) * HISTORY_MAX_MESSAGES);
+	ring = op_malloc(sizeof(*ring));
+	ring->entries = op_malloc(sizeof(struct history_entry) * HISTORY_MAX_MESSAGES);
 	memset(ring->entries, 0, sizeof(struct history_entry) * HISTORY_MAX_MESSAGES);
 	ring->head = 0;
 	ring->count = 0;
-	ring->name = rb_strdup(key);
-	rb_dictionary_add(dict, ring->name, ring);
+	ring->name = op_strdup(key);
+	op_dictionary_add(dict, ring->name, ring);
 	return ring;
 }
 
@@ -309,15 +309,15 @@ ring_append(struct history_ring *ring, const char *nick, const char *user,
 
 	/* Free old text if overwriting */
 	if (ent->text != NULL) {
-		rb_free(ent->text);
+		op_free(ent->text);
 		ent->text = NULL;
 	}
 
-	rb_strlcpy(ent->nick, nick, sizeof(ent->nick));
-	rb_strlcpy(ent->user, user, sizeof(ent->user));
-	rb_strlcpy(ent->host, host, sizeof(ent->host));
-	rb_strlcpy(ent->msgid, msgid, sizeof(ent->msgid));
-	ent->text = rb_strdup(text);
+	op_strlcpy(ent->nick, nick, sizeof(ent->nick));
+	op_strlcpy(ent->user, user, sizeof(ent->user));
+	op_strlcpy(ent->host, host, sizeof(ent->host));
+	op_strlcpy(ent->msgid, msgid, sizeof(ent->msgid));
+	ent->text = op_strdup(text);
 	ent->timestamp = ts;
 	ent->msec = msec;
 	ent->msgtype = msgtype;
@@ -344,7 +344,7 @@ format_timestamp(char *buf, size_t buflen, time_t ts, int msec)
 		buf[0] = '\0';
 		return;
 	}
-	rb_snprintf_append(buf, buflen, "%03dZ", msec);
+	op_snprintf_append(buf, buflen, "%03dZ", msec);
 }
 
 /*
@@ -467,7 +467,7 @@ generate_batch_id(char *buf, size_t buflen)
 {
 	static const char chars[] =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-	uint32_t r = (uint32_t)rb_current_time() ^ (uint32_t)(uintptr_t)buf;
+	uint32_t r = (uint32_t)op_current_time() ^ (uint32_t)(uintptr_t)buf;
 	r ^= (uint32_t)msgid_counter;
 
 	size_t i;
@@ -568,10 +568,10 @@ send_targets_batch(struct Client *source_p, time_t ts_from, int msec_from,
 	int ntargets = 0;
 
 	/* Collect channel targets the user is a member of */
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct history_ring *ring;
 
-	RB_DICTIONARY_FOREACH(ring, &iter, channel_history) {
+	OP_DICTIONARY_FOREACH(ring, &iter, channel_history) {
 		if (ring->count == 0) continue;
 
 		/* Check if user is a member of this channel */
@@ -709,7 +709,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 
 		/* Lookup using lowercase channel name */
 		char lowkey[LOC_CHANNELLEN + 1];
-		rb_strlcpy(lowkey, chptr->chname, sizeof(lowkey));
+		op_strlcpy(lowkey, chptr->chname, sizeof(lowkey));
 		for (char *p = lowkey; *p; p++) *p = irctolower(*p);
 		ring = get_ring(channel_history, lowkey, false);
 	} else {
@@ -889,12 +889,12 @@ hook_privmsg_channel(void *data)
 
 	/* Build the channel key */
 	char lowkey[LOC_CHANNELLEN + 1];
-	rb_strlcpy(lowkey, chptr->chname, sizeof(lowkey));
+	op_strlcpy(lowkey, chptr->chname, sizeof(lowkey));
 	for (char *p = lowkey; *p; p++) *p = irctolower(*p);
 
 	/* Generate msgid */
 	struct timeval tv;
-	rb_gettimeofday(&tv, NULL);
+	op_gettimeofday(&tv, NULL);
 	generate_msgid(current_msgid, sizeof(current_msgid));
 	current_dispatch = g_client_msgbuf;
 
@@ -931,7 +931,7 @@ hook_privmsg_user(void *data)
 
 	/* Generate msgid */
 	struct timeval tv;
-	rb_gettimeofday(&tv, NULL);
+	op_gettimeofday(&tv, NULL);
 	generate_msgid(current_msgid, sizeof(current_msgid));
 	current_dispatch = g_client_msgbuf;
 
@@ -972,15 +972,15 @@ free_ring(struct history_ring *ring)
 	if (ring == NULL) return;
 	for (int i = 0; i < HISTORY_MAX_MESSAGES; i++) {
 		if (ring->entries[i].text != NULL)
-			rb_free(ring->entries[i].text);
+			op_free(ring->entries[i].text);
 	}
-	rb_free(ring->entries);
-	rb_free(ring->name);
-	rb_free(ring);
+	op_free(ring->entries);
+	op_free(ring->name);
+	op_free(ring);
 }
 
 static void
-destroy_dict_cb(rb_dictionary_element *delem, void *privdata)
+destroy_dict_cb(op_dictionary_element *delem, void *privdata)
 {
 	(void)privdata;
 	free_ring(delem->data);
@@ -989,9 +989,9 @@ destroy_dict_cb(rb_dictionary_element *delem, void *privdata)
 static int
 chathistory_modinit(void)
 {
-	channel_history = rb_dictionary_create("chathistory_channels",
+	channel_history = op_dictionary_create("chathistory_channels",
 					       (DCF)irccmp);
-	dm_history = rb_dictionary_create("chathistory_dms",
+	dm_history = op_dictionary_create("chathistory_dms",
 					  (DCF)irccmp);
 
 	add_isupport("CHATHISTORY", isupport_chathistory, &chathistory_limit);
@@ -1002,7 +1002,7 @@ chathistory_modinit(void)
 
 	/* Seed counter with something somewhat unique */
 	struct timeval tv;
-	rb_gettimeofday(&tv, NULL);
+	op_gettimeofday(&tv, NULL);
 	msgid_counter = (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
 
 	return 0;
@@ -1014,6 +1014,6 @@ chathistory_moddeinit(void)
 	delete_isupport("CHATHISTORY");
 	delete_isupport("MSGREFTYPES");
 
-	rb_dictionary_destroy(channel_history, destroy_dict_cb, NULL);
-	rb_dictionary_destroy(dm_history, destroy_dict_cb, NULL);
+	op_dictionary_destroy(channel_history, destroy_dict_cb, NULL);
+	op_dictionary_destroy(dm_history, destroy_dict_cb, NULL);
 }

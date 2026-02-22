@@ -156,7 +156,7 @@ mo_xline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		/* Set as local-only. */
 		propagated = false;
 	}
-	else if(!propagated && rb_dlink_list_length(&cluster_conf_list) > 0)
+	else if(!propagated && op_dlink_list_length(&cluster_conf_list) > 0)
 		cluster_xline(source_p, temp_time, name, reason);
 
 	if((aconf = find_xline_mask(name)) != NULL)
@@ -269,9 +269,9 @@ apply_xline(struct Client *source_p, const char *name, const char *reason, int t
 
 	aconf = make_conf();
 	aconf->status = CONF_XLINE;
-	aconf->created = rb_current_time();
-	aconf->host = rb_strdup(name);
-	aconf->passwd = rb_strdup(reason);
+	aconf->created = op_current_time();
+	aconf->host = op_strdup(name);
+	aconf->passwd = op_strdup(reason);
 	collapse(aconf->host);
 
 	aconf->info.oper = operhash_add(get_oper_name(source_p));
@@ -279,7 +279,7 @@ apply_xline(struct Client *source_p, const char *name, const char *reason, int t
 	if(propagated)
 	{
 		aconf->flags |= CONF_FLAGS_MYOPER | CONF_FLAGS_TEMPORARY;
-		aconf->hold = rb_current_time() + temp_time;
+		aconf->hold = op_current_time() + temp_time;
 		aconf->lifetime = aconf->hold;
 
 		replace_old_ban(aconf);
@@ -303,7 +303,7 @@ apply_xline(struct Client *source_p, const char *name, const char *reason, int t
 	}
 	else if(temp_time > 0)
 	{
-		aconf->hold = rb_current_time() + temp_time;
+		aconf->hold = op_current_time() + temp_time;
 
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				       "%s added temporary %d min. X-Line for [%s] [%s]",
@@ -325,7 +325,7 @@ apply_xline(struct Client *source_p, const char *name, const char *reason, int t
 		ilog(L_KLINE, "X %s 0 %s %s", get_oper_name(source_p), name, aconf->passwd);
 	}
 
-	rb_dlinkAddAlloc(aconf, &xline_conf_list);
+	op_dlinkAddAlloc(aconf, &xline_conf_list);
 	check_xlines();
 }
 
@@ -350,9 +350,9 @@ static void
 cluster_xline(struct Client *source_p, int temp_time, const char *name, const char *reason)
 {
 	struct remote_conf *shared_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, cluster_conf_list.head)
+	OP_DLINK_FOREACH(ptr, cluster_conf_list.head)
 	{
 		shared_p = ptr->data;
 
@@ -458,10 +458,10 @@ static void
 remove_xline(struct Client *source_p, const char *name, bool propagated)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	time_t now;
 
-	RB_DLINK_FOREACH(ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH(ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -481,7 +481,7 @@ remove_xline(struct Client *source_p, const char *name, bool propagated)
 						       "%s has removed the global X-Line for: [%s]",
 						       get_oper_name(source_p), name);
 				ilog(L_KLINE, "UX %s %s", get_oper_name(source_p), name);
-				now = rb_current_time();
+				now = op_current_time();
 				if(aconf->created < now)
 					aconf->created = now;
 				else
@@ -500,7 +500,7 @@ remove_xline(struct Client *source_p, const char *name, bool propagated)
 				deactivate_conf(aconf, now);
 				return;
 			}
-			else if(propagated && rb_dlink_list_length(&cluster_conf_list))
+			else if(propagated && op_dlink_list_length(&cluster_conf_list))
 				cluster_generic(source_p, "UNXLINE", SHARED_UNXLINE, CAP_CLUSTER, "%s", name);
 			if(!aconf->hold)
 			{
@@ -523,12 +523,12 @@ remove_xline(struct Client *source_p, const char *name, bool propagated)
 
 			remove_reject_mask(aconf->host, NULL);
 			free_conf(aconf);
-			rb_dlinkDestroy(ptr, &xline_conf_list);
+			op_dlinkDestroy(ptr, &xline_conf_list);
 			return;
 		}
 	}
 
-	if(propagated && rb_dlink_list_length(&cluster_conf_list))
+	if(propagated && op_dlink_list_length(&cluster_conf_list))
 		cluster_generic(source_p, "UNXLINE", SHARED_UNXLINE, CAP_CLUSTER, "%s", name);
 
 	sendto_one_notice(source_p, ":No X-Line for %s", name);

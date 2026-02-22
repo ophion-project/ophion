@@ -48,7 +48,7 @@
  */
 
 #include "stdinc.h"
-#include "rb_lib.h"
+#include "op_lib.h"
 #include "client.h"
 #include "channel.h"
 #include "hash.h"
@@ -76,26 +76,26 @@
  * ---------------------------------------------------------------------- */
 
 struct DiscordConfig discord_config;
-rb_helper *discord_helper = NULL;
+op_helper *discord_helper = NULL;
 
 /* nick -> struct Client* for every active phantom. */
-static rb_dictionary *phantom_by_nick = NULL;
+static op_dictionary *phantom_by_nick = NULL;
 
 /* discord_user_id -> struct Client* for every active phantom. */
-static rb_dictionary *phantom_by_uid = NULL;
+static op_dictionary *phantom_by_uid = NULL;
 
 /* discord_channel_id -> irc_channel_name  (char* -> char*) */
-static rb_dictionary *discord_to_irc = NULL;
+static op_dictionary *discord_to_irc = NULL;
 
 /* irc_channel_name -> discord_channel_id (char* -> char*) */
-static rb_dictionary *irc_to_discord = NULL;
+static op_dictionary *irc_to_discord = NULL;
 
 /*
  * discord_user_id -> NickServ account name (heap strings, both sides).
  * Populated by h_account_login; persisted across restarts in
  * IRCD_PATH_ETC/discord_accounts.db.
  */
-static rb_dictionary *discord_account_cache = NULL;
+static op_dictionary *discord_account_cache = NULL;
 
 static char *discordd_path = NULL;
 
@@ -104,8 +104,8 @@ static char *discordd_path = NULL;
  * ---------------------------------------------------------------------- */
 
 static int  start_discordd(void);
-static void parse_discordd_reply(rb_helper *helper);
-static void restart_discordd_cb(rb_helper *helper);
+static void parse_discordd_reply(op_helper *helper);
+static void restart_discordd_cb(op_helper *helper);
 static void discord_configure(void);
 static struct Client *discord_find_or_create_phantom(const char *nick,
 						     const char *user_id);
@@ -219,7 +219,7 @@ discord_sanitise_nick(const char *src, char *dst, size_t dstsz)
 
 	if(i == 0)
 	{
-		rb_strlcpy(dst, "Discord_User", dstsz);
+		op_strlcpy(dst, "Discord_User", dstsz);
 		return;
 	}
 	dst[i] = '\0';
@@ -232,27 +232,27 @@ discord_sanitise_nick(const char *src, char *dst, size_t dstsz)
 static void
 build_channel_maps(void)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct DiscordChannelMap *map;
 
 	/* Tear down old maps */
 	if(discord_to_irc)
-		rb_dictionary_destroy(discord_to_irc, NULL, NULL);
+		op_dictionary_destroy(discord_to_irc, NULL, NULL);
 	if(irc_to_discord)
-		rb_dictionary_destroy(irc_to_discord, NULL, NULL);
+		op_dictionary_destroy(irc_to_discord, NULL, NULL);
 
-	discord_to_irc = rb_dictionary_create("discord->irc channel map",
-					      rb_strcasecmp);
-	irc_to_discord = rb_dictionary_create("irc->discord channel map",
-					      rb_strcasecmp);
+	discord_to_irc = op_dictionary_create("discord->irc channel map",
+					      op_strcasecmp);
+	irc_to_discord = op_dictionary_create("irc->discord channel map",
+					      op_strcasecmp);
 
-	RB_DLINK_FOREACH(ptr, discord_config.channel_maps.head)
+	OP_DLINK_FOREACH(ptr, discord_config.channel_maps.head)
 	{
 		map = ptr->data;
-		rb_dictionary_add(discord_to_irc,
+		op_dictionary_add(discord_to_irc,
 				  map->discord_channel_id,
 				  map->irc_channel);
-		rb_dictionary_add(irc_to_discord,
+		op_dictionary_add(irc_to_discord,
 				  map->irc_channel,
 				  map->discord_channel_id);
 	}
@@ -276,15 +276,15 @@ start_discordd(void)
 	{
 		snprintf(fullpath, sizeof(fullpath), "%s%cdiscordd%s",
 			 ircd_paths[IRCD_PATH_LIBEXEC],
-			 RB_PATH_SEPARATOR, suffix);
+			 OP_PATH_SEPARATOR, suffix);
 
 		if(access(fullpath, X_OK) == -1)
 		{
 			snprintf(fullpath, sizeof(fullpath),
 				 "%s%cbin%cdiscordd%s",
 				 ConfigFileEntry.dpath,
-				 RB_PATH_SEPARATOR,
-				 RB_PATH_SEPARATOR, suffix);
+				 OP_PATH_SEPARATOR,
+				 OP_PATH_SEPARATOR, suffix);
 
 			if(access(fullpath, X_OK) == -1)
 			{
@@ -298,10 +298,10 @@ start_discordd(void)
 				return 1;
 			}
 		}
-		discordd_path = rb_strdup(fullpath);
+		discordd_path = op_strdup(fullpath);
 	}
 
-	discord_helper = rb_helper_start("discordd", discordd_path,
+	discord_helper = op_helper_start("discordd", discordd_path,
 					 parse_discordd_reply,
 					 restart_discordd_cb);
 	if(discord_helper == NULL)
@@ -314,7 +314,7 @@ start_discordd(void)
 
 	ilog(L_MAIN, "discordd helper started");
 	sendto_realops_snomask(SNO_GENERAL, L_ALL, "discordd helper started");
-	rb_helper_run(discord_helper);
+	op_helper_run(discord_helper);
 
 	/* Send initial configuration to the daemon. */
 	discord_configure();
@@ -322,7 +322,7 @@ start_discordd(void)
 }
 
 static void
-restart_discordd_cb(rb_helper *helper)
+restart_discordd_cb(op_helper *helper)
 {
 	(void)helper;
 	discord_exit_all_phantoms();
@@ -340,7 +340,7 @@ restart_discordd_cb(rb_helper *helper)
 static void
 discord_configure(void)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct DiscordChannelMap *map;
 
 	if(discord_helper == NULL || !discord_config.enabled)
@@ -350,15 +350,15 @@ discord_configure(void)
 	   EmptyString(discord_config.guild_id))
 		return;
 
-	rb_helper_write(discord_helper, "C %s %s",
+	op_helper_write(discord_helper, "C %s %s",
 			discord_config.token,
 			discord_config.guild_id);
 
 	/* Send all channel mappings. */
-	RB_DLINK_FOREACH(ptr, discord_config.channel_maps.head)
+	OP_DLINK_FOREACH(ptr, discord_config.channel_maps.head)
 	{
 		map = ptr->data;
-		rb_helper_write(discord_helper, "B %s %s",
+		op_helper_write(discord_helper, "B %s %s",
 				map->discord_channel_id,
 				map->irc_channel);
 	}
@@ -382,7 +382,7 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 	int suffix = 0;
 
 	/* Have we seen this Discord user before? */
-	client_p = rb_dictionary_retrieve(phantom_by_uid, user_id);
+	client_p = op_dictionary_retrieve(phantom_by_uid, user_id);
 	if(client_p != NULL)
 		return client_p;
 
@@ -403,44 +403,44 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 			 "_%d", ++suffix);
 	}
 
-	rb_strlcpy(uid_buf, user_id, sizeof(uid_buf));
+	op_strlcpy(uid_buf, user_id, sizeof(uid_buf));
 
 	/* Allocate the client. */
 	client_p = make_client(NULL);
 
-	rb_strlcpy(client_p->name, safe_nick, sizeof(client_p->name));
-	rb_strlcpy(client_p->username, "discord", USERLEN + 1);
-	rb_strlcpy(client_p->host, "discord.invalid", HOSTLEN + 1);
-	rb_strlcpy(client_p->orighost, "discord.invalid", HOSTLEN + 1);
+	op_strlcpy(client_p->name, safe_nick, sizeof(client_p->name));
+	op_strlcpy(client_p->username, "discord", USERLEN + 1);
+	op_strlcpy(client_p->host, "discord.invalid", HOSTLEN + 1);
+	op_strlcpy(client_p->orighost, "discord.invalid", HOSTLEN + 1);
 	/*
 	 * Store the Discord snowflake in sockhost.  Phantoms have no real IP,
 	 * and sockhost is included in WHOIS "Actual IP" only for opers, so
 	 * using it for the Discord user ID is safe.  The account-login hook
 	 * uses this field to map the phantom back to its Discord UID.
 	 */
-	rb_strlcpy(client_p->sockhost, uid_buf, HOSTIPLEN + 1);
-	rb_strlcpy(client_p->info, "Discord User", REALLEN + 1);
+	op_strlcpy(client_p->sockhost, uid_buf, HOSTIPLEN + 1);
+	op_strlcpy(client_p->info, "Discord User", REALLEN + 1);
 
-	client_p->tsinfo = rb_current_time();
+	client_p->tsinfo = op_current_time();
 	client_p->hopcount = 0;
 
 	user = make_user(client_p);
 	(void)user;
 
 	/* Assign a server-unique UID. */
-	rb_strlcpy(client_p->id, generate_uid(), sizeof(client_p->id));
+	op_strlcpy(client_p->id, generate_uid(), sizeof(client_p->id));
 	add_to_id_hash(client_p->id, client_p);
 	add_to_client_hash(safe_nick, client_p);
 	add_to_hostname_hash("discord.invalid", client_p);
 
 	/* Promote from unknown_list to lclient_list and mark as Client. */
-	rb_dlinkMoveNode(&client_p->localClient->tnode,
+	op_dlinkMoveNode(&client_p->localClient->tnode,
 			 &unknown_list, &lclient_list);
 	SetClient(client_p);
 
 	/* Attach to this server. */
 	client_p->servptr = &me;
-	rb_dlinkAdd(client_p, &client_p->lnode, &me.serv->users);
+	op_dlinkAdd(client_p, &client_p->lnode, &me.serv->users);
 
 	if(++Count.total > Count.max_tot)
 		Count.max_tot = Count.total;
@@ -462,10 +462,10 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 	{
 		const char *cached_account = NULL;
 		if(discord_account_cache != NULL)
-			cached_account = rb_dictionary_retrieve(discord_account_cache,
+			cached_account = op_dictionary_retrieve(discord_account_cache,
 								uid_buf);
 		if(cached_account != NULL)
-			rb_strlcpy(client_p->user->suser, cached_account,
+			op_strlcpy(client_p->user->suser, cached_account,
 				   sizeof(client_p->user->suser));
 	}
 
@@ -473,8 +473,8 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 	introduce_client(&me, client_p, client_p->user, safe_nick, 1);
 
 	/* Register in our own dictionaries. */
-	rb_dictionary_add(phantom_by_nick, safe_nick, client_p);
-	rb_dictionary_add(phantom_by_uid, uid_buf, client_p);
+	op_dictionary_add(phantom_by_nick, safe_nick, client_p);
+	op_dictionary_add(phantom_by_uid, uid_buf, client_p);
 
 	ilog(L_MAIN, "discord: introduced phantom %s (uid %s)",
 	     safe_nick, user_id);
@@ -513,23 +513,23 @@ discord_phantom_join_channel(struct Client *phantom, const char *chname)
 static void
 discord_exit_all_phantoms(void)
 {
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct Client *client_p;
 
 	if(phantom_by_uid == NULL)
 		return;
 
-	RB_DICTIONARY_FOREACH(client_p, &iter, phantom_by_uid)
+	OP_DICTIONARY_FOREACH(client_p, &iter, phantom_by_uid)
 	{
 		exit_client(client_p, client_p, &me, "Discord bridge shutdown");
 	}
 
-	rb_dictionary_destroy(phantom_by_uid, NULL, NULL);
-	rb_dictionary_destroy(phantom_by_nick, NULL, NULL);
-	phantom_by_uid = rb_dictionary_create("discord uid->client",
-					      rb_strcasecmp);
-	phantom_by_nick = rb_dictionary_create("discord nick->client",
-					       rb_strcasecmp);
+	op_dictionary_destroy(phantom_by_uid, NULL, NULL);
+	op_dictionary_destroy(phantom_by_nick, NULL, NULL);
+	phantom_by_uid = op_dictionary_create("discord uid->client",
+					      op_strcasecmp);
+	phantom_by_nick = op_dictionary_create("discord nick->client",
+					       op_strcasecmp);
 }
 
 /* -------------------------------------------------------------------------
@@ -568,7 +568,7 @@ handle_discordd_P(char **argv, int parc)
 	/* argv[4] is the Discord msgid — reserved for future use */
 	text       = argv[5];
 
-	irc_channel = rb_dictionary_retrieve(discord_to_irc, channel_id);
+	irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
 	if(irc_channel == NULL) return;
 
 	phantom = discord_find_or_create_phantom(nick, user_id);
@@ -576,7 +576,7 @@ handle_discordd_P(char **argv, int parc)
 
 	discord_phantom_join_channel(phantom, irc_channel);
 
-	rb_strlcpy(decoded, text, sizeof(decoded));
+	op_strlcpy(decoded, text, sizeof(decoded));
 	pct_decode(decoded);
 
 	chptr = find_channel(irc_channel);
@@ -607,7 +607,7 @@ handle_discordd_Y(char **argv, int parc)
 	user_id    = argv[2];
 	nick       = argv[3];
 
-	irc_channel = rb_dictionary_retrieve(discord_to_irc, channel_id);
+	irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
 	if(irc_channel == NULL) return;
 
 	chptr = find_channel(irc_channel);
@@ -636,7 +636,7 @@ handle_discordd_D(char **argv, int parc)
 	struct Channel *chptr;
 
 	if(parc < 3) return;
-	irc_channel = rb_dictionary_retrieve(discord_to_irc, argv[1]);
+	irc_channel = op_dictionary_retrieve(discord_to_irc, argv[1]);
 	if(irc_channel == NULL) return;
 
 	chptr = find_channel(irc_channel);
@@ -665,7 +665,7 @@ handle_discordd_E(char **argv, int parc)
 	nick       = argv[4];
 	new_text   = argv[5];
 
-	irc_channel = rb_dictionary_retrieve(discord_to_irc, channel_id);
+	irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
 	if(irc_channel == NULL) return;
 
 	chptr = find_channel(irc_channel);
@@ -674,7 +674,7 @@ handle_discordd_E(char **argv, int parc)
 	phantom = discord_find_or_create_phantom(nick, user_id);
 	if(phantom == NULL) return;
 
-	rb_strlcpy(decoded, new_text, sizeof(decoded));
+	op_strlcpy(decoded, new_text, sizeof(decoded));
 	pct_decode(decoded);
 
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
@@ -702,7 +702,7 @@ handle_discordd_I(char **argv, int parc)
 	nick          = argv[3];
 	identify_args = argv[4];
 
-	irc_channel = rb_dictionary_retrieve(discord_to_irc, channel_id);
+	irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
 	if(irc_channel == NULL) return;
 
 	phantom = discord_find_or_create_phantom(nick, user_id);
@@ -719,7 +719,7 @@ handle_discordd_I(char **argv, int parc)
 		return;
 	}
 
-	rb_strlcpy(decoded_args, identify_args, sizeof(decoded_args));
+	op_strlcpy(decoded_args, identify_args, sizeof(decoded_args));
 	pct_decode(decoded_args);
 
 	sendto_one(ns_p->from, ":%s PRIVMSG %s :IDENTIFY %s",
@@ -734,7 +734,7 @@ handle_discordd_W(char **argv, int parc)
 	char msg[BUFSIZE];
 
 	if(parc < 3) return;
-	rb_strlcpy(msg, argv[2], sizeof(msg));
+	op_strlcpy(msg, argv[2], sizeof(msg));
 	pct_decode(msg);
 	switch(argv[1][0])
 	{
@@ -770,19 +770,19 @@ static const discord_handler_fn discord_handlers[256] = {
 };
 
 static void
-parse_discordd_reply(rb_helper *helper)
+parse_discordd_reply(op_helper *helper)
 {
 	char buf[READBUF_SIZE];
 	int len;
 
-	while((len = rb_helper_read(helper, buf, sizeof(buf))) > 0)
+	while((len = op_helper_read(helper, buf, sizeof(buf))) > 0)
 	{
 		char *argv[MAXPARA + 1];
 		int parc;
 		discord_handler_fn fn;
 
 		buf[len] = '\0';
-		parc = rb_string_to_array(buf, argv, MAXPARA);
+		parc = op_string_to_array(buf, argv, MAXPARA);
 		if(parc < 1 || argv[0] == NULL || argv[0][0] == '\0')
 			continue;
 
@@ -815,7 +815,7 @@ hook_discord_privmsg(void *vdata)
 	if(irc_to_discord == NULL)
 		return;
 
-	discord_channel_id = rb_dictionary_retrieve(irc_to_discord,
+	discord_channel_id = op_dictionary_retrieve(irc_to_discord,
 						    data->chptr->chname);
 	if(discord_channel_id == NULL)
 		return;
@@ -853,7 +853,7 @@ hook_discord_tagmsg(void *vdata)
 	if(irc_to_discord == NULL)
 		return;
 
-	discord_channel_id = rb_dictionary_retrieve(irc_to_discord,
+	discord_channel_id = op_dictionary_retrieve(irc_to_discord,
 						    chptr->chname);
 	if(discord_channel_id == NULL)
 		return;
@@ -886,7 +886,7 @@ hook_discord_tagmsg(void *vdata)
  * ---------------------------------------------------------------------- */
 
 static int
-save_account_cb(rb_dictionary_element *elem, void *privdata)
+save_account_cb(op_dictionary_element *elem, void *privdata)
 {
 	FILE *fp = privdata;
 	fprintf(fp, "%s\t%s\n",
@@ -916,7 +916,7 @@ save_discord_accounts(void)
 	}
 	fprintf(fp, "# discord_accounts.db — auto-generated by Ophion\n");
 	fprintf(fp, "# discord_snowflake<TAB>nickserv_account\n");
-	rb_dictionary_foreach(discord_account_cache, save_account_cb, fp);
+	op_dictionary_foreach(discord_account_cache, save_account_cb, fp);
 	fclose(fp);
 }
 
@@ -953,10 +953,10 @@ load_discord_accounts(void)
 		*tab = '\0';
 
 		/* Avoid duplicate entries. */
-		if(rb_dictionary_retrieve(discord_account_cache, line) == NULL)
-			rb_dictionary_add(discord_account_cache,
-					  rb_strdup(line),
-					  rb_strdup(tab + 1));
+		if(op_dictionary_retrieve(discord_account_cache, line) == NULL)
+			op_dictionary_add(discord_account_cache,
+					  op_strdup(line),
+					  op_strdup(tab + 1));
 	}
 	fclose(fp);
 }
@@ -994,15 +994,15 @@ hook_discord_account_login(void *vdata)
 		return;
 
 	/* Update or insert the mapping. */
-	old_account = rb_dictionary_retrieve(discord_account_cache, discord_uid);
+	old_account = op_dictionary_retrieve(discord_account_cache, discord_uid);
 	if(old_account != NULL)
 	{
-		rb_free(old_account);
-		rb_dictionary_delete(discord_account_cache, discord_uid);
+		op_free(old_account);
+		op_dictionary_delete(discord_account_cache, discord_uid);
 	}
-	rb_dictionary_add(discord_account_cache,
-			  rb_strdup(discord_uid),
-			  rb_strdup(data->account_name));
+	op_dictionary_add(discord_account_cache,
+			  op_strdup(discord_uid),
+			  op_strdup(data->account_name));
 
 	ilog(L_MAIN, "discord: linked %s (Discord) → %s (NickServ)",
 	     discord_uid, data->account_name);
@@ -1020,7 +1020,7 @@ discord_send_message(const char *channel_id, const char *nick,
 {
 	if(discord_helper == NULL)
 		return;
-	rb_helper_write(discord_helper, "M %s %s :%s",
+	op_helper_write(discord_helper, "M %s %s :%s",
 			channel_id, nick, text);
 }
 
@@ -1029,7 +1029,7 @@ discord_send_typing(const char *channel_id)
 {
 	if(discord_helper == NULL)
 		return;
-	rb_helper_write(discord_helper, "T %s", channel_id);
+	op_helper_write(discord_helper, "T %s", channel_id);
 }
 
 /*
@@ -1039,18 +1039,18 @@ discord_send_typing(const char *channel_id)
 void
 discord_config_clear(void)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	rb_free(discord_config.token);
-	rb_free(discord_config.guild_id);
+	op_free(discord_config.token);
+	op_free(discord_config.guild_id);
 	discord_config.token    = NULL;
 	discord_config.guild_id = NULL;
 	discord_config.enabled  = false;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, discord_config.channel_maps.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, discord_config.channel_maps.head)
 	{
-		rb_free(ptr->data);
-		rb_dlinkDestroy(ptr, &discord_config.channel_maps);
+		op_free(ptr->data);
+		op_dlinkDestroy(ptr, &discord_config.channel_maps);
 	}
 }
 
@@ -1060,16 +1060,16 @@ discord_config_clear(void)
 void
 init_discordproc(void)
 {
-	phantom_by_nick = rb_dictionary_create("discord nick->client",
-					       rb_strcasecmp);
-	phantom_by_uid  = rb_dictionary_create("discord uid->client",
-					       rb_strcasecmp);
-	discord_to_irc  = rb_dictionary_create("discord->irc channel map",
-					       rb_strcasecmp);
-	irc_to_discord  = rb_dictionary_create("irc->discord channel map",
-					       rb_strcasecmp);
-	discord_account_cache = rb_dictionary_create("discord account cache",
-						     rb_strcasecmp);
+	phantom_by_nick = op_dictionary_create("discord nick->client",
+					       op_strcasecmp);
+	phantom_by_uid  = op_dictionary_create("discord uid->client",
+					       op_strcasecmp);
+	discord_to_irc  = op_dictionary_create("discord->irc channel map",
+					       op_strcasecmp);
+	irc_to_discord  = op_dictionary_create("irc->discord channel map",
+					       op_strcasecmp);
+	discord_account_cache = op_dictionary_create("discord account cache",
+						     op_strcasecmp);
 
 	memset(&discord_config, 0, sizeof(discord_config));
 

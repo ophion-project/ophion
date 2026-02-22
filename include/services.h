@@ -38,7 +38,7 @@
 #include "stdinc.h"
 #include "ircd_defs.h"
 #include "client.h"
-#include "rb_lib.h"
+#include "op_lib.h"
 
 /* =========================================================================
  * Services mode
@@ -122,14 +122,14 @@ typedef enum {
 struct svc_certfp {
 	char fingerprint[512];    /* e.g. "cert_sha256:deadbeef..."  */
 	time_t added_ts;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /* A user@host access mask on an account (for SECURE mode) */
 struct svc_accessmask {
 	char mask[USERLEN + HOSTLEN + 2];
 	time_t added_ts;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /* A nick grouped to an account */
@@ -137,14 +137,14 @@ struct svc_nick {
 	char nick[NICKLEN + 1];
 	char account[NICKLEN + 1];
 	time_t registered_ts;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /* Key-value metadata on an account (SET PRIVATE, SET URL, etc.) */
 struct svc_metadata {
 	char key[64];
 	char value[512];
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /*
@@ -186,13 +186,13 @@ struct svc_account {
 
 	char language[16];                  /* locale tag for responses      */
 
-	rb_dlink_list nicks;                /* struct svc_nick               */
-	rb_dlink_list certfps;              /* struct svc_certfp             */
-	rb_dlink_list access_masks;         /* struct svc_accessmask         */
-	rb_dlink_list metadata;             /* struct svc_metadata           */
+	op_dlink_list nicks;                /* struct svc_nick               */
+	op_dlink_list certfps;              /* struct svc_certfp             */
+	op_dlink_list access_masks;         /* struct svc_accessmask         */
+	op_dlink_list metadata;             /* struct svc_metadata           */
 
 	bool dirty;                         /* modified in SPLIT mode        */
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /* A channel access entry (one per account/mask per channel) */
@@ -201,7 +201,7 @@ struct svc_chanaccess {
 	uint32_t flags;                     /* CA_* bitmask                  */
 	char setter[NICKLEN + 1];
 	time_t set_ts;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /*
@@ -233,9 +233,9 @@ struct svc_chanreg {
 	uint32_t mlock_off;                 /* MODE bits to lock off         */
 	int mlock_limit;                    /* +l limit (0 = not locked)     */
 	char mlock_key[KEYLEN + 1];         /* +k key ("" = not locked)      */
-	rb_dlink_list access;               /* struct svc_chanaccess         */
+	op_dlink_list access;               /* struct svc_chanaccess         */
 	bool dirty;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /* A MemoServ message */
@@ -246,7 +246,7 @@ struct svc_memo {
 	time_t sent_ts;
 	bool read;
 	char text[512];
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /* A HostServ vhost offer */
@@ -254,7 +254,7 @@ struct svc_vhost_offer {
 	char vhost[HOSTLEN + 1];
 	char offered_by[NICKLEN + 1];
 	time_t offered_ts;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 /* =========================================================================
@@ -283,10 +283,10 @@ struct services_state {
 extern struct services_state services;
 
 /* In-memory indices */
-extern rb_radixtree *svc_account_dict;    /* name  → svc_account *         */
-extern rb_radixtree *svc_nick_dict;       /* nick  → svc_nick *            */
-extern rb_radixtree *svc_chanreg_dict;    /* chan  → svc_chanreg *         */
-extern rb_radixtree *svc_certfp_dict;     /* fp    → svc_account *         */
+extern op_radixtree *svc_account_dict;    /* name  → svc_account *         */
+extern op_radixtree *svc_nick_dict;       /* nick  → svc_nick *            */
+extern op_radixtree *svc_chanreg_dict;    /* chan  → svc_chanreg *         */
+extern op_radixtree *svc_certfp_dict;     /* fp    → svc_account *         */
 
 /* =========================================================================
  * Core API

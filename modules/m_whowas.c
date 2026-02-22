@@ -60,8 +60,8 @@ DECLARE_MODULE_AV2(whowas, NULL, NULL, whowas_clist, NULL, NULL, NULL, NULL, who
 static void
 m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	rb_dlink_list *whowas_list;
-	rb_dlink_node *ptr;
+	op_dlink_list *whowas_list;
+	op_dlink_node *ptr;
 	int cur = 0;
 	int max = -1;
 	char *p;
@@ -75,7 +75,7 @@ m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	{
 		if(last_used + (parc > 3 ? ConfigFileEntry.pace_wait :
 						ConfigFileEntry.pace_wait_simple
-				) > rb_current_time())
+				) > op_current_time())
 		{
 			sendto_one(source_p, form_str(RPL_LOAD2HI),
 				   me.name, source_p->name, "WHOWAS");
@@ -84,7 +84,7 @@ m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 			return;
 		}
 		else
-			last_used = rb_current_time();
+			last_used = op_current_time();
 	}
 
 
@@ -113,10 +113,10 @@ m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, whowas_list->head)
+	OP_DLINK_FOREACH(ptr, whowas_list->head)
 	{
 		struct Whowas *temp = ptr->data;
-		if(cur > 0 && rb_sendbuf_len(&client_p->localClient->buf_sendq) > sendq_limit)
+		if(cur > 0 && op_sendbuf_len(&client_p->localClient->buf_sendq) > sendq_limit)
 		{
 			sendto_one(source_p, form_str(ERR_TOOMANYMATCHES),
 				   me.name, source_p->name, "WHOWAS");
@@ -141,7 +141,7 @@ m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		sendto_one_numeric(source_p, RPL_WHOISSERVER,
 				   form_str(RPL_WHOISSERVER),
 				   temp->name, temp->servername,
-				   rb_ctime(temp->logoff, tbuf, sizeof(tbuf)));
+				   op_ctime(temp->logoff, tbuf, sizeof(tbuf)));
 
 		cur++;
 		if(max > 0 && cur >= max)

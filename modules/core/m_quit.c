@@ -89,7 +89,7 @@ m_quit(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 
 	if (comment == NULL || (!IsOperGeneral(source_p) && hdata.reason == hdata.orig_reason &&
 	   (source_p->localClient->firsttime + ConfigFileEntry.anti_spam_exit_message_time) >
-	   rb_current_time()))
+	   op_current_time()))
 	{
 		exit_client(client_p, source_p, source_p, "Client Quit");
 		return;

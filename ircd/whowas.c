@@ -38,27 +38,27 @@
 #include "send.h"
 #include "logger.h"
 #include "scache.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 
 struct whowas_top
 {
 	char *name;
-	rb_dlink_list wwlist;
+	op_dlink_list wwlist;
 };
 
-static rb_radixtree *whowas_tree = NULL;
-static rb_dlink_list whowas_list = {NULL, NULL, 0};
+static op_radixtree *whowas_tree = NULL;
+static op_dlink_list whowas_list = {NULL, NULL, 0};
 static unsigned int whowas_list_length = NICKNAMEHISTORYLENGTH;
 static void whowas_trim(void *unused);
 
 static void
 whowas_free_wtop(struct whowas_top *wtop)
 {
-	if(rb_dlink_list_length(&wtop->wwlist) == 0)
+	if(op_dlink_list_length(&wtop->wwlist) == 0)
 	{
-		rb_radixtree_delete(whowas_tree, wtop->name);
-		rb_free(wtop->name);
-		rb_free(wtop);
+		op_radixtree_delete(whowas_tree, wtop->name);
+		op_free(wtop->name);
+		op_free(wtop);
 	}
 }
 
@@ -67,22 +67,22 @@ whowas_get_top(const char *name)
 {
 	struct whowas_top *wtop;
 
-	wtop = rb_radixtree_retrieve(whowas_tree, name);
+	wtop = op_radixtree_retrieve(whowas_tree, name);
 	if (wtop != NULL)
 		return wtop;
 
-	wtop = rb_malloc(sizeof(struct whowas_top));
-	wtop->name = rb_strdup(name);
-	rb_radixtree_add(whowas_tree, wtop->name, wtop);
+	wtop = op_malloc(sizeof(struct whowas_top));
+	wtop->name = op_strdup(name);
+	op_radixtree_add(whowas_tree, wtop->name, wtop);
 
 	return wtop;
 }
 
-rb_dlink_list *
+op_dlink_list *
 whowas_get_list(const char *name)
 {
 	struct whowas_top *wtop;
-	wtop = rb_radixtree_retrieve(whowas_tree, name);
+	wtop = op_radixtree_retrieve(whowas_tree, name);
 	if(wtop == NULL)
 		return NULL;
 	return &wtop->wwlist;
@@ -99,19 +99,19 @@ whowas_add_history(struct Client *client_p, int online)
 		return;
 
 	/* trim some of the entries if we're getting well over our history length */
-	if(rb_dlink_list_length(&whowas_list) > whowas_list_length + 100)
+	if(op_dlink_list_length(&whowas_list) > whowas_list_length + 100)
 		whowas_trim(NULL);
 
 	wtop = whowas_get_top(client_p->name);
-	who = rb_malloc(sizeof(struct Whowas));
+	who = op_malloc(sizeof(struct Whowas));
 	who->wtop = wtop;
-	who->logoff = rb_current_time();
+	who->logoff = op_current_time();
 
-	rb_strlcpy(who->name, client_p->name, sizeof(who->name));
-	rb_strlcpy(who->username, client_p->username, sizeof(who->username));
-	rb_strlcpy(who->hostname, client_p->host, sizeof(who->hostname));
-	rb_strlcpy(who->realname, client_p->info, sizeof(who->realname));
-	rb_strlcpy(who->sockhost, client_p->sockhost, sizeof(who->sockhost));
+	op_strlcpy(who->name, client_p->name, sizeof(who->name));
+	op_strlcpy(who->username, client_p->username, sizeof(who->username));
+	op_strlcpy(who->hostname, client_p->host, sizeof(who->hostname));
+	op_strlcpy(who->realname, client_p->info, sizeof(who->realname));
+	op_strlcpy(who->sockhost, client_p->sockhost, sizeof(who->sockhost));
 
 	who->flags = (IsIPSpoof(client_p) ? WHOWAS_IP_SPOOFING : 0) |
 		(IsDynSpoof(client_p) ? WHOWAS_DYNSPOOF : 0);
@@ -122,26 +122,26 @@ whowas_add_history(struct Client *client_p, int online)
 	if(online)
 	{
 		who->online = client_p;
-		rb_dlinkAdd(who, &who->cnode, &client_p->whowas_clist);
+		op_dlinkAdd(who, &who->cnode, &client_p->whowas_clist);
 	}
 	else
 		who->online = NULL;
 
-	rb_dlinkAdd(who, &who->wnode, &wtop->wwlist);
-	rb_dlinkAdd(who, &who->whowas_node, &whowas_list);
+	op_dlinkAdd(who, &who->wnode, &wtop->wwlist);
+	op_dlinkAdd(who, &who->whowas_node, &whowas_list);
 }
 
 
 void
 whowas_off_history(struct Client *client_p)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, client_p->whowas_clist.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, client_p->whowas_clist.head)
 	{
 		struct Whowas *who = ptr->data;
 		who->online = NULL;
-		rb_dlinkDelete(&who->cnode, &client_p->whowas_clist);
+		op_dlinkDelete(&who->cnode, &client_p->whowas_clist);
 	}
 }
 
@@ -149,15 +149,15 @@ struct Client *
 whowas_get_history(const char *nick, time_t timelimit)
 {
 	struct whowas_top *wtop;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	wtop = rb_radixtree_retrieve(whowas_tree, nick);
+	wtop = op_radixtree_retrieve(whowas_tree, nick);
 	if(wtop == NULL)
 		return NULL;
 
-	timelimit = rb_current_time() - timelimit;
+	timelimit = op_current_time() - timelimit;
 
-	RB_DLINK_FOREACH_PREV(ptr, wtop->wwlist.tail)
+	OP_DLINK_FOREACH_PREV(ptr, wtop->wwlist.tail)
 	{
 		struct Whowas *who = ptr->data;
 		if(who->logoff >= timelimit)
@@ -174,9 +174,9 @@ whowas_trim(void *unused)
 {
 	long over;
 
-	if(rb_dlink_list_length(&whowas_list) < whowas_list_length)
+	if(op_dlink_list_length(&whowas_list) < whowas_list_length)
 		return;
-	over = rb_dlink_list_length(&whowas_list) - whowas_list_length;
+	over = op_dlink_list_length(&whowas_list) - whowas_list_length;
 
 	/* remove whowas entries over the configured length */
 	for(long i = 0; i < over; i++)
@@ -185,11 +185,11 @@ whowas_trim(void *unused)
 		{
 			struct Whowas *twho = whowas_list.tail->data;
 			if(twho->online != NULL)
-				rb_dlinkDelete(&twho->cnode, &twho->online->whowas_clist);
-			rb_dlinkDelete(&twho->wnode, &twho->wtop->wwlist);
-			rb_dlinkDelete(&twho->whowas_node, &whowas_list);
+				op_dlinkDelete(&twho->cnode, &twho->online->whowas_clist);
+			op_dlinkDelete(&twho->wnode, &twho->wtop->wwlist);
+			op_dlinkDelete(&twho->whowas_node, &whowas_list);
 			whowas_free_wtop(twho->wtop);
-			rb_free(twho);
+			op_free(twho);
 		}
 	}
 }
@@ -197,12 +197,12 @@ whowas_trim(void *unused)
 void
 whowas_init(void)
 {
-	whowas_tree = rb_radixtree_create("whowas", irccasecanon);
+	whowas_tree = op_radixtree_create("whowas", irccasecanon);
 	if(whowas_list_length == 0)
 	{
 		whowas_list_length = NICKNAMEHISTORYLENGTH;
 	}
-	rb_event_add("whowas_trim", whowas_trim, NULL, 10);
+	op_event_add("whowas_trim", whowas_trim, NULL, 10);
 }
 
 void
@@ -215,7 +215,7 @@ whowas_set_size(int len)
 void
 whowas_memory_usage(size_t * count, size_t * memused)
 {
-	*count = rb_dlink_list_length(&whowas_list);
+	*count = op_dlink_list_length(&whowas_list);
 	*memused += *count * sizeof(struct Whowas);
-	*memused += sizeof(struct whowas_top) * rb_radixtree_size(whowas_tree);
+	*memused += sizeof(struct whowas_top) * op_radixtree_size(whowas_tree);
 }

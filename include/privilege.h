@@ -37,7 +37,7 @@ struct PrivilegeSet {
 	char *name;
 	char *privs;
 	PrivilegeFlags flags;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 int privilegeset_in_set(struct PrivilegeSet *set, const char *priv);

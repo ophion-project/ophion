@@ -133,7 +133,7 @@ main(int argc, char *argv[])
 	int opt;
 	int i;
 
-	rb_strlcpy(me, argv[0], sizeof(me));
+	op_strlcpy(me, argv[0], sizeof(me));
 
 	while((opt = getopt(argc, argv, "hieuspvwd")) != -1)
 	{
@@ -191,9 +191,9 @@ main(int argc, char *argv[])
 	}
 
 	if(argv[optind] != NULL)
-		rb_strlcpy(etc, argv[optind], sizeof(etc));
+		op_strlcpy(etc, argv[optind], sizeof(etc));
 	else
-		rb_strlcpy(etc, ETCPATH, sizeof(ETCPATH));
+		op_strlcpy(etc, ETCPATH, sizeof(ETCPATH));
 
 	fprintf(stdout,
 		"* charybdis bantool v.%s\n", BT_VERSION);
@@ -219,7 +219,7 @@ main(int argc, char *argv[])
 
 			fprintf(stdout, "* Press ^C to abort! ");
 			fflush(stdout);
-			rb_sleep(10, 0);
+			op_sleep(10, 0);
 			fprintf(stdout, "Carrying on...\n");
 			wipe_schema();
 		}
@@ -761,9 +761,9 @@ check_schema(void)
 			for(j = 0; columns[j] != NULL; j++)
 			{
 				if(!strcmp(columns[j], "time") && !strcmp(columns[j], "perm"))
-					rb_strlcpy(type, "INTEGER", sizeof(type));
+					op_strlcpy(type, "INTEGER", sizeof(type));
 				else
-					rb_strlcpy(type, "TEXT", sizeof(type));
+					op_strlcpy(type, "TEXT", sizeof(type));
 
 				/* attempt to add a column with extreme prejudice, errors are ignored */
 				rsdb_exec(NULL, "ALTER TABLE %s ADD COLUMN %s %s", bandb_table[i],

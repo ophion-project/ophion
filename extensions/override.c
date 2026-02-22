@@ -46,22 +46,22 @@ mapi_hfn_list_av1 override_hfnlist[] = {
 #define IsOperOverride(x)	(HasPrivilege((x), "oper:override"))
 
 struct OverrideSession {
-	rb_dlink_node node;
+	op_dlink_node node;
 
 	struct Client *client;
 	time_t deadline;
 };
 
-rb_dlink_list overriding_opers = { NULL, NULL, 0 };
+op_dlink_list overriding_opers = { NULL, NULL, 0 };
 
 static void
 update_session_deadline(struct Client *source_p, struct OverrideSession *session_p)
 {
 	if (session_p == NULL)
 	{
-		rb_dlink_node *n;
+		op_dlink_node *n;
 
-		RB_DLINK_FOREACH(n, overriding_opers.head)
+		OP_DLINK_FOREACH(n, overriding_opers.head)
 		{
 			struct OverrideSession *s = n->data;
 
@@ -75,28 +75,28 @@ update_session_deadline(struct Client *source_p, struct OverrideSession *session
 
 	if (session_p == NULL)
 	{
-		session_p = rb_malloc(sizeof(struct OverrideSession));
+		session_p = op_malloc(sizeof(struct OverrideSession));
 		session_p->client = source_p;
 	}
 
-	session_p->deadline = rb_current_time() + 1800;
+	session_p->deadline = op_current_time() + 1800;
 
-	rb_dlinkDelete(&session_p->node, &overriding_opers);
-	rb_dlinkAdd(session_p, &session_p->node, &overriding_opers);
+	op_dlinkDelete(&session_p->node, &overriding_opers);
+	op_dlinkAdd(session_p, &session_p->node, &overriding_opers);
 }
 
 static void
 expire_override_deadlines(void *unused)
 {
-	rb_dlink_node *n, *tn;
+	op_dlink_node *n, *tn;
 
-	RB_DLINK_FOREACH_SAFE(n, tn, overriding_opers.head)
+	OP_DLINK_FOREACH_SAFE(n, tn, overriding_opers.head)
 	{
 		struct OverrideSession *session_p = n->data;
 
-		if (session_p->deadline > rb_current_time())
+		if (session_p->deadline > op_current_time())
 			break;
-		else if (session_p->deadline < rb_current_time())
+		else if (session_p->deadline < op_current_time())
 		{
 			const char *parv[4] = {session_p->client->name, session_p->client->name, "-p", NULL};
 			user_mode(session_p->client, session_p->client, 3, parv);
@@ -135,17 +135,17 @@ check_umode_change(void *vdata)
 	}
 	else if (changed && !(source_p->umodes & user_modes['p']))
 	{
-		rb_dlink_node *n, *tn;
+		op_dlink_node *n, *tn;
 
-		RB_DLINK_FOREACH_SAFE(n, tn, overriding_opers.head)
+		OP_DLINK_FOREACH_SAFE(n, tn, overriding_opers.head)
 		{
 			struct OverrideSession *session_p = n->data;
 
 			if (session_p->client != source_p)
 				continue;
 
-			rb_dlinkDelete(n, &overriding_opers);
-			rb_free(session_p);
+			op_dlinkDelete(n, &overriding_opers);
+			op_free(session_p);
 		}
 	}
 }
@@ -237,18 +237,18 @@ static void
 handle_client_exit(void *vdata)
 {
 	hook_data_client_exit *data = (hook_data_client_exit *) vdata;
-	rb_dlink_node *n, *tn;
+	op_dlink_node *n, *tn;
 	struct Client *source_p = data->target;
 
-	RB_DLINK_FOREACH_SAFE(n, tn, overriding_opers.head)
+	OP_DLINK_FOREACH_SAFE(n, tn, overriding_opers.head)
 	{
 		struct OverrideSession *session_p = n->data;
 
 		if (session_p->client != source_p)
 			continue;
 
-		rb_dlinkDelete(n, &overriding_opers);
-		rb_free(session_p);
+		op_dlinkDelete(n, &overriding_opers);
+		op_free(session_p);
 	}
 }
 
@@ -257,20 +257,20 @@ struct ev_entry *expire_override_deadlines_ev = NULL;
 static int
 _modinit(void)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	/* add the usermode to the available slot */
 	user_modes['p'] = find_umode_slot();
 	construct_umodebuf();
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		struct Client *client_p = ptr->data;
 		if (IsPerson(client_p) && (client_p->umodes & user_modes['p']))
 			update_session_deadline(client_p, NULL);
 	}
 
-	expire_override_deadlines_ev = rb_event_add("expire_override_deadlines", expire_override_deadlines, NULL, 60);
+	expire_override_deadlines_ev = op_event_add("expire_override_deadlines", expire_override_deadlines, NULL, 60);
 
 	return 0;
 }
@@ -278,19 +278,19 @@ _modinit(void)
 static void
 _moddeinit(void)
 {
-	rb_dlink_node *n, *tn;
+	op_dlink_node *n, *tn;
 
 	/* disable the umode and remove it from the available list */
 	user_modes['p'] = 0;
 	construct_umodebuf();
 
-	RB_DLINK_FOREACH_SAFE(n, tn, overriding_opers.head)
+	OP_DLINK_FOREACH_SAFE(n, tn, overriding_opers.head)
 	{
-		rb_dlinkDelete(n, &overriding_opers);
-		rb_free(n->data);
+		op_dlinkDelete(n, &overriding_opers);
+		op_free(n->data);
 	}
 
-	rb_event_delete(expire_override_deadlines_ev);
+	op_event_delete(expire_override_deadlines_ev);
 }
 
 DECLARE_MODULE_AV2(override, _modinit, _moddeinit, NULL, NULL,

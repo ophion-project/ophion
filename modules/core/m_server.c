@@ -81,7 +81,7 @@ find_available_sid(char sid[4])
 {
 	static const char chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 	const int total = 10 * 36 * 36;	/* 12,960 */
-	int start = (int)(rb_current_time() % total);
+	int start = (int)(op_current_time() % total);
 	int n, checked = 0;
 
 	for(n = start; checked < total; n = (n + 1) % total, checked++)
@@ -128,7 +128,7 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 
 	name = parv[1];
 	hop = atoi(parv[2]);
-	rb_strlcpy(info, parv[3], sizeof(info));
+	op_strlcpy(info, parv[3], sizeof(info));
 
 	if (IsHandshake(client_p) && irccmp(client_p->name, name))
 	{
@@ -378,7 +378,7 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 			exit_client(client_p, client_p, client_p, "SID Exists");
 			return;
 		} else {
-			rb_strlcpy(client_p->id, client_p->preClient->id, sizeof(client_p->id));
+			op_strlcpy(client_p->id, client_p->preClient->id, sizeof(client_p->id));
 		}
 	}
 
@@ -387,7 +387,7 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	 * C:line in client_p->name
 	 */
 
-	rb_strlcpy(client_p->name, name, sizeof(client_p->name));
+	op_strlcpy(client_p->name, name, sizeof(client_p->name));
 	set_server_gecos(client_p, info);
 	client_p->hopcount = hop;
 	server_estab(client_p);
@@ -411,12 +411,12 @@ ms_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	int hop;
 	int hlined = 0;
 	int llined = 0;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char squitreason[160];
 
 	name = parv[1];
 	hop = atoi(parv[2]);
-	rb_strlcpy(info, parv[3], sizeof(info));
+	op_strlcpy(info, parv[3], sizeof(info));
 
 	if(find_server(NULL, name))
 	{
@@ -499,7 +499,7 @@ ms_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	 * leaf. If so, close the link.
 	 *
 	 */
-	RB_DLINK_FOREACH(ptr, hubleaf_conf_list.head)
+	OP_DLINK_FOREACH(ptr, hubleaf_conf_list.head)
 	{
 		hub_p = ptr->data;
 
@@ -586,7 +586,7 @@ ms_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	make_server(target_p);
 	target_p->hopcount = hop;
 
-	rb_strlcpy(target_p->name, name, sizeof(target_p->name));
+	op_strlcpy(target_p->name, name, sizeof(target_p->name));
 
 	set_server_gecos(target_p, info);
 
@@ -594,10 +594,10 @@ ms_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 
 	SetServer(target_p);
 
-	rb_dlinkAddTail(target_p, &target_p->node, &global_client_list);
-	rb_dlinkAddTailAlloc(target_p, &global_serv_list);
+	op_dlinkAddTail(target_p, &target_p->node, &global_client_list);
+	op_dlinkAddTailAlloc(target_p, &global_serv_list);
 	add_to_client_hash(target_p->name, target_p);
-	rb_dlinkAdd(target_p, &target_p->lnode, &target_p->servptr->serv->servers);
+	op_dlinkAdd(target_p, &target_p->lnode, &target_p->servptr->serv->servers);
 
 	target_p->serv->nameinfo = scache_connect(target_p->name, target_p->info, IsHidden(target_p));
 
@@ -623,7 +623,7 @@ ms_sid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	struct Client *target_p;
 	struct remote_conf *hub_p;
 	hook_data_client hdata;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int hlined = 0;
 	int llined = 0;
 	char squitreason[160];
@@ -691,7 +691,7 @@ ms_sid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	 * H: allows it to introduce a server matching that mask
 	 * L: disallows it introducing a server matching that mask
 	 */
-	RB_DLINK_FOREACH(ptr, hubleaf_conf_list.head)
+	OP_DLINK_FOREACH(ptr, hubleaf_conf_list.head)
 	{
 		hub_p = ptr->data;
 
@@ -740,19 +740,19 @@ ms_sid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	target_p = make_client(client_p);
 	make_server(target_p);
 
-	rb_strlcpy(target_p->name, parv[1], sizeof(target_p->name));
+	op_strlcpy(target_p->name, parv[1], sizeof(target_p->name));
 	target_p->hopcount = atoi(parv[2]);
-	rb_strlcpy(target_p->id, parv[3], sizeof(target_p->id));
+	op_strlcpy(target_p->id, parv[3], sizeof(target_p->id));
 	set_server_gecos(target_p, parv[4]);
 
 	target_p->servptr = source_p;
 	SetServer(target_p);
 
-	rb_dlinkAddTail(target_p, &target_p->node, &global_client_list);
-	rb_dlinkAddTailAlloc(target_p, &global_serv_list);
+	op_dlinkAddTail(target_p, &target_p->node, &global_client_list);
+	op_dlinkAddTailAlloc(target_p, &global_serv_list);
 	add_to_client_hash(target_p->name, target_p);
 	add_to_id_hash(target_p->id, target_p);
-	rb_dlinkAdd(target_p, &target_p->lnode, &target_p->servptr->serv->servers);
+	op_dlinkAdd(target_p, &target_p->lnode, &target_p->servptr->serv->servers);
 
 	target_p->serv->nameinfo = scache_connect(target_p->name, target_p->info, IsHidden(target_p));
 
@@ -832,13 +832,13 @@ set_server_gecos(struct Client *client_p, const char *info)
 			/* if there was a trailing space, s could point to \0, so check */
 			if(s && (*s != '\0'))
 			{
-				rb_strlcpy(client_p->info, s, sizeof(client_p->info));
+				op_strlcpy(client_p->info, s, sizeof(client_p->info));
 				return;
 			}
 		}
 	}
 
-	rb_strlcpy(client_p->info, "(Unknown Location)", sizeof(client_p->info));
+	op_strlcpy(client_p->info, "(Unknown Location)", sizeof(client_p->info));
 }
 
 /*
@@ -925,25 +925,25 @@ mr_svssid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	 * SID.  Changing it mid-session would make those UIDs inconsistent.
 	 * Refuse and let the operator set an explicit sid= in serverinfo{}.
 	 */
-	if(rb_dlink_list_length(&lclient_list) > 0)
+	if(op_dlink_list_length(&lclient_list) > 0)
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 		    "Cannot adopt hub-assigned SID %s: %lu local client(s) already connected "
 		    "(current SID %s) — set sid = \"%s\"; in serverinfo{} to resolve",
-		    newsid, (unsigned long)rb_dlink_list_length(&lclient_list),
+		    newsid, (unsigned long)op_dlink_list_length(&lclient_list),
 		    me.id, newsid);
 		ilog(L_SERVER, "SVSSID: refusing SID change %s -> %s: %lu local clients present",
 		     me.id, newsid,
-		     (unsigned long)rb_dlink_list_length(&lclient_list));
+		     (unsigned long)op_dlink_list_length(&lclient_list));
 		return;
 	}
 
-	rb_strlcpy(oldsid, me.id, sizeof(oldsid));
+	op_strlcpy(oldsid, me.id, sizeof(oldsid));
 
 	/* Re-register our SID in the ID hash under the new value. */
 	del_from_id_hash(me.id, &me);
-	rb_strlcpy(me.id, newsid, sizeof(me.id));
-	rb_strlcpy(ServerInfo.sid, newsid, sizeof(ServerInfo.sid));
+	op_strlcpy(me.id, newsid, sizeof(me.id));
+	op_strlcpy(ServerInfo.sid, newsid, sizeof(ServerInfo.sid));
 	add_to_id_hash(me.id, &me);
 
 	/* Reset the UID counter so new clients get UIDs with the correct SID. */

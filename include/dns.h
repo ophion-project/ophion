@@ -29,7 +29,7 @@
 #include "stdinc.h"
 #include "authproc.h"
 
-extern rb_dlink_list nameservers;
+extern op_dlink_list nameservers;
 
 typedef void (*DNSCB)(const char *res, int status, int aftype, void *data);
 typedef void (*DNSLISTCB)(int resc, const char *resv[], int status, void *data);

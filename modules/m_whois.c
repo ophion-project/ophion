@@ -92,7 +92,7 @@ m_whois(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		if(!IsOperGeneral(source_p))
 		{
 			/* seeing as this is going across servers, we should limit it */
-			if((last_used + ConfigFileEntry.pace_wait_simple) > rb_current_time() || !ratelimit_client(source_p, 2))
+			if((last_used + ConfigFileEntry.pace_wait_simple) > op_current_time() || !ratelimit_client(source_p, 2))
 			{
 				sendto_one(source_p, form_str(RPL_LOAD2HI),
 					   me.name, source_p->name, "WHOIS");
@@ -101,7 +101,7 @@ m_whois(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 				return;
 			}
 			else
-				last_used = rb_current_time();
+				last_used = op_current_time();
 		}
 
 		if(hunt_server(client_p, source_p, ":%s WHOIS %s :%s", 1, parc, parv) !=
@@ -179,8 +179,8 @@ do_whois(struct Client *client_p, struct Client *source_p, int parc, const char 
 	char buf[BUFSIZE];
 
 	/* Process each comma-separated nick individually. */
-	rb_strlcpy(buf, parv[1], sizeof(buf));
-	for(nick = rb_strtok_r(buf, ",", &p); nick; nick = rb_strtok_r(NULL, ",", &p))
+	op_strlcpy(buf, parv[1], sizeof(buf));
+	for(nick = op_strtok_r(buf, ",", &p); nick; nick = op_strtok_r(NULL, ",", &p))
 	{
 		operspy = 0;
 
@@ -228,7 +228,7 @@ static void
 single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 {
 	char buf[BUFSIZE];
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct membership *msptr;
 	struct Channel *chptr;
 	int cur_len = 0;
@@ -273,7 +273,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 
 	if (!IsService(target_p))
 	{
-		RB_DLINK_FOREACH(ptr, target_p->user->channel.head)
+		OP_DLINK_FOREACH(ptr, target_p->user->channel.head)
 		{
 			msptr = ptr->data;
 			chptr = msptr->chptr;
@@ -340,7 +340,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 
 		if (MyClient(target_p) && target_p->localClient->cipher_string != NULL &&
 				(!ConfigFileEntry.tls_ciphers_oper_only || source_p == target_p || IsOper(source_p)))
-			rb_snprintf_append(cbuf, sizeof(cbuf), " [%s]", target_p->localClient->cipher_string);
+			op_snprintf_append(cbuf, sizeof(cbuf), " [%s]", target_p->localClient->cipher_string);
 
 		sendto_one_numeric(source_p, RPL_WHOISSECURE, form_str(RPL_WHOISSECURE),
 				   target_p->name, cbuf);
@@ -373,9 +373,9 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 		if (GET_SS_FAMILY(&target_p->localClient->ip) == AF_INET6 &&
 				(show_ip(source_p, target_p) ||
 				 (source_p == target_p && !IsIPSpoof(target_p))) &&
-				rb_ipv4_from_ipv6((struct sockaddr_in6 *)&target_p->localClient->ip, &ip4))
+				op_ipv4_from_ipv6((struct sockaddr_in6 *)&target_p->localClient->ip, &ip4))
 		{
-			rb_inet_ntop_sock((struct sockaddr *)&ip4,
+			op_inet_ntop_sock((struct sockaddr *)&ip4,
 					buf, sizeof buf);
 			sendto_one_numeric(source_p, RPL_WHOISSPECIAL,
 					"%s :Underlying IPv4 is %s",
@@ -384,7 +384,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 
 		sendto_one_numeric(source_p, RPL_WHOISIDLE, form_str(RPL_WHOISIDLE),
 				   target_p->name,
-				   (long)(rb_current_time() - target_p->localClient->last),
+				   (long)(op_current_time() - target_p->localClient->last),
 				   (unsigned long)target_p->localClient->firsttime);
 	}
 	else
