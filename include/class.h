@@ -27,7 +27,28 @@
 
 struct ConfItem;
 struct Client;
-struct _patricia_tree_t;
+
+/* -------------------------------------------------------------------------
+ * Per-class CIDR IP-limit hash table.
+ *
+ * Replaces the old op_patricia_tree_t *ip_limits.  Open-addressing table
+ * with linear probing; addrlen==0 means empty, 0xFF means tombstone.
+ * The table is keyed on the masked address (bits beyond cidr_*_bitlen
+ * zeroed), so one entry covers the whole configured CIDR block.
+ *
+ * 512 slots × 24 bytes = 12 288 bytes per class, heap-allocated.
+ * ---------------------------------------------------------------------- */
+#define IPLIM_HTAB_SIZE   512
+#define IPLIM_HTAB_MASK   (IPLIM_HTAB_SIZE - 1)
+#define IPLIM_MAX_PROBE   16
+#define IPLIM_TOMB        0xFF
+
+typedef struct {
+	uint8_t  addr[16];  /* masked CIDR address bytes */
+	uint8_t  addrlen;   /* 0=empty, IPLIM_TOMB=deleted, 4=IPv4, 16=IPv6 */
+	uint8_t  _pad[3];
+	uint32_t count;     /* active connections for this CIDR block */
+} iplim_ent_t;           /* 24 bytes */
 
 struct Class
 {
@@ -41,7 +62,7 @@ struct Class
 	int con_freq;
 	int ping_freq;
 	int total;
-	op_patricia_tree_t *ip_limits;
+	iplim_ent_t *ip_limits;    /* heap array of IPLIM_HTAB_SIZE entries */
 	int cidr_ipv4_bitlen;
 	int cidr_ipv6_bitlen;
 	int cidr_amount;

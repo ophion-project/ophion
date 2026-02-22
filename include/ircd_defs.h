@@ -115,8 +115,6 @@
 #error "AF_INET6 not defined"
 #endif
 
-#define PATRICIA_BITS	128
-
 /* Read buffer size */
 #define READBUF_SIZE 16384
 
