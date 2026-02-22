@@ -93,9 +93,9 @@ static void append_priv(struct Client *source_p, struct Client *target_p, char *
 		buf[0] = '\0';
 	}
 	if (buf[0] != '\0')
-		rb_strlcat(buf, " ", BUFSIZE);
-	rb_strlcat(buf, s1, BUFSIZE);
-	rb_strlcat(buf, s2, BUFSIZE);
+		op_strlcat(buf, " ", BUFSIZE);
+	op_strlcat(buf, s1, BUFSIZE);
+	op_strlcat(buf, s2, BUFSIZE);
 }
 
 static void show_privs(struct Client *source_p, struct Client *target_p)

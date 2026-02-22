@@ -25,12 +25,12 @@
 
 #define MAXPARA 10
 
-static void error_cb(rb_helper *helper) __attribute__((noreturn));
+static void error_cb(op_helper *helper) __attribute__((noreturn));
 static void handle_reload(int parc, char *parv[]);
 static void handle_stat(int parc, char *parv[]);
 static void handle_options(int parc, char *parv[]);
 
-rb_helper *authd_helper = NULL;
+op_helper *authd_helper = NULL;
 authd_cmd_handler authd_cmd_handlers[256] = {
 	['C'] = handle_new_connection,
 	['D'] = handle_resolve_dns,
@@ -48,7 +48,7 @@ authd_reload_handler authd_reload_handlers[256] = {
 	['D'] = reload_nameservers,
 };
 
-rb_dictionary *authd_option_handlers;
+op_dictionary *authd_option_handlers;
 
 static void
 handle_stat(int parc, char *parv[])
@@ -85,7 +85,7 @@ handle_options(int parc, char *parv[])
 		return;
 	}
 
-	if((handler = rb_dictionary_retrieve(authd_option_handlers, parv[1])) == NULL)
+	if((handler = op_dictionary_retrieve(authd_option_handlers, parv[1])) == NULL)
 	{
 		warn_opers(L_CRIT, "BUG: handle_options got a bad option type %s", parv[1]);
 		return;
@@ -124,7 +124,7 @@ handle_reload(int parc, char *parv[])
 }
 
 static void
-parse_request(rb_helper *helper)
+parse_request(op_helper *helper)
 {
 	static char *parv[MAXPARA + 1];
 	static char readbuf[READBUF_SIZE];
@@ -132,9 +132,9 @@ parse_request(rb_helper *helper)
 	int len;
 	authd_cmd_handler handler;
 
-	while((len = rb_helper_read(helper, readbuf, sizeof(readbuf))) > 0)
+	while((len = op_helper_read(helper, readbuf, sizeof(readbuf))) > 0)
 	{
-		parc = rb_string_to_array(readbuf, parv, MAXPARA);
+		parc = op_string_to_array(readbuf, parv, MAXPARA);
 
 		if(parc < 1)
 			continue;
@@ -146,7 +146,7 @@ parse_request(rb_helper *helper)
 }
 
 static void
-error_cb(rb_helper *helper)
+error_cb(op_helper *helper)
 {
 	exit(EX_ERROR);
 }
@@ -193,22 +193,22 @@ main(int argc, char *argv[])
 {
 	setup_signals();
 
-	authd_helper = rb_helper_child(parse_request, error_cb, NULL, NULL, NULL, 256, 256, 256);
+	authd_helper = op_helper_child(parse_request, error_cb, NULL, NULL, NULL, 256, 256, 256);
 	if(authd_helper == NULL)
 	{
 		fprintf(stderr, "authd is not meant to be invoked by end users\n");
 		exit(EX_ERROR);
 	}
 
-	rb_set_time();
+	op_set_time();
 
-	authd_option_handlers = rb_dictionary_create("authd options handlers", rb_strcasecmp);
+	authd_option_handlers = op_dictionary_create("authd options handlers", op_strcasecmp);
 
 	init_resolver();
 	init_providers();
-	rb_init_prng(NULL, RB_PRNG_DEFAULT);
+	op_init_prng(NULL, OP_PRNG_DEFAULT);
 
-	rb_helper_loop(authd_helper, 0);
+	op_helper_loop(authd_helper, 0);
 
 	return 0;
 }

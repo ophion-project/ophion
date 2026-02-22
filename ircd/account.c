@@ -30,18 +30,18 @@
 #include "stdinc.h"
 #include "account.h"
 
-rb_radixtree *account_dict;
+op_radixtree *account_dict;
 
 void
 account_init(void)
 {
-	account_dict = rb_radixtree_create("account", irccasecanon);
+	account_dict = op_radixtree_create("account", irccasecanon);
 }
 
 struct Account *
 account_find(const char *name, bool create, bool *new)
 {
-	struct Account *account_p = rb_radixtree_retrieve(account_dict, name);
+	struct Account *account_p = op_radixtree_retrieve(account_dict, name);
 
 	if (account_p != NULL)
 		return account_p;
@@ -49,14 +49,14 @@ account_find(const char *name, bool create, bool *new)
 	if (!create)
 		return NULL;
 
-	account_p = rb_malloc(sizeof(*account_p));
-	account_p->name = rb_strdup(name);
-	account_p->creation_ts = rb_current_time();
+	account_p = op_malloc(sizeof(*account_p));
+	account_p->name = op_strdup(name);
+	account_p->creation_ts = op_current_time();
 
 	if (new)
 		*new = true;
 
-	rb_radixtree_add(account_dict, account_p->name, account_p);
+	op_radixtree_add(account_dict, account_p->name, account_p);
 
 	return account_p;
 }

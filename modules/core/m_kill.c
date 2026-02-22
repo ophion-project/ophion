@@ -296,7 +296,7 @@ relay_kill(struct Client *one, struct Client *source_p,
 	   struct Client *target_p, const char *inpath, const char *reason)
 {
 	struct Client *client_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char buffer[BUFSIZE];
 
 	if(MyClient(source_p))
@@ -306,7 +306,7 @@ relay_kill(struct Client *one, struct Client *source_p,
 	else
 		snprintf(buffer, sizeof(buffer), "%s %s", inpath, reason);
 
-	RB_DLINK_FOREACH(ptr, serv_list.head)
+	OP_DLINK_FOREACH(ptr, serv_list.head)
 	{
 		client_p = ptr->data;
 

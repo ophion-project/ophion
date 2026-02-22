@@ -23,7 +23,7 @@
  *  USA
  */
 
-#include "rb_lib.h"
+#include "op_lib.h"
 #include "stdinc.h"
 #include "setup.h"
 #include "defaults.h"
@@ -92,15 +92,15 @@ int maxconnections;
 struct Client me;		/* That's me */
 struct LocalUser meLocalUser;	/* That's also part of me */
 
-rb_dlink_list global_client_list;
+op_dlink_list global_client_list;
 
 /* unknown/client pointer lists */
-rb_dlink_list unknown_list;        /* unknown clients ON this server only */
-rb_dlink_list lclient_list;	/* local clients only ON this server */
-rb_dlink_list serv_list;           /* local servers to this server ONLY */
-rb_dlink_list global_serv_list;    /* global servers on the network */
-rb_dlink_list local_oper_list;     /* our opers, duplicated in lclient_list */
-rb_dlink_list oper_list;           /* network opers */
+op_dlink_list unknown_list;        /* unknown clients ON this server only */
+op_dlink_list lclient_list;	/* local clients only ON this server */
+op_dlink_list serv_list;           /* local servers to this server ONLY */
+op_dlink_list global_serv_list;    /* global servers on the network */
+op_dlink_list local_oper_list;     /* our opers, duplicated in lclient_list */
+op_dlink_list oper_list;           /* network opers */
 
 char * const *myargv;
 volatile sig_atomic_t dorehash = false;
@@ -223,9 +223,9 @@ void
 ircd_shutdown(const char *reason)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		target_p = ptr->data;
 
@@ -233,7 +233,7 @@ ircd_shutdown(const char *reason)
 			me.name, target_p->name, reason);
 	}
 
-	RB_DLINK_FOREACH(ptr, serv_list.head)
+	OP_DLINK_FOREACH(ptr, serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -422,10 +422,10 @@ initialize_global_set_options(void)
 		splitchecking = 1;
 	}
 
-	rb_strlcpy(GlobalSetOptions.operstring,
+	op_strlcpy(GlobalSetOptions.operstring,
 		ConfigFileEntry.default_operstring,
 		sizeof(GlobalSetOptions.operstring));
-	rb_strlcpy(GlobalSetOptions.adminstring,
+	op_strlcpy(GlobalSetOptions.adminstring,
 		ConfigFileEntry.default_adminstring,
 		sizeof(GlobalSetOptions.adminstring));
 
@@ -449,69 +449,69 @@ relocate_paths(void)
 	char prefix[PATH_MAX], workbuf[PATH_MAX];
 	char *p;
 
-	rb_strlcpy(prefix, rb_path_to_self(), sizeof prefix);
+	op_strlcpy(prefix, op_path_to_self(), sizeof prefix);
 
-	ircd_paths[IRCD_PATH_IRCD_EXEC] = rb_strdup(prefix);
+	ircd_paths[IRCD_PATH_IRCD_EXEC] = op_strdup(prefix);
 
 	/* if we're running from inside the source tree, we probably do not want to relocate any other paths */
 	if (strstr(prefix, ".libs") != NULL)
 		return;
 
 	/* prefix = /home/kaniini/ircd/bin/ircd */
-	p = strrchr(prefix, RB_PATH_SEPARATOR);
-	if (rb_unlikely(p == NULL))
+	p = strrchr(prefix, OP_PATH_SEPARATOR);
+	if (op_unlikely(p == NULL))
 		return;
 	*p = 0;
 
 	/* prefix = /home/kaniini/ircd/bin */
-	p = strrchr(prefix, RB_PATH_SEPARATOR);
-	if (rb_unlikely(p == NULL))
+	p = strrchr(prefix, OP_PATH_SEPARATOR);
+	if (op_unlikely(p == NULL))
 		return;
 	*p = 0;
 
 	/* prefix = /home/kaniini/ircd */
-	ircd_paths[IRCD_PATH_PREFIX] = rb_strdup(prefix);
+	ircd_paths[IRCD_PATH_PREFIX] = op_strdup(prefix);
 
 	/* now that we have our prefix, we can relocate the other paths... */
-	snprintf(workbuf, sizeof workbuf, "%s%cmodules", prefix, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_MODULES] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cmodules", prefix, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_MODULES] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%cmodules%cautoload", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_AUTOLOAD_MODULES] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cmodules%cautoload", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_AUTOLOAD_MODULES] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%cetc", prefix, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_ETC] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cetc", prefix, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_ETC] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%clog", prefix, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_LOG] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%clog", prefix, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_LOG] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%chelp%cusers", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_USERHELP] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%chelp%cusers", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_USERHELP] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%chelp%copers", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_OPERHELP] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%chelp%copers", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_OPERHELP] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.conf", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_CONF] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.conf", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_IRCD_CONF] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.motd", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_MOTD] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.motd", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_IRCD_MOTD] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%copers.motd", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_OMOTD] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cetc%copers.motd", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_IRCD_OMOTD] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%cban.db", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_BANDB] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cetc%cban.db", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_BANDB] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.pid", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_PID] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.pid", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_IRCD_PID] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%clogs%circd.log", prefix, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_LOG] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%clogs%circd.log", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_IRCD_LOG] = op_strdup(workbuf);
 
-	snprintf(workbuf, sizeof workbuf, "%s%cbin", prefix, RB_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_BIN] = rb_strdup(workbuf);
-	ircd_paths[IRCD_PATH_LIBEXEC] = rb_strdup(workbuf);
+	snprintf(workbuf, sizeof workbuf, "%s%cbin", prefix, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_BIN] = op_strdup(workbuf);
+	ircd_paths[IRCD_PATH_LIBEXEC] = op_strdup(workbuf);
 
 	inotice("runtime paths:");
 	for (int i = 0; i < IRCD_PATH_COUNT; i++)
@@ -574,7 +574,7 @@ check_pidfile(const char *filename)
 		if(fgets(buff, 20, fb) != NULL)
 		{
 			pidfromfile = atoi(buff);
-			if(!rb_kill(pidfromfile, 0))
+			if(!op_kill(pidfromfile, 0))
 			{
 				printf("ircd: daemon is already running\n");
 				exit(-1);
@@ -610,13 +610,13 @@ setup_corefile(void)
 static void
 ircd_log_cb(const char *str)
 {
-	ilog(L_MAIN, "librb reports: %s", str);
+	ilog(L_MAIN, "libop reports: %s", str);
 }
 
 static void
 ircd_restart_cb(const char *str)
 {
-	inotice("librb has called the restart callback: %s", str);
+	inotice("libop has called the restart callback: %s", str);
 	restart(str);
 }
 
@@ -633,11 +633,11 @@ ircd_die_cb(const char *str)
 	if(str != NULL)
 	{
 		/* Try to get the message out to currently logged in operators. */
-		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE, "librb has called the die callback..aborting: %s", str);
-		inotice("librb has called the die callback..aborting: %s", str);
+		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE, "libop has called the die callback..aborting: %s", str);
+		inotice("libop has called the die callback..aborting: %s", str);
 	}
 	else
-		inotice("librb has called the die callback..aborting");
+		inotice("libop has called the die callback..aborting");
 
 	unlink(pidFileName);
 	exit(EXIT_FAILURE);
@@ -669,8 +669,8 @@ static void
 seed_with_clock(void)
 {
  	const struct timeval *tv;
-	rb_set_time();
-	tv = rb_current_time_tv();
+	op_set_time();
+	tv = op_current_time_tv();
 	srand(tv->tv_sec ^ (tv->tv_usec | (getpid() << 20)));
 }
 
@@ -678,7 +678,7 @@ static void
 seed_random(void *unused)
 {
 	unsigned int seed;
-	if(rb_get_random(&seed, sizeof(seed)) == -1)
+	if(op_get_random(&seed, sizeof(seed)) == -1)
 	{
 		if(!seed_with_urandom())
 			seed_with_clock();
@@ -734,7 +734,7 @@ charybdis_main(int argc, char * const argv[])
 		exit(EXIT_FAILURE);
 	}
 
-	rb_set_time();
+	op_set_time();
 
 	/*
 	 * Setup corefile size immediately after boot -kre
@@ -758,7 +758,7 @@ charybdis_main(int argc, char * const argv[])
 	memset(&local_oper_list, 0, sizeof(local_oper_list));
 	memset(&oper_list, 0, sizeof(oper_list));
 
-	rb_dlinkAddTail(&me, &me.node, &global_client_list);
+	op_dlinkAddTail(&me, &me.node, &global_client_list);
 
 	memset(&Count, 0, sizeof(Count));
 	memset(&ServerInfo, 0, sizeof(ServerInfo));
@@ -771,7 +771,7 @@ charybdis_main(int argc, char * const argv[])
 #ifdef CUSTOM_BRANDING
 		printf("ircd: based on %s-%s\n", PACKAGE_NAME, PACKAGE_VERSION);
 #endif
-		printf("ircd: %s\n", rb_lib_version());
+		printf("ircd: %s\n", op_lib_version());
 		exit(EXIT_SUCCESS);
 	}
 
@@ -798,7 +798,7 @@ charybdis_main(int argc, char * const argv[])
 		check_pidfile(pidFileName);
 
 		inotice("starting %s ...", ircd_version);
-		inotice("%s", rb_lib_version());
+		inotice("%s", op_lib_version());
 
 #ifndef _WIN32
 		if(!server_state_foreground)
@@ -807,11 +807,11 @@ charybdis_main(int argc, char * const argv[])
 	}
 
 	/* Init the event subsystem */
-	rb_lib_init(ircd_log_cb, ircd_restart_cb, ircd_die_cb, !server_state_foreground, maxconnections, DNODE_HEAP_SIZE, FD_HEAP_SIZE);
-	rb_linebuf_init(LINEBUF_HEAP_SIZE);
-	rb_sendbuf_init(128);   /* 128 × 4 KB blocks pre-allocated */
+	op_lib_init(ircd_log_cb, ircd_restart_cb, ircd_die_cb, !server_state_foreground, maxconnections, DNODE_HEAP_SIZE, FD_HEAP_SIZE);
+	op_linebuf_init(LINEBUF_HEAP_SIZE);
+	op_sendbuf_init(128);   /* 128 × 4 KB blocks pre-allocated */
 
-	rb_init_prng(NULL, RB_PRNG_DEFAULT);
+	op_init_prng(NULL, OP_PRNG_DEFAULT);
 
 	seed_random(NULL);
 
@@ -871,7 +871,7 @@ charybdis_main(int argc, char * const argv[])
 		ierror("no server name specified in serverinfo block.");
 		return -1;
 	}
-	rb_strlcpy(me.name, ServerInfo.name, sizeof(me.name));
+	op_strlcpy(me.name, ServerInfo.name, sizeof(me.name));
 
 	if(ServerInfo.sid[0] == '\0')
 	{
@@ -880,7 +880,7 @@ charybdis_main(int argc, char * const argv[])
 		        " (set sid = \"%.3s\"; to silence this notice)",
 		        ServerInfo.sid, ServerInfo.sid);
 	}
-	rb_strlcpy(me.id, ServerInfo.sid, sizeof(me.id));
+	op_strlcpy(me.id, ServerInfo.sid, sizeof(me.id));
 	init_uid();
 
 	/* serverinfo{} description must exist.  If not, error out. */
@@ -889,12 +889,12 @@ charybdis_main(int argc, char * const argv[])
 		ierror("no server description specified in serverinfo block.");
 		return -3;
 	}
-	rb_strlcpy(me.info, ServerInfo.description, sizeof(me.info));
+	op_strlcpy(me.info, ServerInfo.description, sizeof(me.info));
 
 	if(ServerInfo.ssl_cert != NULL)
 	{
-		/* just do the rb_setup_ssl_server to validate the config */
-		if(!rb_setup_ssl_server(ServerInfo.ssl_cert, ServerInfo.ssl_private_key, ServerInfo.ssl_dh_params, ServerInfo.ssl_cipher_list, ServerInfo.ssl_client_cert))
+		/* just do the op_setup_ssl_server to validate the config */
+		if(!op_setup_ssl_server(ServerInfo.ssl_cert, ServerInfo.ssl_private_key, ServerInfo.ssl_dh_params, ServerInfo.ssl_cipher_list, ServerInfo.ssl_client_cert))
 		{
 			ilog(L_MAIN, "WARNING: Unable to setup SSL.");
 			ircd_ssl_ok = false;
@@ -907,12 +907,12 @@ charybdis_main(int argc, char * const argv[])
 	me.servptr = &me;
 	SetMe(&me);
 	make_server(&me);
-	startup_time = rb_current_time();
+	startup_time = op_current_time();
 	add_to_client_hash(me.name, &me);
 	add_to_id_hash(me.id, &me);
 	me.serv->nameinfo = scache_connect(me.name, me.info, 0);
 
-	rb_dlinkAddAlloc(&me, &global_serv_list);
+	op_dlinkAddAlloc(&me, &global_serv_list);
 
 	construct_umodebuf();
 
@@ -941,20 +941,20 @@ charybdis_main(int argc, char * const argv[])
 	/* um.  by waiting even longer, that just means we have even *more*
 	 * nick collisions.  what a stupid idea. set an event for the IO loop --fl
 	 */
-	rb_event_addish("try_connections", try_connections, NULL, STARTUP_CONNECTIONS_TIME);
-	rb_event_addonce("try_connections_startup", try_connections, NULL, 2);
-	rb_event_add("check_rehash", check_rehash, NULL, 3);
-	rb_event_addish("reseed_srand", seed_random, NULL, 300); /* reseed every 10 minutes */
-	rb_event_add("check_loop_lag", check_loop_lag, NULL, 1);
+	op_event_addish("try_connections", try_connections, NULL, STARTUP_CONNECTIONS_TIME);
+	op_event_addonce("try_connections_startup", try_connections, NULL, 2);
+	op_event_add("check_rehash", check_rehash, NULL, 3);
+	op_event_addish("reseed_srand", seed_random, NULL, 300); /* reseed every 10 minutes */
+	op_event_add("check_loop_lag", check_loop_lag, NULL, 1);
 
 	if(splitmode)
-		check_splitmode_ev = rb_event_add("check_splitmode", check_splitmode, NULL, 5);
+		check_splitmode_ev = op_event_add("check_splitmode", check_splitmode, NULL, 5);
 
 	if(server_state_foreground)
 		inotice("now running in foreground mode from %s as pid %d ...",
 		        ConfigFileEntry.dpath, getpid());
 
-	rb_lib_loop(0);
+	op_lib_loop(0);
 
 	return 0;
 }

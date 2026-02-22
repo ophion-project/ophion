@@ -31,7 +31,7 @@
 #include "scache.h"
 #include "s_conf.h"
 #include "s_assert.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 
 /*
  * ircd used to store full servernames in anUser as well as in the
@@ -44,7 +44,7 @@
  * reworked to serve for flattening/delaying /links also
  * -- jilles
  *
- * reworked to make use of rb_radixtree.
+ * reworked to make use of op_radixtree.
  * -- kaniini
  */
 
@@ -61,12 +61,12 @@ struct scache_entry
 	time_t last_split;
 };
 
-static rb_radixtree *scache_tree = NULL;
+static op_radixtree *scache_tree = NULL;
 
 void
 clear_scache_hash_table(void)
 {
-	scache_tree = rb_radixtree_create("server names cache", irccasecanon);
+	scache_tree = op_radixtree_create("server names cache", irccasecanon);
 }
 
 static struct scache_entry *
@@ -74,21 +74,21 @@ find_or_add(const char *name)
 {
 	struct scache_entry *ptr;
 
-	ptr = rb_radixtree_retrieve(scache_tree, name);
+	ptr = op_radixtree_retrieve(scache_tree, name);
 	if (ptr != NULL)
 		return ptr;
 
-	ptr = (struct scache_entry *) rb_malloc(sizeof(struct scache_entry));
+	ptr = (struct scache_entry *) op_malloc(sizeof(struct scache_entry));
 	s_assert(0 != ptr);
 
-	rb_strlcpy(ptr->name, name, sizeof(ptr->name));
+	op_strlcpy(ptr->name, name, sizeof(ptr->name));
 	ptr->info[0] = '\0';
 	ptr->flags = 0;
-	ptr->known_since = rb_current_time();
+	ptr->known_since = op_current_time();
 	ptr->last_connect = 0;
 	ptr->last_split = 0;
 
-	rb_radixtree_add(scache_tree, ptr->name, ptr);
+	op_radixtree_add(scache_tree, ptr->name, ptr);
 
 	return ptr;
 }
@@ -99,13 +99,13 @@ scache_connect(const char *name, const char *info, int hidden)
 	struct scache_entry *ptr;
 
 	ptr = find_or_add(name);
-	rb_strlcpy(ptr->info, info, sizeof(ptr->info));
+	op_strlcpy(ptr->info, info, sizeof(ptr->info));
 	ptr->flags |= SC_ONLINE;
 	if (hidden)
 		ptr->flags |= SC_HIDDEN;
 	else
 		ptr->flags &= ~SC_HIDDEN;
-	ptr->last_connect = rb_current_time();
+	ptr->last_connect = op_current_time();
 	return ptr;
 }
 
@@ -115,7 +115,7 @@ scache_split(struct scache_entry *ptr)
 	if (ptr == NULL)
 		return;
 	ptr->flags &= ~SC_ONLINE;
-	ptr->last_split = rb_current_time();
+	ptr->last_split = op_current_time();
 }
 
 const char *scache_get_name(struct scache_entry *ptr)
@@ -133,10 +133,10 @@ void
 scache_send_flattened_links(struct Client *source_p)
 {
 	struct scache_entry *scache_ptr;
-	rb_radixtree_iteration_state iter;
+	op_radixtree_iteration_state iter;
 	int show;
 
-	RB_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
+	OP_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
 	{
 		if (!irccmp(scache_ptr->name, me.name))
 			show = FALSE;
@@ -144,9 +144,9 @@ scache_send_flattened_links(struct Client *source_p)
 				!ConfigServerHide.disable_hidden)
 			show = FALSE;
 		else if (scache_ptr->flags & SC_ONLINE)
-			show = scache_ptr->known_since < rb_current_time() - ConfigServerHide.links_delay;
+			show = scache_ptr->known_since < op_current_time() - ConfigServerHide.links_delay;
 		else
-			show = scache_ptr->last_split > rb_current_time() - ConfigServerHide.links_delay && scache_ptr->last_split - scache_ptr->known_since > ConfigServerHide.links_delay;
+			show = scache_ptr->last_split > op_current_time() - ConfigServerHide.links_delay && scache_ptr->last_split - scache_ptr->known_since > ConfigServerHide.links_delay;
 		if (show)
 			sendto_one_numeric(source_p, RPL_LINKS, form_str(RPL_LINKS),
 					   scache_ptr->name, me.name, 1, scache_ptr->info);
@@ -169,11 +169,11 @@ void
 scache_send_missing(struct Client *source_p)
 {
 	struct scache_entry *scache_ptr;
-	rb_radixtree_iteration_state iter;
+	op_radixtree_iteration_state iter;
 
-	RB_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
+	OP_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
 	{
-		if (!(scache_ptr->flags & SC_ONLINE) && scache_ptr->last_split > rb_current_time() - MISSING_TIMEOUT)
+		if (!(scache_ptr->flags & SC_ONLINE) && scache_ptr->last_split > op_current_time() - MISSING_TIMEOUT)
 			sendto_one_numeric(source_p, RPL_MAP, "** %s (recently split)",
 					   scache_ptr->name);
 	}
@@ -190,12 +190,12 @@ void
 count_scache(size_t * number_servers_cached, size_t * mem_servers_cached)
 {
 	struct scache_entry *scache_ptr;
-	rb_radixtree_iteration_state iter;
+	op_radixtree_iteration_state iter;
 
 	*number_servers_cached = 0;
 	*mem_servers_cached = 0;
 
-	RB_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
+	OP_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
 	{
 		*number_servers_cached = *number_servers_cached + 1;
 		*mem_servers_cached = *mem_servers_cached +

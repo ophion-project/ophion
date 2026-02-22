@@ -103,7 +103,7 @@ DECLARE_MODULE_AV2(ircx_prop, ircx_prop_init, ircx_prop_deinit, ircx_prop_clist,
 static void
 handle_prop_list(const struct PropMatch *prop_match, struct Client *source_p, const char *keys, int alevel)
 {
-	rb_dlink_node *iter;
+	op_dlink_node *iter;
 
 	/*
 	 * If a specific (non-wildcard) key is requested and it is not present
@@ -126,7 +126,7 @@ handle_prop_list(const struct PropMatch *prop_match, struct Client *source_p, co
 		}
 	}
 
-	RB_DLINK_FOREACH(iter, prop_match->prop_list->head)
+	OP_DLINK_FOREACH(iter, prop_match->prop_list->head)
 	{
 		struct Property *prop = iter->data;
 		hook_data_prop_activity prop_activity;
@@ -190,14 +190,14 @@ handle_prop_upsert_or_delete(const struct PropMatch *prop_match, struct Client *
 
 			sendto_server(source_p, NULL, CAP_TS6, NOCAPS,
 				":%s TPROP %s %ld %ld %s :",
-				use_id(&me), target_for_server, prop_match->creation_ts, (long)rb_current_time(), prop);
+				use_id(&me), target_for_server, prop_match->creation_ts, (long)op_current_time(), prop);
 		}
 
 		goto broadcast;
 	}
 
 	/* enforce MAXPROP on upsert */
-	if (rb_dlink_list_length(prop_match->prop_list) >= ConfigChannel.max_prop)
+	if (op_dlink_list_length(prop_match->prop_list) >= ConfigChannel.max_prop)
 	{
 		sendto_one_numeric(source_p, ERR_PROP_TOOMANY, form_str(ERR_PROP_TOOMANY), prop_match->target_name);
 		return;
@@ -250,10 +250,10 @@ broadcast:
 static void
 handle_prop_clear(const struct PropMatch *prop_match, struct Client *source_p)
 {
-	rb_dlink_node *iter, *next;
+	op_dlink_node *iter, *next;
 
 	/* delete all entries and propagate each deletion */
-	RB_DLINK_FOREACH_SAFE(iter, next, prop_match->prop_list->head)
+	OP_DLINK_FOREACH_SAFE(iter, next, prop_match->prop_list->head)
 	{
 		struct Property *prop = iter->data;
 
@@ -267,7 +267,7 @@ handle_prop_clear(const struct PropMatch *prop_match, struct Client *source_p)
 			sendto_server(source_p, NULL, CAP_TS6, NOCAPS,
 				":%s TPROP %s %ld %ld %s :",
 				use_id(&me), target_for_server, prop_match->creation_ts,
-				(long)rb_current_time(), prop->name);
+				(long)op_current_time(), prop->name);
 		}
 
 		hook_data_prop_activity prop_activity;
@@ -299,14 +299,14 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	 * it uses the three-parameter form; set match_request accordingly so
 	 * h_prop_match grants write access to channel operators and other
 	 * authorised writers. */
-	bool is_clear = parc == 3 && parv[2] != NULL && !rb_strcasecmp(parv[2], "CLEAR");
+	bool is_clear = parc == 3 && parv[2] != NULL && !op_strcasecmp(parv[2], "CLEAR");
 
 	/* Support explicit "GET" and "SET" verbs:
 	 *   PROP target GET key          (parc==4, read)
 	 *   PROP target SET key :value   (parc==5, write)
 	 */
-	bool is_get_verb = parc == 4 && parv[2] != NULL && !rb_strcasecmp(parv[2], "GET");
-	bool is_set_verb = parc == 5 && parv[2] != NULL && !rb_strcasecmp(parv[2], "SET");
+	bool is_get_verb = parc == 4 && parv[2] != NULL && !op_strcasecmp(parv[2], "GET");
+	bool is_set_verb = parc == 5 && parv[2] != NULL && !op_strcasecmp(parv[2], "SET");
 
 	struct PropMatch prop_match = {
 		.target_name = parv[1],
@@ -354,7 +354,7 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		break;
 
 	case 3:
-		if (!rb_strcasecmp(parv[2], "CLEAR"))
+		if (!op_strcasecmp(parv[2], "CLEAR"))
 		{
 			if (prop_match.match_grant != PROP_WRITE && MyClient(source_p))
 			{

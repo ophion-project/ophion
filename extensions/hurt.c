@@ -31,7 +31,7 @@ enum {
 typedef struct _hurt_state {
         time_t start_time;
         uint32_t n_hurts;
-        rb_dlink_list hurt_clients;
+        op_dlink_list hurt_clients;
         uint16_t cutoff;
         time_t default_expire;
         const char *exit_reason;
@@ -76,7 +76,7 @@ static void heal_nick(struct Client *, struct Client *);
 
 /* {{{ State containers */
 
-rb_dlink_list hurt_confs = { NULL, NULL, 0 };
+op_dlink_list hurt_confs = { NULL, NULL, 0 };
 
 /* }}} */
 
@@ -142,11 +142,11 @@ static int
 modinit(void)
 {
 	/* set-up hurt_state. */
-	hurt_state.start_time = rb_current_time();
+	hurt_state.start_time = op_current_time();
 
 	/* add our event handlers. */
-	hurt_expire_ev = rb_event_add("hurt_expire", hurt_expire_event, NULL, 60);
-	hurt_check_ev = rb_event_add("hurt_check", hurt_check_event, NULL, 5);
+	hurt_expire_ev = op_event_add("hurt_expire", hurt_expire_event, NULL, 60);
+	hurt_check_ev = op_event_add("hurt_check", hurt_check_event, NULL, 5);
 
 	return 0;
 }
@@ -156,15 +156,15 @@ modinit(void)
 static void
 modfini(void)
 {
-	rb_dlink_node	*ptr, *next_ptr;
+	op_dlink_node	*ptr, *next_ptr;
 
 	/* and delete our events. */
-	rb_event_delete(hurt_expire_ev);
-	rb_event_delete(hurt_check_ev);
+	op_event_delete(hurt_expire_ev);
+	op_event_delete(hurt_check_ev);
 
-	RB_DLINK_FOREACH_SAFE (ptr, next_ptr, hurt_state.hurt_clients.head)
+	OP_DLINK_FOREACH_SAFE (ptr, next_ptr, hurt_state.hurt_clients.head)
 	{
-		rb_dlinkDestroy(ptr, &hurt_state.hurt_clients);
+		op_dlinkDestroy(ptr, &hurt_state.hurt_clients);
 	}
 }
 /* }}} */
@@ -386,16 +386,16 @@ me_heal(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 static void
 hurt_check_event(void *arg)
 {
-	rb_dlink_node	*ptr, *next_ptr;
+	op_dlink_node	*ptr, *next_ptr;
 	struct Client	*client_p;
 
-	RB_DLINK_FOREACH_SAFE (ptr, next_ptr, hurt_state.hurt_clients.head) {
+	OP_DLINK_FOREACH_SAFE (ptr, next_ptr, hurt_state.hurt_clients.head) {
 		client_p = ptr->data;
 		if (!EmptyString(client_p->user->suser))
 		{
-			rb_dlinkDestroy(ptr, &hurt_state.hurt_clients);
+			op_dlinkDestroy(ptr, &hurt_state.hurt_clients);
 			sendto_one_notice(client_p, ":HURT restriction removed for this session");
-			client_p->localClient->target_last = rb_current_time();		/* don't ask --nenolod */
+			client_p->localClient->target_last = op_current_time();		/* don't ask --nenolod */
 		}
 		else if (client_p->localClient->receiveM > hurt_state.cutoff)
 			exit_client(NULL, client_p, &me, hurt_state.exit_reason);
@@ -407,16 +407,16 @@ hurt_check_event(void *arg)
 static void
 hurt_expire_event(void *unused)
 {
-	rb_dlink_node	*ptr, *next_ptr;
+	op_dlink_node	*ptr, *next_ptr;
 	hurt_t		*hurt;
 
-	RB_DLINK_FOREACH_SAFE (ptr, next_ptr, hurt_confs.head)
+	OP_DLINK_FOREACH_SAFE (ptr, next_ptr, hurt_confs.head)
 	{
 		hurt = (hurt_t *) ptr->data;
 
-		if (hurt->expire <= rb_current_time())
+		if (hurt->expire <= op_current_time())
 		{
-			rb_dlinkFindDestroy(hurt, &hurt_confs);
+			op_dlinkFindDestroy(hurt, &hurt_confs);
 			hurt_destroy(hurt);
 		}
 	}
@@ -434,7 +434,7 @@ client_exit_hook(hook_data_client_exit *data)
 	s_assert(data != NULL);
 	s_assert(data->target != NULL);
 
-	rb_dlinkFindDestroy(data->target, &hurt_state.hurt_clients);
+	op_dlinkFindDestroy(data->target, &hurt_state.hurt_clients);
 }
 /* }}} */
 
@@ -448,9 +448,9 @@ new_local_user_hook(struct Client *source_p)
 
 	if (hurt_find(source_p->sockhost) || hurt_find(source_p->orighost))
 	{
-		source_p->localClient->target_last = rb_current_time() + 600;		/* don't ask --nenolod */
+		source_p->localClient->target_last = op_current_time() + 600;		/* don't ask --nenolod */
 		SetTGChange(source_p);
-		rb_dlinkAddAlloc(source_p, &hurt_state.hurt_clients);
+		op_dlinkAddAlloc(source_p, &hurt_state.hurt_clients);
 		sendto_one_notice(source_p, ":You are hurt. Please identify to services immediately, or use /stats p for assistance.");
 	}
 }
@@ -460,7 +460,7 @@ new_local_user_hook(struct Client *source_p)
 static void
 doing_stats_hook(hook_data_int *hdata)
 {
-	rb_dlink_node	*ptr;
+	op_dlink_node	*ptr;
 	hurt_t		*hurt;
 	struct Client	*source_p;
 
@@ -493,7 +493,7 @@ doing_stats_hook(hook_data_int *hdata)
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, hurt_confs.head)
+	OP_DLINK_FOREACH(ptr, hurt_confs.head)
 	{
 		hurt = (hurt_t *) ptr->data;
 		sendto_one_numeric(source_p, RPL_STATSKLINE,
@@ -517,13 +517,13 @@ hurt_propagate(struct Client *client_p, struct Client *source_p, hurt_t *hurt)
 		sendto_one(client_p,
 				":%s ENCAP %s HURT %ld %s :%s",
 				source_p->name, client_p->name,
-				(long)(hurt->expire - rb_current_time()),
+				(long)(hurt->expire - op_current_time()),
 				hurt->ip, hurt->reason);
 	else
 		sendto_server(&me, NULL, NOCAPS, NOCAPS,
 				":%s ENCAP * HURT %ld %s :%s",
 				source_p->name,
-				(long)(hurt->expire - rb_current_time()),
+				(long)(hurt->expire - op_current_time()),
 				hurt->ip, hurt->reason);
 }
 /* }}} */
@@ -534,11 +534,11 @@ hurt_new(time_t expire, const char *ip, const char *reason)
 {
 	hurt_t *hurt;
 
-	hurt = rb_malloc(sizeof(hurt_t));
+	hurt = op_malloc(sizeof(hurt_t));
 
-	hurt->ip = rb_strdup(ip);
-	hurt->reason = rb_strdup(reason);
-	hurt->expire = rb_current_time() + expire;
+	hurt->ip = op_strdup(ip);
+	hurt->reason = op_strdup(reason);
+	hurt->expire = op_current_time() + expire;
 
 	return hurt;
 }
@@ -554,29 +554,29 @@ hurt_destroy(void *hurt)
 		return;
 
 	h = (hurt_t *) hurt;
-	rb_free(h->ip);
-	rb_free(h->reason);
-	rb_free(h);
+	op_free(h->ip);
+	op_free(h->reason);
+	op_free(h);
 }
 /* }}} */
 
 static void
 hurt_add(hurt_t *hurt)
 {
-	rb_dlinkAddAlloc(hurt, &hurt_confs);
+	op_dlinkAddAlloc(hurt, &hurt_confs);
 }
 
 static hurt_t *
 hurt_find_exact(const char *ip)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	hurt_t *hurt;
 
-	RB_DLINK_FOREACH(ptr, hurt_confs.head)
+	OP_DLINK_FOREACH(ptr, hurt_confs.head)
 	{
 		hurt = (hurt_t *) ptr->data;
 
-		if (!rb_strcasecmp(ip, hurt->ip))
+		if (!op_strcasecmp(ip, hurt->ip))
 			return hurt;
 	}
 
@@ -586,10 +586,10 @@ hurt_find_exact(const char *ip)
 static hurt_t *
 hurt_find(const char *ip)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	hurt_t *hurt;
 
-	RB_DLINK_FOREACH(ptr, hurt_confs.head)
+	OP_DLINK_FOREACH(ptr, hurt_confs.head)
 	{
 		hurt = (hurt_t *) ptr->data;
 
@@ -605,7 +605,7 @@ hurt_remove(const char *ip)
 {
 	hurt_t *hurt = hurt_find_exact(ip);
 
-	rb_dlinkFindDestroy(hurt, &hurt_confs);
+	op_dlinkFindDestroy(hurt, &hurt_confs);
 	hurt_destroy(hurt);
 }
 
@@ -613,13 +613,13 @@ hurt_remove(const char *ip)
 static void
 heal_nick(struct Client *source_p, struct Client *target_p)
 {
-	if (rb_dlinkFindDestroy(target_p, &hurt_state.hurt_clients))
+	if (op_dlinkFindDestroy(target_p, &hurt_state.hurt_clients))
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s used HEAL on %s",
 				get_oper_name(source_p), get_client_name(target_p, HIDE_IP));
 		sendto_one_notice(target_p, ":HURT restriction temporarily removed by operator");
 		sendto_one_notice(source_p, ":HURT restriction on %s temporarily removed", target_p->name);
-		target_p->localClient->target_last = rb_current_time();		/* don't ask --nenolod */
+		target_p->localClient->target_last = op_current_time();		/* don't ask --nenolod */
 	}
 	else
 	{

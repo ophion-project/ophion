@@ -89,7 +89,7 @@ struct MsgBuf_cache {
 	struct MsgBuf_cache_entry *head; /* MRU end of the LRU list */
 };
 
-/* Passed through the rb_strf_t function-callback mechanism to convey
+/* Passed through the op_strf_t function-callback mechanism to convey
  * which MsgBuf and client capability mask to use when rendering tags. */
 struct MsgBuf_str_data {
 	const struct MsgBuf *msgbuf;
@@ -104,7 +104,7 @@ enum parse_result {
 	PARSE_SUCCESS            = 0,
 	PARSE_UNTERMINATED_TAGS  = 1, /* '@...' block has no trailing space */
 	PARSE_NO_COMMAND         = 2, /* message has no command verb */
-	PARSE_NO_PARAMS          = 3, /* rb_string_to_array returned 0 tokens */
+	PARSE_NO_PARAMS          = 3, /* op_string_to_array returned 0 tokens */
 	PARSE_UNTERMINATED_ORIGIN = 4, /* ':origin' has no trailing space */
 };
 
@@ -158,16 +158,16 @@ int  msgbuf_vunparse_fmt(char *buf, size_t buflen,
 			 const struct MsgBuf *head, unsigned int capmask,
 			 const char *fmt, va_list va);
 
-/* Linebuf callback (called by the rb_strf_t chain mechanism in send.c). */
+/* Linebuf callback (called by the op_strf_t chain mechanism in send.c). */
 int  msgbuf_unparse_linebuf_tags(char *buf, size_t buflen, void *data);
 
 /* Cache lifecycle */
 void       msgbuf_cache_init(struct MsgBuf_cache *cache,
 			     const struct MsgBuf *msgbuf,
-			     const rb_strf_t *message);
+			     const op_strf_t *message);
 void       msgbuf_cache_initf(struct MsgBuf_cache *cache,
 			      const struct MsgBuf *msgbuf,
-			      const rb_strf_t *message,
+			      const op_strf_t *message,
 			      const char *format, ...) AFP(4, 5);
 buf_head_t *msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps);
 void        msgbuf_cache_free(struct MsgBuf_cache *cache);

@@ -257,13 +257,13 @@ ms_mlock(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 
 static void
 possibly_remove_lower_forward(struct Client *fakesource_p, int mems,
-		struct Channel *chptr, rb_dlink_list *banlist, int mchar,
+		struct Channel *chptr, op_dlink_list *banlist, int mchar,
 		const char *mask, const char *forward)
 {
 	struct Ban *actualBan;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, banlist->head)
+	OP_DLINK_FOREACH(ptr, banlist->head)
 	{
 		actualBan = ptr->data;
 		if(!irccmp(actualBan->banstr, mask) &&
@@ -277,7 +277,7 @@ possibly_remove_lower_forward(struct Client *fakesource_p, int mems,
 					actualBan->banstr,
 					actualBan->forward ? "$" : "",
 					actualBan->forward ? actualBan->forward : "");
-			rb_dlinkDelete(&actualBan->node, banlist);
+			op_dlinkDelete(&actualBan->node, banlist);
 			free_ban(actualBan);
 			return;
 		}
@@ -290,7 +290,7 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	static char modebuf[BUFSIZE];
 	static char parabuf[BUFSIZE];
 	struct Channel *chptr;
-	rb_dlink_list *banlist;
+	op_dlink_list *banlist;
 	char *s, *forward;
 	char *t;
 	char *mbuf;

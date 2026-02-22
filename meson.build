@@ -197,7 +197,7 @@ cdata.set_quoted('MODULE_DIR', module_dir)
 cdata.set_quoted('PROGRAM_PREFIX', '')
 
 subdir('include')
-subdir('librb')
+subdir('libop')
 subdir('ircd')
 subdir('modules')
 subdir('extensions')

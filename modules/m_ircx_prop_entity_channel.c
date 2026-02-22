@@ -165,9 +165,9 @@ h_prop_burst_channel(void *vdata)
 	hook_data_channel *hchaninfo = vdata;
 	struct Channel *chptr = hchaninfo->chptr;
 	struct Client *client_p = hchaninfo->client;
-	rb_dlink_node *it;
+	op_dlink_node *it;
 
-	if (rb_dlink_list_length(&chptr->prop_list) == 0)
+	if (op_dlink_list_length(&chptr->prop_list) == 0)
 		return;
 
 	if (IsCapable(client_p, CAP_BPROP))
@@ -180,7 +180,7 @@ h_prop_burst_channel(void *vdata)
 			me.id, chptr->chname, (long)chptr->channelts);
 		t = buf + mlen;
 
-		RB_DLINK_FOREACH(it, chptr->prop_list.head)
+		OP_DLINK_FOREACH(it, chptr->prop_list.head)
 		{
 			struct Property *prop = it->data;
 			char entry[BUFSIZE];
@@ -230,7 +230,7 @@ h_prop_burst_channel(void *vdata)
 	}
 	else
 	{
-		RB_DLINK_FOREACH(it, chptr->prop_list.head)
+		OP_DLINK_FOREACH(it, chptr->prop_list.head)
 		{
 			struct Property *prop = it->data;
 

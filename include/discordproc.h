@@ -74,12 +74,12 @@ struct DiscordConfig
 {
 	char   *token;            /* "Bot xxxx..." */
 	char   *guild_id;         /* Discord guild snowflake */
-	rb_dlink_list channel_maps; /* list of struct DiscordChannelMap */
+	op_dlink_list channel_maps; /* list of struct DiscordChannelMap */
 	bool    enabled;
 };
 
 extern struct DiscordConfig discord_config;
-extern rb_helper *discord_helper;
+extern op_helper *discord_helper;
 
 /* discordproc.c public interface */
 void init_discordproc(void);

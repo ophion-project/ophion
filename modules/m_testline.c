@@ -62,7 +62,7 @@ mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 {
 	struct ConfItem *aconf;
 	struct ConfItem *resv_p;
-	struct rb_sockaddr_storage ip;
+	struct op_sockaddr_storage ip;
 	char user_trunc[USERLEN + 1], notildeuser_trunc[USERLEN + 1];
 	const char *name = NULL;
 	const char *username = NULL;
@@ -92,7 +92,7 @@ mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 			sendto_one(source_p, form_str(RPL_TESTLINE),
 					me.name, source_p->name,
 					resv_p->hold ? 'q' : 'Q',
-					resv_p->hold ? (long) ((resv_p->hold - rb_current_time()) / 60) : 0L,
+					resv_p->hold ? (long) ((resv_p->hold - op_current_time()) / 60) : 0L,
 					resv_p->host, resv_p->passwd);
 			/* this is a false positive, so make sure it isn't counted in stats q
 			 * --nenolod
@@ -144,7 +144,7 @@ mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 				me.name, source_p->name,
 				(aconf->flags & CONF_FLAGS_TEMPORARY) ? 'd' : 'D',
 				(aconf->flags & CONF_FLAGS_TEMPORARY) ?
-				 (long) ((aconf->hold - rb_current_time()) / 60) : 0L,
+				 (long) ((aconf->hold - op_current_time()) / 60) : 0L,
 				phost, reasonbuf);
 
 			return;
@@ -168,13 +168,13 @@ mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 
 	if (username != NULL)
 	{
-		rb_strlcpy(user_trunc, username, sizeof user_trunc);
-		rb_strlcpy(notildeuser_trunc, *username == '~' ? username + 1 : username, sizeof notildeuser_trunc);
+		op_strlcpy(user_trunc, username, sizeof user_trunc);
+		op_strlcpy(notildeuser_trunc, *username == '~' ? username + 1 : username, sizeof notildeuser_trunc);
 	}
 	else
 	{
-		rb_strlcpy(user_trunc, "dummy", sizeof user_trunc);
-		rb_strlcpy(notildeuser_trunc, "dummy", sizeof notildeuser_trunc);
+		op_strlcpy(user_trunc, "dummy", sizeof user_trunc);
+		op_strlcpy(notildeuser_trunc, "dummy", sizeof notildeuser_trunc);
 	}
 	/* now look for a matching I/K/G */
 	if((aconf = find_address_conf(host, NULL, user_trunc, notildeuser_trunc,
@@ -196,7 +196,7 @@ mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 				me.name, source_p->name,
 				(aconf->flags & CONF_FLAGS_TEMPORARY) ? 'k' : 'K',
 				(aconf->flags & CONF_FLAGS_TEMPORARY) ?
-				 (long) ((aconf->hold - rb_current_time()) / 60) : 0L,
+				 (long) ((aconf->hold - op_current_time()) / 60) : 0L,
 				buf, reasonbuf);
 			return;
 		}
@@ -208,7 +208,7 @@ mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		sendto_one(source_p, form_str(RPL_TESTLINE),
 				me.name, source_p->name,
 				resv_p->hold ? 'q' : 'Q',
-				resv_p->hold ? (long) ((resv_p->hold - rb_current_time()) / 60) : 0L,
+				resv_p->hold ? (long) ((resv_p->hold - op_current_time()) / 60) : 0L,
 				resv_p->host, resv_p->passwd);
 
 		/* this is a false positive, so make sure it isn't counted in stats q
@@ -255,6 +255,6 @@ mo_testgecos(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *so
 	sendto_one(source_p, form_str(RPL_TESTLINE),
 			me.name, source_p->name,
 			aconf->hold ? 'x' : 'X',
-			aconf->hold ? (long) ((aconf->hold - rb_current_time()) / 60) : 0L,
+			aconf->hold ? (long) ((aconf->hold - op_current_time()) / 60) : 0L,
 			aconf->host, aconf->passwd);
 }

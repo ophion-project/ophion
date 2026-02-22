@@ -11,7 +11,7 @@ authd_exe = executable('authd',
   'providers/dnsbl.c',
   'providers/rdns.c',
   'providers/opm.c',
-  link_with: [librb_lib],
+  link_with: [libop_lib],
   install: true,
   install_rpath: get_option('libdir'),
-  include_directories: [librb_inc, base_inc])
+  include_directories: [libop_inc, base_inc])

@@ -44,7 +44,7 @@ hook *hooks;
 
 struct hook_entry
 {
-	rb_dlink_node node;
+	op_dlink_node node;
 	hookfn fn;
 	enum hook_priority priority;
 };
@@ -78,7 +78,7 @@ int h_account_login;
 void
 init_hook(void)
 {
-	hooks = rb_malloc(sizeof(hook) * HOOK_INCREMENT);
+	hooks = op_malloc(sizeof(hook) * HOOK_INCREMENT);
 
 	h_burst_client = register_hook("burst_client");
 	h_burst_channel = register_hook("burst_channel");
@@ -111,10 +111,10 @@ grow_hooktable(void)
 {
 	hook *newhooks;
 
-	newhooks = rb_malloc(sizeof(hook) * (max_hooks + HOOK_INCREMENT));
+	newhooks = op_malloc(sizeof(hook) * (max_hooks + HOOK_INCREMENT));
 	memcpy(newhooks, hooks, sizeof(hook) * num_hooks);
 
-	rb_free(hooks);
+	op_free(hooks);
 	hooks = newhooks;
 	max_hooks += HOOK_INCREMENT;
 }
@@ -173,7 +173,7 @@ register_hook(const char *name)
 	if((i = find_hook(name)) < 0)
 	{
 		i = find_freehookslot();
-		hooks[i].name = rb_strdup(name);
+		hooks[i].name = op_strdup(name);
 		num_hooks++;
 	}
 
@@ -196,25 +196,25 @@ add_hook(const char *name, hookfn fn)
 void
 add_hook_prio(const char *name, hookfn fn, enum hook_priority priority)
 {
-	rb_dlink_node *ptr;
-	struct hook_entry *entry = rb_malloc(sizeof *entry);
+	op_dlink_node *ptr;
+	struct hook_entry *entry = op_malloc(sizeof *entry);
 	int i;
 
 	i = register_hook(name);
 	entry->fn = fn;
 	entry->priority = priority;
 
-	RB_DLINK_FOREACH(ptr, hooks[i].hooks.head)
+	OP_DLINK_FOREACH(ptr, hooks[i].hooks.head)
 	{
 		struct hook_entry *o = ptr->data;
 		if (entry->priority <= o->priority)
 		{
-			rb_dlinkAddBefore(ptr, entry, &entry->node, &hooks[i].hooks);
+			op_dlinkAddBefore(ptr, entry, &entry->node, &hooks[i].hooks);
 			return;
 		}
 	}
 
-	rb_dlinkAddTail(entry, &entry->node, &hooks[i].hooks);
+	op_dlinkAddTail(entry, &entry->node, &hooks[i].hooks);
 }
 
 /* remove_hook()
@@ -223,18 +223,18 @@ add_hook_prio(const char *name, hookfn fn, enum hook_priority priority)
 void
 remove_hook(const char *name, hookfn fn)
 {
-	rb_dlink_node *ptr, *scratch;
+	op_dlink_node *ptr, *scratch;
 	int i;
 
 	if((i = find_hook(name)) < 0)
 		return;
 
-	RB_DLINK_FOREACH_SAFE(ptr, scratch, hooks[i].hooks.head)
+	OP_DLINK_FOREACH_SAFE(ptr, scratch, hooks[i].hooks.head)
 	{
 		struct hook_entry *entry = ptr->data;
 		if (entry->fn == fn)
 		{
-			rb_dlinkDelete(ptr, &hooks[i].hooks);
+			op_dlinkDelete(ptr, &hooks[i].hooks);
 			return;
 		}
 	}
@@ -246,12 +246,12 @@ remove_hook(const char *name, hookfn fn)
 void
 call_hook(int id, void *arg)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	/* The ID we were passed is the position in the hook table of this
 	 * hook
 	 */
-	RB_DLINK_FOREACH(ptr, hooks[id].hooks.head)
+	OP_DLINK_FOREACH(ptr, hooks[id].hooks.head)
 	{
 		struct hook_entry *entry = ptr->data;
 		entry->fn(arg);

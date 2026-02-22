@@ -315,15 +315,15 @@ int comp_with_mask_sock(struct sockaddr *addr, struct sockaddr *dest, unsigned i
  */
 int match_ips(const char *s1, const char *s2)
 {
-	struct rb_sockaddr_storage ipaddr, maskaddr;
+	struct op_sockaddr_storage ipaddr, maskaddr;
 	char mask[BUFSIZE];
 	char address[HOSTLEN + 1];
 	char *len;
 	void *ipptr, *maskptr;
 	int cidrlen, aftype;
 
-	rb_strlcpy(mask, s1, sizeof(mask));
-	rb_strlcpy(address, s2, sizeof(address));
+	op_strlcpy(mask, s1, sizeof(mask));
+	op_strlcpy(address, s2, sizeof(address));
 
 	len = strrchr(mask, '/');
 	if (len == NULL)
@@ -356,9 +356,9 @@ int match_ips(const char *s1, const char *s2)
 	else
 		return 0;
 
-	if (rb_inet_pton(aftype, address, ipptr) <= 0)
+	if (op_inet_pton(aftype, address, ipptr) <= 0)
 		return 0;
-	if (rb_inet_pton(aftype, mask, maskptr) <= 0)
+	if (op_inet_pton(aftype, mask, maskptr) <= 0)
 		return 0;
 	if (comp_with_mask(ipptr, maskptr, cidrlen))
 		return 1;
@@ -374,7 +374,7 @@ int match_ips(const char *s1, const char *s2)
 
 int match_cidr(const char *s1, const char *s2)
 {
-	struct rb_sockaddr_storage ipaddr, maskaddr;
+	struct op_sockaddr_storage ipaddr, maskaddr;
 	char mask[BUFSIZE];
 	char address[NICKLEN + USERLEN + HOSTLEN + 6];
 	char *ipmask;
@@ -383,8 +383,8 @@ int match_cidr(const char *s1, const char *s2)
 	void *ipptr, *maskptr;
 	int cidrlen, aftype;
 
-	rb_strlcpy(mask, s1, sizeof(mask));
-	rb_strlcpy(address, s2, sizeof(address));
+	op_strlcpy(mask, s1, sizeof(mask));
+	op_strlcpy(address, s2, sizeof(address));
 
 	ipmask = strrchr(mask, '@');
 	if (ipmask == NULL)
@@ -429,9 +429,9 @@ int match_cidr(const char *s1, const char *s2)
 	else
 		return 0;
 
-	if (rb_inet_pton(aftype, ip, ipptr) <= 0)
+	if (op_inet_pton(aftype, ip, ipptr) <= 0)
 		return 0;
-	if (rb_inet_pton(aftype, ipmask, maskptr) <= 0)
+	if (op_inet_pton(aftype, ipmask, maskptr) <= 0)
 		return 0;
 	if (comp_with_mask(ipptr, maskptr, cidrlen) && match(mask, address))
 		return 1;
@@ -581,10 +581,10 @@ void matchset_for_client(struct Client *who, struct matchset *m)
 		}
 	}
 	if (!IsIPSpoof(who) && GET_SS_FAMILY(&who->localClient->ip) == AF_INET6 &&
-			rb_ipv4_from_ipv6((const struct sockaddr_in6 *)&who->localClient->ip, &ip4))
+			op_ipv4_from_ipv6((const struct sockaddr_in6 *)&who->localClient->ip, &ip4))
 	{
 		int n = sprintf(m->ip[ipn], "%s!%s@", who->name, who->username);
-		rb_inet_ntop_sock((struct sockaddr *)&ip4,
+		op_inet_ntop_sock((struct sockaddr *)&ip4,
 				m->ip[ipn] + n, sizeof m->ip[ipn] - n);
 		ipn++;
 	}

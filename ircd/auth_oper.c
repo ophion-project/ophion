@@ -37,7 +37,7 @@ oper_check_password(const char *password, struct oper_conf *oper_p)
 	if(IsOperConfEncrypted(oper_p))
 	{
 		if(!EmptyString(password))
-			encr = rb_crypt(password, oper_p->passwd);
+			encr = op_crypt(password, oper_p->passwd);
 		else
 			encr = "";
 	}
@@ -59,7 +59,7 @@ oper_check_certfp(struct Client *client_p, struct oper_conf *oper_p)
 	if(oper_p->certfp == NULL || client_p->certfp == NULL)
 		return false;
 
-	return rb_strcasecmp(oper_p->certfp, client_p->certfp) == 0;
+	return op_strcasecmp(oper_p->certfp, client_p->certfp) == 0;
 }
 
 /* ---- block discovery ---------------------------------------------------- */
@@ -76,9 +76,9 @@ struct oper_conf *
 oper_find_by_name(const char *name)
 {
 	struct oper_conf *oper_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+	OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 	{
 		oper_p = ptr->data;
 		if(!irccmp(oper_p->name, name))
@@ -102,9 +102,9 @@ struct oper_conf *
 oper_find_certfp_only(const char *name)
 {
 	struct oper_conf *oper_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+	OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 	{
 		oper_p = ptr->data;
 		if(!IsOperConfCertFPOnly(oper_p))
@@ -127,12 +127,12 @@ struct oper_conf *
 oper_find_certfp_match(struct Client *client_p)
 {
 	struct oper_conf *oper_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if(client_p->certfp == NULL)
 		return NULL;
 
-	RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+	OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 	{
 		oper_p = ptr->data;
 		if(!IsOperConfCertFPOnly(oper_p))

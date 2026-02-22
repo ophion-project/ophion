@@ -67,9 +67,9 @@ DECLARE_MODULE_AV2(m_accountset, NULL, NULL, accountset_clist, NULL, NULL, NULL,
 
 /* ---- salt/hash helpers (shared with m_register) ------------------------- */
 
-/* rb_random_uint32 is not exported from libircd; use rb_get_random instead */
-extern int rb_get_random(void *buf, size_t len);
-static uint32_t rand_u32(void) { uint32_t v; rb_get_random(&v, sizeof(v)); return v; }
+/* op_random_uint32 is not exported from libircd; use op_get_random instead */
+extern int op_get_random(void *buf, size_t len);
+static uint32_t rand_u32(void) { uint32_t v; op_get_random(&v, sizeof(v)); return v; }
 
 static const char salt_chars[] =
 	"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -146,7 +146,7 @@ m_setpass(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	char salt[21];
 	build_sha512_salt(salt, sizeof(salt));
 
-	const char *hash = rb_crypt(new_pass, salt);
+	const char *hash = op_crypt(new_pass, salt);
 	if(hash == NULL)
 	{
 		svc_notice(source_p, "Services",
@@ -154,7 +154,7 @@ m_setpass(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	rb_strlcpy(acct->passhash, hash, sizeof(acct->passhash));
+	op_strlcpy(acct->passhash, hash, sizeof(acct->passhash));
 
 	if(!svc_db_account_save(acct))
 	{
@@ -215,7 +215,7 @@ m_setemail(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	rb_strlcpy(acct->email, email, sizeof(acct->email));
+	op_strlcpy(acct->email, email, sizeof(acct->email));
 
 	if(!svc_db_account_save(acct))
 	{
@@ -292,30 +292,30 @@ m_set(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	char option[64];
 	const char *value_str;
 
-	if(rb_strcasecmp(parv[1], "HIDE") == 0 &&
+	if(op_strcasecmp(parv[1], "HIDE") == 0 &&
 	   parc >= 4 &&
-	   rb_strcasecmp(parv[2], "EMAIL") == 0)
+	   op_strcasecmp(parv[2], "EMAIL") == 0)
 	{
-		rb_strlcpy(option, "HIDE EMAIL", sizeof(option));
+		op_strlcpy(option, "HIDE EMAIL", sizeof(option));
 		value_str = parv[3];
 	}
 	else
 	{
-		rb_strlcpy(option, parv[1], sizeof(option));
+		op_strlcpy(option, parv[1], sizeof(option));
 		value_str = parv[2];
 	}
 
 	/* Parse on/off. */
 	bool enable;
-	if(rb_strcasecmp(value_str, "on") == 0 ||
-	   rb_strcasecmp(value_str, "1") == 0 ||
-	   rb_strcasecmp(value_str, "yes") == 0)
+	if(op_strcasecmp(value_str, "on") == 0 ||
+	   op_strcasecmp(value_str, "1") == 0 ||
+	   op_strcasecmp(value_str, "yes") == 0)
 	{
 		enable = true;
 	}
-	else if(rb_strcasecmp(value_str, "off") == 0 ||
-		rb_strcasecmp(value_str, "0") == 0 ||
-		rb_strcasecmp(value_str, "no") == 0)
+	else if(op_strcasecmp(value_str, "off") == 0 ||
+		op_strcasecmp(value_str, "0") == 0 ||
+		op_strcasecmp(value_str, "no") == 0)
 	{
 		enable = false;
 	}
@@ -330,7 +330,7 @@ m_set(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	uint32_t flag = 0;
 	for(int i = 0; set_flags[i].name != NULL; i++)
 	{
-		if(rb_strcasecmp(option, set_flags[i].name) == 0)
+		if(op_strcasecmp(option, set_flags[i].name) == 0)
 		{
 			flag = set_flags[i].flag;
 			break;

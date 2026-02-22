@@ -1,5 +1,5 @@
 /*
- *  mkfingerprint.c: Create certificate fingerprints using librb
+ *  mkfingerprint.c: Create certificate fingerprints using libop
  *  Copyright 2016 simon Arlott
  *
  *  This program is free software; you can redistribute it and/or modify
@@ -21,12 +21,12 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include "rb_lib.h"
+#include "op_lib.h"
 #include "certfp.h"
 
 int main(int argc, char *argv[])
 {
-	uint8_t certfp[RB_SSL_CERTFP_LEN+1] = { 0 };
+	uint8_t certfp[OP_SSL_CERTFP_LEN+1] = { 0 };
 	const char *method_str;
 	const char *filename;
 	int method;
@@ -49,26 +49,26 @@ int main(int argc, char *argv[])
 	filename = argv[2];
 
 	if (!strcmp(method_str, CERTFP_NAME_CERT_SHA1)) {
-		method = RB_SSL_CERTFP_METH_CERT_SHA1;
+		method = OP_SSL_CERTFP_METH_CERT_SHA1;
 		prefix = CERTFP_PREFIX_CERT_SHA1;
 	} else if (!strcmp(method_str, CERTFP_NAME_CERT_SHA256)) {
-		method = RB_SSL_CERTFP_METH_CERT_SHA256;
+		method = OP_SSL_CERTFP_METH_CERT_SHA256;
 		prefix = CERTFP_PREFIX_CERT_SHA256;
 	} else if (!strcmp(method_str, CERTFP_NAME_CERT_SHA512)) {
-		method = RB_SSL_CERTFP_METH_CERT_SHA512;
+		method = OP_SSL_CERTFP_METH_CERT_SHA512;
 		prefix = CERTFP_PREFIX_CERT_SHA512;
 	} else if (!strcmp(method_str, CERTFP_NAME_SPKI_SHA256)) {
-		method = RB_SSL_CERTFP_METH_SPKI_SHA256;
+		method = OP_SSL_CERTFP_METH_SPKI_SHA256;
 		prefix = CERTFP_PREFIX_SPKI_SHA256;
 	} else if (!strcmp(method_str, CERTFP_NAME_SPKI_SHA512)) {
-		method = RB_SSL_CERTFP_METH_SPKI_SHA512;
+		method = OP_SSL_CERTFP_METH_SPKI_SHA512;
 		prefix = CERTFP_PREFIX_SPKI_SHA512;
 	} else {
 		printf("Unknown method: %s\n", method_str);
 		return 1;
 	}
 
-	ret = rb_get_ssl_certfp_file(filename, certfp, method);
+	ret = op_get_ssl_certfp_file(filename, certfp, method);
 	if (ret < 0) {
 		perror(filename);
 		return 1;

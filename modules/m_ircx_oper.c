@@ -49,10 +49,10 @@ struct gag_entry {
 	char *setter;	/* who set the gag */
 	time_t when;	/* when it was set */
 	time_t hold;	/* expiry time (0 = permanent) */
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
-static rb_dlink_list gag_list = { NULL, NULL, 0 };
+static op_dlink_list gag_list = { NULL, NULL, 0 };
 
 static void hook_gag_privmsg_channel(void *vdata);
 static void hook_gag_privmsg_user(void *vdata);
@@ -77,17 +77,17 @@ mapi_hfn_list_av1 ircx_oper_hfnlist[] = {
 static struct gag_entry *
 find_gag_match(struct Client *client_p)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char buf[USERLEN + HOSTLEN + 2];
 
 	snprintf(buf, sizeof buf, "%s@%s", client_p->username, client_p->host);
 
-	RB_DLINK_FOREACH(ptr, gag_list.head)
+	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 
 		/* skip expired entries */
-		if (ge->hold && ge->hold <= rb_current_time())
+		if (ge->hold && ge->hold <= op_current_time())
 			continue;
 
 		if (match(ge->mask, buf))
@@ -96,11 +96,11 @@ find_gag_match(struct Client *client_p)
 
 	/* also check against sockhost (IP) */
 	snprintf(buf, sizeof buf, "%s@%s", client_p->username, client_p->sockhost);
-	RB_DLINK_FOREACH(ptr, gag_list.head)
+	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 
-		if (ge->hold && ge->hold <= rb_current_time())
+		if (ge->hold && ge->hold <= op_current_time())
 			continue;
 
 		if (match(ge->mask, buf))
@@ -127,12 +127,12 @@ add_gag_entry(struct Client *source_p, const char *mask, const char *setter,
 {
 	struct gag_entry *ge;
 
-	ge = rb_malloc(sizeof(struct gag_entry));
-	ge->mask = rb_strdup(mask);
-	ge->setter = rb_strdup(setter);
-	ge->when = rb_current_time();
+	ge = op_malloc(sizeof(struct gag_entry));
+	ge->mask = op_strdup(mask);
+	ge->setter = op_strdup(setter);
+	ge->when = op_current_time();
 	ge->hold = hold;
-	rb_dlinkAdd(ge, &ge->node, &gag_list);
+	op_dlinkAdd(ge, &ge->node, &gag_list);
 
 	if(persist)
 	{
@@ -152,19 +152,19 @@ add_gag_entry(struct Client *source_p, const char *mask, const char *setter,
 static void
 remove_gag_entry(const char *mask)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 
 		if (!irccmp(ge->mask, mask))
 		{
 			bandb_del(BANDB_GAG, ge->mask, NULL);
-			rb_dlinkDelete(&ge->node, &gag_list);
-			rb_free(ge->mask);
-			rb_free(ge->setter);
-			rb_free(ge);
+			op_dlinkDelete(&ge->node, &gag_list);
+			op_free(ge->mask);
+			op_free(ge->setter);
+			op_free(ge);
 			return;
 		}
 	}
@@ -173,19 +173,19 @@ remove_gag_entry(const char *mask)
 static void
 expire_gag_entries(void *unused)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 
-		if (ge->hold && ge->hold <= rb_current_time())
+		if (ge->hold && ge->hold <= op_current_time())
 		{
 			bandb_del(BANDB_GAG, ge->mask, NULL);
-			rb_dlinkDelete(&ge->node, &gag_list);
-			rb_free(ge->mask);
-			rb_free(ge->setter);
-			rb_free(ge);
+			op_dlinkDelete(&ge->node, &gag_list);
+			op_free(ge->mask);
+			op_free(ge->setter);
+			op_free(ge);
 		}
 	}
 }
@@ -316,21 +316,21 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	}
 
 	/* GAG LIST - show all persistent gag entries */
-	if (!rb_strcasecmp(parv[1], "LIST"))
+	if (!op_strcasecmp(parv[1], "LIST"))
 	{
-		rb_dlink_node *ptr;
+		op_dlink_node *ptr;
 
 		sendto_one_notice(source_p, ":--- Persistent gag list ---");
-		RB_DLINK_FOREACH(ptr, gag_list.head)
+		OP_DLINK_FOREACH(ptr, gag_list.head)
 		{
 			struct gag_entry *ge = ptr->data;
 
-			if (ge->hold && ge->hold <= rb_current_time())
+			if (ge->hold && ge->hold <= op_current_time())
 				continue;
 
 			if (ge->hold)
 				sendto_one_notice(source_p, ":%s (by %s, expires in %lds)",
-					ge->mask, ge->setter, (long)(ge->hold - rb_current_time()));
+					ge->mask, ge->setter, (long)(ge->hold - op_current_time()));
 			else
 				sendto_one_notice(source_p, ":%s (by %s, permanent)",
 					ge->mask, ge->setter);
@@ -340,22 +340,22 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	}
 
 	/* GAG CLEAR - remove all persistent gags and ungag all affected users */
-	if (!rb_strcasecmp(parv[1], "CLEAR"))
+	if (!op_strcasecmp(parv[1], "CLEAR"))
 	{
-		rb_dlink_node *ptr, *next;
+		op_dlink_node *ptr, *next;
 
-		RB_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
+		OP_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
 		{
 			struct gag_entry *ge = ptr->data;
 			bandb_del(BANDB_GAG, ge->mask, NULL);
-			rb_dlinkDelete(&ge->node, &gag_list);
-			rb_free(ge->mask);
-			rb_free(ge->setter);
-			rb_free(ge);
+			op_dlinkDelete(&ge->node, &gag_list);
+			op_free(ge->mask);
+			op_free(ge->setter);
+			op_free(ge);
 		}
 
 		/* ungag all currently gagged local users */
-		RB_DLINK_FOREACH(ptr, lclient_list.head)
+		OP_DLINK_FOREACH(ptr, lclient_list.head)
 		{
 			struct Client *client_p = ptr->data;
 			if (IsGagged(client_p))
@@ -392,9 +392,9 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	}
 
 	int set_gag;
-	if (parc >= 3 && !rb_strcasecmp(parv[2], "OFF"))
+	if (parc >= 3 && !op_strcasecmp(parv[2], "OFF"))
 		set_gag = 0;
-	else if (parc >= 3 && !rb_strcasecmp(parv[2], "ON"))
+	else if (parc >= 3 && !op_strcasecmp(parv[2], "ON"))
 		set_gag = 1;
 	else
 		set_gag = !IsGagged(target_p);	/* toggle */
@@ -461,7 +461,7 @@ me_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	if (target_p == NULL)
 		return;
 
-	if (!rb_strcasecmp(parv[2], "ON"))
+	if (!op_strcasecmp(parv[2], "ON"))
 	{
 		char mask[USERLEN + HOSTLEN + 2];
 
@@ -490,21 +490,21 @@ me_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 static void
 me_gag_clear(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
 	/* clear the persistent list, removing each entry from bandb */
-	RB_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 		bandb_del(BANDB_GAG, ge->mask, NULL);
-		rb_dlinkDelete(&ge->node, &gag_list);
-		rb_free(ge->mask);
-		rb_free(ge->setter);
-		rb_free(ge);
+		op_dlinkDelete(&ge->node, &gag_list);
+		op_free(ge->mask);
+		op_free(ge->setter);
+		op_free(ge);
 	}
 
 	/* ungag all local users */
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		struct Client *cp = ptr->data;
 		if (IsGagged(cp))
@@ -535,8 +535,8 @@ me_gag_add(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		hold = atol(parv[3]);
 
 	/* avoid duplicates */
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, gag_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 		if (!irccmp(ge->mask, mask))
@@ -572,7 +572,7 @@ hook_gag_bandb_restore(void *vdata)
 	hook_data_bandb_gag *data = vdata;
 
 	/* skip expired entries */
-	if (data->hold > 0 && data->hold <= rb_current_time())
+	if (data->hold > 0 && data->hold <= op_current_time())
 	{
 		/* clean it out of bandb while we're here */
 		bandb_del(BANDB_GAG, data->mask, NULL);
@@ -580,8 +580,8 @@ hook_gag_bandb_restore(void *vdata)
 	}
 
 	/* skip duplicates (e.g. if bandb_rehash_gags called more than once) */
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, gag_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 		if (!irccmp(ge->mask, data->mask))
@@ -601,9 +601,9 @@ hook_gag_bandb_restore(void *vdata)
 static void
 hook_gag_bandb_restore_done(void *unused)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		struct Client *cp = ptr->data;
 
@@ -627,14 +627,14 @@ hook_gag_burst_finished(void *vdata)
 {
 	hook_data_client *hclientinfo = vdata;
 	struct Client *server_p = hclientinfo->client;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, gag_list.head)
+	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 
 		/* skip expired entries */
-		if (ge->hold && ge->hold <= rb_current_time())
+		if (ge->hold && ge->hold <= op_current_time())
 			continue;
 
 		sendto_one(server_p, ":%s ENCAP %s GAG_ADD %s %s %ld",
@@ -671,7 +671,7 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		return;
 	}
 
-	if (!rb_strcasecmp(parv[1], "JOIN"))
+	if (!op_strcasecmp(parv[1], "JOIN"))
 	{
 		/* OPFORCE JOIN <channel> */
 		chptr = find_channel(parv[2]);
@@ -704,7 +704,7 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		return;
 	}
 
-	if (!rb_strcasecmp(parv[1], "OP"))
+	if (!op_strcasecmp(parv[1], "OP"))
 	{
 		/* OPFORCE OP <channel> */
 		chptr = find_channel(parv[2]);
@@ -743,7 +743,7 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		return;
 	}
 
-	if (!rb_strcasecmp(parv[1], "KICK"))
+	if (!op_strcasecmp(parv[1], "KICK"))
 	{
 		/* OPFORCE KICK <channel> <nick> [reason] */
 		if (parc < 4)
@@ -796,7 +796,7 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		return;
 	}
 
-	if (!rb_strcasecmp(parv[1], "MODE"))
+	if (!op_strcasecmp(parv[1], "MODE"))
 	{
 		/* OPFORCE MODE <channel> <modes> [params] */
 		if (parc < 4)
@@ -824,7 +824,7 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		return;
 	}
 
-	if (!rb_strcasecmp(parv[1], "CLOSE"))
+	if (!op_strcasecmp(parv[1], "CLOSE"))
 	{
 		/* OPFORCE CLOSE <channel> [reason]
 		 * Mass-kick all users from a channel and destroy it.
@@ -867,8 +867,8 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		}
 
 		/* kick all members */
-		rb_dlink_node *ptr, *next_ptr;
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head)
+		op_dlink_node *ptr, *next_ptr;
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head)
 		{
 			struct membership *msptr = ptr->data;
 			struct Client *target_p = msptr->client_p;
@@ -930,7 +930,7 @@ ircx_oper_init(void)
 	user_modes['z'] = find_umode_slot();
 	construct_umodebuf();
 
-	expire_gag_ev = rb_event_add("expire_gag_entries", expire_gag_entries, NULL, 60);
+	expire_gag_ev = op_event_add("expire_gag_entries", expire_gag_entries, NULL, 60);
 
 	/*
 	 * Request the bandb helper to resend all stored GAG entries.
@@ -946,22 +946,22 @@ ircx_oper_init(void)
 static void
 ircx_oper_deinit(void)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
 	user_modes['z'] = 0;
 	construct_umodebuf();
 
 	if (expire_gag_ev)
-		rb_event_delete(expire_gag_ev);
+		op_event_delete(expire_gag_ev);
 
 	/* free all gag entries */
-	RB_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
-		rb_dlinkDelete(&ge->node, &gag_list);
-		rb_free(ge->mask);
-		rb_free(ge->setter);
-		rb_free(ge);
+		op_dlinkDelete(&ge->node, &gag_list);
+		op_free(ge->mask);
+		op_free(ge->setter);
+		op_free(ge);
 	}
 }
 

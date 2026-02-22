@@ -200,7 +200,7 @@ quote_max(struct Client *source_p, const char *arg, int newval)
 		if(newval < 32)
 		{
 			sendto_one_notice(source_p, ":You cannot set MAXCLIENTS to < 32 (%d:%d)",
-				   GlobalSetOptions.maxclients, rb_getmaxconnect());
+				   GlobalSetOptions.maxclients, op_getmaxconnect());
 			return;
 		}
 
@@ -210,14 +210,14 @@ quote_max(struct Client *source_p, const char *arg, int newval)
 				     "%s!%s@%s set new MAXCLIENTS to %d (%lu current)",
 				     source_p->name, source_p->username, source_p->host,
 				     GlobalSetOptions.maxclients,
-				     rb_dlink_list_length(&lclient_list));
+				     op_dlink_list_length(&lclient_list));
 
 		return;
 	}
 	else
 	{
 		sendto_one_notice(source_p, ":Current Maxclients = %d (%lu)",
-			   GlobalSetOptions.maxclients, rb_dlink_list_length(&lclient_list));
+			   GlobalSetOptions.maxclients, op_dlink_list_length(&lclient_list));
 	}
 }
 
@@ -231,7 +231,7 @@ quote_operstring(struct Client *source_p, const char *arg, int newval)
 	}
 	else
 	{
-		rb_strlcpy(GlobalSetOptions.operstring, arg,
+		op_strlcpy(GlobalSetOptions.operstring, arg,
 			sizeof(GlobalSetOptions.operstring));
 
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -250,7 +250,7 @@ quote_adminstring(struct Client *source_p, const char *arg, int newval)
 	}
 	else
 	{
-		rb_strlcpy(GlobalSetOptions.adminstring, arg,
+		op_strlcpy(GlobalSetOptions.adminstring, arg,
 			sizeof(GlobalSetOptions.adminstring));
 
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -352,7 +352,7 @@ quote_splitmode(struct Client *source_p, const char *charval, int intval)
 			splitmode = false;
 			splitchecking = false;
 
-			rb_event_delete(check_splitmode_ev);
+			op_event_delete(check_splitmode_ev);
 			check_splitmode_ev = NULL;
 		}
 		/* ON */
@@ -366,7 +366,7 @@ quote_splitmode(struct Client *source_p, const char *charval, int intval)
 			splitchecking = false;
 
 			/* we might be deactivating an automatic splitmode, so pull the event */
-			rb_event_delete(check_splitmode_ev);
+			op_event_delete(check_splitmode_ev);
 			check_splitmode_ev = NULL;
 		}
 		/* AUTO */

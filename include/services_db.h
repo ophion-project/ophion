@@ -48,12 +48,12 @@ bool svc_db_chanaccess_delete(const char *channel, const char *entity);
 bool svc_db_memo_insert(struct svc_memo *memo);
 bool svc_db_memo_mark_read(int id);
 bool svc_db_memo_delete(int id);
-bool svc_db_memo_load_for(const char *account, rb_dlink_list *out);
+bool svc_db_memo_load_for(const char *account, op_dlink_list *out);
 
 /* ---- HostServ vhost offers ---- */
 bool svc_db_vhost_offer_add(const char *vhost, const char *offered_by);
 bool svc_db_vhost_offer_delete(const char *vhost);
-bool svc_db_vhost_offers_load(rb_dlink_list *out);
+bool svc_db_vhost_offers_load(op_dlink_list *out);
 
 /* ---- Bulk dirty-record sync after netsplit resolution ---- */
 int  svc_db_flush_dirty(void);   /* returns count of dirty records written */

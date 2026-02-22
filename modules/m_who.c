@@ -106,7 +106,7 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	struct Client *target_p;
 	struct membership *msptr;
 	char *mask;
-	rb_dlink_node *lp;
+	op_dlink_node *lp;
 	struct Channel *chptr = NULL;
 	int server_oper = parc > 2 ? (*parv[2] == 'o') : 0;	/* Show OPERS only */
 	int member;
@@ -149,7 +149,7 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 			fmt.querytype = "0";
 	}
 
-	rb_strlcpy(maskcopy, parv[1], sizeof maskcopy);
+	op_strlcpy(maskcopy, parv[1], sizeof maskcopy);
 	mask = maskcopy;
 
 	collapse(mask);
@@ -192,7 +192,7 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 
 		if(chptr != NULL)
 		{
-			if (!IsOperGeneral(source_p) && !ratelimit_client_who(source_p, rb_dlink_list_length(&chptr->members)/50))
+			if (!IsOperGeneral(source_p) && !ratelimit_client_who(source_p, op_dlink_list_length(&chptr->members)/50))
 			{
 				sendto_one(source_p, form_str(RPL_LOAD2HI),
 						me.name, source_p->name, "WHO");
@@ -223,7 +223,7 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 		int isinvis = 0;
 
 		isinvis = IsInvisible(target_p);
-		RB_DLINK_FOREACH(lp, target_p->user->channel.head)
+		OP_DLINK_FOREACH(lp, target_p->user->channel.head)
 		{
 			msptr = lp->data;
 			chptr = msptr->chptr;
@@ -256,7 +256,7 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	/* it has to be a global who at this point, limit it */
 	if(!IsOperGeneral(source_p))
 	{
-		if((last_used + ConfigFileEntry.pace_wait) > rb_current_time() || !ratelimit_client(source_p, 1))
+		if((last_used + ConfigFileEntry.pace_wait) > op_current_time() || !ratelimit_client(source_p, 1))
 		{
 			sendto_one(source_p, form_str(RPL_LOAD2HI),
 					me.name, source_p->name, "WHO");
@@ -265,7 +265,7 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 			return;
 		}
 		else
-			last_used = rb_current_time();
+			last_used = op_current_time();
 	}
 
 	/* Note: operspy_dont_care_user_info does not apply to
@@ -304,9 +304,9 @@ who_common_channel(struct Client *source_p, struct Channel *chptr,
 {
 	struct membership *msptr;
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, chptr->members.head)
+	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		msptr = ptr->data;
 		target_p = msptr->client_p;
@@ -353,7 +353,7 @@ who_global(struct Client *source_p, const char *mask, int server_oper, int opers
 {
 	struct membership *msptr;
 	struct Client *target_p;
-	rb_dlink_node *lp, *ptr;
+	op_dlink_node *lp, *ptr;
 	int maxmatches = 500;
 
 	/* first, list all matching INvisible clients on common channels
@@ -361,7 +361,7 @@ who_global(struct Client *source_p, const char *mask, int server_oper, int opers
 	 */
 	if(!operspy)
 	{
-		RB_DLINK_FOREACH(lp, source_p->user->channel.head)
+		OP_DLINK_FOREACH(lp, source_p->user->channel.head)
 		{
 			msptr = lp->data;
 			who_common_channel(source_p, msptr->chptr, mask, server_oper, &maxmatches, fmt);
@@ -375,7 +375,7 @@ who_global(struct Client *source_p, const char *mask, int server_oper, int opers
 	 * if this is an operspy who, list all matching clients, no need
 	 * to clear marks
 	 */
-	RB_DLINK_FOREACH(ptr, global_client_list.head)
+	OP_DLINK_FOREACH(ptr, global_client_list.head)
 	{
 		target_p = ptr->data;
 		if(!IsPerson(target_p))
@@ -428,9 +428,9 @@ do_who_on_channel(struct Client *source_p, struct Channel *chptr,
 {
 	struct Client *target_p;
 	struct membership *msptr;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, chptr->members.head)
+	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		msptr = ptr->data;
 		target_p = msptr->client_p;
@@ -527,7 +527,7 @@ do_who(struct Client *source_p, struct Client *target_p, struct membership *mspt
 		if (fmt->fields & FIELD_HOP)
 			append_format(str, sizeof str, &pos, " %d", ConfigServerHide.flatten_links && !IsOperGeneral(source_p) && !IsExemptShide(source_p) ? 0 : target_p->hopcount);
 		if (fmt->fields & FIELD_IDLE)
-			append_format(str, sizeof str, &pos, " %d", (int)(MyClient(target_p) ? rb_current_time() - target_p->localClient->last : 0));
+			append_format(str, sizeof str, &pos, " %d", (int)(MyClient(target_p) ? op_current_time() - target_p->localClient->last : 0));
 		if (fmt->fields & FIELD_ACCOUNT)
 		{
 			/* display as in whois */

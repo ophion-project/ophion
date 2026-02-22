@@ -61,12 +61,12 @@ DECLARE_MODULE_AV2(networknotice, NULL, NULL, NULL, NULL, nn_hfnlist, NULL, NULL
 static void
 count_mark_downlinks(struct Client *server_p, int *pservcount, int *pusercount)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	SetFloodDone(server_p);
 	(*pservcount)++;
-	*pusercount += rb_dlink_list_length(&server_p->serv->users);
-	RB_DLINK_FOREACH(ptr, server_p->serv->servers.head)
+	*pusercount += op_dlink_list_length(&server_p->serv->users);
+	OP_DLINK_FOREACH(ptr, server_p->serv->servers.head)
 	{
 		count_mark_downlinks(ptr->data, pservcount, pusercount);
 	}

@@ -42,14 +42,14 @@
  */
 
 #ifdef _WIN32
-#include <rb_lib.h>
+#include <op_lib.h>
 #include "getaddrinfo.h"
 #include "getnameinfo.h"
 
 static const struct afd {
   int a_af;
   int a_addrlen;
-  rb_socklen_t a_socklen;
+  op_socklen_t a_socklen;
   int a_off;
 } afdl [] = {
 #ifdef IPV6
@@ -74,7 +74,7 @@ static int ip6_parsenumeric(const struct sockaddr *, const char *, char *,
 #endif
 
 int
-rb_getnameinfo(const struct sockaddr *sa, rb_socklen_t salen, char *host,
+op_getnameinfo(const struct sockaddr *sa, op_socklen_t salen, char *host,
 		size_t hostlen, char *serv, size_t servlen, int flags)
 {
   const struct afd *afd;
@@ -125,12 +125,12 @@ rb_getnameinfo(const struct sockaddr *sa, rb_socklen_t salen, char *host,
 		if (sp) {
 			if (strlen(sp->s_name) + 1 > servlen)
 				return EAI_MEMORY;
-			rb_strlcpy(serv, sp->s_name, servlen);
+			op_strlcpy(serv, sp->s_name, servlen);
 		} else {
 			snprintf(numserv, sizeof(numserv), "%u", ntohs(port));
 			if (strlen(numserv) + 1 > servlen)
 				return EAI_MEMORY;
-			rb_strlcpy(serv, numserv, servlen);
+			op_strlcpy(serv, numserv, servlen);
 		}
 	}
 
@@ -197,13 +197,13 @@ rb_getnameinfo(const struct sockaddr *sa, rb_socklen_t salen, char *host,
 		}
 #endif
 		default:
-			if (rb_inet_ntop(afd->a_af, addr, numaddr, sizeof(numaddr))
+			if (op_inet_ntop(afd->a_af, addr, numaddr, sizeof(numaddr))
 			    == NULL)
 				return EAI_SYSTEM;
 			numaddrlen = strlen(numaddr);
 			if (numaddrlen + 1 > hostlen) /* don't forget terminator */
 				return EAI_MEMORY;
-			rb_strlcpy(host, numaddr, hostlen);
+			op_strlcpy(host, numaddr, hostlen);
 			break;
 		}
 	}
@@ -218,7 +218,7 @@ ip6_parsenumeric(const struct sockaddr *sa, const char *addr,
   size_t numaddrlen;
   char numaddr[512];
 
-  if (rb_inet_ntop(AF_INET6, addr, numaddr, sizeof(numaddr)) == NULL)
+  if (op_inet_ntop(AF_INET6, addr, numaddr, sizeof(numaddr)) == NULL)
     return(EAI_SYSTEM);
 
   numaddrlen = strlen(numaddr);
@@ -229,10 +229,10 @@ ip6_parsenumeric(const struct sockaddr *sa, const char *addr,
   if (*numaddr == ':')
   {
     *host = '0';
-    rb_strlcpy(host+1, numaddr, hostlen-1);
+    op_strlcpy(host+1, numaddr, hostlen-1);
   }
   else
-    rb_strlcpy(host, numaddr, hostlen);
+    op_strlcpy(host, numaddr, hostlen);
 
   return(0);
 }

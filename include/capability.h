@@ -22,13 +22,13 @@
 #define __CAPABILITY_H__
 
 #include "stdinc.h"
-#include "rb_dictionary.h"
+#include "op_dictionary.h"
 
 struct CapabilityIndex {
 	const char *name;
-	rb_dictionary *cap_dict;
+	op_dictionary *cap_dict;
 	unsigned int highest_bit;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 #define CAP_ORPHANED	0x1

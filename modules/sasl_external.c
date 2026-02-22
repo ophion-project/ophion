@@ -147,7 +147,7 @@ sasl_external_step(struct sasl_session *sess,
 	}
 
 	/* success: record authzid and stash the oper block for post-registration */
-	rb_strlcpy(sess->authzid, oper_p->name, sizeof(sess->authzid));
+	op_strlcpy(sess->authzid, oper_p->name, sizeof(sess->authzid));
 	sess->client->localClient->pending_oper = oper_p;
 
 	return SASL_MRESULT_SUCCESS;

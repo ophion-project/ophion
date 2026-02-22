@@ -31,10 +31,10 @@
 /*
  * Overview
  * --------
- * discordd is a standalone helper daemon (no librb dependency) that bridges
+ * discordd is a standalone helper daemon (no libop dependency) that bridges
  * the Ophion IRC daemon with the Discord Gateway WebSocket API.
  *
- * It is spawned by ircd via rb_helper_start().  Communication with ircd uses
+ * It is spawned by ircd via op_helper_start().  Communication with ircd uses
  * the two pipe fds passed in the IFD / OFD environment variables as
  * newline-terminated text lines (same convention as authd/ssld).
  *

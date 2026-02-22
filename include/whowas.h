@@ -40,9 +40,9 @@ struct Client;
 struct Whowas
 {
 	struct whowas_top *wtop;
-	rb_dlink_node wnode;		/* for the wtop linked list */
-	rb_dlink_node cnode;		/* node for online clients */
-	rb_dlink_node whowas_node;	/* node for the whowas linked list */
+	op_dlink_node wnode;		/* for the wtop linked list */
+	op_dlink_node cnode;		/* node for online clients */
+	op_dlink_node whowas_node;	/* node for the whowas linked list */
 	char name[NICKLEN + 1];
 	char username[USERLEN + 1];
 	char hostname[HOSTLEN + 1];
@@ -92,7 +92,7 @@ struct Client *whowas_get_history(const char *, time_t);
 					/* Nick name */
 					/* Time limit in seconds */
 
-rb_dlink_list *whowas_get_list(const char *name);
+op_dlink_list *whowas_get_list(const char *name);
 void whowas_set_size(int whowas_length);
 void whowas_memory_usage(size_t *count, size_t *memused);
 

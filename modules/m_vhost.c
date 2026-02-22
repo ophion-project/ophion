@@ -184,8 +184,8 @@ static void
 vhost_take(struct Client *source_p, const char *vhost)
 {
 	struct svc_account *acct;
-	rb_dlink_list offers;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_list offers;
+	op_dlink_node *ptr, *next_ptr;
 	bool found = false;
 
 	acct = svc_account_find(source_p->user->suser);
@@ -204,29 +204,29 @@ vhost_take(struct Client *source_p, const char *vhost)
 		return;
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, offers.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, offers.head)
 	{
 		struct svc_vhost_offer *o = ptr->data;
 		if (irccmp(o->vhost, vhost) == 0)
 		{
 			found = true;
-			rb_dlinkDelete(ptr, &offers);
-			rb_free(o);
+			op_dlinkDelete(ptr, &offers);
+			op_free(o);
 			break;
 		}
 		else
 		{
-			rb_dlinkDelete(ptr, &offers);
-			rb_free(o);
+			op_dlinkDelete(ptr, &offers);
+			op_free(o);
 		}
 	}
 
 	/* Free remaining entries */
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, offers.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, offers.head)
 	{
 		struct svc_vhost_offer *o = ptr->data;
-		rb_dlinkDelete(ptr, &offers);
-		rb_free(o);
+		op_dlinkDelete(ptr, &offers);
+		op_free(o);
 	}
 
 	if (!found)
@@ -238,7 +238,7 @@ vhost_take(struct Client *source_p, const char *vhost)
 	}
 
 	/* Store in account */
-	rb_strlcpy(acct->vhost, vhost, sizeof(acct->vhost));
+	op_strlcpy(acct->vhost, vhost, sizeof(acct->vhost));
 	svc_db_account_save(acct);
 	svc_sync_account_reg(acct);
 
@@ -399,8 +399,8 @@ static void
 m_vhofferlist(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	int parc, const char *parv[])
 {
-	rb_dlink_list offers;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_list offers;
+	op_dlink_node *ptr, *next_ptr;
 	int n = 0;
 	struct tm *tm_p;
 	char datebuf[32];
@@ -420,7 +420,7 @@ m_vhofferlist(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 		return;
 	}
 
-	if (rb_dlink_list_length(&offers) == 0)
+	if (op_dlink_list_length(&offers) == 0)
 	{
 		svc_notice(source_p, "HostServ", "There are no vhosts currently available.");
 		return;
@@ -428,7 +428,7 @@ m_vhofferlist(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 
 	svc_notice(source_p, "HostServ", "Available vhosts:");
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, offers.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, offers.head)
 	{
 		struct svc_vhost_offer *o = ptr->data;
 		time_t ts = o->offered_ts;
@@ -439,8 +439,8 @@ m_vhofferlist(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			"  %-40s  offered by %-20s on %s",
 			o->vhost, o->offered_by, datebuf);
 
-		rb_dlinkDelete(ptr, &offers);
-		rb_free(o);
+		op_dlinkDelete(ptr, &offers);
+		op_free(o);
 		n++;
 	}
 

@@ -59,10 +59,10 @@ struct services_state services = {
 	.registration_open  = true,
 };
 
-rb_radixtree *svc_account_dict = NULL;  /* name  → struct svc_account *  */
-rb_radixtree *svc_nick_dict    = NULL;  /* nick  → struct svc_nick *      */
-rb_radixtree *svc_chanreg_dict = NULL;  /* chan  → struct svc_chanreg *   */
-rb_radixtree *svc_certfp_dict  = NULL;  /* fp    → struct svc_account *  */
+op_radixtree *svc_account_dict = NULL;  /* name  → struct svc_account *  */
+op_radixtree *svc_nick_dict    = NULL;  /* nick  → struct svc_nick *      */
+op_radixtree *svc_chanreg_dict = NULL;  /* chan  → struct svc_chanreg *   */
+op_radixtree *svc_certfp_dict  = NULL;  /* fp    → struct svc_account *  */
 
 /* -------------------------------------------------------------------------
  * Forward declarations of file-private functions
@@ -88,10 +88,10 @@ services_init(void)
 	 * lookups are case-insensitive, matching the COLLATE NOCASE columns in
 	 * the database schema.
 	 */
-	svc_account_dict = rb_radixtree_create("svc_accounts", irccasecanon);
-	svc_nick_dict    = rb_radixtree_create("svc_nicks",    irccasecanon);
-	svc_chanreg_dict = rb_radixtree_create("svc_chanregs", irccasecanon);
-	svc_certfp_dict  = rb_radixtree_create("svc_certfps",  irccasecanon);
+	svc_account_dict = op_radixtree_create("svc_accounts", irccasecanon);
+	svc_nick_dict    = op_radixtree_create("svc_nicks",    irccasecanon);
+	svc_chanreg_dict = op_radixtree_create("svc_chanregs", irccasecanon);
+	svc_certfp_dict  = op_radixtree_create("svc_certfps",  irccasecanon);
 
 	if(!svc_db_init(services.db_path))
 	{
@@ -130,11 +130,11 @@ services_shutdown(void)
 	/* Free all channel registrations */
 	if(svc_chanreg_dict != NULL)
 	{
-		rb_radixtree_iteration_state state;
+		op_radixtree_iteration_state state;
 		struct svc_chanreg *reg;
-		RB_RADIXTREE_FOREACH(reg, &state, svc_chanreg_dict)
+		OP_RADIXTREE_FOREACH(reg, &state, svc_chanreg_dict)
 		{
-			rb_radixtree_delete(svc_chanreg_dict, reg->channel);
+			op_radixtree_delete(svc_chanreg_dict, reg->channel);
 			svc_chanreg_free(reg);
 		}
 		/* radixtree is now empty but not destroyed — that's fine on
@@ -144,18 +144,18 @@ services_shutdown(void)
 	/* Free all accounts (also cleans up svc_nick_dict entries) */
 	if(svc_account_dict != NULL)
 	{
-		rb_radixtree_iteration_state state;
+		op_radixtree_iteration_state state;
 		struct svc_account *acct;
-		RB_RADIXTREE_FOREACH(acct, &state, svc_account_dict)
+		OP_RADIXTREE_FOREACH(acct, &state, svc_account_dict)
 		{
 			/* Remove grouped nicks from nick dict first */
-			rb_dlink_node *ptr, *nptr;
-			RB_DLINK_FOREACH_SAFE(ptr, nptr, acct->nicks.head)
+			op_dlink_node *ptr, *nptr;
+			OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->nicks.head)
 			{
 				struct svc_nick *sn = ptr->data;
-				rb_radixtree_delete(svc_nick_dict, sn->nick);
+				op_radixtree_delete(svc_nick_dict, sn->nick);
 			}
-			rb_radixtree_delete(svc_account_dict, acct->name);
+			op_radixtree_delete(svc_account_dict, acct->name);
 			svc_account_free(acct);
 		}
 	}
@@ -213,7 +213,7 @@ void
 services_enter_split_mode(void)
 {
 	services.mode        = SVCS_MODE_SPLIT;
-	services.split_start = rb_current_time();
+	services.split_start = op_current_time();
 	services.hub_server  = NULL;
 	ilog(L_MAIN,
 	     "services: WARNING: hub link lost — entering SPLIT mode; "
@@ -251,7 +251,7 @@ svc_account_find(const char *name)
 {
 	if(svc_account_dict == NULL || name == NULL)
 		return NULL;
-	return rb_radixtree_retrieve(svc_account_dict, name);
+	return op_radixtree_retrieve(svc_account_dict, name);
 }
 
 struct svc_account *
@@ -260,11 +260,11 @@ svc_account_find_nick(const char *nick)
 	if(svc_nick_dict == NULL || nick == NULL)
 		return NULL;
 
-	struct svc_nick *sn = rb_radixtree_retrieve(svc_nick_dict, nick);
+	struct svc_nick *sn = op_radixtree_retrieve(svc_nick_dict, nick);
 	if(sn == NULL)
 		return NULL;
 
-	return rb_radixtree_retrieve(svc_account_dict, sn->account);
+	return op_radixtree_retrieve(svc_account_dict, sn->account);
 }
 
 /*
@@ -284,7 +284,7 @@ svc_account_find_certfp(const char *certfp)
 	if(svc_certfp_dict == NULL || certfp == NULL)
 		return NULL;
 
-	return rb_radixtree_retrieve(svc_certfp_dict, certfp);
+	return op_radixtree_retrieve(svc_certfp_dict, certfp);
 }
 
 /*
@@ -301,24 +301,24 @@ svc_account_create(const char *name, const char *passhash, const char *email)
 	if(svc_account_find(name) != NULL)
 		return NULL;
 
-	/* rb_malloc wraps calloc(1, size), so memory is already zeroed */
-	struct svc_account *acct = rb_malloc(sizeof *acct);
+	/* op_malloc wraps calloc(1, size), so memory is already zeroed */
+	struct svc_account *acct = op_malloc(sizeof *acct);
 
-	rb_strlcpy(acct->name, name, sizeof acct->name);
+	op_strlcpy(acct->name, name, sizeof acct->name);
 	if(passhash && *passhash)
-		rb_strlcpy(acct->passhash, passhash, sizeof acct->passhash);
+		op_strlcpy(acct->passhash, passhash, sizeof acct->passhash);
 	if(email && *email)
-		rb_strlcpy(acct->email, email, sizeof acct->email);
-	acct->registered_ts = rb_current_time();
-	rb_strlcpy(acct->language, "en", sizeof acct->language);
+		op_strlcpy(acct->email, email, sizeof acct->email);
+	acct->registered_ts = op_current_time();
+	op_strlcpy(acct->language, "en", sizeof acct->language);
 	acct->dirty = false;
 
-	rb_radixtree_add(svc_account_dict, acct->name, acct);
+	op_radixtree_add(svc_account_dict, acct->name, acct);
 
 	if(!svc_db_account_save(acct))
 	{
-		rb_radixtree_delete(svc_account_dict, acct->name);
-		rb_free(acct);
+		op_radixtree_delete(svc_account_dict, acct->name);
+		op_free(acct);
 		return NULL;
 	}
 
@@ -328,7 +328,7 @@ svc_account_create(const char *name, const char *passhash, const char *email)
 /*
  * svc_account_free — free all sub-lists and the account struct itself.
  * Does NOT remove the account from svc_account_dict; callers that want
- * removal should call rb_radixtree_delete() before or after this.
+ * removal should call op_radixtree_delete() before or after this.
  */
 void
 svc_account_free(struct svc_account *acct)
@@ -336,40 +336,40 @@ svc_account_free(struct svc_account *acct)
 	if(acct == NULL)
 		return;
 
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, acct->nicks.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->nicks.head)
 	{
 		struct svc_nick *sn = ptr->data;
-		rb_dlinkDelete(ptr, &acct->nicks);
-		rb_free(sn);
+		op_dlinkDelete(ptr, &acct->nicks);
+		op_free(sn);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, acct->certfps.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->certfps.head)
 	{
 		struct svc_certfp *scf = ptr->data;
 		/* Keep secondary certfp dict consistent */
 		if(svc_certfp_dict != NULL)
-			rb_radixtree_delete(svc_certfp_dict, scf->fingerprint);
-		rb_dlinkDelete(ptr, &acct->certfps);
-		rb_free(scf);
+			op_radixtree_delete(svc_certfp_dict, scf->fingerprint);
+		op_dlinkDelete(ptr, &acct->certfps);
+		op_free(scf);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, acct->access_masks.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->access_masks.head)
 	{
 		struct svc_accessmask *sam = ptr->data;
-		rb_dlinkDelete(ptr, &acct->access_masks);
-		rb_free(sam);
+		op_dlinkDelete(ptr, &acct->access_masks);
+		op_free(sam);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, acct->metadata.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->metadata.head)
 	{
 		struct svc_metadata *sm = ptr->data;
-		rb_dlinkDelete(ptr, &acct->metadata);
-		rb_free(sm);
+		op_dlinkDelete(ptr, &acct->metadata);
+		op_free(sm);
 	}
 
-	rb_free(acct);
+	op_free(acct);
 }
 
 /* -------------------------------------------------------------------------
@@ -381,7 +381,7 @@ svc_chanreg_find(const char *channel)
 {
 	if(svc_chanreg_dict == NULL || channel == NULL)
 		return NULL;
-	return rb_radixtree_retrieve(svc_chanreg_dict, channel);
+	return op_radixtree_retrieve(svc_chanreg_dict, channel);
 }
 
 struct svc_chanreg *
@@ -393,20 +393,20 @@ svc_chanreg_create(const char *channel, const char *founder_name)
 	if(svc_chanreg_find(channel) != NULL)
 		return NULL;
 
-	/* rb_malloc wraps calloc(1, size), so memory is already zeroed */
-	struct svc_chanreg *reg = rb_malloc(sizeof *reg);
+	/* op_malloc wraps calloc(1, size), so memory is already zeroed */
+	struct svc_chanreg *reg = op_malloc(sizeof *reg);
 
-	rb_strlcpy(reg->channel, channel,      sizeof reg->channel);
-	rb_strlcpy(reg->founder, founder_name, sizeof reg->founder);
-	reg->registered_ts = rb_current_time();
+	op_strlcpy(reg->channel, channel,      sizeof reg->channel);
+	op_strlcpy(reg->founder, founder_name, sizeof reg->founder);
+	reg->registered_ts = op_current_time();
 	reg->dirty         = false;
 
-	rb_radixtree_add(svc_chanreg_dict, reg->channel, reg);
+	op_radixtree_add(svc_chanreg_dict, reg->channel, reg);
 
 	if(!svc_db_chanreg_save(reg))
 	{
-		rb_radixtree_delete(svc_chanreg_dict, reg->channel);
-		rb_free(reg);
+		op_radixtree_delete(svc_chanreg_dict, reg->channel);
+		op_free(reg);
 		return NULL;
 	}
 
@@ -419,15 +419,15 @@ svc_chanreg_free(struct svc_chanreg *reg)
 	if(reg == NULL)
 		return;
 
-	rb_dlink_node *ptr, *nptr;
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, reg->access.head)
+	op_dlink_node *ptr, *nptr;
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, reg->access.head)
 	{
 		struct svc_chanaccess *ca = ptr->data;
-		rb_dlinkDelete(ptr, &reg->access);
-		rb_free(ca);
+		op_dlinkDelete(ptr, &reg->access);
+		op_free(ca);
 	}
 
-	rb_free(reg);
+	op_free(reg);
 }
 
 /* -------------------------------------------------------------------------
@@ -479,7 +479,7 @@ svc_authenticate_password(const char *account_name, const char *password,
 	 * For ACCT_SASLONLY accounts we still verify the password here; the
 	 * SASLONLY flag merely prevents NS IDENTIFY (handled in nickserv.c).
 	 */
-	const char *computed = rb_crypt(password, acct->passhash);
+	const char *computed = op_crypt(password, acct->passhash);
 	if(computed == NULL || strcmp(computed, acct->passhash) != 0)
 		return false;
 
@@ -568,15 +568,15 @@ try_oper:
 	 */
 	if(oper_out != NULL)
 	{
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 		{
 			struct oper_conf *oper_p = ptr->data;
 			if(!IsOperConfCertFPOnly(oper_p))
 				continue;
 			if(oper_p->certfp == NULL)
 				continue;
-			if(rb_strcasecmp(oper_p->certfp, certfp) == 0)
+			if(op_strcasecmp(oper_p->certfp, certfp) == 0)
 			{
 				*oper_out = oper_p;
 				/* *out remains NULL — no account association */
@@ -618,7 +618,7 @@ match_entity(struct Client *client_p, const char *entity)
 	/* Otherwise it is an account name: compare against suser */
 	if(client_p->user == NULL)
 		return false;
-	return (rb_strcasecmp(entity, client_p->user->suser) == 0);
+	return (op_strcasecmp(entity, client_p->user->suser) == 0);
 }
 
 /*
@@ -676,8 +676,8 @@ h_services_can_join(hook_data_channel *hdata)
 		/* Access list: CA_FOUNDER or CA_STAFF also get key bypass */
 		if(!bypass)
 		{
-			rb_dlink_node *ptr;
-			RB_DLINK_FOREACH(ptr, reg->access.head)
+			op_dlink_node *ptr;
+			OP_DLINK_FOREACH(ptr, reg->access.head)
 			{
 				struct svc_chanaccess *ca = ptr->data;
 				if(!(ca->flags & (CA_FOUNDER | CA_STAFF)))
@@ -705,8 +705,8 @@ h_services_can_join(hook_data_channel *hdata)
 
 	/* --- 2. AKICK check ----------------------------------------------- */
 	{
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, reg->access.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, reg->access.head)
 		{
 			struct svc_chanaccess *ca = ptr->data;
 			if(!(ca->flags & CA_AKICK))
@@ -753,8 +753,8 @@ h_services_can_join(hook_data_channel *hdata)
 		bool on_list = false;
 		if(client_p->user != NULL && client_p->user->suser[0] != '\0')
 		{
-			rb_dlink_node *ptr;
-			RB_DLINK_FOREACH(ptr, reg->access.head)
+			op_dlink_node *ptr;
+			OP_DLINK_FOREACH(ptr, reg->access.head)
 			{
 				struct svc_chanaccess *ca = ptr->data;
 				if(ca->flags & CA_AKICK)
@@ -809,9 +809,9 @@ h_services_post_join(hook_data_channel_activity *hdata)
 	{
 		unsigned int best_mode = 0;
 		uint32_t     best_ca   = 0;
-		rb_dlink_node *ptr;
+		op_dlink_node *ptr;
 
-		RB_DLINK_FOREACH(ptr, reg->access.head)
+		OP_DLINK_FOREACH(ptr, reg->access.head)
 		{
 			struct svc_chanaccess *ca = ptr->data;
 			if(ca->flags & CA_AKICK)
@@ -1036,7 +1036,7 @@ svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg)
 	if(fix_limit)
 		chptr->mode.limit = reg->mlock_limit;
 	if(fix_key)
-		rb_strlcpy(chptr->mode.key, reg->mlock_key,
+		op_strlcpy(chptr->mode.key, reg->mlock_key,
 		           sizeof chptr->mode.key);
 }
 
@@ -1061,12 +1061,12 @@ svc_topic_restore(struct Channel *chptr, struct svc_chanreg *reg)
 		return;
 
 	/* Set the topic on the live channel struct */
-	rb_free(chptr->topic);
-	rb_free(chptr->topic_info);
-	chptr->topic      = rb_strdup(reg->topic);
-	chptr->topic_info = rb_strdup(reg->topic_setter[0] != '\0'
+	op_free(chptr->topic);
+	op_free(chptr->topic_info);
+	chptr->topic      = op_strdup(reg->topic);
+	chptr->topic_info = op_strdup(reg->topic_setter[0] != '\0'
 	                              ? reg->topic_setter : me.name);
-	chptr->topic_time = reg->topic_ts ? reg->topic_ts : rb_current_time();
+	chptr->topic_time = reg->topic_ts ? reg->topic_ts : op_current_time();
 
 	/* Propagate to local members */
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
@@ -1134,15 +1134,15 @@ svc_memo_deliver_notice(struct Client *client_p, struct svc_account *acct)
 	if(client_p == NULL || acct == NULL)
 		return;
 
-	rb_dlink_list memos;
+	op_dlink_list memos;
 	memset(&memos, 0, sizeof memos);
 
 	if(!svc_db_memo_load_for(acct->name, &memos))
 		return;
 
 	int unread = 0;
-	rb_dlink_node *ptr, *nptr;
-	RB_DLINK_FOREACH(ptr, memos.head)
+	op_dlink_node *ptr, *nptr;
+	OP_DLINK_FOREACH(ptr, memos.head)
 	{
 		struct svc_memo *m = ptr->data;
 		if(!m->read)
@@ -1150,11 +1150,11 @@ svc_memo_deliver_notice(struct Client *client_p, struct svc_account *acct)
 	}
 
 	/* Free the temporary list */
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, memos.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, memos.head)
 	{
 		struct svc_memo *m = ptr->data;
-		rb_dlinkDelete(ptr, &memos);
-		rb_free(m);
+		op_dlinkDelete(ptr, &memos);
+		op_free(m);
 	}
 
 	if(unread > 0)

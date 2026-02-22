@@ -77,10 +77,10 @@ mr_pass(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		auth_user = NULL;
 	}
 
-	client_p->localClient->passwd = *pass ? rb_strndup(pass, PASSWDLEN) : NULL;
+	client_p->localClient->passwd = *pass ? op_strndup(pass, PASSWDLEN) : NULL;
 
 	if(auth_user && *auth_user)
-		client_p->localClient->auth_user = rb_strndup(auth_user, PASSWDLEN);
+		client_p->localClient->auth_user = op_strndup(auth_user, PASSWDLEN);
 
 	/* These are for servers only */
 	if(parc > 2 && client_p->user == NULL && client_p->preClient != NULL)
@@ -104,7 +104,7 @@ mr_pass(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 			   EmptyString(client_p->preClient->id))
 			{
 				client_p->localClient->caps |= CAP_TS6;
-				rb_strlcpy(client_p->preClient->id, parv[4], sizeof(client_p->preClient->id));
+				op_strlcpy(client_p->preClient->id, parv[4], sizeof(client_p->preClient->id));
 			}
 		}
 	}

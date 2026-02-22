@@ -127,5 +127,5 @@ mc_oper(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		privilegeset_unref(source_p->user->privset);
 
 	source_p->user->privset = privset;
-	source_p->user->opername = rb_strdup(parv[1]);
+	source_p->user->opername = op_strdup(parv[1]);
 }

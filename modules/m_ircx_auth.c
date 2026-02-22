@@ -80,7 +80,7 @@ end_auth_session(struct Client *client_p)
 		    client_p->localClient->sess->mech->finish_fn != NULL)
 			client_p->localClient->sess->mech->finish_fn(client_p->localClient->sess);
 
-		rb_free(client_p->localClient->sess);
+		op_free(client_p->localClient->sess);
 		client_p->localClient->sess = NULL;
 	}
 }
@@ -98,7 +98,7 @@ login_auth_session(struct Client *client_p)
 
 	struct sasl_session *sess = client_p->localClient->sess;
 	if (sess != NULL && *sess->authzid)
-		rb_strlcpy(user_p->suser, sess->authzid, sizeof user_p->suser);
+		op_strlcpy(user_p->suser, sess->authzid, sizeof user_p->suser);
 
 	end_auth_session(client_p);
 }
@@ -147,7 +147,7 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		source_p->localClient->sess = rb_malloc(sizeof(struct sasl_session));
+		source_p->localClient->sess = op_malloc(sizeof(struct sasl_session));
 		memset(source_p->localClient->sess, 0, sizeof(struct sasl_session));
 		source_p->localClient->sess->mech = hdata.mech;
 		source_p->localClient->sess->client = source_p;
@@ -158,7 +158,7 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 		ret = source_p->localClient->sess->mech->start_fn(source_p->localClient->sess, &outbuf);
 
-		rb_free(outbuf.buf);
+		op_free(outbuf.buf);
 
 		if (ret == SASL_MRESULT_ERROR || ret == SASL_MRESULT_FAILURE)
 		{
@@ -171,7 +171,7 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if (data != NULL && *data != '\0')
 		{
 			int declen;
-			unsigned char *decbuf = rb_base64_decode(
+			unsigned char *decbuf = op_base64_decode(
 				(const unsigned char *)data, strlen(data), &declen);
 
 			const struct sasl_input_buf inbuf = {
@@ -183,8 +183,8 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			ret = source_p->localClient->sess->mech->step_fn(
 				source_p->localClient->sess, &inbuf, &outbuf2);
 
-			rb_free(decbuf);
-			rb_free(outbuf2.buf);
+			op_free(decbuf);
+			op_free(outbuf2.buf);
 
 			switch (ret)
 			{
@@ -235,7 +235,7 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	int declen;
-	unsigned char *decbuf = rb_base64_decode(
+	unsigned char *decbuf = op_base64_decode(
 		(const unsigned char *)data, strlen(data), &declen);
 
 	const struct sasl_input_buf inbuf = {
@@ -249,8 +249,8 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	ret = source_p->localClient->sess->mech->step_fn(
 		source_p->localClient->sess, &inbuf, &outbuf);
 
-	rb_free(decbuf);
-	rb_free(outbuf.buf);
+	op_free(decbuf);
+	op_free(outbuf.buf);
 
 	switch (ret)
 	{

@@ -55,7 +55,7 @@
 #include "send.h"
 #include "s_newconf.h"
 #include "inline/stringops.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 #include "chmode.h"
 
 static const char ircx_listx_desc[] = "Provides IRCX LISTX command for extended channel listing";
@@ -77,7 +77,7 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	struct Client *source_p, int parc, const char *parv[])
 {
 	struct Channel *chptr;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int users_min = 0;
 	int users_max = INT_MAX;
 	int count = 0;
@@ -90,7 +90,7 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		char *p = NULL;
 		char *tok;
 
-		for (tok = rb_strtok_r(args, ",", &p); tok; tok = rb_strtok_r(NULL, ",", &p))
+		for (tok = op_strtok_r(args, ",", &p); tok; tok = op_strtok_r(NULL, ",", &p))
 		{
 			if (*tok == '<' && IsDigit(*(tok + 1)))
 			{
@@ -107,7 +107,7 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	sendto_one(source_p, form_str(RPL_LISTXSTART), me.name, source_p->name);
 
-	RB_DLINK_FOREACH(ptr, global_channel_list.head)
+	OP_DLINK_FOREACH(ptr, global_channel_list.head)
 	{
 		char topic[TOPICLEN + 1];
 		int visible;
@@ -124,12 +124,12 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if (!visible)
 			continue;
 
-		if ((int)rb_dlink_list_length(&chptr->members) < users_min ||
-		    (int)rb_dlink_list_length(&chptr->members) > users_max)
+		if ((int)op_dlink_list_length(&chptr->members) < users_min ||
+		    (int)op_dlink_list_length(&chptr->members) > users_max)
 			continue;
 
 		if (chptr->topic != NULL)
-			rb_strlcpy(topic, chptr->topic, sizeof topic);
+			op_strlcpy(topic, chptr->topic, sizeof topic);
 		else
 			topic[0] = '\0';
 		strip_colour(topic);
@@ -138,7 +138,7 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			   me.name, source_p->name,
 			   chptr->chname,
 			   channel_modes(chptr, source_p),
-			   (unsigned long)rb_dlink_list_length(&chptr->members),
+			   (unsigned long)op_dlink_list_length(&chptr->members),
 			   (unsigned long)chptr->channelts,
 			   topic);
 

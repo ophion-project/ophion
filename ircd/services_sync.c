@@ -285,7 +285,7 @@ hmac_with_key(const uint8_t key[32], bool has_key,
               char *out_hex, size_t out_len)
 {
 	if(!has_key) {
-		rb_strlcpy(out_hex, "none", out_len);
+		op_strlcpy(out_hex, "none", out_len);
 		return;
 	}
 
@@ -324,7 +324,7 @@ ensure_bcast_key(void)
 	if(bcast_key_valid && strcmp(bcast_key_fp, cur_fp) == 0)
 		return;  /* cache hit — nothing to do */
 
-	rb_strlcpy(bcast_key_fp, cur_fp, sizeof(bcast_key_fp));
+	op_strlcpy(bcast_key_fp, cur_fp, sizeof(bcast_key_fp));
 	bcast_key_valid = (*bcast_key_fp != '\0');
 
 	if(bcast_key_valid)
@@ -345,7 +345,7 @@ svc_sync_hmac(const char *fp_local, const char *fp_remote,
 	if(fp_local == NULL || *fp_local == '\0' ||
 	   fp_remote == NULL || *fp_remote == '\0')
 	{
-		rb_strlcpy(out_hex, "none", out_len);
+		op_strlcpy(out_hex, "none", out_len);
 		return;
 	}
 
@@ -523,7 +523,7 @@ svc_sync_burst_to(struct Client *server_p)
 	if(!services.enabled || server_p == NULL)
 		return;
 
-	rb_radixtree_iteration_state iter;
+	op_radixtree_iteration_state iter;
 	struct svc_account *acct;
 	struct svc_chanreg *reg;
 	int count = 0;
@@ -548,7 +548,7 @@ svc_sync_burst_to(struct Client *server_p)
 		memset(burst_key, 0, sizeof(burst_key));
 
 	/* Count accounts for the burst header — single cheap pass */
-	RB_RADIXTREE_FOREACH(acct, &iter, svc_account_dict)
+	OP_RADIXTREE_FOREACH(acct, &iter, svc_account_dict)
 		count++;
 
 	/* Announce hub mode so the leaf knows who the authoritative server is */
@@ -570,8 +570,8 @@ svc_sync_burst_to(struct Client *server_p)
 	 * are already record-buffered by the TLS library.
 	 */
 #if defined(TCP_CORK) || defined(TCP_NOPUSH)
-	rb_fde_t *burst_F = (server_p->localClient) ? server_p->localClient->F : NULL;
-	int cork_fd = (burst_F && !rb_fd_ssl(burst_F)) ? (int)rb_get_fd(burst_F) : -1;
+	op_fde_t *burst_F = (server_p->localClient) ? server_p->localClient->F : NULL;
+	int cork_fd = (burst_F && !op_fd_ssl(burst_F)) ? (int)op_get_fd(burst_F) : -1;
 	int orig_sndbuf = -1;
 	if(cork_fd >= 0) {
 		int on = 1;
@@ -622,8 +622,8 @@ svc_sync_burst_to(struct Client *server_p)
 	 * TCP ordering guarantees the leaf receives SVCSREG(X) before any
 	 * SVCSCERT(X)/SVCSNICK(X), so correctness is preserved.
 	 */
-	RB_RADIXTREE_FOREACH(acct, &iter, svc_account_dict) {
-		rb_dlink_node *ptr;
+	OP_RADIXTREE_FOREACH(acct, &iter, svc_account_dict) {
+		op_dlink_node *ptr;
 		char payload[BUFSIZE];
 		char hmac[65];
 		int plen;
@@ -643,7 +643,7 @@ svc_sync_burst_to(struct Client *server_p)
 		           hmac);
 
 		/* ---- SVCSCERT entries for this account ---- */
-		RB_DLINK_FOREACH(ptr, acct->certfps.head) {
+		OP_DLINK_FOREACH(ptr, acct->certfps.head) {
 			struct svc_certfp *cf = ptr->data;
 			plen = snprintf(payload, sizeof(payload), "%s ADD %s %ld",
 			                acct->name, cf->fingerprint, (long)cf->added_ts);
@@ -656,7 +656,7 @@ svc_sync_burst_to(struct Client *server_p)
 		}
 
 		/* ---- SVCSNICK entries for this account ---- */
-		RB_DLINK_FOREACH(ptr, acct->nicks.head) {
+		OP_DLINK_FOREACH(ptr, acct->nicks.head) {
 			struct svc_nick *sn = ptr->data;
 			plen = snprintf(payload, sizeof(payload), "ADD %s %s %ld",
 			                sn->nick, acct->name, (long)sn->registered_ts);
@@ -674,8 +674,8 @@ svc_sync_burst_to(struct Client *server_p)
 	 * Same rationale as the account pass: two separate iterations become
 	 * one, halving cache-line fetches for chanreg data.
 	 */
-	RB_RADIXTREE_FOREACH(reg, &iter, svc_chanreg_dict) {
-		rb_dlink_node *ptr;
+	OP_RADIXTREE_FOREACH(reg, &iter, svc_chanreg_dict) {
+		op_dlink_node *ptr;
 		char payload[BUFSIZE];
 		char hmac[65];
 		int plen;
@@ -696,7 +696,7 @@ svc_sync_burst_to(struct Client *server_p)
 		           *reg->topic ? reg->topic : "-");
 
 		/* ---- SVCSACCESS entries for this channel ---- */
-		RB_DLINK_FOREACH(ptr, reg->access.head) {
+		OP_DLINK_FOREACH(ptr, reg->access.head) {
 			struct svc_chanaccess *ca = ptr->data;
 			plen = snprintf(payload, sizeof(payload),
 			                "SET %s %s %u %s %ld",
@@ -824,7 +824,7 @@ svc_sync_account_pwd(struct svc_account *acct)
 
 	ensure_bcast_key();
 
-	time_t now = rb_current_time();
+	time_t now = op_current_time();
 	char payload[BUFSIZE];
 	int plen = snprintf(payload, sizeof(payload), "%s %s %ld",
 	                    acct->name, acct->passhash, (long)now);
@@ -847,7 +847,7 @@ svc_sync_account_certfp(struct svc_account *acct,
 
 	ensure_bcast_key();
 
-	time_t now = rb_current_time();
+	time_t now = op_current_time();
 	char payload[BUFSIZE];
 	int plen = snprintf(payload, sizeof(payload), "%s %s %s %ld",
 	                    acct->name, adding ? "ADD" : "DEL", certfp, (long)now);

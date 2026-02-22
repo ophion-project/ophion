@@ -61,8 +61,8 @@ me_certfp(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	if (!IsPerson(source_p))
 		return;
 
-	rb_free(source_p->certfp);
+	op_free(source_p->certfp);
 	source_p->certfp = NULL;
 	if (!EmptyString(parv[1]))
-		source_p->certfp = rb_strdup(parv[1]);
+		source_p->certfp = op_strdup(parv[1]);
 }

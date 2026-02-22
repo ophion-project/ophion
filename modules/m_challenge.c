@@ -93,8 +93,8 @@ cleanup_challenge(struct Client *target_p)
 	if(target_p->localClient == NULL)
 		return;
 
-	rb_free(target_p->localClient->challenge);
-	rb_free(target_p->user->opername);
+	op_free(target_p->localClient->challenge);
+	op_free(target_p->user->opername);
 	target_p->localClient->challenge = NULL;
 	target_p->user->opername = NULL;
 	target_p->localClient->chal_time = 0;
@@ -128,7 +128,7 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		if(!source_p->localClient->challenge)
 			return;
 
-		if((rb_current_time() - source_p->localClient->chal_time) > CHALLENGE_EXPIRES)
+		if((op_current_time() - source_p->localClient->chal_time) > CHALLENGE_EXPIRES)
 		{
 			sendto_one(source_p, form_str(ERR_PASSWDMISMATCH), me.name, source_p->name);
 			ilog(L_FOPER, "EXPIRED CHALLENGE (%s) by (%s!%s@%s) (%s)",
@@ -145,7 +145,7 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		}
 
 		parv[1]++;
-		b_response = rb_base64_decode((const unsigned char *)parv[1], strlen(parv[1]), &len);
+		b_response = op_base64_decode((const unsigned char *)parv[1], strlen(parv[1]), &len);
 
 		if(len != SHA_DIGEST_LENGTH ||
 		   memcmp(source_p->localClient->challenge, b_response, SHA_DIGEST_LENGTH))
@@ -161,12 +161,12 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 						     source_p->name, source_p->username,
 						     source_p->host);
 
-			rb_free(b_response);
+			op_free(b_response);
 			cleanup_challenge(source_p);
 			return;
 		}
 
-		rb_free(b_response);
+		op_free(b_response);
 
 		oper_p = find_oper_conf(source_p->username, source_p->orighost,
 					source_p->sockhost,
@@ -271,10 +271,10 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	if(generate_challenge(&challenge, &(source_p->localClient->challenge), oper_p->rsa_pubkey))
 	{
 		char *chal = challenge;
-		source_p->localClient->chal_time = rb_current_time();
+		source_p->localClient->chal_time = op_current_time();
 		for(;;)
 		{
-			cnt = rb_strlcpy(chal_line, chal, CHALLENGE_WIDTH);
+			cnt = op_strlcpy(chal_line, chal, CHALLENGE_WIDTH);
 			sendto_one(source_p, form_str(RPL_RSACHALLENGE2), me.name, source_p->name, chal_line);
 			if(cnt > CHALLENGE_WIDTH)
 				chal += CHALLENGE_WIDTH - 1;
@@ -284,8 +284,8 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		}
 		sendto_one(source_p, form_str(RPL_ENDOFRSACHALLENGE2),
 			   me.name, source_p->name);
-		rb_free(challenge);
-		source_p->user->opername = rb_strdup(oper_p->name);
+		op_free(challenge);
+		source_p->user->opername = op_strdup(oper_p->name);
 	}
 	else
 		sendto_one_notice(source_p, ":Failed to generate challenge.");
@@ -303,7 +303,7 @@ generate_challenge(char **r_challenge, char **r_response, RSA * rsa)
 
 	if(!rsa)
 		return false;
-	if(rb_get_random(secret, CHALLENGE_SECRET_LENGTH))
+	if(op_get_random(secret, CHALLENGE_SECRET_LENGTH))
 	{
 		SHA1_Init(&ctx);
 		SHA1_Update(&ctx, (uint8_t *)secret, CHALLENGE_SECRET_LENGTH);
@@ -311,18 +311,18 @@ generate_challenge(char **r_challenge, char **r_response, RSA * rsa)
 		SHA1_Final((uint8_t *)*r_response, &ctx);
 
 		length = RSA_size(rsa);
-		tmp = rb_malloc(length);
+		tmp = op_malloc(length);
 		ret = RSA_public_encrypt(CHALLENGE_SECRET_LENGTH, secret, tmp, rsa, RSA_PKCS1_OAEP_PADDING);
 
 		if(ret >= 0)
 		{
-			*r_challenge = (char *)rb_base64_encode(tmp, ret);
-			rb_free(tmp);
+			*r_challenge = (char *)op_base64_encode(tmp, ret);
+			op_free(tmp);
 			return true;
 		}
 
-		rb_free(tmp);
-		rb_free(*r_response);
+		op_free(tmp);
+		op_free(*r_response);
 		*r_response = NULL;
 	}
 

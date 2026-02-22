@@ -265,13 +265,13 @@ me_modrestart(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 static void
 do_modload(struct Client *source_p, const char *module)
 {
-	char *m_bn = rb_basename(module);
+	char *m_bn = op_basename(module);
 	int origin;
 
 	if(findmodule_byname(m_bn) != NULL)
 	{
 		sendto_one_notice(source_p, ":Module %s is already loaded", m_bn);
-		rb_free(m_bn);
+		op_free(m_bn);
 		return;
 	}
 
@@ -282,26 +282,26 @@ do_modload(struct Client *source_p, const char *module)
 
 	mod_notify_clicaps();
 
-	rb_free(m_bn);
+	op_free(m_bn);
 }
 
 static void
 do_modunload(struct Client *source_p, const char *module)
 {
 	struct module *mod;
-	char *m_bn = rb_basename(module);
+	char *m_bn = op_basename(module);
 
 	if((mod = findmodule_byname(m_bn)) == NULL)
 	{
 		sendto_one_notice(source_p, ":Module %s is not loaded", m_bn);
-		rb_free(m_bn);
+		op_free(m_bn);
 		return;
 	}
 
 	if(mod->core)
 	{
 		sendto_one_notice(source_p, ":Module %s is a core module and may not be unloaded", m_bn);
-		rb_free(m_bn);
+		op_free(m_bn);
 		return;
 	}
 
@@ -312,16 +312,16 @@ do_modunload(struct Client *source_p, const char *module)
 
 	mod_notify_clicaps();
 
-	rb_free(m_bn);
+	op_free(m_bn);
 }
 
 static void
 do_modreload(struct Client *source_p, const char *module)
 {
-	struct modreload *info = rb_malloc(sizeof *info);
+	struct modreload *info = op_malloc(sizeof *info);
 	strcpy(info->module, module);
 	strcpy(info->id, source_p->id);
-	rb_event_addonce("modules_do_reload", modules_do_reload, info, 1);
+	op_event_addonce("modules_do_reload", modules_do_reload, info, 1);
 }
 
 static void
@@ -339,15 +339,15 @@ do_modrestart(struct Client *source_p)
 	 *
 	 * So, defer the restart to the event loop and return now.
 	 */
-	rb_event_addonce("modules_do_restart", modules_do_restart, NULL, 1);
+	op_event_addonce("modules_do_restart", modules_do_restart, NULL, 1);
 }
 
 static void
 do_modlist(struct Client *source_p, const char *pattern)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, module_list.head)
+	OP_DLINK_FOREACH(ptr, module_list.head)
 	{
 		struct module *mod = ptr->data;
 		const char *origin;

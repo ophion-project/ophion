@@ -114,9 +114,9 @@ build_flag_string_account(uint32_t flags)
 			continue;
 
 		if(buf[0] != '\0')
-			rb_strlcat(buf, ", ", sizeof(buf));
+			op_strlcat(buf, ", ", sizeof(buf));
 
-		rb_strlcat(buf, ftab[i].name, sizeof(buf));
+		op_strlcat(buf, ftab[i].name, sizeof(buf));
 	}
 
 	return buf[0] ? buf : "(none)";
@@ -152,9 +152,9 @@ build_flag_string_chan(uint32_t flags)
 			continue;
 
 		if(buf[0] != '\0')
-			rb_strlcat(buf, ", ", sizeof(buf));
+			op_strlcat(buf, ", ", sizeof(buf));
 
-		rb_strlcat(buf, ftab[i].name, sizeof(buf));
+		op_strlcat(buf, ftab[i].name, sizeof(buf));
 	}
 
 	return buf[0] ? buf : "(none)";
@@ -217,18 +217,18 @@ show_account_info(struct Client *source_p, struct svc_account *acct)
 	}
 
 	/* Grouped nicks. */
-	if(rb_dlink_list_length(&acct->nicks) > 0)
+	if(op_dlink_list_length(&acct->nicks) > 0)
 	{
 		char nick_buf[BUFSIZE];
 		nick_buf[0] = '\0';
 
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, acct->nicks.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, acct->nicks.head)
 		{
 			struct svc_nick *sn = ptr->data;
 			if(nick_buf[0] != '\0')
-				rb_strlcat(nick_buf, ", ", sizeof(nick_buf));
-			rb_strlcat(nick_buf, sn->nick, sizeof(nick_buf));
+				op_strlcat(nick_buf, ", ", sizeof(nick_buf));
+			op_strlcat(nick_buf, sn->nick, sizeof(nick_buf));
 		}
 
 		svc_notice(source_p, "Services",
@@ -244,7 +244,7 @@ show_account_info(struct Client *source_p, struct svc_account *acct)
 	svc_notice(source_p, "Services",
 		"  %-16s %zu",
 		"Certificates:",
-		rb_dlink_list_length(&acct->certfps));
+		op_dlink_list_length(&acct->certfps));
 
 	svc_notice(source_p, "Services",
 		"End of INFO for \2%s\2.", acct->name);
@@ -282,7 +282,7 @@ show_channel_info(struct Client *source_p, struct svc_chanreg *reg)
 	svc_notice(source_p, "Services",
 		"  %-16s %zu",
 		"Access entries:",
-		rb_dlink_list_length(&reg->access));
+		op_dlink_list_length(&reg->access));
 
 	svc_notice(source_p, "Services",
 		"End of INFO for \2%s\2.", reg->channel);

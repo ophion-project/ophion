@@ -40,7 +40,7 @@ static int yy_wsock = 0;
 struct TopConf *conf_cur_block;
 static char *conf_cur_block_name = NULL;
 
-static rb_dictionary *conf_items_dict;
+static op_dictionary *conf_items_dict;
 
 static struct ConfItem *yy_aconf = NULL;
 
@@ -49,10 +49,10 @@ static struct Class *yy_class = NULL;
 static struct remote_conf *yy_shared = NULL;
 static struct server_conf *yy_server = NULL;
 
-static rb_dlink_list yy_aconf_list;
-static rb_dlink_list yy_oper_list;
-static rb_dlink_list yy_shared_list;
-static rb_dlink_list yy_cluster_list;
+static op_dlink_list yy_aconf_list;
+static op_dlink_list yy_oper_list;
+static op_dlink_list yy_shared_list;
+static op_dlink_list yy_cluster_list;
 static struct oper_conf *yy_oper = NULL;
 
 static struct alias_entry *yy_alias = NULL;
@@ -60,14 +60,14 @@ static struct alias_entry *yy_alias = NULL;
 static char *yy_dnsbl_entry_host = NULL;
 static char *yy_dnsbl_entry_reason = NULL;
 static uint8_t yy_dnsbl_entry_iptype = 0;
-static rb_dlink_list yy_dnsbl_entry_filters = { NULL, NULL, 0 };
+static op_dlink_list yy_dnsbl_entry_filters = { NULL, NULL, 0 };
 
 static char *yy_opm_address_ipv4 = NULL;
 static char *yy_opm_address_ipv6 = NULL;
 static uint16_t yy_opm_port_ipv4 = 0;
 static uint16_t yy_opm_port_ipv6 = 0;
 static int yy_opm_timeout = 0;
-static rb_dlink_list yy_opm_scanner_list;
+static op_dlink_list yy_opm_scanner_list;
 
 static char *yy_privset_extends = NULL;
 
@@ -98,16 +98,16 @@ add_top_conf(const char *name, int (*sfunc) (struct TopConf *),
 	struct TopConf *tc;
 
 	if(conf_items_dict == NULL)
-		conf_items_dict = rb_dictionary_create("conf blocks", rb_strcasecmp);
+		conf_items_dict = op_dictionary_create("conf blocks", op_strcasecmp);
 
-	tc = rb_malloc(sizeof(struct TopConf));
+	tc = op_malloc(sizeof(struct TopConf));
 
 	tc->tc_name = name;
 	tc->tc_sfunc = sfunc;
 	tc->tc_efunc = efunc;
 	tc->tc_entries = items;
 
-	rb_dictionary_add(conf_items_dict, tc->tc_name, tc);
+	op_dictionary_add(conf_items_dict, tc->tc_name, tc);
 	return 0;
 }
 
@@ -117,7 +117,7 @@ find_top_conf(const char *name)
 	if(conf_items_dict == NULL)
 		return NULL;
 
-	return rb_dictionary_retrieve(conf_items_dict, name);
+	return op_dictionary_retrieve(conf_items_dict, name);
 }
 
 
@@ -125,7 +125,7 @@ struct ConfEntry *
 find_conf_item(const struct TopConf *top, const char *name)
 {
 	struct ConfEntry *cf;
-	rb_dlink_node *d;
+	op_dlink_node *d;
 
 	if(top->tc_entries)
 	{
@@ -135,15 +135,15 @@ find_conf_item(const struct TopConf *top, const char *name)
 		{
 			cf = &top->tc_entries[i];
 
-			if(!rb_strcasecmp(cf->cf_name, name))
+			if(!op_strcasecmp(cf->cf_name, name))
 				return cf;
 		}
 	}
 
-	RB_DLINK_FOREACH(d, top->tc_items.head)
+	OP_DLINK_FOREACH(d, top->tc_items.head)
 	{
 		cf = d->data;
-		if(rb_strcasecmp(cf->cf_name, name) == 0)
+		if(op_strcasecmp(cf->cf_name, name) == 0)
 			return cf;
 	}
 
@@ -158,11 +158,11 @@ remove_top_conf(char *name)
 	if(conf_items_dict == NULL)
 		return -1;
 
-	tc = rb_dictionary_delete(conf_items_dict, name);
+	tc = op_dictionary_delete(conf_items_dict, name);
 	if(tc == NULL)
 		return -1;
 
-	rb_free(tc);
+	op_free(tc);
 	return 0;
 }
 
@@ -191,8 +191,8 @@ conf_set_serverinfo_name(void *data)
 
 	if(strlen(s) <= HOSTLEN)
 	{
-		rb_free(ServerInfo.name);
-		ServerInfo.name = rb_strdup((char *) data);
+		op_free(ServerInfo.name);
+		ServerInfo.name = op_strdup((char *) data);
 	}
 }
 
@@ -211,7 +211,7 @@ conf_set_serverinfo_sid(void *data)
 			return;
 		}
 
-		rb_strlcpy(ServerInfo.sid, sid, sizeof(ServerInfo.sid));
+		op_strlcpy(ServerInfo.sid, sid, sizeof(ServerInfo.sid));
 	}
 }
 
@@ -223,16 +223,16 @@ conf_set_serverinfo_network_name(void *data)
 	if((p = strchr((char *) data, ' ')))
 		*p = '\0';
 
-	rb_free(ServerInfo.network_name);
-	ServerInfo.network_name = rb_strdup((char *) data);
+	op_free(ServerInfo.network_name);
+	ServerInfo.network_name = op_strdup((char *) data);
 }
 
 static void
 conf_set_serverinfo_vhost(void *data)
 {
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 
-	if(rb_inet_pton_sock(data, &addr) <= 0 || GET_SS_FAMILY(&addr) != AF_INET)
+	if(op_inet_pton_sock(data, &addr) <= 0 || GET_SS_FAMILY(&addr) != AF_INET)
 	{
 		conf_report_error("Invalid IPv4 address for server vhost (%s)", (char *) data);
 		return;
@@ -245,9 +245,9 @@ static void
 conf_set_serverinfo_vhost6(void *data)
 {
 
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 
-	if(rb_inet_pton_sock(data, &addr) <= 0 || GET_SS_FAMILY(&addr) != AF_INET6)
+	if(op_inet_pton_sock(data, &addr) <= 0 || GET_SS_FAMILY(&addr) != AF_INET6)
 	{
 		conf_report_error("Invalid IPv6 address for server vhost (%s)", (char *) data);
 		return;
@@ -280,12 +280,12 @@ conf_set_modules_module(void *data)
 {
 	char *m_bn;
 
-	m_bn = rb_basename((char *) data);
+	m_bn = op_basename((char *) data);
 
 	if(findmodule_byname(m_bn) == NULL)
 		load_one_module((char *) data, MAPI_ORIGIN_EXTENSION, false);
 
-	rb_free(m_bn);
+	op_free(m_bn);
 }
 
 static void
@@ -451,7 +451,7 @@ set_modes_from_table(int *modes, const char *whatis, struct mode_table *tab, con
 static void
 conf_set_privset_extends(void *data)
 {
-	yy_privset_extends = rb_strdup((char *) data);
+	yy_privset_extends = op_strdup((char *) data);
 }
 
 static void
@@ -463,17 +463,17 @@ conf_set_privset_privs(void *data)
 	for (; args; args = args->next)
 	{
 		if (privs == NULL)
-			privs = rb_strdup(args->v.string);
+			privs = op_strdup(args->v.string);
 		else
 		{
 			char *privs_old = privs;
 
-			privs = rb_malloc(strlen(privs_old) + 1 + strlen(args->v.string) + 1);
+			privs = op_malloc(strlen(privs_old) + 1 + strlen(args->v.string) + 1);
 			strcpy(privs, privs_old);
 			strcat(privs, " ");
 			strcat(privs, args->v.string);
 
-			rb_free(privs_old);
+			op_free(privs_old);
 		}
 	}
 
@@ -492,21 +492,21 @@ conf_set_privset_privs(void *data)
 
 			privilegeset_extend(set, conf_cur_block_name != NULL ? conf_cur_block_name : "<unknown>", privs, 0);
 
-			rb_free(yy_privset_extends);
+			op_free(yy_privset_extends);
 			yy_privset_extends = NULL;
 		}
 		else
 			privilegeset_set_new(conf_cur_block_name != NULL ? conf_cur_block_name : "<unknown>", privs, 0);
 
-		rb_free(privs);
+		op_free(privs);
 	}
 }
 
 static int
 conf_begin_oper(struct TopConf *tc)
 {
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
 	if(yy_oper != NULL)
 	{
@@ -514,10 +514,10 @@ conf_begin_oper(struct TopConf *tc)
 		yy_oper = NULL;
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_oper_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_oper_list.head)
 	{
 		free_oper_conf(ptr->data);
-		rb_dlinkDestroy(ptr, &yy_oper_list);
+		op_dlinkDestroy(ptr, &yy_oper_list);
 	}
 
 	yy_oper = make_oper_conf();
@@ -530,15 +530,15 @@ static int
 conf_end_oper(struct TopConf *tc)
 {
 	struct oper_conf *yy_tmpoper;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
 	if(conf_cur_block_name != NULL)
 	{
 		if(strlen(conf_cur_block_name) > OPERNICKLEN)
 			conf_cur_block_name[OPERNICKLEN] = '\0';
 
-		yy_oper->name = rb_strdup(conf_cur_block_name);
+		yy_oper->name = op_strdup(conf_cur_block_name);
 	}
 
 	if(EmptyString(yy_oper->name))
@@ -574,14 +574,14 @@ conf_end_oper(struct TopConf *tc)
 	 * find_oper_conf() can locate the block regardless of the client's host.
 	 * If no user lines and no certfp, report an error and bail out.
 	 */
-	if(rb_dlink_list_length(&yy_oper_list) == 0)
+	if(op_dlink_list_length(&yy_oper_list) == 0)
 	{
 		if(!EmptyString(yy_oper->certfp))
 		{
 			struct oper_conf *yy_wildoper = make_oper_conf();
-			yy_wildoper->username = rb_strdup("*");
-			yy_wildoper->host = rb_strdup("*");
-			rb_dlinkAddAlloc(yy_wildoper, &yy_oper_list);
+			yy_wildoper->username = op_strdup("*");
+			yy_wildoper->host = op_strdup("*");
+			op_dlinkAddAlloc(yy_wildoper, &yy_oper_list);
 		}
 		else
 		{
@@ -595,15 +595,15 @@ conf_end_oper(struct TopConf *tc)
 	 * and host in, yy_oper contains the rest of the information which
 	 * we need to copy into each element in yy_oper_list
 	 */
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_oper_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_oper_list.head)
 	{
 		yy_tmpoper = ptr->data;
 
-		yy_tmpoper->name = rb_strdup(yy_oper->name);
+		yy_tmpoper->name = op_strdup(yy_oper->name);
 
 		/* could be an rsa key instead.. */
 		if(!EmptyString(yy_oper->passwd))
-			yy_tmpoper->passwd = rb_strdup(yy_oper->passwd);
+			yy_tmpoper->passwd = op_strdup(yy_oper->passwd);
 
 		yy_tmpoper->flags = yy_oper->flags;
 		yy_tmpoper->umodes = yy_oper->umodes;
@@ -611,7 +611,7 @@ conf_end_oper(struct TopConf *tc)
 		yy_tmpoper->privset = yy_oper->privset;
 
 		if(!EmptyString(yy_oper->vhost))
-			yy_tmpoper->vhost = rb_strdup(yy_oper->vhost);
+			yy_tmpoper->vhost = op_strdup(yy_oper->vhost);
 
 #ifdef HAVE_LIBCRYPTO
 		if(yy_oper->rsa_pubkey_file)
@@ -642,11 +642,11 @@ conf_end_oper(struct TopConf *tc)
 		}
 
 		if(!EmptyString(yy_oper->certfp))
-			yy_tmpoper->certfp = rb_strdup(yy_oper->certfp);
+			yy_tmpoper->certfp = op_strdup(yy_oper->certfp);
 #endif
 
 		/* all is ok, put it on oper_conf_list */
-		rb_dlinkMoveNode(ptr, &yy_oper_list, &oper_conf_list);
+		op_dlinkMoveNode(ptr, &yy_oper_list, &oper_conf_list);
 	}
 
 	free_oper_conf(yy_oper);
@@ -667,8 +667,8 @@ static void
 conf_set_oper_fingerprint(void *data)
 {
 	if (yy_oper->certfp)
-		rb_free(yy_oper->certfp);
-	yy_oper->certfp = rb_strdup((char *) data);
+		op_free(yy_oper->certfp);
+	yy_oper->certfp = op_strdup((char *) data);
 }
 
 static void
@@ -690,14 +690,14 @@ conf_set_oper_user(void *data)
 	{
 		*p++ = '\0';
 
-		yy_tmpoper->username = rb_strdup(host);
-		yy_tmpoper->host = rb_strdup(p);
+		yy_tmpoper->username = op_strdup(host);
+		yy_tmpoper->host = op_strdup(p);
 	}
 	else
 	{
 
-		yy_tmpoper->username = rb_strdup("*");
-		yy_tmpoper->host = rb_strdup(host);
+		yy_tmpoper->username = op_strdup("*");
+		yy_tmpoper->host = op_strdup(host);
 	}
 
 	if(EmptyString(yy_tmpoper->username) || EmptyString(yy_tmpoper->host))
@@ -707,7 +707,7 @@ conf_set_oper_user(void *data)
 		return;
 	}
 
-	rb_dlinkAddAlloc(yy_tmpoper, &yy_oper_list);
+	op_dlinkAddAlloc(yy_tmpoper, &yy_oper_list);
 }
 
 static void
@@ -716,18 +716,18 @@ conf_set_oper_password(void *data)
 	if(yy_oper->passwd)
 	{
 		memset(yy_oper->passwd, 0, strlen(yy_oper->passwd));
-		rb_free(yy_oper->passwd);
+		op_free(yy_oper->passwd);
 	}
 
-	yy_oper->passwd = rb_strdup((char *) data);
+	yy_oper->passwd = op_strdup((char *) data);
 }
 
 static void
 conf_set_oper_rsa_public_key_file(void *data)
 {
 #ifdef HAVE_LIBCRYPTO
-	rb_free(yy_oper->rsa_pubkey_file);
-	yy_oper->rsa_pubkey_file = rb_strdup((char *) data);
+	op_free(yy_oper->rsa_pubkey_file);
+	yy_oper->rsa_pubkey_file = op_strdup((char *) data);
 #else
 	conf_report_error("Warning -- ignoring rsa_public_key_file (OpenSSL support not available");
 #endif
@@ -748,8 +748,8 @@ conf_set_oper_snomask(void *data)
 static void
 conf_set_oper_vhost(void *data)
 {
-	rb_free(yy_oper->vhost);
-	yy_oper->vhost = rb_strdup((char *) data);
+	op_free(yy_oper->vhost);
+	yy_oper->vhost = op_strdup((char *) data);
 }
 
 static int
@@ -766,7 +766,7 @@ static int
 conf_end_class(struct TopConf *tc)
 {
 	if(conf_cur_block_name != NULL)
-		yy_class->class_name = rb_strdup(conf_cur_block_name);
+		yy_class->class_name = op_strdup(conf_cur_block_name);
 
 	if(EmptyString(yy_class->class_name))
 	{
@@ -860,7 +860,7 @@ static int
 conf_begin_listen(struct TopConf *tc)
 {
 	for (int i = 0; i < ARRAY_SIZE(listener_address); i++) {
-		rb_free(listener_address[i]);
+		op_free(listener_address[i]);
 		listener_address[i] = NULL;
 	}
 	yy_wsock = 0;
@@ -872,7 +872,7 @@ static int
 conf_end_listen(struct TopConf *tc)
 {
 	for (int i = 0; i < ARRAY_SIZE(listener_address); i++) {
-		rb_free(listener_address[i]);
+		op_free(listener_address[i]);
 		listener_address[i] = NULL;
 	}
 	yy_wsock = 0;
@@ -960,24 +960,24 @@ conf_set_listen_sctp_sslport(void *data)
 static void
 conf_set_listen_address(void *data)
 {
-	rb_free(listener_address[1]);
+	op_free(listener_address[1]);
 	listener_address[1] = listener_address[0];
-	listener_address[0] = rb_strdup(data);
+	listener_address[0] = op_strdup(data);
 }
 
 static int
 conf_begin_auth(struct TopConf *tc)
 {
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
 	if(yy_aconf)
 		free_conf(yy_aconf);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_aconf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_aconf_list.head)
 	{
 		free_conf(ptr->data);
-		rb_dlinkDestroy(ptr, &yy_aconf_list);
+		op_dlinkDestroy(ptr, &yy_aconf_list);
 	}
 
 	yy_aconf = make_conf();
@@ -990,11 +990,11 @@ static int
 conf_end_auth(struct TopConf *tc)
 {
 	struct ConfItem *yy_tmp, *found_conf;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
 	if(EmptyString(yy_aconf->info.name))
-		yy_aconf->info.name = rb_strdup("NOMATCH");
+		yy_aconf->info.name = op_strdup("NOMATCH");
 
 	/* didnt even get one ->host? */
 	if(EmptyString(yy_aconf->host))
@@ -1017,21 +1017,21 @@ conf_end_auth(struct TopConf *tc)
 	else
 		add_conf_by_address(yy_aconf->host, CONF_CLIENT, yy_aconf->user, yy_aconf->spasswd, yy_aconf);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_aconf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_aconf_list.head)
 	{
 		yy_tmp = ptr->data;
 
 		if(yy_aconf->passwd)
-			yy_tmp->passwd = rb_strdup(yy_aconf->passwd);
+			yy_tmp->passwd = op_strdup(yy_aconf->passwd);
 
 		if(yy_aconf->spasswd)
-			yy_tmp->spasswd = rb_strdup(yy_aconf->spasswd);
+			yy_tmp->spasswd = op_strdup(yy_aconf->spasswd);
 
 		/* this will always exist.. */
-		yy_tmp->info.name = rb_strdup(yy_aconf->info.name);
+		yy_tmp->info.name = op_strdup(yy_aconf->info.name);
 
 		if(yy_aconf->className)
-			yy_tmp->className = rb_strdup(yy_aconf->className);
+			yy_tmp->className = op_strdup(yy_aconf->className);
 
 		yy_tmp->flags = yy_aconf->flags;
 		yy_tmp->port = yy_aconf->port;
@@ -1050,7 +1050,7 @@ conf_end_auth(struct TopConf *tc)
 					yy_tmp->user, yy_tmp->host);
 		else
 			add_conf_by_address(yy_tmp->host, CONF_CLIENT, yy_tmp->user, yy_tmp->spasswd, yy_tmp);
-		rb_dlinkDestroy(ptr, &yy_aconf_list);
+		op_dlinkDestroy(ptr, &yy_aconf_list);
 	}
 
 	yy_aconf = NULL;
@@ -1076,17 +1076,17 @@ conf_set_auth_user(void *data)
 	{
 		*p++ = '\0';
 
-		yy_tmp->user = rb_strdup(data);
-		yy_tmp->host = rb_strdup(p);
+		yy_tmp->user = op_strdup(data);
+		yy_tmp->host = op_strdup(p);
 	}
 	else
 	{
-		yy_tmp->user = rb_strdup("*");
-		yy_tmp->host = rb_strdup(data);
+		yy_tmp->user = op_strdup("*");
+		yy_tmp->host = op_strdup(data);
 	}
 
 	if(yy_aconf != yy_tmp)
-		rb_dlinkAddAlloc(yy_tmp, &yy_aconf_list);
+		op_dlinkAddAlloc(yy_tmp, &yy_aconf_list);
 }
 
 static void
@@ -1094,8 +1094,8 @@ conf_set_auth_auth_user(void *data)
 {
 	if(yy_aconf->spasswd)
 		memset(yy_aconf->spasswd, 0, strlen(yy_aconf->spasswd));
-	rb_free(yy_aconf->spasswd);
-	yy_aconf->spasswd = rb_strdup(data);
+	op_free(yy_aconf->spasswd);
+	yy_aconf->spasswd = op_strdup(data);
 }
 
 static void
@@ -1103,8 +1103,8 @@ conf_set_auth_passwd(void *data)
 {
 	if(yy_aconf->passwd)
 		memset(yy_aconf->passwd, 0, strlen(yy_aconf->passwd));
-	rb_free(yy_aconf->passwd);
-	yy_aconf->passwd = rb_strdup(data);
+	op_free(yy_aconf->passwd);
+	yy_aconf->passwd = op_strdup(data);
 }
 
 static void
@@ -1163,8 +1163,8 @@ conf_set_auth_spoof(void *data)
 		return;
 	}
 
-	rb_free(yy_aconf->info.name);
-	yy_aconf->info.name = rb_strdup(data);
+	op_free(yy_aconf->info.name);
+	yy_aconf->info.name = op_strdup(data);
 	yy_aconf->flags |= CONF_FLAGS_SPOOF_IP;
 }
 
@@ -1180,8 +1180,8 @@ static void
 conf_set_auth_redir_serv(void *data)
 {
 	yy_aconf->flags |= CONF_FLAGS_REDIR;
-	rb_free(yy_aconf->info.name);
-	yy_aconf->info.name = rb_strdup(data);
+	op_free(yy_aconf->info.name);
+	yy_aconf->info.name = op_strdup(data);
 }
 
 static void
@@ -1196,8 +1196,8 @@ conf_set_auth_redir_port(void *data)
 static void
 conf_set_auth_class(void *data)
 {
-	rb_free(yy_aconf->className);
-	yy_aconf->className = rb_strdup(data);
+	op_free(yy_aconf->className);
+	yy_aconf->className = op_strdup(data);
 }
 
 /* ok, shared_oper handles the stacking, shared_flags handles adding
@@ -1207,12 +1207,12 @@ conf_set_auth_class(void *data)
 static int
 conf_cleanup_shared(struct TopConf *tc)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_shared_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_shared_list.head)
 	{
 		free_remote_conf(ptr->data);
-		rb_dlinkDestroy(ptr, &yy_shared_list);
+		op_dlinkDestroy(ptr, &yy_shared_list);
 	}
 
 	if(yy_shared != NULL)
@@ -1244,11 +1244,11 @@ conf_set_shared_oper(void *data)
 			return;
 		}
 
-		yy_shared->server = rb_strdup(args->v.string);
+		yy_shared->server = op_strdup(args->v.string);
 		args = args->next;
 	}
 	else
-		yy_shared->server = rb_strdup("*");
+		yy_shared->server = op_strdup("*");
 
 	if(CF_TYPE(args->type) != CF_QSTRING)
 	{
@@ -1266,16 +1266,16 @@ conf_set_shared_oper(void *data)
 	*p++ = '\0';
 
 	if(EmptyString(p))
-		yy_shared->host = rb_strdup("*");
+		yy_shared->host = op_strdup("*");
 	else
-		yy_shared->host = rb_strdup(p);
+		yy_shared->host = op_strdup(p);
 
 	if(EmptyString(username))
-		yy_shared->username = rb_strdup("*");
+		yy_shared->username = op_strdup("*");
 	else
-		yy_shared->username = rb_strdup(username);
+		yy_shared->username = op_strdup(username);
 
-	rb_dlinkAddAlloc(yy_shared, &yy_shared_list);
+	op_dlinkAddAlloc(yy_shared, &yy_shared_list);
 	yy_shared = NULL;
 }
 
@@ -1284,20 +1284,20 @@ conf_set_shared_flags(void *data)
 {
 	conf_parm_t *args = data;
 	int flags = 0;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
 	if(yy_shared != NULL)
 		free_remote_conf(yy_shared);
 
 	set_modes_from_table(&flags, "flag", shared_table, args);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_shared_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_shared_list.head)
 	{
 		yy_shared = ptr->data;
 
 		yy_shared->flags = flags;
-		rb_dlinkDestroy(ptr, &yy_shared_list);
-		rb_dlinkAddTail(yy_shared, &yy_shared->node, &shared_conf_list);
+		op_dlinkDestroy(ptr, &yy_shared_list);
+		op_dlinkAddTail(yy_shared, &yy_shared->node, &shared_conf_list);
 	}
 
 	yy_shared = NULL;
@@ -1314,7 +1314,7 @@ conf_begin_connect(struct TopConf *tc)
 	yy_server->flags |= SERVER_TB;
 
 	if(conf_cur_block_name != NULL)
-		yy_server->name = rb_strdup(conf_cur_block_name);
+		yy_server->name = op_strdup(conf_cur_block_name);
 
 	return 0;
 }
@@ -1360,7 +1360,7 @@ conf_end_connect(struct TopConf *tc)
 	}
 
 	add_server_conf(yy_server);
-	rb_dlinkAdd(yy_server, &yy_server->node, &server_conf_list);
+	op_dlinkAdd(yy_server, &yy_server->node, &server_conf_list);
 
 	yy_server = NULL;
 	return 0;
@@ -1369,12 +1369,12 @@ conf_end_connect(struct TopConf *tc)
 static void
 conf_set_connect_host(void *data)
 {
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 
-	if(rb_inet_pton_sock(data, &addr) <= 0)
+	if(op_inet_pton_sock(data, &addr) <= 0)
 	{
-		rb_free(yy_server->connect_host);
-		yy_server->connect_host = rb_strdup(data);
+		op_free(yy_server->connect_host);
+		yy_server->connect_host = op_strdup(data);
 	}
 	else if(GET_SS_FAMILY(&addr) == AF_INET)
 	{
@@ -1395,12 +1395,12 @@ conf_set_connect_host(void *data)
 static void
 conf_set_connect_vhost(void *data)
 {
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 
-	if(rb_inet_pton_sock(data, &addr) <= 0)
+	if(op_inet_pton_sock(data, &addr) <= 0)
 	{
-		rb_free(yy_server->bind_host);
-		yy_server->bind_host = rb_strdup(data);
+		op_free(yy_server->bind_host);
+		yy_server->bind_host = op_strdup(data);
 	}
 	else if(GET_SS_FAMILY(&addr) == AF_INET)
 	{
@@ -1424,10 +1424,10 @@ conf_set_connect_send_password(void *data)
 	if(yy_server->spasswd)
 	{
 		memset(yy_server->spasswd, 0, strlen(yy_server->spasswd));
-		rb_free(yy_server->spasswd);
+		op_free(yy_server->spasswd);
 	}
 
-	yy_server->spasswd = rb_strdup(data);
+	yy_server->spasswd = op_strdup(data);
 }
 
 static void
@@ -1436,17 +1436,17 @@ conf_set_connect_accept_password(void *data)
 	if(yy_server->passwd)
 	{
 		memset(yy_server->passwd, 0, strlen(yy_server->passwd));
-		rb_free(yy_server->passwd);
+		op_free(yy_server->passwd);
 	}
-	yy_server->passwd = rb_strdup(data);
+	yy_server->passwd = op_strdup(data);
 }
 
 static void
 conf_set_connect_fingerprint(void *data)
 {
 	if (yy_server->certfp)
-		rb_free(yy_server->certfp);
-	yy_server->certfp = rb_strdup((char *) data);
+		op_free(yy_server->certfp);
+	yy_server->certfp = op_strdup((char *) data);
 
 	/* force SSL to be enabled if fingerprint is enabled. */
 	yy_server->flags |= SERVER_SSL;
@@ -1468,9 +1468,9 @@ conf_set_connect_aftype(void *data)
 {
 	char *aft = data;
 
-	if(rb_strcasecmp(aft, "ipv4") == 0)
+	if(op_strcasecmp(aft, "ipv4") == 0)
 		yy_server->aftype = AF_INET;
-	else if(rb_strcasecmp(aft, "ipv6") == 0)
+	else if(op_strcasecmp(aft, "ipv6") == 0)
 		yy_server->aftype = AF_INET6;
 	else
 		conf_report_error("connect::aftype '%s' is unknown.", aft);
@@ -1495,9 +1495,9 @@ conf_set_connect_hub_mask(void *data)
 	yy_hub = make_remote_conf();
 	yy_hub->flags = CONF_HUB;
 
-	yy_hub->host = rb_strdup(data);
-	yy_hub->server = rb_strdup(yy_server->name);
-	rb_dlinkAdd(yy_hub, &yy_hub->node, &hubleaf_conf_list);
+	yy_hub->host = op_strdup(data);
+	yy_hub->server = op_strdup(yy_server->name);
+	op_dlinkAdd(yy_hub, &yy_hub->node, &hubleaf_conf_list);
 }
 
 static void
@@ -1511,16 +1511,16 @@ conf_set_connect_leaf_mask(void *data)
 	yy_leaf = make_remote_conf();
 	yy_leaf->flags = CONF_LEAF;
 
-	yy_leaf->host = rb_strdup(data);
-	yy_leaf->server = rb_strdup(yy_server->name);
-	rb_dlinkAdd(yy_leaf, &yy_leaf->node, &hubleaf_conf_list);
+	yy_leaf->host = op_strdup(data);
+	yy_leaf->server = op_strdup(yy_server->name);
+	op_dlinkAdd(yy_leaf, &yy_leaf->node, &hubleaf_conf_list);
 }
 
 static void
 conf_set_connect_class(void *data)
 {
-	rb_free(yy_server->class_name);
-	yy_server->class_name = rb_strdup(data);
+	op_free(yy_server->class_name);
+	yy_server->class_name = op_strdup(data);
 }
 
 static void
@@ -1536,8 +1536,8 @@ conf_set_exempt_ip(void *data)
 	}
 
 	yy_tmp = make_conf();
-	yy_tmp->passwd = rb_strdup("*");
-	yy_tmp->host = rb_strdup(data);
+	yy_tmp->passwd = op_strdup("*");
+	yy_tmp->host = op_strdup(data);
 	yy_tmp->status = CONF_EXEMPTDLINE;
 	add_conf_by_address(yy_tmp->host, CONF_EXEMPTDLINE, NULL, NULL, yy_tmp);
 }
@@ -1545,12 +1545,12 @@ conf_set_exempt_ip(void *data)
 static int
 conf_cleanup_cluster(struct TopConf *tc)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_cluster_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_cluster_list.head)
 	{
 		free_remote_conf(ptr->data);
-		rb_dlinkDestroy(ptr, &yy_cluster_list);
+		op_dlinkDestroy(ptr, &yy_cluster_list);
 	}
 
 	if(yy_shared != NULL)
@@ -1569,8 +1569,8 @@ conf_set_cluster_name(void *data)
 		free_remote_conf(yy_shared);
 
 	yy_shared = make_remote_conf();
-	yy_shared->server = rb_strdup(data);
-	rb_dlinkAddAlloc(yy_shared, &yy_cluster_list);
+	yy_shared->server = op_strdup(data);
+	op_dlinkAddAlloc(yy_shared, &yy_cluster_list);
 
 	yy_shared = NULL;
 }
@@ -1580,19 +1580,19 @@ conf_set_cluster_flags(void *data)
 {
 	conf_parm_t *args = data;
 	int flags = 0;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
 	if(yy_shared != NULL)
 		free_remote_conf(yy_shared);
 
 	set_modes_from_table(&flags, "flag", cluster_table, args);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_cluster_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, yy_cluster_list.head)
 	{
 		yy_shared = ptr->data;
 		yy_shared->flags = flags;
-		rb_dlinkAddTail(yy_shared, &yy_shared->node, &cluster_conf_list);
-		rb_dlinkDestroy(ptr, &yy_cluster_list);
+		op_dlinkAddTail(yy_shared, &yy_shared->node, &cluster_conf_list);
+		op_dlinkDestroy(ptr, &yy_cluster_list);
 	}
 
 	yy_shared = NULL;
@@ -1618,11 +1618,11 @@ conf_set_general_hide_error_messages(void *data)
 {
 	char *val = data;
 
-	if(rb_strcasecmp(val, "yes") == 0)
+	if(op_strcasecmp(val, "yes") == 0)
 		ConfigFileEntry.hide_error_messages = 2;
-	else if(rb_strcasecmp(val, "opers") == 0)
+	else if(op_strcasecmp(val, "opers") == 0)
 		ConfigFileEntry.hide_error_messages = 1;
-	else if(rb_strcasecmp(val, "no") == 0)
+	else if(op_strcasecmp(val, "no") == 0)
 		ConfigFileEntry.hide_error_messages = 0;
 	else
 		conf_report_error("Invalid setting '%s' for general::hide_error_messages.", val);
@@ -1633,11 +1633,11 @@ conf_set_general_stats_k_oper_only(void *data)
 {
 	char *val = data;
 
-	if(rb_strcasecmp(val, "yes") == 0)
+	if(op_strcasecmp(val, "yes") == 0)
 		ConfigFileEntry.stats_k_oper_only = 2;
-	else if(rb_strcasecmp(val, "masked") == 0)
+	else if(op_strcasecmp(val, "masked") == 0)
 		ConfigFileEntry.stats_k_oper_only = 1;
-	else if(rb_strcasecmp(val, "no") == 0)
+	else if(op_strcasecmp(val, "no") == 0)
 		ConfigFileEntry.stats_k_oper_only = 0;
 	else
 		conf_report_error("Invalid setting '%s' for general::stats_k_oper_only.", val);
@@ -1648,11 +1648,11 @@ conf_set_general_stats_i_oper_only(void *data)
 {
 	char *val = data;
 
-	if(rb_strcasecmp(val, "yes") == 0)
+	if(op_strcasecmp(val, "yes") == 0)
 		ConfigFileEntry.stats_i_oper_only = 2;
-	else if(rb_strcasecmp(val, "masked") == 0)
+	else if(op_strcasecmp(val, "masked") == 0)
 		ConfigFileEntry.stats_i_oper_only = 1;
-	else if(rb_strcasecmp(val, "no") == 0)
+	else if(op_strcasecmp(val, "no") == 0)
 		ConfigFileEntry.stats_i_oper_only = 0;
 	else
 		conf_report_error("Invalid setting '%s' for general::stats_i_oper_only.", val);
@@ -1709,19 +1709,19 @@ conf_set_general_certfp_method(void *data)
 {
 	char *method = data;
 
-	if (!rb_strcasecmp(method, CERTFP_NAME_CERT_SHA1))
-		ConfigFileEntry.certfp_method = RB_SSL_CERTFP_METH_CERT_SHA1;
-	else if (!rb_strcasecmp(method, CERTFP_NAME_CERT_SHA256))
-		ConfigFileEntry.certfp_method = RB_SSL_CERTFP_METH_CERT_SHA256;
-	else if (!rb_strcasecmp(method, CERTFP_NAME_CERT_SHA512))
-		ConfigFileEntry.certfp_method = RB_SSL_CERTFP_METH_CERT_SHA512;
-	else if (!rb_strcasecmp(method, CERTFP_NAME_SPKI_SHA256))
-		ConfigFileEntry.certfp_method = RB_SSL_CERTFP_METH_SPKI_SHA256;
-	else if (!rb_strcasecmp(method, CERTFP_NAME_SPKI_SHA512))
-		ConfigFileEntry.certfp_method = RB_SSL_CERTFP_METH_SPKI_SHA512;
+	if (!op_strcasecmp(method, CERTFP_NAME_CERT_SHA1))
+		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_CERT_SHA1;
+	else if (!op_strcasecmp(method, CERTFP_NAME_CERT_SHA256))
+		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_CERT_SHA256;
+	else if (!op_strcasecmp(method, CERTFP_NAME_CERT_SHA512))
+		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_CERT_SHA512;
+	else if (!op_strcasecmp(method, CERTFP_NAME_SPKI_SHA256))
+		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_SPKI_SHA256;
+	else if (!op_strcasecmp(method, CERTFP_NAME_SPKI_SHA512))
+		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_SPKI_SHA512;
 	else
 	{
-		ConfigFileEntry.certfp_method = RB_SSL_CERTFP_METH_CERT_SHA1;
+		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_CERT_SHA1;
 		conf_report_error("Ignoring general::certfp_method -- bogus certfp method %s", method);
 	}
 }
@@ -1787,17 +1787,17 @@ conf_set_service_name(void *data)
 		}
 	}
 
-	tmp = rb_strdup(data);
-	rb_dlinkAddAlloc(tmp, &service_list);
+	tmp = op_strdup(data);
+	op_dlinkAddAlloc(tmp, &service_list);
 }
 
 static int
 conf_begin_alias(struct TopConf *tc)
 {
-	yy_alias = rb_malloc(sizeof(struct alias_entry));
+	yy_alias = op_malloc(sizeof(struct alias_entry));
 
 	if (conf_cur_block_name != NULL)
-		yy_alias->name = rb_strdup(conf_cur_block_name);
+		yy_alias->name = op_strdup(conf_cur_block_name);
 
 	yy_alias->flags = 0;
 
@@ -1814,7 +1814,7 @@ conf_end_alias(struct TopConf *tc)
 	{
 		conf_report_error("Ignoring alias -- must have a name.");
 
-		rb_free(yy_alias);
+		op_free(yy_alias);
 
 		return -1;
 	}
@@ -1823,12 +1823,12 @@ conf_end_alias(struct TopConf *tc)
 	{
 		conf_report_error("Ignoring alias -- must have a target.");
 
-		rb_free(yy_alias);
+		op_free(yy_alias);
 
 		return -1;
 	}
 
-	rb_dictionary_add(alias_dict, yy_alias->name, yy_alias);
+	op_dictionary_add(alias_dict, yy_alias->name, yy_alias);
 
 	return 0;
 }
@@ -1839,7 +1839,7 @@ conf_set_alias_name(void *data)
 	if (data == NULL || yy_alias == NULL)	/* this shouldn't ever happen */
 		return;
 
-	yy_alias->name = rb_strdup(data);
+	yy_alias->name = op_strdup(data);
 }
 
 static void
@@ -1848,7 +1848,7 @@ conf_set_alias_target(void *data)
 	if (data == NULL || yy_alias == NULL)	/* this shouldn't ever happen */
 		return;
 
-	yy_alias->target = rb_strdup(data);
+	yy_alias->target = op_strdup(data);
 }
 
 static void
@@ -1914,7 +1914,7 @@ conf_set_dnsbl_entry_host(void *data)
 	}
 
 	yy_dnsbl_entry_iptype |= IPTYPE_IPV4;
-	yy_dnsbl_entry_host = rb_strdup(data);
+	yy_dnsbl_entry_host = op_strdup(data);
 }
 
 static void
@@ -1927,9 +1927,9 @@ conf_set_dnsbl_entry_type(void *data)
 
 	for (; args; args = args->next)
 	{
-		if (!rb_strcasecmp(args->v.string, "ipv4"))
+		if (!op_strcasecmp(args->v.string, "ipv4"))
 			yy_dnsbl_entry_iptype |= IPTYPE_IPV4;
-		else if (!rb_strcasecmp(args->v.string, "ipv6"))
+		else if (!op_strcasecmp(args->v.string, "ipv6"))
 			yy_dnsbl_entry_iptype |= IPTYPE_IPV6;
 		else
 			conf_report_error("dnsbl::type has unknown address family %s",
@@ -1992,8 +1992,8 @@ conf_set_dnsbl_entry_matches(void *data)
 		if (type == FILTER_ALL)
 		{
 			/* Basic IP sanity check */
-			struct rb_sockaddr_storage tmp;
-			if (rb_inet_pton(AF_INET, str, &tmp) <= 0)
+			struct op_sockaddr_storage tmp;
+			if (op_inet_pton(AF_INET, str, &tmp) <= 0)
 			{
 				conf_report_error("dnsbl::matches has invalid IP match entry %s",
 						str);
@@ -2015,18 +2015,18 @@ conf_set_dnsbl_entry_matches(void *data)
 			continue; /* Invalid entry */
 		}
 
-		rb_dlinkAddAlloc(rb_strdup(str), &yy_dnsbl_entry_filters);
+		op_dlinkAddAlloc(op_strdup(str), &yy_dnsbl_entry_filters);
 	}
 }
 
 static void
 conf_set_dnsbl_entry_reason(void *data)
 {
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
 	if (yy_dnsbl_entry_host && data)
 	{
-		yy_dnsbl_entry_reason = rb_strdup(data);
+		yy_dnsbl_entry_reason = op_strdup(data);
 		if (yy_dnsbl_entry_iptype & IPTYPE_IPV6)
 		{
 			/* Make sure things fit (magic number 64 = alnum count + dots)
@@ -2057,16 +2057,16 @@ conf_set_dnsbl_entry_reason(void *data)
 	}
 
 cleanup_bl:
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, yy_dnsbl_entry_filters.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, yy_dnsbl_entry_filters.head)
 	{
-		rb_free(ptr->data);
-		rb_dlinkDestroy(ptr, &yy_dnsbl_entry_filters);
+		op_free(ptr->data);
+		op_dlinkDestroy(ptr, &yy_dnsbl_entry_filters);
 	}
 
-	yy_dnsbl_entry_filters = (rb_dlink_list){ NULL, NULL, 0 };
+	yy_dnsbl_entry_filters = (op_dlink_list){ NULL, NULL, 0 };
 
-	rb_free(yy_dnsbl_entry_host);
-	rb_free(yy_dnsbl_entry_reason);
+	op_free(yy_dnsbl_entry_host);
+	op_free(yy_dnsbl_entry_reason);
 	yy_dnsbl_entry_host = NULL;
 	yy_dnsbl_entry_reason = NULL;
 	yy_dnsbl_entry_iptype = 0;
@@ -2078,7 +2078,7 @@ struct opm_scanner
 	const char *type;
 	uint16_t port;
 
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 static int
@@ -2094,10 +2094,10 @@ conf_begin_opm(struct TopConf *tc)
 static int
 conf_end_opm(struct TopConf *tc)
 {
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 	bool fail = false;
 
-	if(rb_dlink_list_length(&yy_opm_scanner_list) == 0)
+	if(op_dlink_list_length(&yy_opm_scanner_list) == 0)
 	{
 		conf_report_error("No opm scanners configured -- disabling opm.");
 		fail = true;
@@ -2111,7 +2111,7 @@ conf_end_opm(struct TopConf *tc)
 		else
 		{
 			char ip[HOSTIPLEN];
-			if(!rb_inet_ntop_sock((struct sockaddr *)&ServerInfo.bind4, ip, sizeof(ip)))
+			if(!op_inet_ntop_sock((struct sockaddr *)&ServerInfo.bind4, ip, sizeof(ip)))
 				conf_report_error("No opm::listen_ipv4 nor serverinfo::vhost directive; cannot listen on IPv4");
 			else
 				conf_create_opm_listener(ip, yy_opm_port_ipv4);
@@ -2125,7 +2125,7 @@ conf_end_opm(struct TopConf *tc)
 		else
 		{
 			char ip[HOSTIPLEN];
-			if(!rb_inet_ntop_sock((struct sockaddr *)&ServerInfo.bind6, ip, sizeof(ip)))
+			if(!op_inet_ntop_sock((struct sockaddr *)&ServerInfo.bind6, ip, sizeof(ip)))
 				conf_report_error("No opm::listen_ipv6 nor serverinfo::vhost directive; cannot listen on IPv6");
 			else
 				conf_create_opm_listener(ip, yy_opm_port_ipv6);
@@ -2143,22 +2143,22 @@ conf_end_opm(struct TopConf *tc)
 		conf_report_error("opm::timeout value is invalid -- ignoring");
 
 end:
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, yy_opm_scanner_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, yy_opm_scanner_list.head)
 	{
 		struct opm_scanner *scanner = ptr->data;
 
 		if(!fail)
 			create_opm_proxy_scanner(scanner->type, scanner->port);
 
-		rb_dlinkDelete(&scanner->node, &yy_opm_scanner_list);
-		rb_free(scanner);
+		op_dlinkDelete(&scanner->node, &yy_opm_scanner_list);
+		op_free(scanner);
 	}
 
 	if(!fail)
 		opm_check_enable(true);
 
-	rb_free(yy_opm_address_ipv4);
-	rb_free(yy_opm_address_ipv6);
+	op_free(yy_opm_address_ipv4);
+	op_free(yy_opm_address_ipv6);
 	return 0;
 }
 
@@ -2179,11 +2179,11 @@ conf_set_opm_timeout(void *data)
 static void
 conf_set_opm_listen_address_both(void *data, bool ipv6)
 {
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 	const char *confstr = (ipv6 ? "opm::listen_ipv6" : "opm::listen_ipv4");
 	char *ip = data;
 
-	if(!rb_inet_pton_sock(ip, &addr))
+	if(!op_inet_pton_sock(ip, &addr))
 	{
 		conf_report_error("%s is an invalid address: %s", confstr, ip);
 		return;
@@ -2203,7 +2203,7 @@ conf_set_opm_listen_address_both(void *data, bool ipv6)
 			return;
 		}
 
-		yy_opm_address_ipv6 = rb_strdup(ip);
+		yy_opm_address_ipv6 = op_strdup(ip);
 	}
 	else
 	{
@@ -2219,7 +2219,7 @@ conf_set_opm_listen_address_both(void *data, bool ipv6)
 			return;
 		}
 
-		yy_opm_address_ipv4 = rb_strdup(ip);
+		yy_opm_address_ipv4 = op_strdup(ip);
 	}
 }
 
@@ -2296,7 +2296,7 @@ conf_set_opm_scan_ports_all(void *data, const char *node, const char *type)
 	conf_parm_t *args = data;
 	for (; args; args = args->next)
 	{
-		rb_dlink_node *ptr;
+		op_dlink_node *ptr;
 		bool dup = false;
 
 		if(CF_TYPE(args->type) != CF_INT)
@@ -2312,7 +2312,7 @@ conf_set_opm_scan_ports_all(void *data, const char *node, const char *type)
 		}
 
 		/* Check for duplicates */
-		RB_DLINK_FOREACH(ptr, yy_opm_scanner_list.head)
+		OP_DLINK_FOREACH(ptr, yy_opm_scanner_list.head)
 		{
 			struct opm_scanner *scanner = ptr->data;
 
@@ -2326,10 +2326,10 @@ conf_set_opm_scan_ports_all(void *data, const char *node, const char *type)
 
 		if(!dup)
 		{
-			struct opm_scanner *scanner = rb_malloc(sizeof(struct opm_scanner));
+			struct opm_scanner *scanner = op_malloc(sizeof(struct opm_scanner));
 			scanner->port = args->v.number;
 			scanner->type = type;
-			rb_dlinkAdd(scanner, &scanner->node, &yy_opm_scanner_list);
+			op_dlinkAdd(scanner, &scanner->node, &yy_opm_scanner_list);
 		}
 	}
 }
@@ -2411,7 +2411,7 @@ conf_start_block(char *block, char *name)
 	}
 
 	if(name)
-		conf_cur_block_name = rb_strdup(name);
+		conf_cur_block_name = op_strdup(name);
 	else
 		conf_cur_block_name = NULL;
 
@@ -2429,7 +2429,7 @@ conf_end_block(struct TopConf *tc)
 	if(tc->tc_efunc)
 		ret = tc->tc_efunc(tc);
 
-	rb_free(conf_cur_block_name);
+	op_free(conf_cur_block_name);
 	conf_cur_block_name = NULL;
 	return ret;
 }
@@ -2449,8 +2449,8 @@ conf_set_generic_string(void *data, int len, void *location)
 	if(len && strlen(input) > (unsigned int)len)
 		input[len] = '\0';
 
-	rb_free(*loc);
-	*loc = rb_strdup(input);
+	op_free(*loc);
+	*loc = op_strdup(input);
 }
 
 int
@@ -2492,9 +2492,9 @@ conf_call_set(struct TopConf *tc, char *item, conf_parm_t * value)
 			value->v.list->type = CF_STRING;
 
 			if(cp->v.number == 1)
-				cp->v.string = rb_strdup("yes");
+				cp->v.string = op_strdup("yes");
 			else
-				cp->v.string = rb_strdup("no");
+				cp->v.string = op_strdup("no");
 		}
 
 		/* maybe it's a CF_TIME and they passed CF_INT --
@@ -2562,14 +2562,14 @@ add_conf_item(const char *topconf, const char *name, int type, void (*func) (voi
 	if(find_conf_item(tc, name) != NULL)
 		return -1;
 
-	cf = rb_malloc(sizeof(struct ConfEntry));
+	cf = op_malloc(sizeof(struct ConfEntry));
 
 	cf->cf_name = name;
 	cf->cf_type = type;
 	cf->cf_func = func;
 	cf->cf_arg = NULL;
 
-	rb_dlinkAddAlloc(cf, &tc->tc_items);
+	op_dlinkAddAlloc(cf, &tc->tc_items);
 
 	return 0;
 }
@@ -2579,7 +2579,7 @@ remove_conf_item(const char *topconf, const char *name)
 {
 	struct TopConf *tc;
 	struct ConfEntry *cf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if((tc = find_top_conf(topconf)) == NULL)
 		return -1;
@@ -2587,11 +2587,11 @@ remove_conf_item(const char *topconf, const char *name)
 	if((cf = find_conf_item(tc, name)) == NULL)
 		return -1;
 
-	if((ptr = rb_dlinkFind(cf, &tc->tc_items)) == NULL)
+	if((ptr = op_dlinkFind(cf, &tc->tc_items)) == NULL)
 		return -1;
 
-	rb_dlinkDestroy(ptr, &tc->tc_items);
-	rb_free(cf);
+	op_dlinkDestroy(ptr, &tc->tc_items);
+	op_free(cf);
 
 	return 0;
 }
@@ -2934,7 +2934,7 @@ conf_set_services_hub(void *data)
 static void
 conf_set_services_db_path(void *data)
 {
-	rb_strlcpy(services.db_path, (char *)data, sizeof(services.db_path));
+	op_strlcpy(services.db_path, (char *)data, sizeof(services.db_path));
 }
 
 static void
@@ -3002,15 +3002,15 @@ conf_set_discord_enabled(void *data)
 static void
 conf_set_discord_token(void *data)
 {
-	rb_free(discord_config.token);
-	discord_config.token = rb_strdup((char *)data);
+	op_free(discord_config.token);
+	discord_config.token = op_strdup((char *)data);
 }
 
 static void
 conf_set_discord_guild_id(void *data)
 {
-	rb_free(discord_config.guild_id);
-	discord_config.guild_id = rb_strdup((char *)data);
+	op_free(discord_config.guild_id);
+	discord_config.guild_id = op_strdup((char *)data);
 }
 
 /*
@@ -3034,15 +3034,15 @@ conf_set_discord_channel_map(void *data)
 		return;
 	}
 
-	map = rb_malloc(sizeof(*map));
+	map = op_malloc(sizeof(*map));
 	*eq = '\0';
 
-	rb_strlcpy(map->irc_channel,       entry,  sizeof(map->irc_channel));
-	rb_strlcpy(map->discord_channel_id, eq + 1, sizeof(map->discord_channel_id));
+	op_strlcpy(map->irc_channel,       entry,  sizeof(map->irc_channel));
+	op_strlcpy(map->discord_channel_id, eq + 1, sizeof(map->discord_channel_id));
 
 	*eq = '='; /* restore */
 
-	rb_dlinkAddAlloc(map, &discord_config.channel_maps);
+	op_dlinkAddAlloc(map, &discord_config.channel_maps);
 }
 
 void

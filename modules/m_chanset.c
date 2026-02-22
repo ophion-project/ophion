@@ -50,13 +50,13 @@ DECLARE_MODULE_AV2(chanset, NULL, NULL, chanset_clist, NULL, NULL, NULL, NULL, c
 static uint32_t
 chanreg_access_for(struct svc_chanreg *reg, const char *account)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct svc_chanaccess *ca;
 
 	if (irccmp(reg->founder, account) == 0)
 		return CA_FOUNDER | CA_SOP | CA_OP | CA_VOICE;
 
-	RB_DLINK_FOREACH(ptr, reg->access.head)
+	OP_DLINK_FOREACH(ptr, reg->access.head)
 	{
 		ca = ptr->data;
 		if (irccmp(ca->entity, account) == 0)
@@ -98,7 +98,7 @@ parse_modelock(struct svc_chanreg *reg, const char *modestr)
 	int limit = reg->mlock_limit;
 	char key[KEYLEN + 1];
 
-	rb_strlcpy(key, reg->mlock_key, sizeof(key));
+	op_strlcpy(key, reg->mlock_key, sizeof(key));
 
 	for (p = modestr; *p != '\0'; p++)
 	{
@@ -164,7 +164,7 @@ parse_modelock(struct svc_chanreg *reg, const char *modestr)
 	reg->mlock_on  = on;
 	reg->mlock_off = off;
 	reg->mlock_limit = limit;
-	rb_strlcpy(reg->mlock_key, key, sizeof(reg->mlock_key));
+	op_strlcpy(reg->mlock_key, key, sizeof(reg->mlock_key));
 }
 
 /* -------------------------------------------------------------------------
@@ -199,13 +199,13 @@ parse_access_flags(const char *str)
 static void
 chanset_access_list(struct Client *source_p, struct svc_chanreg *reg)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct svc_chanaccess *ca;
 	int n = 0;
 
 	svc_notice(source_p, "ChanServ", "Access list for \2%s\2:", reg->channel);
 
-	RB_DLINK_FOREACH(ptr, reg->access.head)
+	OP_DLINK_FOREACH(ptr, reg->access.head)
 	{
 		ca = ptr->data;
 		svc_notice(source_p, "ChanServ",
@@ -228,7 +228,7 @@ chanset_access_add(struct Client *source_p, struct svc_chanreg *reg,
 	const char *entity, const char *flags_str)
 {
 	struct svc_chanaccess *ca;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	uint32_t flags;
 
 	flags = parse_access_flags(flags_str);
@@ -241,14 +241,14 @@ chanset_access_add(struct Client *source_p, struct svc_chanreg *reg,
 	}
 
 	/* Update existing entry if present */
-	RB_DLINK_FOREACH(ptr, reg->access.head)
+	OP_DLINK_FOREACH(ptr, reg->access.head)
 	{
 		ca = ptr->data;
 		if (irccmp(ca->entity, entity) == 0)
 		{
 			ca->flags = flags;
-			rb_strlcpy(ca->setter, source_p->user->suser, sizeof(ca->setter));
-			ca->set_ts = rb_current_time();
+			op_strlcpy(ca->setter, source_p->user->suser, sizeof(ca->setter));
+			ca->set_ts = op_current_time();
 			svc_db_chanaccess_add(reg->channel, ca);
 			/* Targeted access-entry sync — no need to burst full chanreg */
 			svc_sync_chanaccess_set(reg, ca);
@@ -260,13 +260,13 @@ chanset_access_add(struct Client *source_p, struct svc_chanreg *reg,
 	}
 
 	/* New entry */
-	ca = rb_malloc(sizeof(*ca));
-	rb_strlcpy(ca->entity, entity, sizeof(ca->entity));
+	ca = op_malloc(sizeof(*ca));
+	op_strlcpy(ca->entity, entity, sizeof(ca->entity));
 	ca->flags  = flags;
-	rb_strlcpy(ca->setter, source_p->user->suser, sizeof(ca->setter));
-	ca->set_ts = rb_current_time();
+	op_strlcpy(ca->setter, source_p->user->suser, sizeof(ca->setter));
+	ca->set_ts = op_current_time();
 
-	rb_dlinkAddTail(ca, &ca->node, &reg->access);
+	op_dlinkAddTail(ca, &ca->node, &reg->access);
 
 	svc_db_chanaccess_add(reg->channel, ca);
 	/* Targeted access-entry sync */
@@ -285,18 +285,18 @@ chanset_access_del(struct Client *source_p, struct svc_chanreg *reg,
 	const char *entity)
 {
 	struct svc_chanaccess *ca;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, reg->access.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, reg->access.head)
 	{
 		ca = ptr->data;
 		if (irccmp(ca->entity, entity) == 0)
 		{
-			rb_dlinkDelete(ptr, &reg->access);
+			op_dlinkDelete(ptr, &reg->access);
 			svc_db_chanaccess_delete(reg->channel, entity);
 			/* Targeted access-entry sync — no need to burst full chanreg */
 			svc_sync_chanaccess_del(reg->channel, entity);
-			rb_free(ca);
+			op_free(ca);
 			svc_notice(source_p, "ChanServ",
 				"Removed \2%s\2 from access list of %s.",
 				entity, reg->channel);
@@ -545,7 +545,7 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 						if (*mp == '-') { ddir = MODE_DEL; continue; }
 						if (*mp == 'k' && ddir == MODE_ADD)
 						{
-							rb_strlcpy(reg->mlock_key, parv[5], sizeof(reg->mlock_key));
+							op_strlcpy(reg->mlock_key, parv[5], sizeof(reg->mlock_key));
 							break;
 						}
 					}
@@ -562,7 +562,7 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 					if (*mp == '-') { ddir = MODE_DEL; continue; }
 					if (*mp == 'k' && ddir == MODE_ADD)
 					{
-						rb_strlcpy(reg->mlock_key, parv[4], sizeof(reg->mlock_key));
+						op_strlcpy(reg->mlock_key, parv[4], sizeof(reg->mlock_key));
 						break;
 					}
 				}
@@ -593,9 +593,9 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 			return;
 		}
 
-		rb_strlcpy(reg->topic, value, sizeof(reg->topic));
-		rb_strlcpy(reg->topic_setter, source_p->user->suser, sizeof(reg->topic_setter));
-		reg->topic_ts = rb_current_time();
+		op_strlcpy(reg->topic, value, sizeof(reg->topic));
+		op_strlcpy(reg->topic_setter, source_p->user->suser, sizeof(reg->topic_setter));
+		reg->topic_ts = op_current_time();
 
 		/* Apply to live channel */
 		chptr = find_channel(reg->channel);
@@ -628,7 +628,7 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		if (value == NULL)
 			value = "";
 
-		rb_strlcpy(reg->url, value, sizeof(reg->url));
+		op_strlcpy(reg->url, value, sizeof(reg->url));
 		svc_db_chanreg_save(reg);
 		svc_sync_chanreg(reg);
 		svc_notice(source_p, "ChanServ",
@@ -642,7 +642,7 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		if (value == NULL)
 			value = "";
 
-		rb_strlcpy(reg->description, value, sizeof(reg->description));
+		op_strlcpy(reg->description, value, sizeof(reg->description));
 		svc_db_chanreg_save(reg);
 		svc_sync_chanreg(reg);
 		svc_notice(source_p, "ChanServ",
@@ -671,7 +671,7 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 			return;
 		}
 
-		rb_strlcpy(reg->successor, value, sizeof(reg->successor));
+		op_strlcpy(reg->successor, value, sizeof(reg->successor));
 		svc_db_chanreg_save(reg);
 		svc_sync_chanreg(reg);
 		svc_notice(source_p, "ChanServ",

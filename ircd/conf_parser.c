@@ -83,7 +83,7 @@ rd_getc(void)
 	int c = (pb_len > 0) ? (unsigned char)pushback[--pb_len] : fgetc(cur_fp);
 	if (c == '\n') {
 		cur_line[cur_line_len] = '\0';
-		rb_strlcpy(yy_linebuf, cur_line, sizeof(yy_linebuf));
+		op_strlcpy(yy_linebuf, cur_line, sizeof(yy_linebuf));
 		cur_line_len = 0;
 		lineno++;
 	} else if (c != EOF) {
@@ -115,7 +115,7 @@ cf_push_include(const char *filename)
 	if (fp == NULL) {
 		char alt[BUFSIZE];
 		snprintf(alt, sizeof(alt), "%s%c%s",
-		         ircd_paths[IRCD_PATH_ETC], RB_PATH_SEPARATOR, filename);
+		         ircd_paths[IRCD_PATH_ETC], OP_PATH_SEPARATOR, filename);
 		fp = fopen(alt, "r");
 		if (fp == NULL) {
 			conf_report_error("Include %s: %s.", filename, strerror(errno));
@@ -126,14 +126,14 @@ cf_push_include(const char *filename)
 	inc_stack[inc_depth].lineno       = lineno;
 	inc_stack[inc_depth].cur_line_len = cur_line_len;
 	memcpy(inc_stack[inc_depth].cur_line, cur_line, (size_t)cur_line_len);
-	rb_strlcpy(inc_stack[inc_depth].filename, current_file,
+	op_strlcpy(inc_stack[inc_depth].filename, current_file,
 	           sizeof(inc_stack[inc_depth].filename));
 	inc_depth++;
 	cur_fp       = fp;
 	lineno       = 1;
 	cur_line_len = 0;
 	pb_len       = 0;
-	rb_strlcpy(conffilebuf, filename, sizeof(conffilebuf));
+	op_strlcpy(conffilebuf, filename, sizeof(conffilebuf));
 	current_file = conffilebuf;
 }
 
@@ -147,7 +147,7 @@ cf_pop_include(void)
 	lineno       = inc_stack[inc_depth].lineno;
 	cur_line_len = inc_stack[inc_depth].cur_line_len;
 	memcpy(cur_line, inc_stack[inc_depth].cur_line, (size_t)cur_line_len);
-	rb_strlcpy(conffilebuf, inc_stack[inc_depth].filename, sizeof(conffilebuf));
+	op_strlcpy(conffilebuf, inc_stack[inc_depth].filename, sizeof(conffilebuf));
 	current_file = conffilebuf;
 	return 1;
 }
@@ -178,9 +178,9 @@ static time_t
 conf_find_time(const char *name)
 {
 	for (int i = 0; ircd_times[i].name; i++)
-		if (rb_strcasecmp(ircd_times[i].name, name) == 0 ||
+		if (op_strcasecmp(ircd_times[i].name, name) == 0 ||
 		    (ircd_times[i].plural &&
-		     rb_strcasecmp(ircd_times[i].plural, name) == 0))
+		     op_strcasecmp(ircd_times[i].plural, name) == 0))
 			return ircd_times[i].val;
 	return 0;
 }
@@ -195,7 +195,7 @@ static int
 conf_get_yesno(const char *str)
 {
 	for (int i = 0; yesno_table[i].word; i++)
-		if (rb_strcasecmp(yesno_table[i].word, str) == 0)
+		if (op_strcasecmp(yesno_table[i].word, str) == 0)
 			return yesno_table[i].val;
 	return -1;
 }
@@ -340,7 +340,7 @@ advance(void)
 {
 	if (have_peeked) { cur = peeked; have_peeked = 0; }
 	else             read_raw_token(&cur);
-	rb_strlcpy(yytext, cur.str, sizeof(yytext));
+	op_strlcpy(yytext, cur.str, sizeof(yytext));
 }
 
 
@@ -353,17 +353,17 @@ static void
 free_cur_list(conf_parm_t *list)
 {
 	if (!list) return;
-	if (list->type == CF_STRING || list->type == CF_QSTRING) rb_free(list->v.string);
+	if (list->type == CF_STRING || list->type == CF_QSTRING) op_free(list->v.string);
 	else if (list->type == CF_FLIST) free_cur_list(list->v.list);
 	if (list->next) free_cur_list(list->next);
-	rb_free(list);
+	op_free(list);
 }
 
 static void
 add_cur_list_node(conf_parm_t *p)
 {
 	if (!cur_list) {
-		cur_list = rb_malloc(sizeof(*cur_list));
+		cur_list = op_malloc(sizeof(*cur_list));
 		cur_list->type   = CF_FLIST;
 		cur_list->next   = NULL;
 		cur_list->v.list = p;
@@ -376,12 +376,12 @@ add_cur_list_node(conf_parm_t *p)
 static void
 add_cur_list(int type, const char *str, int number)
 {
-	conf_parm_t *p = rb_malloc(sizeof(*p));
+	conf_parm_t *p = op_malloc(sizeof(*p));
 	p->next = NULL;
 	p->type = type;
 	switch (type) {
 	case CF_INT: case CF_TIME: case CF_YESNO: p->v.number = number; break;
-	case CF_STRING: case CF_QSTRING:          p->v.string = rb_strdup(str); break;
+	case CF_STRING: case CF_QSTRING:          p->v.string = op_strdup(str); break;
 	}
 	add_cur_list_node(p);
 }
@@ -413,10 +413,10 @@ parse_conf(void)
 				conf_report_error("Expected filename after 'loadmodule'");
 				skip_to_semi(); continue;
 			}
-			char *bn = rb_basename(cur.str);
+			char *bn = op_basename(cur.str);
 			if (findmodule_byname(bn) == NULL)
 				load_one_module(cur.str, MAPI_ORIGIN_EXTENSION, 0);
-			rb_free(bn);
+			op_free(bn);
 			advance();
 			if (cur.type == TOK_SEMI) advance();
 		} else if (cur.type == TOK_STRING) {
@@ -432,12 +432,12 @@ static void
 parse_block(void)
 {
 	char name[1024], label[1024];
-	rb_strlcpy(name, cur.str, sizeof(name));
+	op_strlcpy(name, cur.str, sizeof(name));
 	advance();
 
 	label[0] = '\0';
 	if (cur.type == TOK_QSTRING || cur.type == TOK_STRING) {
-		rb_strlcpy(label, cur.str, sizeof(label));
+		op_strlcpy(label, cur.str, sizeof(label));
 		advance();
 	}
 
@@ -469,7 +469,7 @@ static void
 parse_block_item(void)
 {
 	char key[1024];
-	rb_strlcpy(key, cur.str, sizeof(key));
+	op_strlcpy(key, cur.str, sizeof(key));
 	advance();
 
 	if (cur.type != TOK_EQ) {
@@ -505,11 +505,11 @@ parse_single(void)
 		if (!item2) { add_cur_list_node(item1); return; }
 		if (item1->type != CF_INT || item2->type != CF_INT) {
 			conf_report_error("Both sides of '..' must be integers");
-			rb_free(item1); rb_free(item2); return;
+			op_free(item1); op_free(item2); return;
 		}
 		for (int i = item1->v.number; i <= item2->v.number; i++)
 			add_cur_list(CF_INT, NULL, i);
-		rb_free(item1); rb_free(item2);
+		op_free(item1); op_free(item2);
 	} else {
 		add_cur_list_node(item1);
 	}
@@ -518,11 +518,11 @@ parse_single(void)
 static conf_parm_t *
 parse_oneitem(void)
 {
-	conf_parm_t *p = rb_malloc(sizeof(*p));
+	conf_parm_t *p = op_malloc(sizeof(*p));
 	p->next = NULL;
 
 	if (cur.type == TOK_QSTRING) {
-		p->type = CF_QSTRING; p->v.string = rb_strdup(cur.str); advance(); return p;
+		p->type = CF_QSTRING; p->v.string = op_strdup(cur.str); advance(); return p;
 	}
 	if (cur.type == TOK_NUMBER) {
 		int n = cur.num; advance();
@@ -534,11 +534,11 @@ parse_oneitem(void)
 	if (cur.type == TOK_STRING) {
 		int yn = conf_get_yesno(cur.str);
 		if (yn >= 0) { p->type = CF_YESNO; p->v.number = yn; }
-		else         { p->type = CF_STRING; p->v.string = rb_strdup(cur.str); }
+		else         { p->type = CF_STRING; p->v.string = op_strdup(cur.str); }
 		advance(); return p;
 	}
 	conf_report_error("Unexpected token '%s' in value", cur.str);
-	rb_free(p); return NULL;
+	op_free(p); return NULL;
 }
 
 /* Called after first NUMBER n consumed; cur holds the unit STRING. */

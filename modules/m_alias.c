@@ -47,21 +47,21 @@ mapi_hfn_list_av1 alias_hfnlist[] = {
 
 DECLARE_MODULE_AV2(alias, _modinit, _moddeinit, NULL, NULL, alias_hfnlist, NULL, NULL, alias_desc);
 
-static rb_dlink_list alias_messages;
+static op_dlink_list alias_messages;
 static const struct MessageEntry alias_msgtab[] =
 	{{m_alias, 2}, {m_alias, 2}, mg_ignore, mg_ignore, mg_ignore, {m_alias, 2}};
 
 static inline void
 create_aliases(void)
 {
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct alias_entry *alias;
 
-	s_assert(rb_dlink_list_length(&alias_messages) == 0);
+	s_assert(op_dlink_list_length(&alias_messages) == 0);
 
-	RB_DICTIONARY_FOREACH(alias, &iter, alias_dict)
+	OP_DICTIONARY_FOREACH(alias, &iter, alias_dict)
 	{
-		struct Message *message = rb_malloc(sizeof(*message) + strlen(alias->name) + 1);
+		struct Message *message = op_malloc(sizeof(*message) + strlen(alias->name) + 1);
 		char *cmd = (char*)message + sizeof(*message);
 
 		/* copy the alias name as it will be freed early on a rehash */
@@ -70,20 +70,20 @@ create_aliases(void)
 		memcpy(message->handlers, alias_msgtab, sizeof(alias_msgtab));
 
 		mod_add_cmd(message);
-		rb_dlinkAddAlloc(message, &alias_messages);
+		op_dlinkAddAlloc(message, &alias_messages);
 	}
 }
 
 static inline void
 destroy_aliases(void)
 {
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, alias_messages.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, alias_messages.head)
 	{
 		mod_del_cmd((struct Message *)ptr->data);
-		rb_free(ptr->data);
-		rb_dlinkDestroy(ptr, &alias_messages);
+		op_free(ptr->data);
+		op_dlinkDestroy(ptr, &alias_messages);
 	}
 }
 
@@ -113,7 +113,7 @@ static void
 m_alias(struct MsgBuf *msgbuf, struct Client *client_p, struct Client *source_p, int parc, const char **parv)
 {
 	struct Client *target_p;
-	struct alias_entry *aptr = rb_dictionary_retrieve(alias_dict, msgbuf->cmd);
+	struct alias_entry *aptr = op_dictionary_retrieve(alias_dict, msgbuf->cmd);
 	char *p;
 
 	if(aptr == NULL)

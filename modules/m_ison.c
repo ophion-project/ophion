@@ -87,7 +87,7 @@ m_ison(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	for (i = 1; i < parc; i++)
 	{
 		char *cs = LOCAL_COPY(parv[i]);
-		for (nick = rb_strtok_r(cs, " ", &p); nick; nick = rb_strtok_r(NULL, " ", &p))
+		for (nick = op_strtok_r(cs, " ", &p); nick; nick = op_strtok_r(NULL, " ", &p))
 		{
 			target_p = find_named_person(nick);
 

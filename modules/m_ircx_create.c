@@ -92,10 +92,10 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	/* check channel limits */
-	if ((rb_dlink_list_length(&source_p->user->channel) >=
+	if ((op_dlink_list_length(&source_p->user->channel) >=
 	     (unsigned long)ConfigChannel.max_chans_per_user) &&
 	    (!IsExtendChans(source_p) ||
-	     (rb_dlink_list_length(&source_p->user->channel) >=
+	     (op_dlink_list_length(&source_p->user->channel) >=
 	      (unsigned long)ConfigChannel.max_chans_per_user_large)))
 	{
 		sendto_one(source_p, form_str(ERR_TOOMANYCHANNELS),
@@ -132,7 +132,7 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	/* add user as channel admin/owner */
 	add_user_to_channel(chptr, source_p, CHFL_ADMIN);
 
-	chptr->channelts = rb_current_time();
+	chptr->channelts = op_current_time();
 	chptr->mode.mode |= ConfigChannel.autochanmodes;
 
 	credit_client_join(source_p);
@@ -162,9 +162,9 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		char *p = NULL;
 		char *tok;
 
-		for (tok = rb_strtok_r(modecopy, " ", &p);
+		for (tok = op_strtok_r(modecopy, " ", &p);
 		     tok && mode_parc < MAXMODEPARAMSSERV + 2;
-		     tok = rb_strtok_r(NULL, " ", &p))
+		     tok = op_strtok_r(NULL, " ", &p))
 		{
 			mode_parv[mode_parc++] = tok;
 		}

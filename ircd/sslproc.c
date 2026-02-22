@@ -19,7 +19,7 @@
  *  USA
  */
 
-#include <rb_lib.h>
+#include <op_lib.h>
 #include "stdinc.h"
 
 
@@ -35,7 +35,7 @@
 #include "packet.h"
 #include "certfp.h"
 
-static void ssl_read_ctl(rb_fde_t * F, void *data);
+static void ssl_read_ctl(op_fde_t * F, void *data);
 static int ssld_count;
 
 static char tmpbuf[READBUF_SIZE];
@@ -45,23 +45,23 @@ static char nul = '\0';
 #define READSIZE 1024
 typedef struct _ssl_ctl_buf
 {
-	rb_dlink_node node;
+	op_dlink_node node;
 	char *buf;
 	size_t buflen;
-	rb_fde_t *F[MAXPASSFD];
+	op_fde_t *F[MAXPASSFD];
 	int nfds;
 } ssl_ctl_buf_t;
 
 
 struct _ssl_ctl
 {
-	rb_dlink_node node;
+	op_dlink_node node;
 	int cli_count;
-	rb_fde_t *F;
-	rb_fde_t *P;
+	op_fde_t *F;
+	op_fde_t *P;
 	pid_t pid;
-	rb_dlink_list readq;
-	rb_dlink_list writeq;
+	op_dlink_list readq;
+	op_dlink_list writeq;
 	uint8_t shutdown;
 	uint8_t dead;
 	char version[256];
@@ -72,7 +72,7 @@ static void send_new_ssl_certs_one(ssl_ctl_t * ctl);
 static void send_certfp_method(ssl_ctl_t *ctl);
 
 
-static rb_dlink_list ssl_daemons;
+static op_dlink_list ssl_daemons;
 
 static inline uint32_t
 buf_to_uint32(char *buf)
@@ -90,53 +90,53 @@ uint32_to_buf(char *buf, uint32_t x)
 }
 
 static ssl_ctl_t *
-allocate_ssl_daemon(rb_fde_t * F, rb_fde_t * P, int pid)
+allocate_ssl_daemon(op_fde_t * F, op_fde_t * P, int pid)
 {
 	ssl_ctl_t *ctl;
 
 	if(F == NULL || pid < 0)
 		return NULL;
-	ctl = rb_malloc(sizeof(ssl_ctl_t));
+	ctl = op_malloc(sizeof(ssl_ctl_t));
 	ctl->F = F;
 	ctl->P = P;
 	ctl->pid = pid;
 	ssld_count++;
-	rb_dlinkAdd(ctl, &ctl->node, &ssl_daemons);
+	op_dlinkAdd(ctl, &ctl->node, &ssl_daemons);
 	return ctl;
 }
 
 static void
 free_ssl_daemon(ssl_ctl_t * ctl)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	ssl_ctl_buf_t *ctl_buf;
 	int x;
 	if(ctl->cli_count)
 		return;
 
-	RB_DLINK_FOREACH(ptr, ctl->readq.head)
+	OP_DLINK_FOREACH(ptr, ctl->readq.head)
 	{
 		ctl_buf = ptr->data;
 		for(x = 0; x < ctl_buf->nfds; x++)
-			rb_close(ctl_buf->F[x]);
+			op_close(ctl_buf->F[x]);
 
-		rb_free(ctl_buf->buf);
-		rb_free(ctl_buf);
+		op_free(ctl_buf->buf);
+		op_free(ctl_buf);
 	}
 
-	RB_DLINK_FOREACH(ptr, ctl->writeq.head)
+	OP_DLINK_FOREACH(ptr, ctl->writeq.head)
 	{
 		ctl_buf = ptr->data;
 		for(x = 0; x < ctl_buf->nfds; x++)
-			rb_close(ctl_buf->F[x]);
+			op_close(ctl_buf->F[x]);
 
-		rb_free(ctl_buf->buf);
-		rb_free(ctl_buf);
+		op_free(ctl_buf->buf);
+		op_free(ctl_buf);
 	}
-	rb_close(ctl->F);
-	rb_close(ctl->P);
-	rb_dlinkDelete(&ctl->node, &ssl_daemons);
-	rb_free(ctl);
+	op_close(ctl->F);
+	op_close(ctl->P);
+	op_dlinkDelete(&ctl->node, &ssl_daemons);
+	op_free(ctl);
 }
 
 static char *ssld_path;
@@ -149,10 +149,10 @@ static int ssld_wait = 0;
 void
 restart_ssld(void)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 	ssl_ctl_t *ctl;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, ssl_daemons.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ssl_daemons.head)
 	{
 		ctl = ptr->data;
 		if(ctl->dead)
@@ -163,7 +163,7 @@ restart_ssld(void)
 		ssld_count--;
 		if(!ctl->cli_count)
 		{
-			rb_kill(ctl->pid, SIGKILL);
+			op_kill(ctl->pid, SIGKILL);
 			free_ssl_daemon(ctl);
 		}
 	}
@@ -177,9 +177,9 @@ restart_ssld(void)
 static void
 ssl_killall(void)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 	ssl_ctl_t *ctl;
-	RB_DLINK_FOREACH_SAFE(ptr, next, ssl_daemons.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ssl_daemons.head)
 	{
 		ctl = ptr->data;
 		if(ctl->dead)
@@ -187,7 +187,7 @@ ssl_killall(void)
 		ctl->dead = 1;
 		if(!ctl->shutdown)
 			ssld_count--;
-		rb_kill(ctl->pid, SIGKILL);
+		op_kill(ctl->pid, SIGKILL);
 		if(!ctl->cli_count)
 			free_ssl_daemon(ctl);
 	}
@@ -200,7 +200,7 @@ ssl_dead(ssl_ctl_t * ctl)
 		return;
 
 	ctl->dead = 1;
-	rb_kill(ctl->pid, SIGKILL);	/* make sure the process is really gone */
+	op_kill(ctl->pid, SIGKILL);	/* make sure the process is really gone */
 
 	if(!ctl->shutdown)
 	{
@@ -212,17 +212,17 @@ ssl_dead(ssl_ctl_t * ctl)
 }
 
 static void
-ssl_do_pipe(rb_fde_t * F, void *data)
+ssl_do_pipe(op_fde_t * F, void *data)
 {
 	int retlen;
 	ssl_ctl_t *ctl = data;
-	retlen = rb_write(F, "0", 1);
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	retlen = op_write(F, "0", 1);
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 	{
 		ssl_dead(ctl);
 		return;
 	}
-	rb_setselect(F, RB_SELECT_READ, ssl_do_pipe, data);
+	op_setselect(F, OP_SELECT_READ, ssl_do_pipe, data);
 }
 
 static void
@@ -243,8 +243,8 @@ restart_ssld_event(void *unused)
 int
 start_ssldaemon(int count)
 {
-	rb_fde_t *F1, *F2;
-	rb_fde_t *P1, *P2;
+	op_fde_t *F1, *F2;
+	op_fde_t *P1, *P2;
 #ifdef _WIN32
 	const char *suffix = ".exe";
 #else
@@ -262,27 +262,27 @@ start_ssldaemon(int count)
 	if(ssld_wait)
 		return 0;
 
-	if(ssld_spin_count > 20 && (rb_current_time() - last_spin < 5))
+	if(ssld_spin_count > 20 && (op_current_time() - last_spin < 5))
 	{
 		ilog(L_MAIN, "ssld helper is spinning - will attempt to restart in 1 minute");
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				       "ssld helper is spinning - will attempt to restart in 1 minute");
-		rb_event_add("restart_ssld_event", restart_ssld_event, NULL, 60);
+		op_event_add("restart_ssld_event", restart_ssld_event, NULL, 60);
 		ssld_wait = 1;
 		return 0;
 	}
 
 	ssld_spin_count++;
-	last_spin = rb_current_time();
+	last_spin = op_current_time();
 
 	if(ssld_path == NULL)
 	{
-		snprintf(fullpath, sizeof(fullpath), "%s%cssld%s", ircd_paths[IRCD_PATH_LIBEXEC], RB_PATH_SEPARATOR, suffix);
+		snprintf(fullpath, sizeof(fullpath), "%s%cssld%s", ircd_paths[IRCD_PATH_LIBEXEC], OP_PATH_SEPARATOR, suffix);
 
 		if(access(fullpath, X_OK) == -1)
 		{
 			snprintf(fullpath, sizeof(fullpath), "%s%cbin%cssld%s",
-				    ConfigFileEntry.dpath, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR, suffix);
+				    ConfigFileEntry.dpath, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR, suffix);
 			if(access(fullpath, X_OK) == -1)
 			{
 				ilog(L_MAIN,
@@ -291,52 +291,52 @@ start_ssldaemon(int count)
 				return 0;
 			}
 		}
-		ssld_path = rb_strdup(fullpath);
+		ssld_path = op_strdup(fullpath);
 	}
-	rb_strlcpy(buf, "-ircd ssld daemon", sizeof(buf));
+	op_strlcpy(buf, "-ircd ssld daemon", sizeof(buf));
 	parv[0] = buf;
 	parv[1] = NULL;
 
 	for(i = 0; i < count; i++)
 	{
 		ssl_ctl_t *ctl;
-		if(rb_socketpair(AF_UNIX, SOCK_DGRAM, 0, &F1, &F2, "SSL/TLS handle passing socket") == -1)
+		if(op_socketpair(AF_UNIX, SOCK_DGRAM, 0, &F1, &F2, "SSL/TLS handle passing socket") == -1)
 		{
-			ilog(L_MAIN, "Unable to create ssld - rb_socketpair failed: %s", strerror(errno));
+			ilog(L_MAIN, "Unable to create ssld - op_socketpair failed: %s", strerror(errno));
 			return started;
 		}
 
-		rb_set_buffers(F1, READBUF_SIZE);
-		rb_set_buffers(F2, READBUF_SIZE);
-		snprintf(fdarg, sizeof(fdarg), "%d", rb_get_fd(F2));
-		rb_setenv("CTL_FD", fdarg, 1);
-		if(rb_pipe(&P1, &P2, "SSL/TLS pipe") == -1)
+		op_set_buffers(F1, READBUF_SIZE);
+		op_set_buffers(F2, READBUF_SIZE);
+		snprintf(fdarg, sizeof(fdarg), "%d", op_get_fd(F2));
+		op_setenv("CTL_FD", fdarg, 1);
+		if(op_pipe(&P1, &P2, "SSL/TLS pipe") == -1)
 		{
-			ilog(L_MAIN, "Unable to create ssld - rb_pipe failed: %s", strerror(errno));
+			ilog(L_MAIN, "Unable to create ssld - op_pipe failed: %s", strerror(errno));
 			return started;
 		}
-		snprintf(fdarg, sizeof(fdarg), "%d", rb_get_fd(P1));
-		rb_setenv("CTL_PIPE", fdarg, 1);
+		snprintf(fdarg, sizeof(fdarg), "%d", op_get_fd(P1));
+		op_setenv("CTL_PIPE", fdarg, 1);
 		snprintf(s_pid, sizeof(s_pid), "%d", (int)getpid());
-		rb_setenv("CTL_PPID", s_pid, 1);
+		op_setenv("CTL_PPID", s_pid, 1);
 #ifdef _WIN32
-		SetHandleInformation((HANDLE) rb_get_fd(F2), HANDLE_FLAG_INHERIT, 1);
-		SetHandleInformation((HANDLE) rb_get_fd(P1), HANDLE_FLAG_INHERIT, 1);
+		SetHandleInformation((HANDLE) op_get_fd(F2), HANDLE_FLAG_INHERIT, 1);
+		SetHandleInformation((HANDLE) op_get_fd(P1), HANDLE_FLAG_INHERIT, 1);
 #endif
 
-		pid = rb_spawn_process(ssld_path, (const char **) parv);
+		pid = op_spawn_process(ssld_path, (const char **) parv);
 		if(pid == -1)
 		{
 			ilog(L_MAIN, "Unable to create ssld: %s\n", strerror(errno));
-			rb_close(F1);
-			rb_close(F2);
-			rb_close(P1);
-			rb_close(P2);
+			op_close(F1);
+			op_close(F2);
+			op_close(P1);
+			op_close(P2);
 			return started;
 		}
 		started++;
-		rb_close(F2);
-		rb_close(P1);
+		op_close(F2);
+		op_close(P1);
 		ctl = allocate_ssl_daemon(F1, P2, pid);
 		if(ircd_ssl_ok)
 			ssld_update_config_one(ctl);
@@ -367,7 +367,7 @@ ssl_process_open_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 
 		client_p->localClient->ssl_callback = NULL;
 
-		hdl(client_p, RB_OK);
+		hdl(client_p, OP_OK);
 	}
 }
 
@@ -382,7 +382,7 @@ ssl_process_dead_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 		return;		/* bogus message..drop it.. XXX should warn here */
 
 	fd = buf_to_uint32(&ctl_buf->buf[1]);
-	rb_strlcpy(reason, &ctl_buf->buf[5], sizeof(reason));
+	op_strlcpy(reason, &ctl_buf->buf[5], sizeof(reason));
 	client_p = find_cli_connid_hash(fd);
 	if(client_p == NULL || client_p->localClient == NULL)
 		return;
@@ -400,7 +400,7 @@ ssl_process_dead_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 
 		client_p->localClient->ssl_callback = NULL;
 
-		if (hdl(client_p, RB_ERROR_SSL))
+		if (hdl(client_p, OP_ERROR_SSL))
 		{
 			/* the callback has exited the client */
 			return;
@@ -438,8 +438,8 @@ ssl_process_cipher_string(ssl_ctl_t *ctl, ssl_ctl_buf_t *ctl_buf)
 	client_p = find_cli_connid_hash(fd);
 	if(client_p != NULL && client_p->localClient != NULL)
 	{
-		rb_free(client_p->localClient->cipher_string);
-		client_p->localClient->cipher_string = rb_strdup(cstring);
+		op_free(client_p->localClient->cipher_string);
+		client_p->localClient->cipher_string = op_strdup(cstring);
 	}
 }
 
@@ -456,7 +456,7 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 	const char *method_string;
 	int method_len;
 
-	if(ctl_buf->buflen > 13 + RB_SSL_CERTFP_LEN)
+	if(ctl_buf->buflen > 13 + OP_SSL_CERTFP_LEN)
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 			"SSL certfp message too large (%zu bytes), dropping", ctl_buf->buflen);
@@ -472,19 +472,19 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 		return;
 
 	switch (certfp_method) {
-	case RB_SSL_CERTFP_METH_CERT_SHA1:
+	case OP_SSL_CERTFP_METH_CERT_SHA1:
 		method_string = CERTFP_PREFIX_CERT_SHA1;
 		break;
-	case RB_SSL_CERTFP_METH_CERT_SHA256:
+	case OP_SSL_CERTFP_METH_CERT_SHA256:
 		method_string = CERTFP_PREFIX_CERT_SHA256;
 		break;
-	case RB_SSL_CERTFP_METH_CERT_SHA512:
+	case OP_SSL_CERTFP_METH_CERT_SHA512:
 		method_string = CERTFP_PREFIX_CERT_SHA512;
 		break;
-	case RB_SSL_CERTFP_METH_SPKI_SHA256:
+	case OP_SSL_CERTFP_METH_SPKI_SHA256:
 		method_string = CERTFP_PREFIX_SPKI_SHA256;
 		break;
-	case RB_SSL_CERTFP_METH_SPKI_SHA512:
+	case OP_SSL_CERTFP_METH_SPKI_SHA512:
 		method_string = CERTFP_PREFIX_SPKI_SHA512;
 		break;
 	default:
@@ -492,9 +492,9 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 	}
 	method_len = strlen(method_string);
 
-	rb_free(client_p->certfp);
-	certfp_string = rb_malloc(method_len + len * 2 + 1);
-	rb_strlcpy(certfp_string, method_string, method_len + len * 2 + 1);
+	op_free(client_p->certfp);
+	certfp_string = op_malloc(method_len + len * 2 + 1);
+	op_strlcpy(certfp_string, method_string, method_len + len * 2 + 1);
 	for(uint32_t i = 0; i < len; i++)
 		snprintf(certfp_string + method_len + 2 * i, 3, "%02x",
 				certfp[i]);
@@ -506,14 +506,14 @@ ssl_process_cmd_recv(ssl_ctl_t * ctl)
 {
 	static const char *cannot_setup_ssl = "ssld cannot setup ssl, check your certificates and private key";
 	static const char *no_ssl_or_zlib = "ssld has neither SSL/TLS or zlib support killing all sslds";
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 	ssl_ctl_buf_t *ctl_buf;
 	unsigned long len;
 
 	if(ctl->dead)
 		return;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
 	{
 		ctl_buf = ptr->data;
 		switch (*ctl_buf->buf)
@@ -558,16 +558,16 @@ ssl_process_cmd_recv(ssl_ctl_t * ctl)
 			sendto_realops_snomask(SNO_GENERAL, L_ALL, "Received invalid command from ssld");
 			break;
 		}
-		rb_dlinkDelete(ptr, &ctl->readq);
-		rb_free(ctl_buf->buf);
-		rb_free(ctl_buf);
+		op_dlinkDelete(ptr, &ctl->readq);
+		op_free(ctl_buf->buf);
+		op_free(ctl_buf);
 	}
 
 }
 
 
 static void
-ssl_read_ctl(rb_fde_t * F, void *data)
+ssl_read_ctl(op_fde_t * F, void *data)
 {
 	ssl_ctl_buf_t *ctl_buf;
 	ssl_ctl_t *ctl = data;
@@ -577,36 +577,36 @@ ssl_read_ctl(rb_fde_t * F, void *data)
 		return;
 	do
 	{
-		ctl_buf = rb_malloc(sizeof(ssl_ctl_buf_t));
-		ctl_buf->buf = rb_malloc(READSIZE);
-		retlen = rb_recv_fd_buf(ctl->F, ctl_buf->buf, READSIZE, ctl_buf->F, 4);
+		ctl_buf = op_malloc(sizeof(ssl_ctl_buf_t));
+		ctl_buf->buf = op_malloc(READSIZE);
+		retlen = op_recv_fd_buf(ctl->F, ctl_buf->buf, READSIZE, ctl_buf->F, 4);
 		ctl_buf->buflen = retlen;
 		if(retlen <= 0)
 		{
-			rb_free(ctl_buf->buf);
-			rb_free(ctl_buf);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
 		}
 		else
-			rb_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->readq);
+			op_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->readq);
 	}
 	while(retlen > 0);
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 	{
 		ssl_dead(ctl);
 		return;
 	}
 	ssl_process_cmd_recv(ctl);
-	rb_setselect(ctl->F, RB_SELECT_READ, ssl_read_ctl, ctl);
+	op_setselect(ctl->F, OP_SELECT_READ, ssl_read_ctl, ctl);
 }
 
 static ssl_ctl_t *
 which_ssld(void)
 {
 	ssl_ctl_t *ctl, *lowest = NULL;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, ssl_daemons.head)
+	OP_DLINK_FOREACH(ptr, ssl_daemons.head)
 	{
 		ctl = ptr->data;
 		if(ctl->dead)
@@ -625,44 +625,44 @@ which_ssld(void)
 }
 
 static void
-ssl_write_ctl(rb_fde_t * F, void *data)
+ssl_write_ctl(op_fde_t * F, void *data)
 {
 	ssl_ctl_t *ctl = data;
 	ssl_ctl_buf_t *ctl_buf;
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 	int retlen, x;
 
 	if(ctl->dead)
 		return;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, ctl->writeq.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->writeq.head)
 	{
 		ctl_buf = ptr->data;
 		/* in theory unix sock_dgram shouldn't ever short write this.. */
-		retlen = rb_send_fd_buf(ctl->F, ctl_buf->F, ctl_buf->nfds, ctl_buf->buf, ctl_buf->buflen, ctl->pid);
+		retlen = op_send_fd_buf(ctl->F, ctl_buf->F, ctl_buf->nfds, ctl_buf->buf, ctl_buf->buflen, ctl->pid);
 		if(retlen > 0)
 		{
-			rb_dlinkDelete(ptr, &ctl->writeq);
+			op_dlinkDelete(ptr, &ctl->writeq);
 			for(x = 0; x < ctl_buf->nfds; x++)
-				rb_close(ctl_buf->F[x]);
-			rb_free(ctl_buf->buf);
-			rb_free(ctl_buf);
+				op_close(ctl_buf->F[x]);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
 
 		}
-		if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+		if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 		{
 			ssl_dead(ctl);
 			return;
 		}
 		else
 		{
-			rb_setselect(ctl->F, RB_SELECT_WRITE, ssl_write_ctl, ctl);
+			op_setselect(ctl->F, OP_SELECT_WRITE, ssl_write_ctl, ctl);
 		}
 	}
 }
 
 static void
-ssl_cmd_write_queue(ssl_ctl_t * ctl, rb_fde_t ** F, int count, const void *buf, size_t buflen)
+ssl_cmd_write_queue(ssl_ctl_t * ctl, op_fde_t ** F, int count, const void *buf, size_t buflen)
 {
 	ssl_ctl_buf_t *ctl_buf;
 	int x;
@@ -671,8 +671,8 @@ ssl_cmd_write_queue(ssl_ctl_t * ctl, rb_fde_t ** F, int count, const void *buf, 
 	if(ctl->dead)
 		return;
 
-	ctl_buf = rb_malloc(sizeof(ssl_ctl_buf_t));
-	ctl_buf->buf = rb_malloc(buflen);
+	ctl_buf = op_malloc(sizeof(ssl_ctl_buf_t));
+	ctl_buf->buf = op_malloc(buflen);
 	memcpy(ctl_buf->buf, buf, buflen);
 	ctl_buf->buflen = buflen;
 
@@ -681,7 +681,7 @@ ssl_cmd_write_queue(ssl_ctl_t * ctl, rb_fde_t ** F, int count, const void *buf, 
 		ctl_buf->F[x] = F[x];
 	}
 	ctl_buf->nfds = count;
-	rb_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->writeq);
+	op_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->writeq);
 	ssl_write_ctl(ctl->F, ctl);
 }
 
@@ -747,9 +747,9 @@ ssld_update_config_one(ssl_ctl_t *ctl)
 void
 ssld_update_config(void)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, ssl_daemons.head)
+	OP_DLINK_FOREACH(ptr, ssl_daemons.head)
 	{
 		ssl_ctl_t *ctl = ptr->data;
 
@@ -761,9 +761,9 @@ ssld_update_config(void)
 }
 
 ssl_ctl_t *
-start_ssld_accept(rb_fde_t * sslF, rb_fde_t * plainF, uint32_t id)
+start_ssld_accept(op_fde_t * sslF, op_fde_t * plainF, uint32_t id)
 {
-	rb_fde_t *F[2];
+	op_fde_t *F[2];
 	ssl_ctl_t *ctl;
 	char buf[5];
 	F[0] = sslF;
@@ -780,9 +780,9 @@ start_ssld_accept(rb_fde_t * sslF, rb_fde_t * plainF, uint32_t id)
 }
 
 ssl_ctl_t *
-start_ssld_connect(rb_fde_t * sslF, rb_fde_t * plainF, uint32_t id)
+start_ssld_connect(op_fde_t * sslF, op_fde_t * plainF, uint32_t id)
 {
-	rb_fde_t *F[2];
+	op_fde_t *F[2];
 	ssl_ctl_t *ctl;
 	char buf[5];
 	F[0] = sslF;
@@ -809,7 +809,7 @@ ssld_decrement_clicount(ssl_ctl_t * ctl)
 	if(ctl->shutdown && !ctl->cli_count)
 	{
 		ctl->dead = 1;
-		rb_kill(ctl->pid, SIGKILL);
+		op_kill(ctl->pid, SIGKILL);
 	}
 	if(ctl->dead && !ctl->cli_count)
 	{
@@ -820,9 +820,9 @@ ssld_decrement_clicount(ssl_ctl_t * ctl)
 static void
 cleanup_dead_ssl(void *unused)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 	ssl_ctl_t *ctl;
-	RB_DLINK_FOREACH_SAFE(ptr, next, ssl_daemons.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ssl_daemons.head)
 	{
 		ctl = ptr->data;
 		if(ctl->dead && !ctl->cli_count)
@@ -841,9 +841,9 @@ get_ssld_count(void)
 void
 ssld_foreach_info(void (*func)(void *data, pid_t pid, int cli_count, enum ssld_status status, const char *version), void *data)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 	ssl_ctl_t *ctl;
-	RB_DLINK_FOREACH_SAFE(ptr, next, ssl_daemons.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ssl_daemons.head)
 	{
 		ctl = ptr->data;
 		func(data, ctl->pid, ctl->cli_count,
@@ -856,5 +856,5 @@ ssld_foreach_info(void (*func)(void *data, pid_t pid, int cli_count, enum ssld_s
 void
 init_ssld(void)
 {
-	rb_event_addish("cleanup_dead_ssld", cleanup_dead_ssl, NULL, 60);
+	op_event_addish("cleanup_dead_ssld", cleanup_dead_ssl, NULL, 60);
 }

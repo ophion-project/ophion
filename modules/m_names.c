@@ -91,7 +91,7 @@ m_names(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	{
 		if(!IsOperGeneral(source_p))
 		{
-			if((last_used + ConfigFileEntry.pace_wait) > rb_current_time())
+			if((last_used + ConfigFileEntry.pace_wait) > op_current_time())
 			{
 				sendto_one(source_p, form_str(RPL_LOAD2HI),
 					   me.name, source_p->name, "NAMES");
@@ -100,7 +100,7 @@ m_names(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 				return;
 			}
 			else
-				last_used = rb_current_time();
+				last_used = op_current_time();
 		}
 
 		names_global(source_p);
@@ -123,7 +123,7 @@ names_global(struct Client *source_p)
 	int tlen;
 	int cur_len;
 	bool dont_show = false;
-	rb_dlink_node *lp, *ptr;
+	op_dlink_node *lp, *ptr;
 	struct Client *target_p;
 	struct Channel *chptr = NULL;
 	struct membership *msptr;
@@ -131,7 +131,7 @@ names_global(struct Client *source_p)
 	char *t;
 
 	/* first do all visible channels */
-	RB_DLINK_FOREACH(ptr, global_channel_list.head)
+	OP_DLINK_FOREACH(ptr, global_channel_list.head)
 	{
 		chptr = ptr->data;
 		channel_member_names(chptr, source_p, 0);
@@ -141,7 +141,7 @@ names_global(struct Client *source_p)
 	t = buf + mlen;
 
 	/* Second, do all clients in one big sweep */
-	RB_DLINK_FOREACH(ptr, global_client_list.head)
+	OP_DLINK_FOREACH(ptr, global_client_list.head)
 	{
 		target_p = ptr->data;
 		dont_show = false;
@@ -156,7 +156,7 @@ names_global(struct Client *source_p)
 		 * both were missed out above.  if the target is on a
 		 * common channel with source, its already been shown.
 		 */
-		RB_DLINK_FOREACH(lp, target_p->user->channel.head)
+		OP_DLINK_FOREACH(lp, target_p->user->channel.head)
 		{
 			msptr = lp->data;
 			chptr = msptr->chptr;

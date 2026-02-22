@@ -76,23 +76,23 @@
  * - Dianora
  */
 
-#include <rb_lib.h>
+#include <op_lib.h>
 
 #ifndef _WIN32
 
 #include <netdb.h>
 
-typedef struct addrinfo rb_addrinfo;
+typedef struct addrinfo op_addrinfo;
 
 #else
 #include "getaddrinfo.h"
 #include "getnameinfo.h"
-#define getaddrinfo rb_getaddrinfo
-#define getnameinfo rb_getnameinfo
-#define freeaddrinfo rb_freeaddrinfo
+#define getaddrinfo op_getaddrinfo
+#define getnameinfo op_getnameinfo
+#define freeaddrinfo op_freeaddrinfo
 
 extern const char * get_windows_nameservers(void);
-typedef struct rb_addrinfo rb_addrinfo;
+typedef struct op_addrinfo op_addrinfo;
 #endif
 
 #include "stdinc.h"
@@ -107,7 +107,7 @@ typedef struct rb_addrinfo rb_addrinfo;
 #define DNS_LABELTYPE_BITSTRING 0x41
 #define DNS_MAXLINE 128
 
-struct rb_sockaddr_storage irc_nsaddr_list[IRCD_MAXNS];
+struct op_sockaddr_storage irc_nsaddr_list[IRCD_MAXNS];
 int irc_nscount = 0;
 char irc_domain[IRCD_RES_HOSTLEN + 1];
 
@@ -179,12 +179,12 @@ parse_windows_resolvers(void)
         const char *ns = get_windows_nameservers();
         char *server;
         char *p;
-        char *buf = rb_strdup(ns);
-        for(server = rb_strtok_r(buf, " ", &p); server != NULL;server = rb_strtok_r(NULL, " ", &p))
+        char *buf = op_strdup(ns);
+        for(server = op_strtok_r(buf, " ", &p); server != NULL;server = op_strtok_r(NULL, " ", &p))
         {
                 add_nameserver(server);
         }
-        rb_free(buf);
+        op_free(buf);
 }
 #else
 /* parse_resvconf()
@@ -243,9 +243,9 @@ parse_resvconf(void)
     if ((p = strpbrk(arg, " \t")) != NULL)
       *p = '\0';  /* take the first word */
 
-    if (rb_strcasecmp(opt, "domain") == 0)
-      rb_strlcpy(irc_domain, arg, sizeof(irc_domain));
-    else if (rb_strcasecmp(opt, "nameserver") == 0)
+    if (op_strcasecmp(opt, "domain") == 0)
+      op_strlcpy(irc_domain, arg, sizeof(irc_domain));
+    else if (op_strcasecmp(opt, "nameserver") == 0)
       add_nameserver(arg);
   }
 
@@ -264,7 +264,7 @@ parse_resvconf(void)
 static void
 add_nameserver(const char *arg)
 {
-  rb_addrinfo hints, *res;
+  op_addrinfo hints, *res;
 
   /* Done max number of nameservers? */
   if (irc_nscount >= IRCD_MAXNS)

@@ -83,7 +83,7 @@ mo_links(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	char clean_mask[2 * HOSTLEN + 4];
 	hook_cdata hd;
 
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if(parc > 2)
 	{
@@ -108,7 +108,7 @@ mo_links(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 
 	call_hook(doing_links_hook, &hd);
 
-	RB_DLINK_FOREACH(ptr, global_serv_list.head)
+	OP_DLINK_FOREACH(ptr, global_serv_list.head)
 	{
 		target_p = ptr->data;
 

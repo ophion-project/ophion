@@ -207,8 +207,8 @@ ms_svcsreg(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		/* Last-write-wins: only update if incoming is newer or equal */
 		if(reg_ts < acct->registered_ts)
 			goto relay;
-		rb_strlcpy(acct->passhash, passhash, sizeof(acct->passhash));
-		rb_strlcpy(acct->email,    email,    sizeof(acct->email));
+		op_strlcpy(acct->passhash, passhash, sizeof(acct->passhash));
+		op_strlcpy(acct->email,    email,    sizeof(acct->email));
 	}
 
 	acct->registered_ts = reg_ts;
@@ -217,12 +217,12 @@ ms_svcsreg(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	if(strcmp(oper_block, "-") == 0)
 		acct->oper_block[0] = '\0';
 	else
-		rb_strlcpy(acct->oper_block, oper_block, sizeof(acct->oper_block));
+		op_strlcpy(acct->oper_block, oper_block, sizeof(acct->oper_block));
 
 	if(strcmp(vhost, "-") == 0)
 		acct->vhost[0] = '\0';
 	else
-		rb_strlcpy(acct->vhost, vhost, sizeof(acct->vhost));
+		op_strlcpy(acct->vhost, vhost, sizeof(acct->vhost));
 
 	svc_db_account_save(acct);
 
@@ -306,7 +306,7 @@ ms_svcspwd(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	struct svc_account *acct = svc_account_find(name);
 	if(acct != NULL) {
-		rb_strlcpy(acct->passhash, passhash, sizeof(acct->passhash));
+		op_strlcpy(acct->passhash, passhash, sizeof(acct->passhash));
 		svc_db_account_save(acct);
 	}
 
@@ -357,8 +357,8 @@ ms_svcscert(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if(adding) {
 			/* Add to DB and in-memory list if not already present */
 			bool found = false;
-			rb_dlink_node *ptr;
-			RB_DLINK_FOREACH(ptr, acct->certfps.head) {
+			op_dlink_node *ptr;
+			OP_DLINK_FOREACH(ptr, acct->certfps.head) {
 				struct svc_certfp *cf = ptr->data;
 				if(strcasecmp(cf->fingerprint, certfp) == 0) {
 					found = true;
@@ -367,21 +367,21 @@ ms_svcscert(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			}
 			if(!found) {
 				svc_db_certfp_add(name, certfp);
-				struct svc_certfp *cf = rb_malloc(sizeof(*cf));
-				rb_strlcpy(cf->fingerprint, certfp,
+				struct svc_certfp *cf = op_malloc(sizeof(*cf));
+				op_strlcpy(cf->fingerprint, certfp,
 				           sizeof(cf->fingerprint));
 				cf->added_ts = ts;
-				rb_dlinkAddAlloc(cf, &acct->certfps);
+				op_dlinkAddAlloc(cf, &acct->certfps);
 			}
 		} else {
 			/* Remove from DB and in-memory list */
 			svc_db_certfp_delete(name, certfp);
-			rb_dlink_node *ptr, *nptr;
-			RB_DLINK_FOREACH_SAFE(ptr, nptr, acct->certfps.head) {
+			op_dlink_node *ptr, *nptr;
+			OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->certfps.head) {
 				struct svc_certfp *cf = ptr->data;
 				if(strcasecmp(cf->fingerprint, certfp) == 0) {
-					rb_dlinkDelete(ptr, &acct->certfps);
-					rb_free(cf);
+					op_dlinkDelete(ptr, &acct->certfps);
+					op_free(cf);
 					break;
 				}
 			}
@@ -441,7 +441,7 @@ ms_svcsnick(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 		/* Only add if account exists and nick is not already registered */
 		struct svc_account *acct = svc_account_find(account);
-		if(acct != NULL && rb_radixtree_retrieve(svc_nick_dict, nick) == NULL) {
+		if(acct != NULL && op_radixtree_retrieve(svc_nick_dict, nick) == NULL) {
 			svc_db_nick_add(nick, account);
 		}
 
@@ -467,7 +467,7 @@ ms_svcsnick(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		if(rb_radixtree_retrieve(svc_nick_dict, nick) != NULL)
+		if(op_radixtree_retrieve(svc_nick_dict, nick) != NULL)
 			svc_db_nick_delete(nick);
 
 		RELAY_TO_SERVERS(client_p,
@@ -502,7 +502,7 @@ ms_svcsid(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	if(target_p == NULL || !IsPerson(target_p))
 		return;
 
-	rb_strlcpy(target_p->user->suser, account_name,
+	op_strlcpy(target_p->user->suser, account_name,
 	           sizeof(target_p->user->suser));
 
 	RELAY_TO_SERVERS(client_p,
@@ -571,7 +571,7 @@ ms_svcschan(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		/* Last-write-wins */
 		if(reg_ts < reg->registered_ts)
 			goto relay_chan;
-		rb_strlcpy(reg->founder, founder, sizeof(reg->founder));
+		op_strlcpy(reg->founder, founder, sizeof(reg->founder));
 	}
 
 	reg->registered_ts = reg_ts;
@@ -583,10 +583,10 @@ ms_svcschan(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	if(strcmp(mlock_key, "-") == 0)
 		reg->mlock_key[0] = '\0';
 	else
-		rb_strlcpy(reg->mlock_key, mlock_key, sizeof(reg->mlock_key));
+		op_strlcpy(reg->mlock_key, mlock_key, sizeof(reg->mlock_key));
 
 	if(strcmp(topic, "-") != 0)
-		rb_strlcpy(reg->topic, topic, sizeof(reg->topic));
+		op_strlcpy(reg->topic, topic, sizeof(reg->topic));
 
 	svc_db_chanreg_save(reg);
 
@@ -692,8 +692,8 @@ ms_svcsaccess(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if(reg != NULL) {
 			/* Find existing entry or create new one */
 			struct svc_chanaccess *ca = NULL;
-			rb_dlink_node *ptr;
-			RB_DLINK_FOREACH(ptr, reg->access.head) {
+			op_dlink_node *ptr;
+			OP_DLINK_FOREACH(ptr, reg->access.head) {
 				struct svc_chanaccess *e = ptr->data;
 				if(irccmp(e->entity, entity) == 0) {
 					ca = e;
@@ -701,17 +701,17 @@ ms_svcsaccess(struct MsgBuf *msgbuf_p, struct Client *client_p,
 				}
 			}
 			if(ca == NULL) {
-				ca = rb_malloc(sizeof(*ca));
+				ca = op_malloc(sizeof(*ca));
 				memset(ca, 0, sizeof(*ca));
-				rb_strlcpy(ca->entity, entity, sizeof(ca->entity));
-				rb_dlinkAddAlloc(ca, &reg->access);
+				op_strlcpy(ca->entity, entity, sizeof(ca->entity));
+				op_dlinkAddAlloc(ca, &reg->access);
 			}
 			ca->flags  = flags;
 			ca->set_ts = set_ts;
 			if(strcmp(setter, "-") == 0)
 				ca->setter[0] = '\0';
 			else
-				rb_strlcpy(ca->setter, setter, sizeof(ca->setter));
+				op_strlcpy(ca->setter, setter, sizeof(ca->setter));
 
 			svc_db_chanaccess_add(channel, ca);
 		}
@@ -742,12 +742,12 @@ ms_svcsaccess(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 		struct svc_chanreg *reg = svc_chanreg_find(channel);
 		if(reg != NULL) {
-			rb_dlink_node *ptr, *nptr;
-			RB_DLINK_FOREACH_SAFE(ptr, nptr, reg->access.head) {
+			op_dlink_node *ptr, *nptr;
+			OP_DLINK_FOREACH_SAFE(ptr, nptr, reg->access.head) {
 				struct svc_chanaccess *ca = ptr->data;
 				if(irccmp(ca->entity, entity) == 0) {
-					rb_dlinkDelete(ptr, &reg->access);
-					rb_free(ca);
+					op_dlinkDelete(ptr, &reg->access);
+					op_free(ca);
 					break;
 				}
 			}
@@ -797,7 +797,7 @@ ms_svcsoper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			acct->oper_block[0] = '\0';
 			acct->flags &= ~ACCT_OPERATOR;
 		} else {
-			rb_strlcpy(acct->oper_block, oper_block,
+			op_strlcpy(acct->oper_block, oper_block,
 			           sizeof(acct->oper_block));
 			acct->flags |= ACCT_OPERATOR;
 		}
@@ -843,12 +843,12 @@ ms_svcsburst(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			services_enter_connected_mode(source_p);
 
 		if(!services.is_hub) {
-			rb_radixtree_iteration_state iter;
+			op_radixtree_iteration_state iter;
 			struct svc_account *acct;
 			struct svc_chanreg *reg;
 
 			/* Send dirty accounts to hub */
-			RB_RADIXTREE_FOREACH(acct, &iter, svc_account_dict) {
+			OP_RADIXTREE_FOREACH(acct, &iter, svc_account_dict) {
 				if(!acct->dirty)
 					continue;
 				svc_sync_account_reg(acct);
@@ -857,13 +857,13 @@ ms_svcsburst(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			}
 
 			/* Send dirty channel regs + their access lists to hub */
-			RB_RADIXTREE_FOREACH(reg, &iter, svc_chanreg_dict) {
+			OP_RADIXTREE_FOREACH(reg, &iter, svc_chanreg_dict) {
 				if(!reg->dirty)
 					continue;
 				svc_sync_chanreg(reg);
 				/* Also re-sync the full access list */
-				rb_dlink_node *ptr;
-				RB_DLINK_FOREACH(ptr, reg->access.head) {
+				op_dlink_node *ptr;
+				OP_DLINK_FOREACH(ptr, reg->access.head) {
 					struct svc_chanaccess *ca = ptr->data;
 					svc_sync_chanaccess_set(reg, ca);
 				}

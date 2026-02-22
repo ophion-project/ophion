@@ -28,7 +28,7 @@
  *
  */
 
-struct rb_addrinfo {
+struct op_addrinfo {
 	int ai_flags;
 	int ai_family;
 	int ai_socktype;
@@ -36,7 +36,7 @@ struct rb_addrinfo {
 	size_t ai_addrlen;
 	char *ai_canonname;
 	struct sockaddr *ai_addr;
-	struct rb_addrinfo *ai_next;
+	struct op_addrinfo *ai_next;
 };
 
 #ifndef AI_PASSIVE
@@ -83,9 +83,9 @@ struct rb_addrinfo {
 #define NI_DGRAM        0x00000010
 #endif /* NI_DGRAM */
 
-int rb_getaddrinfo(const char *hostname, const char *servname,
-                           const struct rb_addrinfo *hints, struct rb_addrinfo **res);
-void rb_freeaddrinfo(struct rb_addrinfo *ai);
+int op_getaddrinfo(const char *hostname, const char *servname,
+                           const struct op_addrinfo *hints, struct op_addrinfo **res);
+void op_freeaddrinfo(struct op_addrinfo *ai);
 
 #define SUCCESS 0
 #define ANY 0

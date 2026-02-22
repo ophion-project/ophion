@@ -42,7 +42,7 @@
 #include "hash.h"
 #include "modules.h"
 #include "messages.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 
 static const char sendbands_desc[] =
 	"Adds the ability to send all permanent RESVs and XLINEs to given server";
@@ -89,11 +89,11 @@ static void
 mo_sendbans(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int count;
 	const char *target, *mask2;
 	struct Client *server_p;
-	struct rb_radixtree_iteration_state state;
+	struct op_radixtree_iteration_state state;
 
 	if (!IsOperRemoteBan(source_p))
 	{
@@ -116,7 +116,7 @@ mo_sendbans(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 
 	target = parv[1];
 	count = 0;
-	RB_DLINK_FOREACH(ptr, global_serv_list.head)
+	OP_DLINK_FOREACH(ptr, global_serv_list.head)
 	{
 		server_p = ptr->data;
 		if (IsMe(server_p))
@@ -136,7 +136,7 @@ mo_sendbans(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 			source_p->name, source_p->username, source_p->host,
 			target);
 
-	RB_DLINK_FOREACH(ptr, resv_conf_list.head)
+	OP_DLINK_FOREACH(ptr, resv_conf_list.head)
 	{
 		aconf = ptr->data;
 		if (aconf->hold)
@@ -147,7 +147,7 @@ mo_sendbans(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 				target, aconf->host, aconf->passwd);
 	}
 
-	RB_RADIXTREE_FOREACH(aconf, &state, resv_tree)
+	OP_RADIXTREE_FOREACH(aconf, &state, resv_tree)
 	{
 		if (aconf->hold)
 			continue;
@@ -157,7 +157,7 @@ mo_sendbans(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 				target, aconf->host, aconf->passwd);
 	}
 
-	RB_DLINK_FOREACH(ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH(ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 		if (aconf->hold)

@@ -34,7 +34,7 @@
 #include "modules.h"
 #include "hash.h"
 #include "cache.h"
-#include "rb_dictionary.h"
+#include "op_dictionary.h"
 
 static const char help_desc[] =
 	"Provides the help facility for commands, modes, and server concepts";
@@ -91,13 +91,13 @@ dohelp(struct Client *source_p, int flags, const char *topic)
 	static const char ntopic[] = "index";
 	struct cachefile *hptr;
 	struct cacheline *lineptr;
-	rb_dlink_node *ptr;
-	rb_dlink_node *fptr;
+	op_dlink_node *ptr;
+	op_dlink_node *fptr;
 
 	if(EmptyString(topic))
 		topic = ntopic;
 
-	hptr = rb_dictionary_retrieve((flags & HELP_OPER) ? help_dict_oper : help_dict_user, topic);
+	hptr = op_dictionary_retrieve((flags & HELP_OPER) ? help_dict_oper : help_dict_user, topic);
 
 	if(hptr == NULL || !(hptr->flags & flags))
 	{
@@ -113,7 +113,7 @@ dohelp(struct Client *source_p, int flags, const char *topic)
 	sendto_one(source_p, form_str(RPL_HELPSTART),
 		   me.name, source_p->name, topic, lineptr->data);
 
-	RB_DLINK_FOREACH(ptr, fptr->next)
+	OP_DLINK_FOREACH(ptr, fptr->next)
 	{
 		lineptr = ptr->data;
 

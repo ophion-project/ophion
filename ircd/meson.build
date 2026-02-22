@@ -64,8 +64,8 @@ ircd_lib = shared_library('ircd',
   serno_h,
   ircd_version_c,
   dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep],
-  include_directories: [librb_inc, base_inc],
+  include_directories: [libop_inc, base_inc],
   install: true,
-  link_with: [librb_lib])
+  link_with: [libop_lib])
 
 subdir('ophion')

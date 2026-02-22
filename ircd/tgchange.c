@@ -38,10 +38,10 @@ static int add_hashed_target(struct Client *source_p, uint32_t hashv);
 struct Channel *
 find_allowing_channel(struct Client *source_p, struct Client *target_p)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct membership *msptr;
 
-	RB_DLINK_FOREACH(ptr, source_p->user->channel.head)
+	OP_DLINK_FOREACH(ptr, source_p->user->channel.head)
 	{
 		msptr = ptr->data;
 		if (is_chanop_voiced(msptr) && IsMember(target_p, msptr->chptr))
@@ -64,7 +64,7 @@ add_target(struct Client *source_p, struct Client *target_p)
 	 *
 	 * XXX: is this controversial?
 	 */
-	if(source_p->localClient->target_last > rb_current_time() && IsOper(target_p))
+	if(source_p->localClient->target_last > op_current_time() && IsOper(target_p))
 		return 1;
 
 	hashv = fnv_hash_upper((const unsigned char *)use_id(target_p), 32);
@@ -111,17 +111,17 @@ add_hashed_target(struct Client *source_p, uint32_t hashv)
 		if(!IsTGChange(source_p))
 		{
 			SetTGChange(source_p);
-			source_p->localClient->target_last = rb_current_time();
+			source_p->localClient->target_last = op_current_time();
 		}
 		/* clear as many targets as we can */
-		else if((i = (rb_current_time() - source_p->localClient->target_last) / 60))
+		else if((i = (op_current_time() - source_p->localClient->target_last) / 60))
 		{
 			if(i + source_p->localClient->targets_free > TGCHANGE_NUM)
 				source_p->localClient->targets_free = TGCHANGE_NUM;
 			else
 				source_p->localClient->targets_free += i;
 
-			source_p->localClient->target_last = rb_current_time();
+			source_p->localClient->target_last = op_current_time();
 		}
 		/* cant clear any, full target list */
 		else if(source_p->localClient->targets_free == 0)
@@ -152,7 +152,7 @@ add_hashed_target(struct Client *source_p, uint32_t hashv)
 	 */
 	else
 	{
-		source_p->localClient->target_last = rb_current_time();
+		source_p->localClient->target_last = op_current_time();
 		SetTGChange(source_p);
 	}
 

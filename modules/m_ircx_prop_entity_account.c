@@ -89,9 +89,9 @@ can_write_to_account_property(struct Client *source_p, struct Account *target_p,
 static inline void
 burst_account(struct Client *client_p, struct Account *account_p)
 {
-	rb_dlink_node *it;
+	op_dlink_node *it;
 
-	if (rb_dlink_list_length(&account_p->prop_list) == 0)
+	if (op_dlink_list_length(&account_p->prop_list) == 0)
 		return;
 
 	if (IsCapable(client_p, CAP_BPROP))
@@ -107,7 +107,7 @@ burst_account(struct Client *client_p, struct Account *account_p)
 			me.id, target, (long)account_p->creation_ts);
 		t = buf + mlen;
 
-		RB_DLINK_FOREACH(it, account_p->prop_list.head)
+		OP_DLINK_FOREACH(it, account_p->prop_list.head)
 		{
 			struct Property *prop = it->data;
 			char entry[BUFSIZE];
@@ -154,7 +154,7 @@ burst_account(struct Client *client_p, struct Account *account_p)
 	}
 	else
 	{
-		RB_DLINK_FOREACH(it, account_p->prop_list.head)
+		OP_DLINK_FOREACH(it, account_p->prop_list.head)
 		{
 			struct Property *prop = it->data;
 
@@ -169,9 +169,9 @@ h_fn_burst_finished(void *vdata)
 {
 	hook_data_client *hclientinfo = vdata;
 	struct Account *account_p;
-	rb_radixtree_iteration_state iter;
+	op_radixtree_iteration_state iter;
 
-	RB_RADIXTREE_FOREACH(account_p, &iter, account_dict)
+	OP_RADIXTREE_FOREACH(account_p, &iter, account_dict)
 		burst_account(hclientinfo->client, account_p);
 }
 
@@ -226,7 +226,7 @@ h_ircx_account_login(void *vdata)
 		return;
 
 	struct Client *client_p = hdata->source_p;
-	rb_strlcpy(client_p->user->suser, hdata->account_name, sizeof client_p->user->suser);
+	op_strlcpy(client_p->user->suser, hdata->account_name, sizeof client_p->user->suser);
 
 	sendto_server(NULL, NULL, CAP_ENCAP, NOCAPS, ":%s ENCAP * LOGIN %s",
 		      use_id(client_p), client_p->user->suser);

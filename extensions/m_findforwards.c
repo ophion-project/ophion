@@ -58,7 +58,7 @@ m_findforwards(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 	static time_t last_used = 0;
 	struct Channel *chptr;
 	struct membership *msptr;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char buf[414];
 	char *p = buf, *end = buf + sizeof buf - 1;
 	*p = '\0';
@@ -80,17 +80,17 @@ m_findforwards(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 			return;
 		}
 
-		if((last_used + ConfigFileEntry.pace_wait) > rb_current_time())
+		if((last_used + ConfigFileEntry.pace_wait) > op_current_time())
 		{
 			sendto_one(source_p, form_str(RPL_LOAD2HI),
 					me.name, source_p->name, "FINDFORWARDS");
 			return;
 		}
 		else
-			last_used = rb_current_time();
+			last_used = op_current_time();
 	}
 
-	RB_DLINK_FOREACH(ptr, global_channel_list.head)
+	OP_DLINK_FOREACH(ptr, global_channel_list.head)
 	{
 		chptr = ptr->data;
 		if(!irccmp(chptr->mode.forward, parv[1]))

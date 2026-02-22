@@ -60,30 +60,30 @@ pack_uint32(uint8_t *buf, uint32_t x)
  * ------------------------------------------------------------------------- */
 
 typedef struct {
-	rb_dlink_node  node;
+	op_dlink_node  node;
 	uint8_t       *buf;
 	size_t         buflen;
-	rb_fde_t      *F[MAXPASSFD];
+	op_fde_t      *F[MAXPASSFD];
 	int            nfds;
 } mod_ctl_buf_t;
 
 typedef struct {
-	rb_fde_t      *F;
-	rb_fde_t      *F_pipe;
-	rb_dlink_list  readq;
-	rb_dlink_list  writeq;
+	op_fde_t      *F;
+	op_fde_t      *F_pipe;
+	op_dlink_list  readq;
+	op_dlink_list  writeq;
 } mod_ctl_t;
 
 static mod_ctl_t *mod_ctl;
 
 typedef struct {
-	rb_dlink_node   node;
+	op_dlink_node   node;
 	mod_ctl_t      *ctl;
 	rawbuf_head_t  *modbuf_out;
 	rawbuf_head_t  *plainbuf_out;
 	uint32_t        id;
-	rb_fde_t       *mod_fd;
-	rb_fde_t       *plain_fd;
+	op_fde_t       *mod_fd;
+	op_fde_t       *plain_fd;
 	uint64_t        mod_out;
 	uint64_t        mod_in;
 	uint64_t        plain_in;
@@ -120,10 +120,10 @@ static inline void conn_clear_ssl_r_wants_w(conn_t *c) { c->flags &= ~FLAG_SSL_R
  * ------------------------------------------------------------------------- */
 #define CONN_HASH_SIZE 2000
 
-static rb_dlink_list connid_hash_table[CONN_HASH_SIZE];
-static rb_dlink_list dead_list;
+static op_dlink_list connid_hash_table[CONN_HASH_SIZE];
+static op_dlink_list dead_list;
 
-static inline rb_dlink_list *
+static inline op_dlink_list *
 connid_hash(uint32_t id)
 {
 	return &connid_hash_table[id % CONN_HASH_SIZE];
@@ -132,19 +132,19 @@ connid_hash(uint32_t id)
 /* -------------------------------------------------------------------------
  * Forward declarations and globals
  * ------------------------------------------------------------------------- */
-static void conn_mod_read_cb(rb_fde_t *fd, void *data);
-static void conn_mod_write_sendq(rb_fde_t *fd, void *data);
+static void conn_mod_read_cb(op_fde_t *fd, void *data);
+static void conn_mod_write_sendq(op_fde_t *fd, void *data);
 static void conn_plain_write(conn_t *conn, const void *data, size_t len);
-static void conn_plain_write_sendq(rb_fde_t *fd, void *data);
-static void mod_write_ctl(rb_fde_t *fd, void *data);
+static void conn_plain_write_sendq(op_fde_t *fd, void *data);
+static void mod_write_ctl(op_fde_t *fd, void *data);
 static void mod_process_cmd_recv(mod_ctl_t *ctl);
-static void conn_plain_read_cb(rb_fde_t *fd, void *data);
-static void conn_plain_read_shutdown_cb(rb_fde_t *fd, void *data);
+static void conn_plain_read_cb(op_fde_t *fd, void *data);
+static void conn_plain_read_shutdown_cb(op_fde_t *fd, void *data);
 static void mod_cmd_write_queue(mod_ctl_t *ctl, const void *data, size_t len);
 
 static const char *remote_closed = "Remote host closed the connection";
 static bool ssld_ssl_ok;
-static int  certfp_method = RB_SSL_CERTFP_METH_CERT_SHA1;
+static int  certfp_method = OP_SSL_CERTFP_METH_CERT_SHA1;
 
 /* -------------------------------------------------------------------------
  * Connection management
@@ -153,8 +153,8 @@ static int  certfp_method = RB_SSL_CERTFP_METH_CERT_SHA1;
 static conn_t *
 conn_find_by_id(uint32_t id)
 {
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, connid_hash(id)->head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, connid_hash(id)->head)
 	{
 		conn_t *conn = ptr->data;
 		if(conn->id == id && !conn_is_dead(conn))
@@ -167,22 +167,22 @@ static void
 conn_add_id_hash(conn_t *conn, uint32_t id)
 {
 	conn->id = id;
-	rb_dlinkAdd(conn, &conn->node, connid_hash(id));
+	op_dlinkAdd(conn, &conn->node, connid_hash(id));
 }
 
 static void
 free_conn(conn_t *conn)
 {
-	rb_free_rawbuffer(conn->modbuf_out);
-	rb_free_rawbuffer(conn->plainbuf_out);
-	rb_free(conn);
+	op_free_rawbuffer(conn->modbuf_out);
+	op_free_rawbuffer(conn->plainbuf_out);
+	op_free(conn);
 }
 
 static void
 clean_dead_conns(void *unused)
 {
-	rb_dlink_node *ptr, *next;
-	RB_DLINK_FOREACH_SAFE(ptr, next, dead_list.head)
+	op_dlink_node *ptr, *next;
+	OP_DLINK_FOREACH_SAFE(ptr, next, dead_list.head)
 	{
 		free_conn(ptr->data);
 	}
@@ -195,21 +195,21 @@ close_conn(conn_t *conn, bool wait_plain, const char *fmt, ...)
 	if(conn_is_dead(conn))
 		return;
 
-	rb_rawbuf_flush(conn->modbuf_out, conn->mod_fd);
-	rb_rawbuf_flush(conn->plainbuf_out, conn->plain_fd);
-	rb_close(conn->mod_fd);
+	op_rawbuf_flush(conn->modbuf_out, conn->mod_fd);
+	op_rawbuf_flush(conn->plainbuf_out, conn->plain_fd);
+	op_close(conn->mod_fd);
 	conn_set_dead(conn);
-	rb_dlinkDelete(&conn->node, connid_hash(conn->id));
+	op_dlinkDelete(&conn->node, connid_hash(conn->id));
 
 	if(!wait_plain || fmt == NULL)
 	{
-		rb_close(conn->plain_fd);
-		rb_dlinkAdd(conn, &conn->node, &dead_list);
+		op_close(conn->plain_fd);
+		op_dlinkAdd(conn, &conn->node, &dead_list);
 		return;
 	}
 
-	rb_setselect(conn->plain_fd, RB_SELECT_READ, conn_plain_read_shutdown_cb, conn);
-	rb_setselect(conn->plain_fd, RB_SELECT_WRITE, NULL, NULL);
+	op_setselect(conn->plain_fd, OP_SELECT_READ, conn_plain_read_shutdown_cb, conn);
+	op_setselect(conn->plain_fd, OP_SELECT_WRITE, NULL, NULL);
 
 	char reason[128];
 	va_list ap;
@@ -220,22 +220,22 @@ close_conn(conn_t *conn, bool wait_plain, const char *fmt, ...)
 	uint8_t buf[256];
 	buf[0] = 'D';
 	pack_uint32(&buf[1], conn->id);
-	rb_strlcpy((char *)&buf[5], reason, sizeof(buf) - 5);
+	op_strlcpy((char *)&buf[5], reason, sizeof(buf) - 5);
 	mod_cmd_write_queue(conn->ctl, buf, strlen(reason) + 1 + 5);
 }
 
 static conn_t *
-make_conn(mod_ctl_t *ctl, rb_fde_t *mod_fd, rb_fde_t *plain_fd)
+make_conn(mod_ctl_t *ctl, op_fde_t *mod_fd, op_fde_t *plain_fd)
 {
-	conn_t *conn = rb_malloc(sizeof(conn_t));
+	conn_t *conn = op_malloc(sizeof(conn_t));
 	conn->ctl          = ctl;
-	conn->modbuf_out   = rb_new_rawbuffer();
-	conn->plainbuf_out = rb_new_rawbuffer();
+	conn->modbuf_out   = op_new_rawbuffer();
+	conn->plainbuf_out = op_new_rawbuffer();
 	conn->mod_fd       = mod_fd;
 	conn->plain_fd     = plain_fd;
 	conn->id           = (uint32_t)-1;
-	rb_set_nb(mod_fd);
-	rb_set_nb(plain_fd);
+	op_set_nb(mod_fd);
+	op_set_nb(plain_fd);
 	return conn;
 }
 
@@ -248,16 +248,16 @@ check_handshake_flood(void *unused)
 {
 	for(int i = 0; i < CONN_HASH_SIZE; i++)
 	{
-		rb_dlink_node *ptr, *next;
-		RB_DLINK_FOREACH_SAFE(ptr, next, connid_hash_table[i].head)
+		op_dlink_node *ptr, *next;
+		OP_DLINK_FOREACH_SAFE(ptr, next, connid_hash_table[i].head)
 		{
 			conn_t *conn = ptr->data;
 			if(!conn_is_ssl(conn))
 				continue;
-			if(rb_ssl_handshake_count(conn->mod_fd) > HANDSHAKE_LIMIT)
+			if(op_ssl_handshake_count(conn->mod_fd) > HANDSHAKE_LIMIT)
 				close_conn(conn, true, "Handshake flooding");
 			else
-				rb_ssl_clear_handshake_count(conn->mod_fd);
+				op_ssl_clear_handshake_count(conn->mod_fd);
 		}
 	}
 }
@@ -267,7 +267,7 @@ check_handshake_flood(void *unused)
  * ------------------------------------------------------------------------- */
 
 static void
-conn_mod_write_sendq(rb_fde_t *fd, void *data)
+conn_mod_write_sendq(op_fde_t *fd, void *data)
 {
 	conn_t *conn = data;
 	int retlen;
@@ -283,7 +283,7 @@ conn_mod_write_sendq(rb_fde_t *fd, void *data)
 			return;
 	}
 
-	while((retlen = rb_rawbuf_flush(conn->modbuf_out, fd)) > 0)
+	while((retlen = op_rawbuf_flush(conn->modbuf_out, fd)) > 0)
 		conn->mod_out += retlen;
 
 	if(retlen == 0)
@@ -291,34 +291,34 @@ conn_mod_write_sendq(rb_fde_t *fd, void *data)
 		close_conn(conn, true, "%s", remote_closed);
 		return;
 	}
-	if(retlen < 0 && !rb_ignore_errno(errno))
+	if(retlen < 0 && !op_ignore_errno(errno))
 	{
-		const char *err = (conn_is_ssl(conn) && retlen == RB_RW_SSL_ERROR)
-			? rb_get_ssl_strerror(conn->mod_fd)
+		const char *err = (conn_is_ssl(conn) && retlen == OP_RW_SSL_ERROR)
+			? op_get_ssl_strerror(conn->mod_fd)
 			: strerror(errno);
 		close_conn(conn, true, "Write error: %s", err);
 		return;
 	}
 
-	if(rb_rawbuf_length(conn->modbuf_out) > 0)
+	if(op_rawbuf_length(conn->modbuf_out) > 0)
 	{
-		if(retlen != RB_RW_SSL_NEED_READ)
+		if(retlen != OP_RW_SSL_NEED_READ)
 		{
-			rb_setselect(conn->mod_fd, RB_SELECT_WRITE, conn_mod_write_sendq, conn);
+			op_setselect(conn->mod_fd, OP_SELECT_WRITE, conn_mod_write_sendq, conn);
 		}
 		else
 		{
-			rb_setselect(conn->mod_fd, RB_SELECT_READ,  conn_mod_write_sendq, conn);
-			rb_setselect(conn->mod_fd, RB_SELECT_WRITE, NULL, NULL);
+			op_setselect(conn->mod_fd, OP_SELECT_READ,  conn_mod_write_sendq, conn);
+			op_setselect(conn->mod_fd, OP_SELECT_WRITE, NULL, NULL);
 			conn_set_ssl_w_wants_r(conn);
 		}
 	}
 	else
 	{
-		rb_setselect(conn->mod_fd, RB_SELECT_WRITE, NULL, NULL);
+		op_setselect(conn->mod_fd, OP_SELECT_WRITE, NULL, NULL);
 	}
 
-	if(conn_is_cork(conn) && rb_rawbuf_length(conn->modbuf_out) == 0)
+	if(conn_is_cork(conn) && op_rawbuf_length(conn->modbuf_out) == 0)
 	{
 		conn_clear_cork(conn);
 		conn_plain_read_cb(conn->plain_fd, conn);
@@ -330,11 +330,11 @@ conn_mod_write(conn_t *conn, const void *data, size_t len)
 {
 	if(conn_is_dead(conn))
 		return;
-	rb_rawbuf_append(conn->modbuf_out, (void *)data, len);
+	op_rawbuf_append(conn->modbuf_out, (void *)data, len);
 }
 
 static void
-conn_mod_read_cb(rb_fde_t *fd, void *data)
+conn_mod_read_cb(op_fde_t *fd, void *data)
 {
 	char inbuf[READBUF_SIZE];
 	conn_t *conn = data;
@@ -355,31 +355,31 @@ conn_mod_read_cb(rb_fde_t *fd, void *data)
 		if(conn_is_dead(conn))
 			return;
 
-		int length = rb_read(conn->mod_fd, inbuf, sizeof(inbuf));
+		int length = op_read(conn->mod_fd, inbuf, sizeof(inbuf));
 
 		if(length == 0)
 		{
 			close_conn(conn, true, "%s", remote_closed);
 			return;
 		}
-		if(length < 0 && !rb_ignore_errno(errno))
+		if(length < 0 && !op_ignore_errno(errno))
 		{
-			const char *err = (conn_is_ssl(conn) && length == RB_RW_SSL_ERROR)
-				? rb_get_ssl_strerror(conn->mod_fd)
+			const char *err = (conn_is_ssl(conn) && length == OP_RW_SSL_ERROR)
+				? op_get_ssl_strerror(conn->mod_fd)
 				: strerror(errno);
 			close_conn(conn, true, "Read error: %s", err);
 			return;
 		}
 		if(length < 0)
 		{
-			if(length != RB_RW_SSL_NEED_WRITE)
+			if(length != OP_RW_SSL_NEED_WRITE)
 			{
-				rb_setselect(conn->mod_fd, RB_SELECT_READ, conn_mod_read_cb, conn);
+				op_setselect(conn->mod_fd, OP_SELECT_READ, conn_mod_read_cb, conn);
 			}
 			else
 			{
-				rb_setselect(conn->mod_fd, RB_SELECT_READ,  NULL, NULL);
-				rb_setselect(conn->mod_fd, RB_SELECT_WRITE, conn_mod_read_cb, conn);
+				op_setselect(conn->mod_fd, OP_SELECT_READ,  NULL, NULL);
+				op_setselect(conn->mod_fd, OP_SELECT_WRITE, conn_mod_read_cb, conn);
 				conn_set_ssl_r_wants_w(conn);
 			}
 			conn_plain_write_sendq(conn->plain_fd, conn);
@@ -400,11 +400,11 @@ conn_plain_write(conn_t *conn, const void *data, size_t len)
 {
 	if(conn_is_dead(conn))
 		return;
-	rb_rawbuf_append(conn->plainbuf_out, (void *)data, len);
+	op_rawbuf_append(conn->plainbuf_out, (void *)data, len);
 }
 
 static void
-conn_plain_write_sendq(rb_fde_t *fd, void *data)
+conn_plain_write_sendq(op_fde_t *fd, void *data)
 {
 	conn_t *conn = data;
 	int retlen;
@@ -412,37 +412,37 @@ conn_plain_write_sendq(rb_fde_t *fd, void *data)
 	if(conn_is_dead(conn))
 		return;
 
-	while((retlen = rb_rawbuf_flush(conn->plainbuf_out, fd)) > 0)
+	while((retlen = op_rawbuf_flush(conn->plainbuf_out, fd)) > 0)
 		conn->plain_out += retlen;
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 	{
 		close_conn(conn, false, NULL);
 		return;
 	}
 
-	if(rb_rawbuf_length(conn->plainbuf_out) > 0)
-		rb_setselect(conn->plain_fd, RB_SELECT_WRITE, conn_plain_write_sendq, conn);
+	if(op_rawbuf_length(conn->plainbuf_out) > 0)
+		op_setselect(conn->plain_fd, OP_SELECT_WRITE, conn_plain_write_sendq, conn);
 	else
-		rb_setselect(conn->plain_fd, RB_SELECT_WRITE, NULL, NULL);
+		op_setselect(conn->plain_fd, OP_SELECT_WRITE, NULL, NULL);
 }
 
 static bool
 plain_check_cork(conn_t *conn)
 {
-	if(rb_rawbuf_length(conn->modbuf_out) < CORK_THRESHOLD)
+	if(op_rawbuf_length(conn->modbuf_out) < CORK_THRESHOLD)
 		return false;
 
 	/* Too much ciphertext pending: pause reading from ircd until the
 	 * client drains some of the backlog. */
 	conn_set_cork(conn);
-	rb_setselect(conn->plain_fd, RB_SELECT_READ, NULL, NULL);
+	op_setselect(conn->plain_fd, OP_SELECT_READ, NULL, NULL);
 	conn_mod_write_sendq(conn->mod_fd, conn);
 	return true;
 }
 
 static void
-conn_plain_read_cb(rb_fde_t *fd, void *data)
+conn_plain_read_cb(op_fde_t *fd, void *data)
 {
 	char inbuf[READBUF_SIZE];
 	conn_t *conn = data;
@@ -457,16 +457,16 @@ conn_plain_read_cb(rb_fde_t *fd, void *data)
 		if(conn_is_dead(conn))
 			return;
 
-		int length = rb_read(conn->plain_fd, inbuf, sizeof(inbuf));
+		int length = op_read(conn->plain_fd, inbuf, sizeof(inbuf));
 
-		if(length == 0 || (length < 0 && !rb_ignore_errno(errno)))
+		if(length == 0 || (length < 0 && !op_ignore_errno(errno)))
 		{
 			close_conn(conn, false, NULL);
 			return;
 		}
 		if(length < 0)
 		{
-			rb_setselect(conn->plain_fd, RB_SELECT_READ, conn_plain_read_cb, conn);
+			op_setselect(conn->plain_fd, OP_SELECT_READ, conn_plain_read_cb, conn);
 			conn_mod_write_sendq(conn->mod_fd, conn);
 			return;
 		}
@@ -479,7 +479,7 @@ conn_plain_read_cb(rb_fde_t *fd, void *data)
 }
 
 static void
-conn_plain_read_shutdown_cb(rb_fde_t *fd, void *data)
+conn_plain_read_shutdown_cb(op_fde_t *fd, void *data)
 {
 	char inbuf[READBUF_SIZE];
 	conn_t *conn = data;
@@ -489,17 +489,17 @@ conn_plain_read_shutdown_cb(rb_fde_t *fd, void *data)
 
 	while(1)
 	{
-		int length = rb_read(conn->plain_fd, inbuf, sizeof(inbuf));
+		int length = op_read(conn->plain_fd, inbuf, sizeof(inbuf));
 
-		if(length == 0 || (length < 0 && !rb_ignore_errno(errno)))
+		if(length == 0 || (length < 0 && !op_ignore_errno(errno)))
 		{
-			rb_close(conn->plain_fd);
-			rb_dlinkAdd(conn, &conn->node, &dead_list);
+			op_close(conn->plain_fd);
+			op_dlinkAdd(conn, &conn->node, &dead_list);
 			return;
 		}
 		if(length < 0)
 		{
-			rb_setselect(conn->plain_fd, RB_SELECT_READ,
+			op_setselect(conn->plain_fd, OP_SELECT_READ,
 				conn_plain_read_shutdown_cb, conn);
 			return;
 		}
@@ -513,64 +513,64 @@ conn_plain_read_shutdown_cb(rb_fde_t *fd, void *data)
 static void
 mod_cmd_write_queue(mod_ctl_t *ctl, const void *data, size_t len)
 {
-	mod_ctl_buf_t *ctl_buf = rb_malloc(sizeof(mod_ctl_buf_t));
-	ctl_buf->buf    = rb_malloc(len);
+	mod_ctl_buf_t *ctl_buf = op_malloc(sizeof(mod_ctl_buf_t));
+	ctl_buf->buf    = op_malloc(len);
 	ctl_buf->buflen = len;
 	ctl_buf->nfds   = 0;
 	memcpy(ctl_buf->buf, data, len);
-	rb_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->writeq);
+	op_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->writeq);
 	mod_write_ctl(ctl->F, ctl);
 }
 
 static void
-mod_write_ctl(rb_fde_t *F, void *data)
+mod_write_ctl(op_fde_t *F, void *data)
 {
 	mod_ctl_t *ctl = data;
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, ctl->writeq.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->writeq.head)
 	{
 		mod_ctl_buf_t *ctl_buf = ptr->data;
-		int retlen = rb_send_fd_buf(ctl->F, ctl_buf->F, ctl_buf->nfds,
+		int retlen = op_send_fd_buf(ctl->F, ctl_buf->F, ctl_buf->nfds,
 					    ctl_buf->buf, ctl_buf->buflen, ppid);
 		if(retlen > 0)
 		{
-			rb_dlinkDelete(ptr, &ctl->writeq);
+			op_dlinkDelete(ptr, &ctl->writeq);
 			for(int x = 0; x < ctl_buf->nfds; x++)
-				rb_close(ctl_buf->F[x]);
-			rb_free(ctl_buf->buf);
-			rb_free(ctl_buf);
+				op_close(ctl_buf->F[x]);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
 		}
-		if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+		if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 			exit(0);
 	}
 
-	if(rb_dlink_list_length(&ctl->writeq) > 0)
-		rb_setselect(ctl->F, RB_SELECT_WRITE, mod_write_ctl, ctl);
+	if(op_dlink_list_length(&ctl->writeq) > 0)
+		op_setselect(ctl->F, OP_SELECT_WRITE, mod_write_ctl, ctl);
 }
 
 static void
-mod_read_ctl(rb_fde_t *F, void *data)
+mod_read_ctl(op_fde_t *F, void *data)
 {
 	mod_ctl_t *ctl = data;
 	int retlen;
 
 	do
 	{
-		mod_ctl_buf_t *ctl_buf = rb_malloc(sizeof(mod_ctl_buf_t));
-		ctl_buf->buf    = rb_malloc(READBUF_SIZE);
+		mod_ctl_buf_t *ctl_buf = op_malloc(sizeof(mod_ctl_buf_t));
+		ctl_buf->buf    = op_malloc(READBUF_SIZE);
 		ctl_buf->buflen = READBUF_SIZE;
-		retlen = rb_recv_fd_buf(ctl->F, ctl_buf->buf, ctl_buf->buflen,
+		retlen = op_recv_fd_buf(ctl->F, ctl_buf->buf, ctl_buf->buflen,
 					ctl_buf->F, MAXPASSFD);
 		if(retlen <= 0)
 		{
-			rb_free(ctl_buf->buf);
-			rb_free(ctl_buf);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
 		}
 		else
 		{
 			ctl_buf->buflen = retlen;
-			rb_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->readq);
+			op_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->readq);
 			int i;
 			for(i = 0; i < MAXPASSFD && ctl_buf->F[i] != NULL; i++)
 				;
@@ -579,27 +579,27 @@ mod_read_ctl(rb_fde_t *F, void *data)
 	}
 	while(retlen > 0);
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 		exit(0);
 
 	mod_process_cmd_recv(ctl);
-	rb_setselect(ctl->F, RB_SELECT_READ, mod_read_ctl, ctl);
+	op_setselect(ctl->F, OP_SELECT_READ, mod_read_ctl, ctl);
 }
 
 static void
-read_pipe_ctl(rb_fde_t *F, void *data)
+read_pipe_ctl(op_fde_t *F, void *data)
 {
 	char inbuf[READBUF_SIZE];
 	int retlen;
 
 	/* Drain the pipe — we only care whether the parent process is alive */
-	while((retlen = rb_read(F, inbuf, sizeof(inbuf))) > 0)
+	while((retlen = op_read(F, inbuf, sizeof(inbuf))) > 0)
 		;
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 		exit(0);
 
-	rb_setselect(F, RB_SELECT_READ, read_pipe_ctl, NULL);
+	op_setselect(F, OP_SELECT_READ, read_pipe_ctl, NULL);
 }
 
 /* -------------------------------------------------------------------------
@@ -627,26 +627,26 @@ ssl_send_cipher(conn_t *conn)
 	if(!conn_is_ssl(conn))
 		return;
 
-	const char *p = rb_ssl_get_cipher(conn->mod_fd);
+	const char *p = op_ssl_get_cipher(conn->mod_fd);
 	if(p == NULL)
 		return;
 
 	uint8_t buf[512];
 	buf[0] = 'C';
 	pack_uint32(&buf[1], conn->id);
-	rb_strlcpy((char *)&buf[5], p, sizeof(buf) - 5);
+	op_strlcpy((char *)&buf[5], p, sizeof(buf) - 5);
 	mod_cmd_write_queue(conn->ctl, buf, strlen((char *)&buf[5]) + 1 + 5);
 }
 
 static void
 ssl_send_certfp(conn_t *conn)
 {
-	uint8_t buf[13 + RB_SSL_CERTFP_LEN];
-	int len = rb_get_ssl_certfp(conn->mod_fd, &buf[13], certfp_method);
+	uint8_t buf[13 + OP_SSL_CERTFP_LEN];
+	int len = op_get_ssl_certfp(conn->mod_fd, &buf[13], certfp_method);
 	if(!len)
 		return;
 
-	lrb_assert(len <= RB_SSL_CERTFP_LEN);
+	lop_assert(len <= OP_SSL_CERTFP_LEN);
 	buf[0] = 'F';
 	pack_uint32(&buf[1], conn->id);
 	pack_uint32(&buf[5], certfp_method);
@@ -668,12 +668,12 @@ ssl_send_open(conn_t *conn)
  * ------------------------------------------------------------------------- */
 
 static void
-ssl_process_accept_cb(rb_fde_t *F, int status, struct sockaddr *addr,
-		      rb_socklen_t len, void *data)
+ssl_process_accept_cb(op_fde_t *F, int status, struct sockaddr *addr,
+		      op_socklen_t len, void *data)
 {
 	conn_t *conn = data;
 
-	if(status == RB_OK)
+	if(status == OP_OK)
 	{
 		ssl_send_cipher(conn);
 		ssl_send_certfp(conn);
@@ -687,11 +687,11 @@ ssl_process_accept_cb(rb_fde_t *F, int status, struct sockaddr *addr,
 }
 
 static void
-ssl_process_connect_cb(rb_fde_t *F, int status, void *data)
+ssl_process_connect_cb(op_fde_t *F, int status, void *data)
 {
 	conn_t *conn = data;
 
-	if(status == RB_OK)
+	if(status == OP_OK)
 	{
 		ssl_send_cipher(conn);
 		ssl_send_certfp(conn);
@@ -699,10 +699,10 @@ ssl_process_connect_cb(rb_fde_t *F, int status, void *data)
 		conn_mod_read_cb(conn->mod_fd, conn);
 		conn_plain_read_cb(conn->plain_fd, conn);
 	}
-	else if(status == RB_ERR_TIMEOUT)
+	else if(status == OP_ERR_TIMEOUT)
 		close_conn(conn, true, "SSL handshake timed out");
-	else if(status == RB_ERROR_SSL)
-		close_conn(conn, true, "%s", rb_get_ssl_strerror(conn->mod_fd));
+	else if(status == OP_ERROR_SSL)
+		close_conn(conn, true, "%s", op_get_ssl_strerror(conn->mod_fd));
 	else
 		close_conn(conn, true, "SSL handshake failed");
 }
@@ -717,7 +717,7 @@ cleanup_bad_message(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 	fprintf(stderr, "ssld: dropping malformed control message (cmd='%c' nfds=%d buflen=%zu)\n",
 		(char)*ctlb->buf, ctlb->nfds, ctlb->buflen);
 	for(int i = 0; i < ctlb->nfds; i++)
-		rb_close(ctlb->F[i]);
+		op_close(ctlb->F[i]);
 }
 
 static void
@@ -728,12 +728,12 @@ ssl_process_accept(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 	conn_add_id_hash(conn, id);
 	conn_set_ssl(conn);
 
-	if(rb_get_type(conn->mod_fd) & RB_FD_UNKNOWN)
-		rb_set_type(conn->mod_fd, RB_FD_SOCKET);
-	if(rb_get_type(conn->plain_fd) == RB_FD_UNKNOWN)
-		rb_set_type(conn->plain_fd, RB_FD_SOCKET);
+	if(op_get_type(conn->mod_fd) & OP_FD_UNKNOWN)
+		op_set_type(conn->mod_fd, OP_FD_SOCKET);
+	if(op_get_type(conn->plain_fd) == OP_FD_UNKNOWN)
+		op_set_type(conn->plain_fd, OP_FD_SOCKET);
 
-	rb_ssl_start_accepted(ctlb->F[0], ssl_process_accept_cb, conn, 10);
+	op_ssl_start_accepted(ctlb->F[0], ssl_process_accept_cb, conn, 10);
 }
 
 static void
@@ -750,12 +750,12 @@ ssl_process_connect(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 	conn_add_id_hash(conn, id);
 	conn_set_ssl(conn);
 
-	if(rb_get_type(conn->mod_fd) == RB_FD_UNKNOWN)
-		rb_set_type(conn->mod_fd, RB_FD_SOCKET);
-	if(rb_get_type(conn->plain_fd) == RB_FD_UNKNOWN)
-		rb_set_type(conn->plain_fd, RB_FD_SOCKET);
+	if(op_get_type(conn->mod_fd) == OP_FD_UNKNOWN)
+		op_set_type(conn->mod_fd, OP_FD_SOCKET);
+	if(op_get_type(conn->plain_fd) == OP_FD_UNKNOWN)
+		op_set_type(conn->plain_fd, OP_FD_SOCKET);
 
-	rb_ssl_start_connected(ctlb->F[0], ssl_process_connect_cb, conn, 10);
+	op_ssl_start_connected(ctlb->F[0], ssl_process_connect_cb, conn, 10);
 }
 
 static void
@@ -792,7 +792,7 @@ ssl_new_keys(mod_ctl_t *ctl, mod_ctl_buf_t *ctl_buf)
 	if(!*dhparam)     dhparam     = NULL;
 	if(!*cipher_list) cipher_list = NULL;
 
-	if(!rb_setup_ssl_server(cert, key, dhparam, cipher_list, verify))
+	if(!op_setup_ssl_server(cert, key, dhparam, cipher_list, verify))
 	{
 		static const char invalid = 'I';
 		mod_cmd_write_queue(ctl, &invalid, 1);
@@ -823,7 +823,7 @@ static void
 send_version(mod_ctl_t *ctl)
 {
 	char version[256] = { 'V', 0 };
-	rb_strlcpy(&version[1], rb_lib_version(), sizeof(version) - 1);
+	op_strlcpy(&version[1], op_lib_version(), sizeof(version) - 1);
 	mod_cmd_write_queue(ctl, version, strlen(version));
 }
 
@@ -843,9 +843,9 @@ send_nozlib_support(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 static void
 mod_process_cmd_recv(mod_ctl_t *ctl)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
 	{
 		mod_ctl_buf_t *ctl_buf = ptr->data;
 
@@ -895,9 +895,9 @@ mod_process_cmd_recv(mod_ctl_t *ctl)
 			break;
 		}
 
-		rb_dlinkDelete(ptr, &ctl->readq);
-		rb_free(ctl_buf->buf);
-		rb_free(ctl_buf);
+		op_dlinkDelete(ptr, &ctl->readq);
+		op_free(ctl_buf->buf);
+		op_free(ctl_buf);
 	}
 }
 
@@ -949,20 +949,20 @@ main(int argc, char **argv)
 #endif
 
 	setup_signals();
-	rb_lib_init(NULL, NULL, NULL, 0, maxfd, 1024, 4096);
-	rb_init_rawbuffers(1024);
-	rb_init_prng(NULL, RB_PRNG_DEFAULT);
+	op_lib_init(NULL, NULL, NULL, 0, maxfd, 1024, 4096);
+	op_init_rawbuffers(1024);
+	op_init_prng(NULL, OP_PRNG_DEFAULT);
 
-	ssld_ssl_ok = rb_supports_ssl();
+	ssld_ssl_ok = op_supports_ssl();
 
-	mod_ctl          = rb_malloc(sizeof(mod_ctl_t));
-	mod_ctl->F       = rb_open(ctlfd,  RB_FD_SOCKET, "ircd control socket");
-	mod_ctl->F_pipe  = rb_open(pipefd, RB_FD_PIPE,   "ircd pipe");
-	rb_set_nb(mod_ctl->F);
-	rb_set_nb(mod_ctl->F_pipe);
+	mod_ctl          = op_malloc(sizeof(mod_ctl_t));
+	mod_ctl->F       = op_open(ctlfd,  OP_FD_SOCKET, "ircd control socket");
+	mod_ctl->F_pipe  = op_open(pipefd, OP_FD_PIPE,   "ircd pipe");
+	op_set_nb(mod_ctl->F);
+	op_set_nb(mod_ctl->F_pipe);
 
-	rb_event_addish("clean_dead_conns",   clean_dead_conns,   NULL, PERIODIC_SECS);
-	rb_event_add("check_handshake_flood", check_handshake_flood, NULL, PERIODIC_SECS);
+	op_event_addish("clean_dead_conns",   clean_dead_conns,   NULL, PERIODIC_SECS);
+	op_event_add("check_handshake_flood", check_handshake_flood, NULL, PERIODIC_SECS);
 
 	read_pipe_ctl(mod_ctl->F_pipe, NULL);
 	mod_read_ctl(mod_ctl->F, mod_ctl);
@@ -972,14 +972,14 @@ main(int argc, char **argv)
 	{
 		/* Without TLS there is nothing useful to do */
 		send_i_am_useless(mod_ctl);
-		rb_sleep(1 << 30, 0);
+		op_sleep(1 << 30, 0);
 		exit(1);
 	}
 
 	/* zlib is never supported; always notify the ircd */
 	send_nozlib_support(mod_ctl, NULL);
 
-	rb_lib_loop(0);
+	op_lib_loop(0);
 	return 0;
 }
 

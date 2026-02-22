@@ -60,7 +60,7 @@ h_prop_authorize(void *vdata)
 {
 	hook_data_prop_activity *data = vdata;
 
-	if (rb_strcasecmp(data->key, "MEMBER-OF"))
+	if (op_strcasecmp(data->key, "MEMBER-OF"))
 		return;
 
 	data->approved = false;

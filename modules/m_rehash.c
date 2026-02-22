@@ -40,7 +40,7 @@
 #include "reject.h"
 #include "hash.h"
 #include "cache.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 #include "sslproc.h"
 
 static const char rehash_desc[] =
@@ -131,7 +131,7 @@ static void
 rehash_tklines(struct Client *source_p)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	int i;
 
 	sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s is clearing temp klines",
@@ -141,12 +141,12 @@ rehash_tklines(struct Client *source_p)
 
 	for(i = 0; i < LAST_TEMP_TYPE; i++)
 	{
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, temp_klines[i].head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, temp_klines[i].head)
 		{
 			aconf = ptr->data;
 
 			delete_one_address_conf(aconf->host, aconf);
-			rb_dlinkDestroy(ptr, &temp_klines[i]);
+			op_dlinkDestroy(ptr, &temp_klines[i]);
 		}
 	}
 }
@@ -155,7 +155,7 @@ static void
 rehash_tdlines(struct Client *source_p)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	int i;
 
 	sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s is clearing temp dlines",
@@ -165,12 +165,12 @@ rehash_tdlines(struct Client *source_p)
 
 	for(i = 0; i < LAST_TEMP_TYPE; i++)
 	{
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, temp_dlines[i].head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, temp_dlines[i].head)
 		{
 			aconf = ptr->data;
 
 			delete_one_address_conf(aconf->host, aconf);
-			rb_dlinkDestroy(ptr, &temp_dlines[i]);
+			op_dlinkDestroy(ptr, &temp_dlines[i]);
 		}
 	}
 }
@@ -179,15 +179,15 @@ static void
 rehash_txlines(struct Client *source_p)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
 	sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s is clearing temp xlines",
 				get_oper_name(source_p));
 	if (!MyConnect(source_p))
 		remote_rehash_oper_p = source_p;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -195,7 +195,7 @@ rehash_txlines(struct Client *source_p)
 			continue;
 
 		free_conf(aconf);
-		rb_dlinkDestroy(ptr, &xline_conf_list);
+		op_dlinkDestroy(ptr, &xline_conf_list);
 	}
 }
 
@@ -203,25 +203,25 @@ static void
 rehash_tresvs(struct Client *source_p)
 {
 	struct ConfItem *aconf;
-	rb_radixtree_iteration_state iter;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_radixtree_iteration_state iter;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
 	sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s is clearing temp resvs",
 				get_oper_name(source_p));
 	if (!MyConnect(source_p))
 		remote_rehash_oper_p = source_p;
 
-	RB_RADIXTREE_FOREACH(aconf, &iter, resv_tree)
+	OP_RADIXTREE_FOREACH(aconf, &iter, resv_tree)
 	{
 		if(!aconf->hold || aconf->lifetime)
 			continue;
 
-		rb_radixtree_delete(resv_tree, aconf->host);
+		op_radixtree_delete(resv_tree, aconf->host);
 		free_conf(aconf);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, resv_conf_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, resv_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -229,7 +229,7 @@ rehash_tresvs(struct Client *source_p)
 			continue;
 
 		free_conf(aconf);
-		rb_dlinkDestroy(ptr, &resv_conf_list);
+		op_dlinkDestroy(ptr, &resv_conf_list);
 	}
 }
 
@@ -270,8 +270,8 @@ static void
 rehash_nickdelay(struct Client *source_p)
 {
 	struct nd_entry *nd;
-	rb_dlink_node *ptr;
-	rb_dlink_node *safe_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *safe_ptr;
 
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
 			     "%s is clearing the nick delay table",
@@ -279,7 +279,7 @@ rehash_nickdelay(struct Client *source_p)
 	if (!MyConnect(source_p))
 		remote_rehash_oper_p = source_p;
 
-	RB_DLINK_FOREACH_SAFE(ptr, safe_ptr, nd_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, safe_ptr, nd_list.head)
 	{
 		nd = ptr->data;
 
@@ -335,8 +335,8 @@ do_rehash(struct Client *source_p, const char *type)
 		for (x = 0; rehash_commands[x].cmd != NULL && rehash_commands[x].handler != NULL;
 		     x++)
 		{
-			rb_strlcat(cmdbuf, " ", sizeof(cmdbuf));
-			rb_strlcat(cmdbuf, rehash_commands[x].cmd, sizeof(cmdbuf));
+			op_strlcat(cmdbuf, " ", sizeof(cmdbuf));
+			op_strlcat(cmdbuf, rehash_commands[x].cmd, sizeof(cmdbuf));
 		}
 		sendto_one_notice(source_p, ":rehash one of:%s", cmdbuf);
 	}

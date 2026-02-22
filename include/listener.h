@@ -31,16 +31,16 @@ struct Client;
 
 struct Listener
 {
-	rb_dlink_node lnode;	/* list node */
+	op_dlink_node lnode;	/* list node */
 	const char *name;	/* listener name */
-	rb_fde_t *F;		/* file descriptor */
+	op_fde_t *F;		/* file descriptor */
 	int ref_count;		/* number of connection references */
 	int active;		/* current state of listener */
 	int ssl;		/* ssl listener */
 	int defer_accept;	/* use TCP_DEFER_ACCEPT */
 	bool sctp;		/* use SCTP */
 	int wsock;		/* wsock listener */
-	struct rb_sockaddr_storage addr[2];
+	struct op_sockaddr_storage addr[2];
 	char vhost[(HOSTLEN * 2) + 1];	/* virtual name of listener */
 };
 

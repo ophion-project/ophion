@@ -16,7 +16,7 @@
 
 static const char helpops_desc[] = "The helpops system as used by freenode";
 
-static rb_dlink_list helper_list = { NULL, NULL, 0 };
+static op_dlink_list helper_list = { NULL, NULL, 0 };
 static void h_hdl_stats_request(hook_data_int *hdata);
 static void h_hdl_new_remote_user(struct Client *client_p);
 static void h_hdl_client_exit(hook_data_client_exit *hdata);
@@ -108,12 +108,12 @@ do_dehelper(struct Client *source_p, struct Client *target_p)
 static int
 _modinit(void)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	user_modes[UMODECHAR_HELPOPS] = find_umode_slot();
 	construct_umodebuf();
 
-	RB_DLINK_FOREACH (ptr, global_client_list.head)
+	OP_DLINK_FOREACH (ptr, global_client_list.head)
 	{
 		struct Client *client_p = ptr->data;
 		if (IsPerson(client_p) && (client_p->umodes & user_modes[UMODECHAR_HELPOPS]))
@@ -126,26 +126,26 @@ _modinit(void)
 static void
 _moddeinit(void)
 {
-	rb_dlink_node *n, *tn;
+	op_dlink_node *n, *tn;
 
 	user_modes[UMODECHAR_HELPOPS] = 0;
 	construct_umodebuf();
 
-	RB_DLINK_FOREACH_SAFE(n, tn, helper_list.head)
-		rb_dlinkDestroy(n, &helper_list);
+	OP_DLINK_FOREACH_SAFE(n, tn, helper_list.head)
+		op_dlinkDestroy(n, &helper_list);
 }
 
 static void
 h_hdl_stats_request(hook_data_int *hdata)
 {
 	struct Client *target_p;
-	rb_dlink_node *helper_ptr;
+	op_dlink_node *helper_ptr;
 	unsigned int count = 0;
 
 	if (hdata->arg2 != 'p')
 		return;
 
-	RB_DLINK_FOREACH (helper_ptr, helper_list.head)
+	OP_DLINK_FOREACH (helper_ptr, helper_list.head)
 	{
 		target_p = helper_ptr->data;
 
@@ -169,16 +169,16 @@ h_hdl_stats_request(hook_data_int *hdata)
 static void
 helper_add(struct Client *client_p)
 {
-	if (rb_dlinkFind(client_p, &helper_list) != NULL)
+	if (op_dlinkFind(client_p, &helper_list) != NULL)
 		return;
 
-	rb_dlinkAddAlloc(client_p, &helper_list);
+	op_dlinkAddAlloc(client_p, &helper_list);
 }
 
 static void
 helper_delete(struct Client *client_p)
 {
-	rb_dlinkFindDestroy(client_p, &helper_list);
+	op_dlinkFindDestroy(client_p, &helper_list);
 }
 
 static void
@@ -198,12 +198,12 @@ recurse_client_exit(struct Client *client_p)
 	}
 	else if (IsServer(client_p))
 	{
-		rb_dlink_node *nptr;
+		op_dlink_node *nptr;
 
-		RB_DLINK_FOREACH(nptr, client_p->serv->users.head)
+		OP_DLINK_FOREACH(nptr, client_p->serv->users.head)
 			recurse_client_exit(nptr->data);
 
-		RB_DLINK_FOREACH(nptr, client_p->serv->servers.head)
+		OP_DLINK_FOREACH(nptr, client_p->serv->servers.head)
 			recurse_client_exit(nptr->data);
 	}
 }

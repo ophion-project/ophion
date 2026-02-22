@@ -98,7 +98,7 @@ is_mcc_key(const char *key)
 {
 	for (const char **k = mcc_prop_keys; *k != NULL; k++)
 	{
-		if (!rb_strcasecmp(key, *k))
+		if (!op_strcasecmp(key, *k))
 			return true;
 	}
 	return false;
@@ -109,7 +109,7 @@ is_valid_data_tag(const char *tag)
 {
 	for (const char **t = valid_data_tags; *t != NULL; t++)
 	{
-		if (!rb_strcasecmp(tag, *t))
+		if (!op_strcasecmp(tag, *t))
 			return true;
 	}
 	return false;
@@ -262,7 +262,7 @@ h_comic_prop_user_write(void *vdata)
 		return;
 
 	/* validate GUID format for MCCGUID key */
-	if (!rb_strcasecmp(data->key, "MCCGUID") && data->value != NULL)
+	if (!op_strcasecmp(data->key, "MCCGUID") && data->value != NULL)
 	{
 		if (!is_valid_guid(data->value))
 		{
@@ -279,7 +279,7 @@ h_comic_prop_user_write(void *vdata)
 	}
 
 	/* validate base64 encoding for MCC and MCCEX data payloads */
-	if ((!rb_strcasecmp(data->key, "MCC") || !rb_strcasecmp(data->key, "MCCEX")) &&
+	if ((!op_strcasecmp(data->key, "MCC") || !op_strcasecmp(data->key, "MCCEX")) &&
 	    data->value != NULL)
 	{
 		if (!is_valid_base64(data->value))
@@ -378,7 +378,7 @@ m_data(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	/* dedicated rate limiting for DATA (not shared with PRIVMSG) */
 	if (MyClient(source_p) && !IsOper(source_p))
 	{
-		time_t now = rb_current_time();
+		time_t now = op_current_time();
 		if (now - source_p->localClient->last_data_time < DATA_RATE_WINDOW)
 		{
 			if (source_p->localClient->data_count > DATA_RATE_MAX)

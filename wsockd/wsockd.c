@@ -70,24 +70,24 @@ pack_uint32(uint8_t *buf, uint32_t x)
  * ------------------------------------------------------------------------- */
 
 typedef struct {
-	rb_dlink_node  node;
+	op_dlink_node  node;
 	uint8_t       *buf;
 	size_t         buflen;
-	rb_fde_t      *F[MAXPASSFD];
+	op_fde_t      *F[MAXPASSFD];
 	int            nfds;
 } mod_ctl_buf_t;
 
 typedef struct {
-	rb_fde_t      *F;
-	rb_fde_t      *F_pipe;
-	rb_dlink_list  readq;
-	rb_dlink_list  writeq;
+	op_fde_t      *F;
+	op_fde_t      *F_pipe;
+	op_dlink_list  readq;
+	op_dlink_list  writeq;
 } mod_ctl_t;
 
 static mod_ctl_t *mod_ctl;
 
 typedef struct {
-	rb_dlink_node   node;
+	op_dlink_node   node;
 	mod_ctl_t      *ctl;
 
 	rawbuf_head_t  *modbuf_out;
@@ -98,8 +98,8 @@ typedef struct {
 
 	uint32_t        id;
 
-	rb_fde_t       *mod_fd;
-	rb_fde_t       *plain_fd;
+	op_fde_t       *mod_fd;
+	op_fde_t       *plain_fd;
 	uint64_t        mod_out;
 	uint64_t        mod_in;
 	uint64_t        plain_in;
@@ -196,10 +196,10 @@ static inline void conn_clear_cork(conn_t *c)           { c->flags &= ~FLAG_CORK
 
 #define CONN_HASH_SIZE 2000
 
-static rb_dlink_list connid_hash_table[CONN_HASH_SIZE];
-static rb_dlink_list dead_list;
+static op_dlink_list connid_hash_table[CONN_HASH_SIZE];
+static op_dlink_list dead_list;
 
-static inline rb_dlink_list *
+static inline op_dlink_list *
 connid_hash(uint32_t id)
 {
 	return &connid_hash_table[id % CONN_HASH_SIZE];
@@ -210,10 +210,10 @@ connid_hash(uint32_t id)
  * ------------------------------------------------------------------------- */
 
 static void close_conn(conn_t *conn, bool wait_plain, const char *fmt, ...);
-static void conn_mod_read_cb(rb_fde_t *fd, void *data);
-static void conn_plain_read_cb(rb_fde_t *fd, void *data);
+static void conn_mod_read_cb(op_fde_t *fd, void *data);
+static void conn_plain_read_cb(op_fde_t *fd, void *data);
 static void conn_plain_process_recvq(conn_t *conn);
-static void conn_plain_read_shutdown_cb(rb_fde_t *fd, void *data);
+static void conn_plain_read_shutdown_cb(op_fde_t *fd, void *data);
 static void mod_cmd_write_queue(mod_ctl_t *ctl, const void *data, size_t len);
 
 static const char *remote_closed = "Remote host closed the connection";
@@ -278,28 +278,28 @@ static void
 conn_add_id_hash(conn_t *conn, uint32_t id)
 {
 	conn->id = id;
-	rb_dlinkAdd(conn, &conn->node, connid_hash(id));
+	op_dlinkAdd(conn, &conn->node, connid_hash(id));
 }
 
 static void
 free_conn(conn_t *conn)
 {
-	rb_linebuf_donebuf(&conn->plainbuf_in);
-	rb_linebuf_donebuf(&conn->plainbuf_out);
-	rb_free_rawbuffer(conn->modbuf_in);
-	rb_free_rawbuffer(conn->modbuf_out);
+	op_linebuf_donebuf(&conn->plainbuf_in);
+	op_linebuf_donebuf(&conn->plainbuf_out);
+	op_free_rawbuffer(conn->modbuf_in);
+	op_free_rawbuffer(conn->modbuf_out);
 
 	/* hs_buf is normally freed after a successful/failed handshake,
 	 * but free it here too in case the connection died mid-handshake. */
-	rb_free(conn->hs_buf);
-	rb_free(conn);
+	op_free(conn->hs_buf);
+	op_free(conn);
 }
 
 static void
 clean_dead_conns(void *unused)
 {
-	rb_dlink_node *ptr, *next;
-	RB_DLINK_FOREACH_SAFE(ptr, next, dead_list.head)
+	op_dlink_node *ptr, *next;
+	OP_DLINK_FOREACH_SAFE(ptr, next, dead_list.head)
 	{
 		free_conn(ptr->data);
 	}
@@ -315,22 +315,22 @@ close_conn(conn_t *conn, bool wait_plain, const char *fmt, ...)
 	if(conn_is_keyed(conn))
 		conn_plain_process_recvq(conn);
 
-	rb_rawbuf_flush(conn->modbuf_out, conn->mod_fd);
-	rb_linebuf_flush(conn->plain_fd, &conn->plainbuf_out);
-	rb_close(conn->mod_fd);
+	op_rawbuf_flush(conn->modbuf_out, conn->mod_fd);
+	op_linebuf_flush(conn->plain_fd, &conn->plainbuf_out);
+	op_close(conn->mod_fd);
 	conn_set_dead(conn);
 
-	rb_dlinkDelete(&conn->node, connid_hash(conn->id));
+	op_dlinkDelete(&conn->node, connid_hash(conn->id));
 
 	if(!wait_plain || fmt == NULL)
 	{
-		rb_close(conn->plain_fd);
-		rb_dlinkAdd(conn, &conn->node, &dead_list);
+		op_close(conn->plain_fd);
+		op_dlinkAdd(conn, &conn->node, &dead_list);
 		return;
 	}
 
-	rb_setselect(conn->plain_fd, RB_SELECT_READ, conn_plain_read_shutdown_cb, conn);
-	rb_setselect(conn->plain_fd, RB_SELECT_WRITE, NULL, NULL);
+	op_setselect(conn->plain_fd, OP_SELECT_READ, conn_plain_read_shutdown_cb, conn);
+	op_setselect(conn->plain_fd, OP_SELECT_WRITE, NULL, NULL);
 
 	char reason[128];
 	va_list ap;
@@ -341,26 +341,26 @@ close_conn(conn_t *conn, bool wait_plain, const char *fmt, ...)
 	uint8_t buf[256];
 	buf[0] = 'D';
 	pack_uint32(&buf[1], conn->id);
-	rb_strlcpy((char *)&buf[5], reason, sizeof(buf) - 5);
+	op_strlcpy((char *)&buf[5], reason, sizeof(buf) - 5);
 	mod_cmd_write_queue(conn->ctl, buf, strlen(reason) + 1 + 5);
 }
 
 static conn_t *
-make_conn(mod_ctl_t *ctl, rb_fde_t *mod_fd, rb_fde_t *plain_fd)
+make_conn(mod_ctl_t *ctl, op_fde_t *mod_fd, op_fde_t *plain_fd)
 {
-	conn_t *conn = rb_malloc(sizeof(conn_t));
+	conn_t *conn = op_malloc(sizeof(conn_t));
 	conn->ctl      = ctl;
 	conn->mod_fd   = mod_fd;
 	conn->plain_fd = plain_fd;
 	conn->id       = (uint32_t)-1;
-	rb_set_nb(mod_fd);
-	rb_set_nb(plain_fd);
+	op_set_nb(mod_fd);
+	op_set_nb(plain_fd);
 
-	rb_linebuf_newbuf(&conn->plainbuf_in);
-	rb_linebuf_newbuf(&conn->plainbuf_out);
+	op_linebuf_newbuf(&conn->plainbuf_in);
+	op_linebuf_newbuf(&conn->plainbuf_out);
 
-	conn->modbuf_in  = rb_new_rawbuffer();
-	conn->modbuf_out = rb_new_rawbuffer();
+	conn->modbuf_in  = op_new_rawbuffer();
+	conn->modbuf_out = op_new_rawbuffer();
 
 	return conn;
 }
@@ -369,7 +369,7 @@ static void
 cleanup_bad_message(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 {
 	for(int i = 0; i < ctlb->nfds; i++)
-		rb_close(ctlb->F[i]);
+		op_close(ctlb->F[i]);
 }
 
 /* -------------------------------------------------------------------------
@@ -377,41 +377,41 @@ cleanup_bad_message(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
  * ------------------------------------------------------------------------- */
 
 static void
-mod_write_ctl(rb_fde_t *F, void *data)
+mod_write_ctl(op_fde_t *F, void *data)
 {
 	mod_ctl_t *ctl = data;
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, ctl->writeq.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->writeq.head)
 	{
 		mod_ctl_buf_t *ctl_buf = ptr->data;
-		int retlen = rb_send_fd_buf(ctl->F, ctl_buf->F, ctl_buf->nfds,
+		int retlen = op_send_fd_buf(ctl->F, ctl_buf->F, ctl_buf->nfds,
 		                            ctl_buf->buf, ctl_buf->buflen, ppid);
 		if(retlen > 0)
 		{
-			rb_dlinkDelete(ptr, &ctl->writeq);
+			op_dlinkDelete(ptr, &ctl->writeq);
 			for(int x = 0; x < ctl_buf->nfds; x++)
-				rb_close(ctl_buf->F[x]);
-			rb_free(ctl_buf->buf);
-			rb_free(ctl_buf);
+				op_close(ctl_buf->F[x]);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
 		}
-		if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+		if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 			exit(0);
 	}
 
-	if(rb_dlink_list_length(&ctl->writeq) > 0)
-		rb_setselect(ctl->F, RB_SELECT_WRITE, mod_write_ctl, ctl);
+	if(op_dlink_list_length(&ctl->writeq) > 0)
+		op_setselect(ctl->F, OP_SELECT_WRITE, mod_write_ctl, ctl);
 }
 
 static void
 mod_cmd_write_queue(mod_ctl_t *ctl, const void *data, size_t len)
 {
-	mod_ctl_buf_t *ctl_buf = rb_malloc(sizeof(mod_ctl_buf_t));
-	ctl_buf->buf    = rb_malloc(len);
+	mod_ctl_buf_t *ctl_buf = op_malloc(sizeof(mod_ctl_buf_t));
+	ctl_buf->buf    = op_malloc(len);
 	ctl_buf->buflen = len;
 	memcpy(ctl_buf->buf, data, len);
 	ctl_buf->nfds = 0;
-	rb_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->writeq);
+	op_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->writeq);
 	mod_write_ctl(ctl->F, ctl);
 }
 
@@ -420,7 +420,7 @@ mod_cmd_write_queue(mod_ctl_t *ctl, const void *data, size_t len)
  * ------------------------------------------------------------------------- */
 
 static void
-conn_mod_write_sendq(rb_fde_t *fd, void *data)
+conn_mod_write_sendq(op_fde_t *fd, void *data)
 {
 	conn_t *conn = data;
 	int retlen;
@@ -428,7 +428,7 @@ conn_mod_write_sendq(rb_fde_t *fd, void *data)
 	if(conn_is_dead(conn))
 		return;
 
-	while((retlen = rb_rawbuf_flush(conn->modbuf_out, fd)) > 0)
+	while((retlen = op_rawbuf_flush(conn->modbuf_out, fd)) > 0)
 		conn->mod_out += retlen;
 
 	if(retlen == 0)
@@ -436,18 +436,18 @@ conn_mod_write_sendq(rb_fde_t *fd, void *data)
 		close_conn(conn, true, "%s", remote_closed);
 		return;
 	}
-	if(retlen < 0 && !rb_ignore_errno(errno))
+	if(retlen < 0 && !op_ignore_errno(errno))
 	{
 		close_conn(conn, true, "Write error: %s", strerror(errno));
 		return;
 	}
 
-	if(rb_rawbuf_length(conn->modbuf_out) > 0)
-		rb_setselect(conn->mod_fd, RB_SELECT_WRITE, conn_mod_write_sendq, conn);
+	if(op_rawbuf_length(conn->modbuf_out) > 0)
+		op_setselect(conn->mod_fd, OP_SELECT_WRITE, conn_mod_write_sendq, conn);
 	else
-		rb_setselect(conn->mod_fd, RB_SELECT_WRITE, NULL, NULL);
+		op_setselect(conn->mod_fd, OP_SELECT_WRITE, NULL, NULL);
 
-	if(conn_is_cork(conn) && rb_rawbuf_length(conn->modbuf_out) == 0)
+	if(conn_is_cork(conn) && op_rawbuf_length(conn->modbuf_out) == 0)
 	{
 		conn_clear_cork(conn);
 		conn_plain_read_cb(conn->plain_fd, conn);
@@ -459,7 +459,7 @@ conn_mod_write(conn_t *conn, const void *data, size_t len)
 {
 	if(conn_is_dead(conn))
 		return;
-	rb_rawbuf_append(conn->modbuf_out, (void *)data, len);
+	op_rawbuf_append(conn->modbuf_out, (void *)data, len);
 }
 
 static void
@@ -531,7 +531,7 @@ conn_mod_write_close_frame(conn_t *conn, uint16_t code, const char *reason)
  * ------------------------------------------------------------------------- */
 
 static void
-conn_plain_write_sendq(rb_fde_t *fd, void *data)
+conn_plain_write_sendq(op_fde_t *fd, void *data)
 {
 	conn_t *conn = data;
 	int retlen;
@@ -539,19 +539,19 @@ conn_plain_write_sendq(rb_fde_t *fd, void *data)
 	if(conn_is_dead(conn))
 		return;
 
-	while((retlen = rb_linebuf_flush(fd, &conn->plainbuf_out)) > 0)
+	while((retlen = op_linebuf_flush(fd, &conn->plainbuf_out)) > 0)
 		conn->plain_out += retlen;
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 	{
 		close_conn(conn, false, NULL);
 		return;
 	}
 
-	if(rb_linebuf_alloclen(&conn->plainbuf_out) > 0)
-		rb_setselect(conn->plain_fd, RB_SELECT_WRITE, conn_plain_write_sendq, conn);
+	if(op_linebuf_alloclen(&conn->plainbuf_out) > 0)
+		op_setselect(conn->plain_fd, OP_SELECT_WRITE, conn_plain_write_sendq, conn);
 	else
-		rb_setselect(conn->plain_fd, RB_SELECT_WRITE, NULL, NULL);
+		op_setselect(conn->plain_fd, OP_SELECT_WRITE, NULL, NULL);
 }
 
 /* -------------------------------------------------------------------------
@@ -574,7 +574,7 @@ conn_mod_process_frame(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 
 	if(masked)
 	{
-		dolen = rb_rawbuf_get(conn->modbuf_in, maskval, sizeof(maskval));
+		dolen = op_rawbuf_get(conn->modbuf_in, maskval, sizeof(maskval));
 		if(!dolen)
 		{
 			close_conn(conn, true, "websocket error: fault unpacking unmask key");
@@ -585,7 +585,7 @@ conn_mod_process_frame(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	if(hdr->payload_length_mask == 0)
 		return;
 
-	dolen = rb_rawbuf_get(conn->modbuf_in, msg, hdr->payload_length_mask);
+	dolen = op_rawbuf_get(conn->modbuf_in, msg, hdr->payload_length_mask);
 	if(!dolen)
 	{
 		close_conn(conn, true, "websocket error: fault unpacking message");
@@ -595,8 +595,8 @@ conn_mod_process_frame(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	if(masked)
 		ws_frame_unmask(msg, dolen, maskval);
 
-	rb_linebuf_parse(&conn->plainbuf_out, msg, dolen, 1);
-	rb_linebuf_parse(&conn->plainbuf_out, "\r\n", 2, 1);
+	op_linebuf_parse(&conn->plainbuf_out, msg, dolen, 1);
+	op_linebuf_parse(&conn->plainbuf_out, "\r\n", 2, 1);
 }
 
 static void
@@ -609,7 +609,7 @@ conn_mod_process_large(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 
 	memset(msg, 0, sizeof msg);
 
-	dolen = rb_rawbuf_get(conn->modbuf_in, &msglen, sizeof(msglen));
+	dolen = op_rawbuf_get(conn->modbuf_in, &msglen, sizeof(msglen));
 	if(!dolen)
 	{
 		close_conn(conn, true, "websocket error: fault unpacking message size");
@@ -620,7 +620,7 @@ conn_mod_process_large(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 
 	if(masked)
 	{
-		dolen = rb_rawbuf_get(conn->modbuf_in, maskval, sizeof(maskval));
+		dolen = op_rawbuf_get(conn->modbuf_in, maskval, sizeof(maskval));
 		if(!dolen)
 		{
 			close_conn(conn, true, "websocket error: fault unpacking unmask key");
@@ -628,7 +628,7 @@ conn_mod_process_large(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 		}
 	}
 
-	dolen = rb_rawbuf_get(conn->modbuf_in, msg, msglen);
+	dolen = op_rawbuf_get(conn->modbuf_in, msg, msglen);
 	if(!dolen)
 	{
 		close_conn(conn, true, "websocket error: fault unpacking message");
@@ -638,8 +638,8 @@ conn_mod_process_large(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	if(masked)
 		ws_frame_unmask(msg, dolen, maskval);
 
-	rb_linebuf_parse(&conn->plainbuf_out, msg, dolen, 1);
-	rb_linebuf_parse(&conn->plainbuf_out, "\r\n", 2, 1);
+	op_linebuf_parse(&conn->plainbuf_out, msg, dolen, 1);
+	op_linebuf_parse(&conn->plainbuf_out, "\r\n", 2, 1);
 }
 
 static void
@@ -650,7 +650,7 @@ conn_mod_process_huge(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	int      dolen;
 
 	/* Read the 8-byte extended length to keep the buffer in sync */
-	dolen = rb_rawbuf_get(conn->modbuf_in, lenbuf, sizeof(lenbuf));
+	dolen = op_rawbuf_get(conn->modbuf_in, lenbuf, sizeof(lenbuf));
 	if(!dolen)
 	{
 		close_conn(conn, true, "websocket error: fault unpacking huge message size");
@@ -683,7 +683,7 @@ conn_mod_process_ping(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 
 	if(masked)
 	{
-		dolen = rb_rawbuf_get(conn->modbuf_in, maskval, sizeof(maskval));
+		dolen = op_rawbuf_get(conn->modbuf_in, maskval, sizeof(maskval));
 		if(!dolen)
 		{
 			close_conn(conn, true, "websocket error: fault unpacking unmask key");
@@ -694,7 +694,7 @@ conn_mod_process_ping(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	dolen = 0;
 	if(hdr->payload_length_mask > 0)
 	{
-		dolen = rb_rawbuf_get(conn->modbuf_in, msg, hdr->payload_length_mask);
+		dolen = op_rawbuf_get(conn->modbuf_in, msg, hdr->payload_length_mask);
 		if(!dolen)
 		{
 			close_conn(conn, true, "websocket error: fault unpacking message");
@@ -723,7 +723,7 @@ conn_mod_process_pong(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	/* Masking key must be consumed before the payload */
 	if(masked)
 	{
-		dolen = rb_rawbuf_get(conn->modbuf_in, maskval, sizeof(maskval));
+		dolen = op_rawbuf_get(conn->modbuf_in, maskval, sizeof(maskval));
 		if(!dolen)
 		{
 			close_conn(conn, true, "websocket error: fault unpacking pong unmask key");
@@ -734,7 +734,7 @@ conn_mod_process_pong(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	/* PONG payload may be zero-length; just consume and discard it */
 	if(hdr->payload_length_mask > 0)
 	{
-		dolen = rb_rawbuf_get(conn->modbuf_in, msg, hdr->payload_length_mask);
+		dolen = op_rawbuf_get(conn->modbuf_in, msg, hdr->payload_length_mask);
 		if(!dolen)
 		{
 			close_conn(conn, true, "websocket error: fault unpacking pong payload");
@@ -750,7 +750,7 @@ conn_mod_process(conn_t *conn)
 
 	while(1)
 	{
-		int dolen = rb_rawbuf_get(conn->modbuf_in, &hdr, sizeof(hdr));
+		int dolen = op_rawbuf_get(conn->modbuf_in, &hdr, sizeof(hdr));
 		if(dolen != sizeof(hdr))
 			break;
 
@@ -846,12 +846,12 @@ conn_mod_handshake_process(conn_t *conn)
 	/* Allocate the accumulation buffer on first call */
 	if(conn->hs_buf == NULL)
 	{
-		conn->hs_buf = rb_malloc(WS_MAX_HEADER_SIZE + 1);
+		conn->hs_buf = op_malloc(WS_MAX_HEADER_SIZE + 1);
 		conn->hs_len = 0;
 	}
 
 	/* Drain modbuf_in into hs_buf until we see \r\n\r\n or hit the cap */
-	while((dolen = rb_rawbuf_get(conn->modbuf_in, chunk, sizeof(chunk))) > 0)
+	while((dolen = op_rawbuf_get(conn->modbuf_in, chunk, sizeof(chunk))) > 0)
 	{
 		if(conn->hs_len + (size_t)dolen > WS_MAX_HEADER_SIZE)
 		{
@@ -881,7 +881,7 @@ conn_mod_handshake_process(conn_t *conn)
 		char  *frame_start = hdr_end + 4;
 		size_t frame_len   = (conn->hs_buf + conn->hs_len) - frame_start;
 		if(frame_len > 0)
-			rb_rawbuf_append(conn->modbuf_in, frame_start, frame_len);
+			op_rawbuf_append(conn->modbuf_in, frame_start, frame_len);
 	}
 
 	/* --- Parse headers -------------------------------------------------- */
@@ -923,23 +923,23 @@ conn_mod_handshake_process(conn_t *conn)
 			while(*value == ' ' || *value == '\t')
 				value++;
 
-			if(rb_strcasecmp(name, "Upgrade") == 0)
-				have_upgrade = (rb_strcasecmp(value, "websocket") == 0);
-			else if(rb_strcasecmp(name, "Connection") == 0)
-				have_connection = (rb_strcasestr(value, "Upgrade") != NULL);
-			else if(rb_strcasecmp(name, "Sec-WebSocket-Version") == 0)
+			if(op_strcasecmp(name, "Upgrade") == 0)
+				have_upgrade = (op_strcasecmp(value, "websocket") == 0);
+			else if(op_strcasecmp(name, "Connection") == 0)
+				have_connection = (op_strcasestr(value, "Upgrade") != NULL);
+			else if(op_strcasecmp(name, "Sec-WebSocket-Version") == 0)
 				have_version = (atoi(value) == 13);
-			else if(rb_strcasecmp(name, "Sec-WebSocket-Key") == 0)
-				rb_strlcpy(client_key, value, sizeof(client_key));
-			else if(rb_strcasecmp(name, "Sec-WebSocket-Protocol") == 0)
-				rb_strlcpy(ws_subproto, value, sizeof(ws_subproto));
+			else if(op_strcasecmp(name, "Sec-WebSocket-Key") == 0)
+				op_strlcpy(client_key, value, sizeof(client_key));
+			else if(op_strcasecmp(name, "Sec-WebSocket-Protocol") == 0)
+				op_strlcpy(ws_subproto, value, sizeof(ws_subproto));
 		}
 
 		line = eol + 1;
 	}
 
 	/* Free the accumulation buffer — we no longer need it */
-	rb_free(conn->hs_buf);
+	op_free(conn->hs_buf);
 	conn->hs_buf = NULL;
 	conn->hs_len = 0;
 
@@ -967,19 +967,19 @@ conn_mod_handshake_process(conn_t *conn)
 		            strlen(WEBSOCKET_SERVER_KEY));
 		sha1_final(&sha1, digest);
 
-		char *accept = (char *)rb_base64_encode(digest, SHA1_DIGEST_LENGTH);
+		char *accept = (char *)op_base64_encode(digest, SHA1_DIGEST_LENGTH);
 
-		rb_strlcpy(conn->client_key, client_key, sizeof(conn->client_key));
+		op_strlcpy(conn->client_key, client_key, sizeof(conn->client_key));
 		conn_set_keyed(conn);
 
 		conn_mod_write(conn, WEBSOCKET_ANSWER_STRING_1,
 		               strlen(WEBSOCKET_ANSWER_STRING_1));
 		conn_mod_write(conn, accept, strlen(accept));
-		rb_free(accept);
+		op_free(accept);
 	}
 
 	/* Echo the IRC subprotocol if the client requested it */
-	if(ws_subproto[0] && rb_strcasestr(ws_subproto, "irc") != NULL)
+	if(ws_subproto[0] && op_strcasestr(ws_subproto, "irc") != NULL)
 	{
 		static const char proto_hdr[] = "\r\nSec-WebSocket-Protocol: irc";
 		conn_mod_write(conn, proto_hdr, strlen(proto_hdr));
@@ -997,7 +997,7 @@ conn_mod_handshake_process(conn_t *conn)
  * ------------------------------------------------------------------------- */
 
 static void
-conn_mod_read_cb(rb_fde_t *fd, void *data)
+conn_mod_read_cb(op_fde_t *fd, void *data)
 {
 	char    inbuf[READBUF_SIZE];
 	conn_t *conn = data;
@@ -1014,13 +1014,13 @@ conn_mod_read_cb(rb_fde_t *fd, void *data)
 		if(conn_is_dead(conn))
 			return;
 
-		length = rb_read(fd, inbuf, sizeof(inbuf));
+		length = op_read(fd, inbuf, sizeof(inbuf));
 
 		if(length < 0)
 		{
-			if(rb_ignore_errno(errno))
+			if(op_ignore_errno(errno))
 			{
-				rb_setselect(fd, RB_SELECT_READ, conn_mod_read_cb, conn);
+				op_setselect(fd, OP_SELECT_READ, conn_mod_read_cb, conn);
 				conn_plain_write_sendq(conn->plain_fd, conn);
 			}
 			else
@@ -1033,7 +1033,7 @@ conn_mod_read_cb(rb_fde_t *fd, void *data)
 			return;
 		}
 
-		rb_rawbuf_append(conn->modbuf_in, inbuf, length);
+		op_rawbuf_append(conn->modbuf_in, inbuf, length);
 		if(!conn_is_keyed(conn))
 			conn_mod_handshake_process(conn);
 		else
@@ -1041,7 +1041,7 @@ conn_mod_read_cb(rb_fde_t *fd, void *data)
 
 		if((size_t)length < sizeof(inbuf))
 		{
-			rb_setselect(fd, RB_SELECT_READ, conn_mod_read_cb, conn);
+			op_setselect(fd, OP_SELECT_READ, conn_mod_read_cb, conn);
 			return;
 		}
 	}
@@ -1054,12 +1054,12 @@ conn_mod_read_cb(rb_fde_t *fd, void *data)
 static bool
 plain_check_cork(conn_t *conn)
 {
-	if(rb_rawbuf_length(conn->modbuf_out) >= CORK_THRESHOLD)
+	if(op_rawbuf_length(conn->modbuf_out) >= CORK_THRESHOLD)
 	{
 		/* if we have over CORK_THRESHOLD pending outbound, don't read until
 		 * we've cleared the queue */
 		conn_set_cork(conn);
-		rb_setselect(conn->plain_fd, RB_SELECT_READ, NULL, NULL);
+		op_setselect(conn->plain_fd, OP_SELECT_READ, NULL, NULL);
 		if(conn_is_keyed(conn))
 			conn_mod_write_sendq(conn->mod_fd, conn);
 		return true;
@@ -1074,7 +1074,7 @@ conn_plain_process_recvq(conn_t *conn)
 
 	while(1)
 	{
-		int dolen = rb_linebuf_get(&conn->plainbuf_in, inbuf, sizeof inbuf,
+		int dolen = op_linebuf_get(&conn->plainbuf_in, inbuf, sizeof inbuf,
 		                           LINEBUF_COMPLETE, LINEBUF_PARSED);
 		if(!dolen)
 			break;
@@ -1086,7 +1086,7 @@ conn_plain_process_recvq(conn_t *conn)
 }
 
 static void
-conn_plain_read_cb(rb_fde_t *fd, void *data)
+conn_plain_read_cb(op_fde_t *fd, void *data)
 {
 	char    inbuf[READBUF_SIZE];
 	conn_t *conn = data;
@@ -1106,9 +1106,9 @@ conn_plain_read_cb(rb_fde_t *fd, void *data)
 		if(conn_is_dead(conn))
 			return;
 
-		length = rb_read(conn->plain_fd, inbuf, sizeof(inbuf));
+		length = op_read(conn->plain_fd, inbuf, sizeof(inbuf));
 
-		if(length == 0 || (length < 0 && !rb_ignore_errno(errno)))
+		if(length == 0 || (length < 0 && !op_ignore_errno(errno)))
 		{
 			close_conn(conn, false, NULL);
 			return;
@@ -1116,14 +1116,14 @@ conn_plain_read_cb(rb_fde_t *fd, void *data)
 
 		if(length < 0)
 		{
-			rb_setselect(conn->plain_fd, RB_SELECT_READ, conn_plain_read_cb, conn);
+			op_setselect(conn->plain_fd, OP_SELECT_READ, conn_plain_read_cb, conn);
 			if(conn_is_keyed(conn))
 				conn_plain_process_recvq(conn);
 			return;
 		}
 
 		conn->plain_in += length;
-		(void)rb_linebuf_parse(&conn->plainbuf_in, inbuf, length, 0);
+		(void)op_linebuf_parse(&conn->plainbuf_in, inbuf, length, 0);
 
 		if(conn_is_dead(conn))
 			return;
@@ -1133,7 +1133,7 @@ conn_plain_read_cb(rb_fde_t *fd, void *data)
 }
 
 static void
-conn_plain_read_shutdown_cb(rb_fde_t *fd, void *data)
+conn_plain_read_shutdown_cb(op_fde_t *fd, void *data)
 {
 	char    inbuf[READBUF_SIZE];
 	conn_t *conn = data;
@@ -1144,18 +1144,18 @@ conn_plain_read_shutdown_cb(rb_fde_t *fd, void *data)
 
 	while(1)
 	{
-		length = rb_read(conn->plain_fd, inbuf, sizeof(inbuf));
+		length = op_read(conn->plain_fd, inbuf, sizeof(inbuf));
 
-		if(length == 0 || (length < 0 && !rb_ignore_errno(errno)))
+		if(length == 0 || (length < 0 && !op_ignore_errno(errno)))
 		{
-			rb_close(conn->plain_fd);
-			rb_dlinkAdd(conn, &conn->node, &dead_list);
+			op_close(conn->plain_fd);
+			op_dlinkAdd(conn, &conn->node, &dead_list);
 			return;
 		}
 
 		if(length < 0)
 		{
-			rb_setselect(conn->plain_fd, RB_SELECT_READ,
+			op_setselect(conn->plain_fd, OP_SELECT_READ,
 			             conn_plain_read_shutdown_cb, conn);
 			return;
 		}
@@ -1175,10 +1175,10 @@ wsock_process(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 	conn_add_id_hash(conn, id);
 	conn_set_ws(conn);
 
-	if(rb_get_type(conn->mod_fd) & RB_FD_UNKNOWN)
-		rb_set_type(conn->mod_fd, RB_FD_SOCKET);
-	if(rb_get_type(conn->plain_fd) == RB_FD_UNKNOWN)
-		rb_set_type(conn->plain_fd, RB_FD_SOCKET);
+	if(op_get_type(conn->mod_fd) & OP_FD_UNKNOWN)
+		op_set_type(conn->mod_fd, OP_FD_SOCKET);
+	if(op_get_type(conn->plain_fd) == OP_FD_UNKNOWN)
+		op_set_type(conn->plain_fd, OP_FD_SOCKET);
 
 	conn_mod_read_cb(conn->mod_fd, conn);
 	conn_plain_read_cb(conn->plain_fd, conn);
@@ -1187,9 +1187,9 @@ wsock_process(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 static void
 mod_process_cmd_recv(mod_ctl_t *ctl)
 {
-	rb_dlink_node *ptr, *next;
+	op_dlink_node *ptr, *next;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
 	{
 		mod_ctl_buf_t *ctl_buf = ptr->data;
 
@@ -1205,35 +1205,35 @@ mod_process_cmd_recv(mod_ctl_t *ctl)
 			break;
 		}
 
-		rb_dlinkDelete(ptr, &ctl->readq);
-		rb_free(ctl_buf->buf);
-		rb_free(ctl_buf);
+		op_dlinkDelete(ptr, &ctl->readq);
+		op_free(ctl_buf->buf);
+		op_free(ctl_buf);
 	}
 }
 
 static void
-mod_read_ctl(rb_fde_t *F, void *data)
+mod_read_ctl(op_fde_t *F, void *data)
 {
 	mod_ctl_t *ctl = data;
 	int retlen;
 
 	do
 	{
-		mod_ctl_buf_t *ctl_buf = rb_malloc(sizeof(mod_ctl_buf_t));
-		ctl_buf->buf    = rb_malloc(READBUF_SIZE);
+		mod_ctl_buf_t *ctl_buf = op_malloc(sizeof(mod_ctl_buf_t));
+		ctl_buf->buf    = op_malloc(READBUF_SIZE);
 		ctl_buf->buflen = READBUF_SIZE;
-		retlen = rb_recv_fd_buf(ctl->F, ctl_buf->buf, ctl_buf->buflen,
+		retlen = op_recv_fd_buf(ctl->F, ctl_buf->buf, ctl_buf->buflen,
 		                        ctl_buf->F, MAXPASSFD);
 		if(retlen <= 0)
 		{
-			rb_free(ctl_buf->buf);
-			rb_free(ctl_buf);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
 		}
 		else
 		{
 			int i;
 			ctl_buf->buflen = retlen;
-			rb_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->readq);
+			op_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->readq);
 			for(i = 0; i < MAXPASSFD && ctl_buf->F[i] != NULL; i++)
 				;
 			ctl_buf->nfds = i;
@@ -1241,26 +1241,26 @@ mod_read_ctl(rb_fde_t *F, void *data)
 	}
 	while(retlen > 0);
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 		exit(0);
 
 	mod_process_cmd_recv(ctl);
-	rb_setselect(ctl->F, RB_SELECT_READ, mod_read_ctl, ctl);
+	op_setselect(ctl->F, OP_SELECT_READ, mod_read_ctl, ctl);
 }
 
 static void
-read_pipe_ctl(rb_fde_t *F, void *data)
+read_pipe_ctl(op_fde_t *F, void *data)
 {
 	char inbuf[READBUF_SIZE];
 	int  retlen;
 
-	while((retlen = rb_read(F, inbuf, sizeof(inbuf))) > 0)
+	while((retlen = op_read(F, inbuf, sizeof(inbuf))) > 0)
 		;  /* we don't do anything with the pipe; just care if the other process dies */
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno)))
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 		exit(0);
 
-	rb_setselect(F, RB_SELECT_READ, read_pipe_ctl, NULL);
+	op_setselect(F, OP_SELECT_READ, read_pipe_ctl, NULL);
 }
 
 /* -------------------------------------------------------------------------
@@ -1309,20 +1309,20 @@ main(int argc, char **argv)
 #endif
 
 	setup_signals();
-	rb_lib_init(NULL, NULL, NULL, 0, maxfd, 1024, 4096);
-	rb_linebuf_init(4096);
-	rb_init_rawbuffers(4096);
+	op_lib_init(NULL, NULL, NULL, 0, maxfd, 1024, 4096);
+	op_linebuf_init(4096);
+	op_init_rawbuffers(4096);
 
-	mod_ctl          = rb_malloc(sizeof(mod_ctl_t));
-	mod_ctl->F       = rb_open(ctlfd,  RB_FD_SOCKET, "ircd control socket");
-	mod_ctl->F_pipe  = rb_open(pipefd, RB_FD_PIPE,   "ircd pipe");
-	rb_set_nb(mod_ctl->F);
-	rb_set_nb(mod_ctl->F_pipe);
+	mod_ctl          = op_malloc(sizeof(mod_ctl_t));
+	mod_ctl->F       = op_open(ctlfd,  OP_FD_SOCKET, "ircd control socket");
+	mod_ctl->F_pipe  = op_open(pipefd, OP_FD_PIPE,   "ircd pipe");
+	op_set_nb(mod_ctl->F);
+	op_set_nb(mod_ctl->F_pipe);
 
-	rb_event_addish("clean_dead_conns", clean_dead_conns, NULL, 10);
+	op_event_addish("clean_dead_conns", clean_dead_conns, NULL, 10);
 	read_pipe_ctl(mod_ctl->F_pipe, NULL);
 	mod_read_ctl(mod_ctl->F, mod_ctl);
 
-	rb_lib_loop(0);
+	op_lib_loop(0);
 	return 0;
 }

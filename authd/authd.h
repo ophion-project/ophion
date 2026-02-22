@@ -22,8 +22,8 @@
 #define _AUTHD_H
 
 #include "stdinc.h"
-#include "rb_lib.h"
-#include "rb_dictionary.h"
+#include "op_lib.h"
+#include "op_dictionary.h"
 
 #include "setup.h"
 #include "ircd_defs.h"
@@ -44,7 +44,7 @@ struct auth_opts_handler
 	provider_opts_handler_t handler;
 };
 
-extern rb_helper *authd_helper;
+extern op_helper *authd_helper;
 
 typedef void (*authd_cmd_handler)(int parc, char *parv[]);
 typedef void (*authd_stat_handler)(uint32_t rid, const char letter);
@@ -54,6 +54,6 @@ extern authd_cmd_handler authd_cmd_handlers[256];
 extern authd_stat_handler authd_stat_handlers[256];
 extern authd_reload_handler authd_reload_handlers[256];
 
-extern rb_dictionary *authd_option_handlers;
+extern op_dictionary *authd_option_handlers;
 
 #endif

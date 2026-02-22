@@ -27,7 +27,7 @@
 #define CHARYBDIS_AUTHD_H
 
 #include "stdinc.h"
-#include "rb_dictionary.h"
+#include "op_dictionary.h"
 #include "client.h"
 
 struct DNSBLEntryStats
@@ -42,7 +42,7 @@ struct OPMScanner
 	char type[16];	/* Type of proxy */
 	uint16_t port;	/* Port */
 
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
 struct OPMListener
@@ -58,10 +58,10 @@ enum
 	LISTEN_LAST,
 };
 
-extern rb_helper *authd_helper;
+extern op_helper *authd_helper;
 
-extern rb_dictionary *dnsbl_stats;
-extern rb_dlink_list opm_list;
+extern op_dictionary *dnsbl_stats;
+extern op_dlink_list opm_list;
 extern struct OPMListener opm_listeners[LISTEN_LAST];
 
 void init_authd(void);
@@ -76,7 +76,7 @@ void authd_accept_client(struct Client *client_p, const char *ident, const char 
 void authd_reject_client(struct Client *client_p, const char *ident, const char *host, char cause, const char *data, const char *reason);
 void authd_abort_client(struct Client *);
 
-void add_dnsbl_entry(const char *host, const char *reason, uint8_t iptype, rb_dlink_list *filters);
+void add_dnsbl_entry(const char *host, const char *reason, uint8_t iptype, op_dlink_list *filters);
 void del_dnsbl_entry(const char *host);
 void del_dnsbl_entry_all(void);
 

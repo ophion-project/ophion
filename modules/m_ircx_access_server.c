@@ -80,21 +80,21 @@ static void h_access_server_cmd(void *);
  * Wildcard ban entries for channel names and nicknames.
  */
 struct wildcard_ban {
-	rb_dlink_node node;
+	op_dlink_node node;
 	char *pattern;		/* wildcard pattern (e.g., #evil*, badnick*) */
 	char *reason;		/* reason shown to user */
 	char *setter;		/* who set it */
 	time_t created;
 };
 
-static rb_dlink_list nochannel_list = { NULL, NULL, 0 };
-static rb_dlink_list nonick_list = { NULL, NULL, 0 };
+static op_dlink_list nochannel_list = { NULL, NULL, 0 };
+static op_dlink_list nonick_list = { NULL, NULL, 0 };
 
 static struct wildcard_ban *
-find_wildcard_ban(rb_dlink_list *list, const char *pattern)
+find_wildcard_ban(op_dlink_list *list, const char *pattern)
 {
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, list->head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, list->head)
 	{
 		struct wildcard_ban *wb = ptr->data;
 		if (!irccmp(wb->pattern, pattern))
@@ -104,32 +104,32 @@ find_wildcard_ban(rb_dlink_list *list, const char *pattern)
 }
 
 static void
-add_wildcard_ban(rb_dlink_list *list, const char *pattern,
+add_wildcard_ban(op_dlink_list *list, const char *pattern,
 	const char *reason, const char *setter)
 {
-	struct wildcard_ban *wb = rb_malloc(sizeof(*wb));
-	wb->pattern = rb_strdup(pattern);
-	wb->reason = rb_strdup(reason);
-	wb->setter = rb_strdup(setter);
-	wb->created = rb_current_time();
-	rb_dlinkAdd(wb, &wb->node, list);
+	struct wildcard_ban *wb = op_malloc(sizeof(*wb));
+	wb->pattern = op_strdup(pattern);
+	wb->reason = op_strdup(reason);
+	wb->setter = op_strdup(setter);
+	wb->created = op_current_time();
+	op_dlinkAdd(wb, &wb->node, list);
 }
 
 static void
-del_wildcard_ban(rb_dlink_list *list, struct wildcard_ban *wb)
+del_wildcard_ban(op_dlink_list *list, struct wildcard_ban *wb)
 {
-	rb_dlinkDelete(&wb->node, list);
-	rb_free(wb->pattern);
-	rb_free(wb->reason);
-	rb_free(wb->setter);
-	rb_free(wb);
+	op_dlinkDelete(&wb->node, list);
+	op_free(wb->pattern);
+	op_free(wb->reason);
+	op_free(wb->setter);
+	op_free(wb);
 }
 
 static void
-clear_wildcard_list(rb_dlink_list *list)
+clear_wildcard_list(op_dlink_list *list)
 {
-	rb_dlink_node *ptr, *next;
-	RB_DLINK_FOREACH_SAFE(ptr, next, list->head)
+	op_dlink_node *ptr, *next;
+	OP_DLINK_FOREACH_SAFE(ptr, next, list->head)
 	{
 		struct wildcard_ban *wb = ptr->data;
 		del_wildcard_ban(list, wb);
@@ -143,8 +143,8 @@ clear_wildcard_list(rb_dlink_list *list)
 static struct wildcard_ban *
 check_nochannel(const char *name)
 {
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, nochannel_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, nochannel_list.head)
 	{
 		struct wildcard_ban *wb = ptr->data;
 		if (match(wb->pattern, name))
@@ -160,8 +160,8 @@ check_nochannel(const char *name)
 static struct wildcard_ban *
 check_nonick(const char *nick)
 {
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, nonick_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, nonick_list.head)
 	{
 		struct wildcard_ban *wb = ptr->data;
 		if (match(wb->pattern, nick))
@@ -190,7 +190,7 @@ h_access_channel_join(void *vdata)
 		return;
 
 	/* only check newly-created channels (single member who created it) */
-	if (rb_dlink_list_length(&chptr->members) != 1)
+	if (op_dlink_list_length(&chptr->members) != 1)
 		return;
 
 	wb = check_nochannel(chptr->chname);
@@ -305,8 +305,8 @@ split_mask(const char *mask, char *userbuf, size_t userlen, char *hostbuf, size_
 	if (at == NULL)
 	{
 		/* no @ -- treat as *@host */
-		rb_strlcpy(userbuf, "*", userlen);
-		rb_strlcpy(hostbuf, mask, hostlen);
+		op_strlcpy(userbuf, "*", userlen);
+		op_strlcpy(hostbuf, mask, hostlen);
 	}
 	else
 	{
@@ -315,7 +315,7 @@ split_mask(const char *mask, char *userbuf, size_t userlen, char *hostbuf, size_
 			ulen = userlen - 1;
 		memcpy(userbuf, mask, ulen);
 		userbuf[ulen] = '\0';
-		rb_strlcpy(hostbuf, at + 1, hostlen);
+		op_strlcpy(hostbuf, at + 1, hostlen);
 	}
 
 	if (EmptyString(hostbuf))
@@ -371,15 +371,15 @@ handle_add_deny(struct Client *source_p, const char *mask, int parc, const char 
 
 	aconf = make_conf();
 	aconf->status = CONF_KILL;
-	aconf->user = rb_strdup(user);
-	aconf->host = rb_strdup(host);
-	aconf->passwd = rb_strdup(reason);
+	aconf->user = op_strdup(user);
+	aconf->host = op_strdup(host);
+	aconf->passwd = op_strdup(reason);
 	aconf->info.oper = operhash_add(get_oper_name(source_p));
-	aconf->created = rb_current_time();
+	aconf->created = op_current_time();
 
 	if (tkline_time > 0)
 	{
-		aconf->hold = rb_current_time() + tkline_time;
+		aconf->hold = op_current_time() + tkline_time;
 		add_temp_kline(aconf);
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 			"%s added ACCESS * DENY for [%s@%s] (%d min) [%s]",
@@ -406,7 +406,7 @@ handle_add_deny(struct Client *source_p, const char *mask, int parc, const char 
 static void
 handle_add_gag(struct Client *source_p, const char *mask, int parc, const char *parv[], int arg_offset)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char user[USERLEN + 1], host[HOSTLEN + 1];
 	char fullmask[USERLEN + HOSTLEN + 2];
 
@@ -418,7 +418,7 @@ handle_add_gag(struct Client *source_p, const char *mask, int parc, const char *
 
 	snprintf(fullmask, sizeof fullmask, "%s@%s", user, host);
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		struct Client *target_p = ptr->data;
 		char tbuf[USERLEN + HOSTLEN + 2];
@@ -548,8 +548,8 @@ handle_add_nonick(struct Client *source_p, const char *pattern, int parc, const 
 	/* add a RESV to block at the nick validation level */
 	struct ConfItem *aconf = make_conf();
 	aconf->status = CONF_RESV_NICK;
-	aconf->host = rb_strdup(pattern);
-	aconf->passwd = rb_strdup(reason);
+	aconf->host = op_strdup(pattern);
+	aconf->passwd = op_strdup(reason);
 	aconf->info.oper = operhash_add(get_oper_name(source_p));
 	add_to_resv_hash(aconf->host, aconf);
 
@@ -652,7 +652,7 @@ handle_delete(struct Client *source_p, const char *level_or_mask, const char *ma
 		char fullmask[USERLEN + HOSTLEN + 2];
 		if (strchr(mask, '@'))
 		{
-			rb_strlcpy(fullmask, mask, sizeof fullmask);
+			op_strlcpy(fullmask, mask, sizeof fullmask);
 		}
 		else
 		{
@@ -678,21 +678,21 @@ handle_list(struct Client *source_p, const char *level_filter)
 {
 	bool show_deny = true, show_gag = true, show_grant = true;
 	bool show_nochannel = true, show_nonick = true;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if (level_filter != NULL)
 	{
 		show_deny = show_gag = show_grant = false;
 		show_nochannel = show_nonick = false;
-		if (!rb_strcasecmp(level_filter, "DENY"))
+		if (!op_strcasecmp(level_filter, "DENY"))
 			show_deny = true;
-		else if (!rb_strcasecmp(level_filter, "GAG"))
+		else if (!op_strcasecmp(level_filter, "GAG"))
 			show_gag = true;
-		else if (!rb_strcasecmp(level_filter, "GRANT"))
+		else if (!op_strcasecmp(level_filter, "GRANT"))
 			show_grant = true;
-		else if (!rb_strcasecmp(level_filter, "NOCHANNEL"))
+		else if (!op_strcasecmp(level_filter, "NOCHANNEL"))
 			show_nochannel = true;
-		else if (!rb_strcasecmp(level_filter, "NONICK"))
+		else if (!op_strcasecmp(level_filter, "NONICK"))
 			show_nonick = true;
 	}
 
@@ -707,7 +707,7 @@ handle_list(struct Client *source_p, const char *level_filter)
 	/* list NOCHANNEL entries */
 	if (show_nochannel)
 	{
-		RB_DLINK_FOREACH(ptr, nochannel_list.head)
+		OP_DLINK_FOREACH(ptr, nochannel_list.head)
 		{
 			struct wildcard_ban *wb = ptr->data;
 			sendto_one_notice(source_p, ":NOCHANNEL %s [%s] (set by %s)",
@@ -718,7 +718,7 @@ handle_list(struct Client *source_p, const char *level_filter)
 	/* list NONICK entries */
 	if (show_nonick)
 	{
-		RB_DLINK_FOREACH(ptr, nonick_list.head)
+		OP_DLINK_FOREACH(ptr, nonick_list.head)
 		{
 			struct wildcard_ban *wb = ptr->data;
 			sendto_one_notice(source_p, ":NONICK %s [%s] (set by %s)",
@@ -735,14 +735,14 @@ handle_list(struct Client *source_p, const char *level_filter)
 static void
 handle_clear(struct Client *source_p, const char *level)
 {
-	if (level != NULL && !rb_strcasecmp(level, "GAG"))
+	if (level != NULL && !op_strcasecmp(level, "GAG"))
 	{
 		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
 			":%s ENCAP * GAG_CLEAR",
 			use_id(source_p));
 
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, lclient_list.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, lclient_list.head)
 		{
 			struct Client *cp = ptr->data;
 			if (IsGagged(cp))
@@ -760,7 +760,7 @@ handle_clear(struct Client *source_p, const char *level)
 		return;
 	}
 
-	if (level != NULL && !rb_strcasecmp(level, "NOCHANNEL"))
+	if (level != NULL && !op_strcasecmp(level, "NOCHANNEL"))
 	{
 		clear_wildcard_list(&nochannel_list);
 
@@ -775,11 +775,11 @@ handle_clear(struct Client *source_p, const char *level)
 		return;
 	}
 
-	if (level != NULL && !rb_strcasecmp(level, "NONICK"))
+	if (level != NULL && !op_strcasecmp(level, "NONICK"))
 	{
 		/* remove RESVs too */
-		rb_dlink_node *ptr2;
-		RB_DLINK_FOREACH(ptr2, nonick_list.head)
+		op_dlink_node *ptr2;
+		OP_DLINK_FOREACH(ptr2, nonick_list.head)
 		{
 			struct wildcard_ban *wb = ptr2->data;
 			struct ConfItem *aconf = find_nick_resv(wb->pattern);
@@ -799,7 +799,7 @@ handle_clear(struct Client *source_p, const char *level)
 		return;
 	}
 
-	if (level != NULL && !rb_strcasecmp(level, "DENY"))
+	if (level != NULL && !op_strcasecmp(level, "DENY"))
 	{
 		sendto_one_notice(source_p, ":Use /UNKLINE or ACCESS * DELETE to remove individual DENY entries");
 		return;
@@ -819,11 +819,11 @@ static void
 dispatch_access_server(struct Client *source_p, int parc, const char *parv[],
 	const char *action, int arg_base)
 {
-	if (!rb_strcasecmp(action, "LIST"))
+	if (!op_strcasecmp(action, "LIST"))
 	{
 		handle_list(source_p, (arg_base < parc) ? parv[arg_base] : NULL);
 	}
-	else if (!rb_strcasecmp(action, "ADD"))
+	else if (!op_strcasecmp(action, "ADD"))
 	{
 		if (arg_base + 1 >= parc)
 		{
@@ -835,26 +835,26 @@ dispatch_access_server(struct Client *source_p, int parc, const char *parv[],
 		const char *level = parv[arg_base];
 		const char *mask = parv[arg_base + 1];
 
-		if (!rb_strcasecmp(level, "DENY"))
+		if (!op_strcasecmp(level, "DENY"))
 			handle_add_deny(source_p, mask, parc, parv, arg_base + 2);
-		else if (!rb_strcasecmp(level, "GAG"))
+		else if (!op_strcasecmp(level, "GAG"))
 			handle_add_gag(source_p, mask, parc, parv, arg_base + 2);
-		else if (!rb_strcasecmp(level, "GRANT"))
+		else if (!op_strcasecmp(level, "GRANT"))
 			handle_add_grant(source_p, mask);
-		else if (!rb_strcasecmp(level, "NOCHANNEL"))
+		else if (!op_strcasecmp(level, "NOCHANNEL"))
 			handle_add_nochannel(source_p, mask, parc, parv, arg_base + 2);
-		else if (!rb_strcasecmp(level, "NONICK"))
+		else if (!op_strcasecmp(level, "NONICK"))
 			handle_add_nonick(source_p, mask, parc, parv, arg_base + 2);
 		else
 			sendto_one_notice(source_p, ":Unknown level '%s'. Use DENY, GAG, GRANT, NOCHANNEL, or NONICK.", level);
 	}
-	else if (!rb_strcasecmp(action, "DELETE") || !rb_strcasecmp(action, "DEL"))
+	else if (!op_strcasecmp(action, "DELETE") || !op_strcasecmp(action, "DEL"))
 	{
 		const char *level_or_mask = (arg_base < parc) ? parv[arg_base] : NULL;
 		const char *mask = (arg_base + 1 < parc) ? parv[arg_base + 1] : NULL;
 		handle_delete(source_p, level_or_mask, mask);
 	}
-	else if (!rb_strcasecmp(action, "CLEAR"))
+	else if (!op_strcasecmp(action, "CLEAR"))
 	{
 		handle_clear(source_p, (arg_base < parc) ? parv[arg_base] : NULL);
 	}
@@ -986,8 +986,8 @@ me_nonick_add(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	{
 		struct ConfItem *aconf = make_conf();
 		aconf->status = CONF_RESV_NICK;
-		aconf->host = rb_strdup(pattern);
-		aconf->passwd = rb_strdup(reason);
+		aconf->host = op_strdup(pattern);
+		aconf->passwd = op_strdup(reason);
 		aconf->info.oper = operhash_add(setter);
 		add_to_resv_hash(aconf->host, aconf);
 	}
@@ -1012,8 +1012,8 @@ static void
 me_nonick_clr(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	struct Client *source_p, int parc, const char *parv[])
 {
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, nonick_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, nonick_list.head)
 	{
 		struct wildcard_ban *wb = ptr->data;
 		struct ConfItem *aconf = find_nick_resv(wb->pattern);
@@ -1031,9 +1031,9 @@ h_access_burst_finished(void *vdata)
 {
 	hook_data_client *hclientinfo = vdata;
 	struct Client *server_p = hclientinfo->client;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, nochannel_list.head)
+	OP_DLINK_FOREACH(ptr, nochannel_list.head)
 	{
 		struct wildcard_ban *wb = ptr->data;
 		sendto_one(server_p, ":%s ENCAP %s NOCHAN_ADD %s %s :%s",
@@ -1041,7 +1041,7 @@ h_access_burst_finished(void *vdata)
 			wb->pattern, wb->setter, wb->reason);
 	}
 
-	RB_DLINK_FOREACH(ptr, nonick_list.head)
+	OP_DLINK_FOREACH(ptr, nonick_list.head)
 	{
 		struct wildcard_ban *wb = ptr->data;
 		sendto_one(server_p, ":%s ENCAP %s NONICK_ADD %s %s :%s",
@@ -1054,8 +1054,8 @@ static void
 ircx_access_server_deinit(void)
 {
 	/* remove RESVs created by NONICK entries before clearing */
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, nonick_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, nonick_list.head)
 	{
 		struct wildcard_ban *wb = ptr->data;
 		struct ConfItem *aconf = find_nick_resv(wb->pattern);

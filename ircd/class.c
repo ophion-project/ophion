@@ -36,7 +36,7 @@
 
 #define BAD_PING                -2
 
-rb_dlink_list class_list;
+op_dlink_list class_list;
 struct Class *default_class;
 
 struct Class *
@@ -44,14 +44,14 @@ make_class(void)
 {
 	struct Class *tmp;
 
-	tmp = rb_malloc(sizeof(struct Class));
+	tmp = op_malloc(sizeof(struct Class));
 
 	ConFreq(tmp) = DEFAULT_CONNECTFREQUENCY;
 	PingFreq(tmp) = DEFAULT_PINGFREQUENCY;
 	MaxUsers(tmp) = 1;
 	MaxSendq(tmp) = DEFAULT_SENDQ;
 
-	tmp->ip_limits = rb_new_patricia(PATRICIA_BITS);
+	tmp->ip_limits = op_new_patricia(PATRICIA_BITS);
 	return tmp;
 }
 
@@ -59,10 +59,10 @@ void
 free_class(struct Class *tmp)
 {
 	if(tmp->ip_limits)
-		rb_destroy_patricia(tmp->ip_limits, NULL);
+		op_destroy_patricia(tmp->ip_limits, NULL);
 
-	rb_free(tmp->class_name);
-	rb_free(tmp);
+	op_free(tmp->class_name);
+	op_free(tmp);
 
 }
 
@@ -182,7 +182,7 @@ add_class(struct Class *classptr)
 
 	if(tmpptr == default_class)
 	{
-		rb_dlinkAddAlloc(classptr, &class_list);
+		op_dlinkAddAlloc(classptr, &class_list);
 		CurrUsers(classptr) = 0;
 	}
 	else
@@ -214,12 +214,12 @@ struct Class *
 find_class(const char *classname)
 {
 	struct Class *cltmp;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if(classname == NULL)
 		return default_class;
 
-	RB_DLINK_FOREACH(ptr, class_list.head)
+	OP_DLINK_FOREACH(ptr, class_list.head)
 	{
 		cltmp = ptr->data;
 
@@ -241,16 +241,16 @@ void
 check_class()
 {
 	struct Class *cltmp;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, class_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, class_list.head)
 	{
 		cltmp = ptr->data;
 
 		if(MaxUsers(cltmp) < 0)
 		{
-			rb_dlinkDestroy(ptr, &class_list);
+			op_dlinkDestroy(ptr, &class_list);
 			if(CurrUsers(cltmp) <= 0)
 				free_class(cltmp);
 		}
@@ -268,7 +268,7 @@ void
 initclass()
 {
 	default_class = make_class();
-	ClassName(default_class) = rb_strdup("default");
+	ClassName(default_class) = op_strdup("default");
 }
 
 /*
@@ -282,9 +282,9 @@ void
 report_classes(struct Client *source_p)
 {
 	struct Class *cltmp;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, class_list.head)
+	OP_DLINK_FOREACH(ptr, class_list.head)
 	{
 		cltmp = ptr->data;
 

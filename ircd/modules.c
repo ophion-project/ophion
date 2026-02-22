@@ -44,8 +44,8 @@
 # define LT_MODULE_EXT ".so"
 #endif
 
-rb_dlink_list module_list;
-rb_dlink_list mod_paths;
+op_dlink_list module_list;
+op_dlink_list mod_paths;
 
 static const char *core_module_table[] = {
 	"m_ban.so",
@@ -107,10 +107,10 @@ mod_notify_clicaps(void)
 static char *
 mod_find_path(const char *path)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char *mpath;
 
-	RB_DLINK_FOREACH(ptr, mod_paths.head)
+	OP_DLINK_FOREACH(ptr, mod_paths.head)
 	{
 		mpath = ptr->data;
 
@@ -135,8 +135,8 @@ mod_add_path(const char *path)
 	if(mod_find_path(path))
 		return;
 
-	pathst = rb_strdup(path);
-	rb_dlinkAddAlloc(pathst, &mod_paths);
+	pathst = op_strdup(path);
+	op_dlinkAddAlloc(pathst, &mod_paths);
 }
 
 /* mod_clear_paths()
@@ -148,12 +148,12 @@ mod_add_path(const char *path)
 void
 mod_clear_paths(void)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, mod_paths.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, mod_paths.head)
 	{
-		rb_free(ptr->data);
-		rb_free_rb_dlink_node(ptr);
+		op_free(ptr->data);
+		op_free_dlink_node(ptr);
 	}
 
 	mod_paths.head = mod_paths.tail = NULL;
@@ -169,13 +169,13 @@ mod_clear_paths(void)
 struct module *
 findmodule_byname(const char *name)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char name_ext[PATH_MAX + 1];
 
-	rb_strlcpy(name_ext, name, sizeof name_ext);
-	rb_strlcat(name_ext, LT_MODULE_EXT, sizeof name_ext);
+	op_strlcpy(name_ext, name, sizeof name_ext);
+	op_strlcat(name_ext, LT_MODULE_EXT, sizeof name_ext);
 
-	RB_DLINK_FOREACH(ptr, module_list.head)
+	OP_DLINK_FOREACH(ptr, module_list.head)
 	{
 		struct module *mod = ptr->data;
 
@@ -216,10 +216,10 @@ load_all_modules(bool warn)
 		size_t len = strlen(ldirent->d_name);
 
 		if(len > module_ext_len &&
-			rb_strncasecmp(ldirent->d_name + (len - module_ext_len), LT_MODULE_EXT, module_ext_len) == 0)
+			op_strncasecmp(ldirent->d_name + (len - module_ext_len), LT_MODULE_EXT, module_ext_len) == 0)
 		{
 			(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
-					ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], RB_PATH_SEPARATOR, ldirent->d_name);
+					ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], OP_PATH_SEPARATOR, ldirent->d_name);
 			(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
 		}
 
@@ -242,7 +242,7 @@ load_core_modules(bool warn)
 
 	for (i = 0; core_module_table[i]; i++)
 	{
-		snprintf(module_name, sizeof(module_name), "%s%c%s", ircd_paths[IRCD_PATH_MODULES], RB_PATH_SEPARATOR,
+		snprintf(module_name, sizeof(module_name), "%s%c%s", ircd_paths[IRCD_PATH_MODULES], OP_PATH_SEPARATOR,
 			    core_module_table[i]);
 
 		if(load_a_module(module_name, warn, MAPI_ORIGIN_CORE, true) == false)
@@ -265,7 +265,7 @@ bool
 load_one_module(const char *path, int origin, bool coremodule)
 {
 	char modpath[PATH_MAX];
-	rb_dlink_node *pathst;
+	op_dlink_node *pathst;
 
 	if (server_state_foreground)
 		inotice("loading module %s ...", path);
@@ -273,12 +273,12 @@ load_one_module(const char *path, int origin, bool coremodule)
 	if(coremodule)
 		origin = MAPI_ORIGIN_CORE;
 
-	RB_DLINK_FOREACH(pathst, mod_paths.head)
+	OP_DLINK_FOREACH(pathst, mod_paths.head)
 	{
 		struct stat statbuf;
 		const char *mpath = pathst->data;
 
-		snprintf(modpath, sizeof(modpath), "%s%c%s%s", mpath, RB_PATH_SEPARATOR, path, LT_MODULE_EXT);
+		snprintf(modpath, sizeof(modpath), "%s%c%s%s", mpath, OP_PATH_SEPARATOR, path, LT_MODULE_EXT);
 		if((strstr(modpath, "../") == NULL) && (strstr(modpath, "/..") == NULL))
 		{
 			if(stat(modpath, &statbuf) == 0 && S_ISREG(statbuf.st_mode))
@@ -419,10 +419,10 @@ unload_one_module(const char *name, bool warn)
 
 	dlclose(mod->address);
 
-	rb_dlinkDelete(&mod->node, &module_list);
-	rb_free(mod->name);
-	rb_free(mod->path);
-	rb_free(mod);
+	op_dlinkDelete(&mod->node, &module_list);
+	op_free(mod->name);
+	op_free(mod->path);
+	op_free(mod);
 
 	if(warn)
 	{
@@ -450,10 +450,10 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 
 	int *mapi_version;
 
-	mod_displayname = rb_basename(path);
+	mod_displayname = op_basename(path);
 
 	/* Trim off the ending for the display name if we have to */
-	if((c = rb_strcasestr(mod_displayname, LT_MODULE_EXT)) != NULL)
+	if((c = op_strcasestr(mod_displayname, LT_MODULE_EXT)) != NULL)
 		*c = '\0';
 
 	/* RTLD_LOCAL: module symbols don't pollute the global namespace.
@@ -473,7 +473,7 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				     "Error loading module %s: %s", mod_displayname, err);
 		ilog(L_MAIN, "Error loading module %s: %s", mod_displayname, err);
-		rb_free(mod_displayname);
+		op_free(mod_displayname);
 		return false;
 	}
 
@@ -493,7 +493,7 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 				     mod_displayname);
 		ilog(L_MAIN, "Data format error: module %s has no MAPI header.", mod_displayname);
 		(void) dlclose(tmpptr);
-		rb_free(mod_displayname);
+		op_free(mod_displayname);
 		return false;
 	}
 
@@ -510,7 +510,7 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 						     "Module %s indicated failure during load.",
 						     mod_displayname);
 				dlclose(tmpptr);
-				rb_free(mod_displayname);
+				op_free(mod_displayname);
 				return false;
 			}
 			if(mheader->mapi_command_list)
@@ -602,7 +602,7 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 					}
 				}
 				dlclose(tmpptr);
-				rb_free(mod_displayname);
+				op_free(mod_displayname);
 				return false;
 			}
 
@@ -665,7 +665,7 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 				     "Module %s has unknown/unsupported MAPI version %d.",
 				     mod_displayname, *mapi_version);
 		dlclose(tmpptr);
-		rb_free(mod_displayname);
+		op_free(mod_displayname);
 		return false;
 	}
 
@@ -675,17 +675,17 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 	if(description == NULL)
 		description = unknown_description;
 
-	mod = rb_malloc(sizeof(struct module));
+	mod = op_malloc(sizeof(struct module));
 	mod->address = tmpptr;
 	mod->version = ver;
 	mod->description = description;
 	mod->core = core;
-	mod->name = rb_strdup(mod_displayname);
+	mod->name = op_strdup(mod_displayname);
 	mod->mapi_header = mapi_version;
 	mod->mapi_version = MAPI_VERSION(*mapi_version);
 	mod->origin = origin;
-	mod->path = rb_strdup(path);
-	rb_dlinkAdd(mod, &mod->node, &module_list);
+	mod->path = op_strdup(path);
+	op_dlinkAdd(mod, &mod->node, &module_list);
 
 	if(warn)
 	{
@@ -711,7 +711,7 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 		ilog(L_MAIN, "Module %s [version: %s; MAPI version: %d; origin: %s; description: \"%s\"] loaded at %p",
 		     mod_displayname, ver, MAPI_VERSION(*mapi_version), o, description, (void *) tmpptr);
 	}
-	rb_free(mod_displayname);
+	op_free(mod_displayname);
 	return true;
 }
 
@@ -722,30 +722,30 @@ modules_do_reload(void *info_)
 	struct module *mod;
 	int check_core;
 	int origin;
-	char *m_bn = rb_basename(info->module);
+	char *m_bn = op_basename(info->module);
 	char *path;
 	struct Client *source_p = find_id(info->id);
 
 	if((mod = findmodule_byname(m_bn)) == NULL)
 	{
 		if (source_p) sendto_one_notice(source_p, ":Module %s is not loaded", m_bn);
-		rb_free(info);
-		rb_free(m_bn);
+		op_free(info);
+		op_free(m_bn);
 		return;
 	}
 
 	origin = mod->origin;
 	check_core = mod->core;
-	path = rb_strdup(mod->path);
+	path = op_strdup(mod->path);
 
 	mod_remember_clicaps();
 
 	if(unload_one_module(m_bn, true) == false)
 	{
 		if (source_p) sendto_one_notice(source_p, ":Module %s is not loaded", m_bn);
-		rb_free(info);
-		rb_free(m_bn);
-		rb_free(path);
+		op_free(info);
+		op_free(m_bn);
+		op_free(path);
 		return;
 	}
 
@@ -759,20 +759,20 @@ modules_do_reload(void *info_)
 
 	mod_notify_clicaps();
 
-	rb_free(info);
-	rb_free(m_bn);
-	rb_free(path);
+	op_free(info);
+	op_free(m_bn);
+	op_free(path);
 }
 
 void
 modules_do_restart(void *unused)
 {
 	unsigned int modnum = 0;
-	rb_dlink_node *ptr, *nptr;
+	op_dlink_node *ptr, *nptr;
 
 	mod_remember_clicaps();
 
-	RB_DLINK_FOREACH_SAFE(ptr, nptr, module_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, module_list.head)
 	{
 		struct module *mod = ptr->data;
 		if(!unload_one_module(mod->name, false))
@@ -799,6 +799,6 @@ modules_do_restart(void *unused)
 
 	sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
 			     "Module Restart: %u modules unloaded, %lu modules loaded",
-			     modnum, rb_dlink_list_length(&module_list));
-	ilog(L_MAIN, "Module Restart: %u modules unloaded, %lu modules loaded", modnum, rb_dlink_list_length(&module_list));
+			     modnum, op_dlink_list_length(&module_list));
+	ilog(L_MAIN, "Module Restart: %u modules unloaded, %lu modules loaded", modnum, op_dlink_list_length(&module_list));
 }

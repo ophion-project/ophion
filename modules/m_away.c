@@ -99,17 +99,17 @@ m_away(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	if (MyClient(source_p))
 	{
 		if(!IsOperGeneral(source_p) &&
-				source_p->localClient->next_away > rb_current_time())
+				source_p->localClient->next_away > op_current_time())
 		{
 			sendto_one(source_p, form_str(RPL_LOAD2HI),
 					me.name, source_p->name, "AWAY");
 			return;
 		}
-		if(source_p->localClient->next_away < rb_current_time() -
+		if(source_p->localClient->next_away < op_current_time() -
 				ConfigFileEntry.away_interval)
-			source_p->localClient->next_away = rb_current_time();
+			source_p->localClient->next_away = op_current_time();
 		else
-			source_p->localClient->next_away = rb_current_time() +
+			source_p->localClient->next_away = op_current_time() +
 				ConfigFileEntry.away_interval;
 	}
 
@@ -117,7 +117,7 @@ m_away(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		allocate_away(source_p);
 	if(strncmp(source_p->user->away, parv[1], AWAYLEN - 1))
 	{
-		rb_strlcpy(source_p->user->away, parv[1], AWAYLEN);
+		op_strlcpy(source_p->user->away, parv[1], AWAYLEN);
 		sendto_server(client_p, NULL, CAP_TS6, NOCAPS,
 			      ":%s AWAY :%s", use_id(source_p), source_p->user->away);
 		sendto_common_channels_local_butone(source_p,

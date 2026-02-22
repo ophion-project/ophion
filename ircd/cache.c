@@ -36,18 +36,18 @@
 #include "client.h"
 #include "hash.h"
 #include "cache.h"
-#include "rb_dictionary.h"
+#include "op_dictionary.h"
 #include "numeric.h"
 #include "send.h"
 
 struct cachefile *user_motd = NULL;
 struct cachefile *oper_motd = NULL;
 struct cacheline *emptyline = NULL;
-rb_dlink_list links_cache_list;
+op_dlink_list links_cache_list;
 char user_motd_changed[MAX_DATE_STRING];
 
-rb_dictionary *help_dict_oper = NULL;
-rb_dictionary *help_dict_user = NULL;
+op_dictionary *help_dict_oper = NULL;
+op_dictionary *help_dict_user = NULL;
 
 /* init_cache()
  *
@@ -59,8 +59,8 @@ void
 init_cache(void)
 {
 	/* allocate the emptyline */
-	emptyline = rb_malloc(sizeof(struct cacheline));
-	emptyline->data = rb_strdup(" ");
+	emptyline = op_malloc(sizeof(struct cacheline));
+	emptyline->data = op_strdup(" ");
 
 	user_motd_changed[0] = '\0';
 
@@ -68,8 +68,8 @@ init_cache(void)
 	oper_motd = cache_file(ircd_paths[IRCD_PATH_IRCD_OMOTD], "opers.motd", 0);
 	memset(&links_cache_list, 0, sizeof(links_cache_list));
 
-	help_dict_oper = rb_dictionary_create("oper help", rb_strcasecmp);
-	help_dict_user = rb_dictionary_create("user help", rb_strcasecmp);
+	help_dict_oper = op_dictionary_create("oper help", op_strcasecmp);
+	help_dict_user = op_dictionary_create("user help", op_strcasecmp);
 }
 
 /*
@@ -120,9 +120,9 @@ cache_file(const char *filename, const char *shortname, int flags)
 		return NULL;
 
 
-	cacheptr = rb_malloc(sizeof(struct cachefile));
+	cacheptr = op_malloc(sizeof(struct cachefile));
 
-	rb_strlcpy(cacheptr->name, shortname, sizeof(cacheptr->name));
+	op_strlcpy(cacheptr->name, shortname, sizeof(cacheptr->name));
 	cacheptr->flags = flags;
 
 	/* cache the file... */
@@ -135,21 +135,21 @@ cache_file(const char *filename, const char *shortname, int flags)
 		{
 			char untabline[BUFSIZE];
 
-			lineptr = rb_malloc(sizeof(struct cacheline));
+			lineptr = op_malloc(sizeof(struct cacheline));
 
 			untabify(untabline, line, sizeof(untabline));
-			lineptr->data = rb_strdup(untabline);
+			lineptr->data = op_strdup(untabline);
 
-			rb_dlinkAddTail(lineptr, &lineptr->linenode, &cacheptr->contents);
+			op_dlinkAddTail(lineptr, &lineptr->linenode, &cacheptr->contents);
 		}
 		else
-			rb_dlinkAddTailAlloc(emptyline, &cacheptr->contents);
+			op_dlinkAddTailAlloc(emptyline, &cacheptr->contents);
 	}
 
-	if (0 == rb_dlink_list_length(&cacheptr->contents))
+	if (0 == op_dlink_list_length(&cacheptr->contents))
 	{
 		/* No contents. Don't cache it after all. */
-		rb_free(cacheptr);
+		op_free(cacheptr);
 		cacheptr = NULL;
 	}
 
@@ -161,20 +161,20 @@ void
 cache_links(void *unused)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 	char *links_line;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, links_cache_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, links_cache_list.head)
 	{
-		rb_free(ptr->data);
-		rb_free_rb_dlink_node(ptr);
+		op_free(ptr->data);
+		op_free_dlink_node(ptr);
 	}
 
 	links_cache_list.head = links_cache_list.tail = NULL;
 	links_cache_list.length = 0;
 
-	RB_DLINK_FOREACH(ptr, global_serv_list.head)
+	OP_DLINK_FOREACH(ptr, global_serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -184,13 +184,13 @@ cache_links(void *unused)
 			continue;
 
 		/* if the below is ever modified, change LINKSLINELEN */
-		links_line = rb_malloc(LINKSLINELEN);
+		links_line = op_malloc(LINKSLINELEN);
 		snprintf(links_line, LINKSLINELEN, "%s %s :1 %s",
 			   target_p->name, me.name,
 			   target_p->info[0] ? target_p->info :
 			    "(Unknown Location)");
 
-		rb_dlinkAddTailAlloc(links_line, &links_cache_list);
+		op_dlinkAddTailAlloc(links_line, &links_cache_list);
 	}
 }
 
@@ -203,27 +203,27 @@ cache_links(void *unused)
 void
 free_cachefile(struct cachefile *cacheptr)
 {
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
 	if(cacheptr == NULL)
 		return;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, cacheptr->contents.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, cacheptr->contents.head)
 	{
 		if(ptr->data != emptyline)
 		{
 			struct cacheline *line = ptr->data;
-			rb_free(line->data);
-			rb_free(line);
+			op_free(line->data);
+			op_free(line);
 		}
 		else
 		{
-			rb_free_rb_dlink_node(ptr);
+			op_free_dlink_node(ptr);
 		}
 	}
 
-	rb_free(cacheptr);
+	op_free(cacheptr);
 }
 
 /* load_help()
@@ -240,20 +240,20 @@ load_help(void)
 	struct dirent *ldirent= NULL;
 	char filename[PATH_MAX];
 	struct cachefile *cacheptr;
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 
 #if defined(S_ISLNK) && defined(HAVE_LSTAT)
 	struct stat sb;
 #endif
 
-	RB_DICTIONARY_FOREACH(cacheptr, &iter, help_dict_oper)
+	OP_DICTIONARY_FOREACH(cacheptr, &iter, help_dict_oper)
 	{
-		rb_dictionary_delete(help_dict_oper, cacheptr->name);
+		op_dictionary_delete(help_dict_oper, cacheptr->name);
 		free_cachefile(cacheptr);
 	}
-	RB_DICTIONARY_FOREACH(cacheptr, &iter, help_dict_user)
+	OP_DICTIONARY_FOREACH(cacheptr, &iter, help_dict_user)
 	{
-		rb_dictionary_delete(help_dict_user, cacheptr->name);
+		op_dictionary_delete(help_dict_user, cacheptr->name);
 		free_cachefile(cacheptr);
 	}
 
@@ -266,9 +266,9 @@ load_help(void)
 	{
 		if(ldirent->d_name[0] == '.')
 			continue;
-		snprintf(filename, sizeof(filename), "%s%c%s", ircd_paths[IRCD_PATH_OPERHELP], RB_PATH_SEPARATOR, ldirent->d_name);
+		snprintf(filename, sizeof(filename), "%s%c%s", ircd_paths[IRCD_PATH_OPERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
 		cacheptr = cache_file(filename, ldirent->d_name, HELP_OPER);
-		rb_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
+		op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
 	}
 
 	closedir(helpfile_dir);
@@ -281,7 +281,7 @@ load_help(void)
 	{
 		if(ldirent->d_name[0] == '.')
 			continue;
-		snprintf(filename, sizeof(filename), "%s%c%s", ircd_paths[IRCD_PATH_USERHELP], RB_PATH_SEPARATOR, ldirent->d_name);
+		snprintf(filename, sizeof(filename), "%s%c%s", ircd_paths[IRCD_PATH_USERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
 
 #if defined(S_ISLNK) && defined(HAVE_LSTAT)
 		if(lstat(filename, &sb) < 0)
@@ -292,7 +292,7 @@ load_help(void)
 		 */
 		if(S_ISLNK(sb.st_mode))
 		{
-			cacheptr = rb_dictionary_retrieve(help_dict_oper, ldirent->d_name);
+			cacheptr = op_dictionary_retrieve(help_dict_oper, ldirent->d_name);
 
 			if(cacheptr != NULL)
 			{
@@ -303,7 +303,7 @@ load_help(void)
 #endif
 
 		cacheptr = cache_file(filename, ldirent->d_name, HELP_USER);
-		rb_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
+		op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
 	}
 
 	closedir(helpfile_dir);
@@ -319,10 +319,10 @@ void
 send_user_motd(struct Client *source_p)
 {
 	struct cacheline *lineptr;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	const char *myname = get_id(&me, source_p);
 	const char *nick = get_id(source_p, source_p);
-	if(user_motd == NULL || rb_dlink_list_length(&user_motd->contents) == 0)
+	if(user_motd == NULL || op_dlink_list_length(&user_motd->contents) == 0)
 	{
 		sendto_one(source_p, form_str(ERR_NOMOTD), myname, nick);
 		return;
@@ -330,7 +330,7 @@ send_user_motd(struct Client *source_p)
 
 	sendto_one(source_p, form_str(RPL_MOTDSTART), myname, nick, me.name);
 
-	RB_DLINK_FOREACH(ptr, user_motd->contents.head)
+	OP_DLINK_FOREACH(ptr, user_motd->contents.head)
 	{
 		lineptr = ptr->data;
 		sendto_one(source_p, form_str(RPL_MOTD), myname, nick, lineptr->data);
@@ -373,15 +373,15 @@ void
 send_oper_motd(struct Client *source_p)
 {
 	struct cacheline *lineptr;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	if(oper_motd == NULL || rb_dlink_list_length(&oper_motd->contents) == 0)
+	if(oper_motd == NULL || op_dlink_list_length(&oper_motd->contents) == 0)
 		return;
 
 	sendto_one(source_p, form_str(RPL_OMOTDSTART),
 		   me.name, source_p->name);
 
-	RB_DLINK_FOREACH(ptr, oper_motd->contents.head)
+	OP_DLINK_FOREACH(ptr, oper_motd->contents.head)
 	{
 		lineptr = ptr->data;
 		sendto_one(source_p, form_str(RPL_OMOTD),

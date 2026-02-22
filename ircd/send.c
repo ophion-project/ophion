@@ -51,7 +51,7 @@ struct Client *remote_rehash_oper_p = NULL;
  * Internal helpers
  * ---------------------------------------------------------------------- */
 
-static void send_queued_write(rb_fde_t *F, void *data);
+static void send_queued_write(op_fde_t *F, void *data);
 
 /*
  * client_caps_only - return the IRCv3 capability mask for a local client,
@@ -81,24 +81,24 @@ send_linebuf(struct Client *to, buf_head_t *linebuf)
 	if(!MyConnect(dest) || IsIOError(dest))
 		return 0;
 
-	if(rb_sendbuf_len(&dest->localClient->buf_sendq) > get_sendq(dest)) {
+	if(op_sendbuf_len(&dest->localClient->buf_sendq) > get_sendq(dest)) {
 		if(IsServer(dest)) {
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					       "Max SendQ limit exceeded for %s: %zu > %lu",
 					       dest->name,
-					       rb_sendbuf_len(&dest->localClient->buf_sendq),
+					       op_sendbuf_len(&dest->localClient->buf_sendq),
 					       get_sendq(dest));
 			ilog(L_SERVER,
 			     "Max SendQ limit exceeded for %s: %zu > %lu",
 			     log_client_name(dest, SHOW_IP),
-			     rb_sendbuf_len(&dest->localClient->buf_sendq),
+			     op_sendbuf_len(&dest->localClient->buf_sendq),
 			     get_sendq(dest));
 		}
 		dead_link(dest, 1);
 		return -1;
 	}
 
-	if(rb_sendbuf_write_linebuf(&dest->localClient->buf_sendq, linebuf) < 0) {
+	if(op_sendbuf_write_linebuf(&dest->localClient->buf_sendq, linebuf) < 0) {
 		dead_link(dest, 1);
 		return -1;
 	}
@@ -106,7 +106,7 @@ send_linebuf(struct Client *to, buf_head_t *linebuf)
 	dest->localClient->sendM++;
 	me.localClient->sendM++;
 
-	if(rb_sendbuf_len(&dest->localClient->buf_sendq) > 0)
+	if(op_sendbuf_len(&dest->localClient->buf_sendq) > 0)
 		send_queued(dest);
 
 	return 0;
@@ -134,7 +134,7 @@ send_linebuf_remote(struct Client *to, struct Client *from, buf_head_t *linebuf)
 void
 send_queued(struct Client *to)
 {
-	rb_fde_t *F = to->localClient->F;
+	op_fde_t *F = to->localClient->F;
 	if(!F)
 		return;
 
@@ -145,11 +145,11 @@ send_queued(struct Client *to)
 	if(IsFlush(to))
 		return;
 
-	if(rb_sendbuf_len(&to->localClient->buf_sendq) == 0)
+	if(op_sendbuf_len(&to->localClient->buf_sendq) == 0)
 		return;
 
 	int retlen;
-	while((retlen = rb_sendbuf_flush(&to->localClient->buf_sendq, F)) > 0) {
+	while((retlen = op_sendbuf_flush(&to->localClient->buf_sendq, F)) > 0) {
 		ClearFlush(to);
 
 		to->localClient->sendB += retlen;
@@ -165,17 +165,17 @@ send_queued(struct Client *to)
 		}
 	}
 
-	if(retlen == 0 || (retlen < 0 && !rb_ignore_errno(errno))) {
+	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno))) {
 		dead_link(to, 0);
 		return;
 	}
 
-	/* retlen < 0 && rb_ignore_errno: EAGAIN/EWOULDBLOCK */
+	/* retlen < 0 && op_ignore_errno: EAGAIN/EWOULDBLOCK */
 	ServerStats.is_sendq_eagain++;
 
-	if(rb_sendbuf_len(&to->localClient->buf_sendq)) {
+	if(op_sendbuf_len(&to->localClient->buf_sendq)) {
 		SetFlush(to);
-		rb_setselect(to->localClient->F, RB_SELECT_WRITE,
+		op_setselect(to->localClient->F, OP_SELECT_WRITE,
 			     send_queued_write, to);
 	} else {
 		ClearFlush(to);
@@ -190,13 +190,13 @@ send_pop_queue(struct Client *to)
 		to = to->from;
 	if(!MyConnect(to) || IsIOError(to))
 		return;
-	if(rb_sendbuf_len(&to->localClient->buf_sendq) > 0)
+	if(op_sendbuf_len(&to->localClient->buf_sendq) > 0)
 		send_queued(to);
 }
 
 /* Write-ready callback: clear flush flag then re-enter send_queued. */
 static void
-send_queued_write(rb_fde_t *F, void *data)
+send_queued_write(op_fde_t *F, void *data)
 {
 	(void)F;
 	struct Client *to = data;
@@ -207,7 +207,7 @@ send_queued_write(rb_fde_t *F, void *data)
 /* -------------------------------------------------------------------------
  * Line buffer builders
  *
- * These helpers populate a buf_head_t using rb_strf_t chained formatting.
+ * These helpers populate a buf_head_t using op_strf_t chained formatting.
  * The "tags" variants inject IRCv3 message tags for capable clients; the
  * plain "msg" variants produce untagged output for server-to-server links.
  * ---------------------------------------------------------------------- */
@@ -215,13 +215,13 @@ send_queued_write(rb_fde_t *F, void *data)
 /* Prepend IRCv3 tags then the message body into `linebuf`. */
 static void
 linebuf_put_tags(buf_head_t *linebuf, const struct MsgBuf *msgbuf,
-		 const struct Client *target_p, rb_strf_t *message)
+		 const struct Client *target_p, op_strf_t *message)
 {
 	struct MsgBuf_str_data msgbuf_str_data = {
 		.msgbuf = msgbuf,
 		.caps   = client_caps_only(target_p),
 	};
-	rb_strf_t strings = {
+	op_strf_t strings = {
 		.func      = msgbuf_unparse_linebuf_tags,
 		.func_args = &msgbuf_str_data,
 		.length    = TAGSLEN + 1,
@@ -229,17 +229,17 @@ linebuf_put_tags(buf_head_t *linebuf, const struct MsgBuf *msgbuf,
 	};
 
 	message->length = DATALEN + 1;
-	rb_linebuf_put(linebuf, &strings);
+	op_linebuf_put(linebuf, &strings);
 }
 
 /* linebuf_put_tags with a printf-style prefix prepended before `message`. */
 static void
 linebuf_put_tagsf(buf_head_t *linebuf, const struct MsgBuf *msgbuf,
-		  const struct Client *target_p, const rb_strf_t *message,
+		  const struct Client *target_p, const op_strf_t *message,
 		  const char *format, ...)
 {
 	va_list va;
-	rb_strf_t strings = { .format = format, .format_args = &va, .next = message };
+	op_strf_t strings = { .format = format, .format_args = &va, .next = message };
 
 	va_start(va, format);
 	linebuf_put_tags(linebuf, msgbuf, target_p, &strings);
@@ -248,19 +248,19 @@ linebuf_put_tagsf(buf_head_t *linebuf, const struct MsgBuf *msgbuf,
 
 /* Write a plain (untagged) message chain into `linebuf`. */
 static void
-linebuf_put_msg(buf_head_t *linebuf, rb_strf_t *message)
+linebuf_put_msg(buf_head_t *linebuf, op_strf_t *message)
 {
 	message->length = DATALEN + 1;
-	rb_linebuf_put(linebuf, message);
+	op_linebuf_put(linebuf, message);
 }
 
 /* linebuf_put_msg with a printf-style prefix prepended before `message`. */
 static void
-linebuf_put_msgf(buf_head_t *linebuf, const rb_strf_t *message,
+linebuf_put_msgf(buf_head_t *linebuf, const op_strf_t *message,
 		 const char *format, ...)
 {
 	va_list va;
-	rb_strf_t strings = { .format = format, .format_args = &va, .next = message };
+	op_strf_t strings = { .format = format, .format_args = &va, .next = message };
 
 	va_start(va, format);
 	linebuf_put_msg(linebuf, &strings);
@@ -318,15 +318,15 @@ sendto_one(struct Client *target_p, const char *pattern, ...)
 
 	va_list args;
 	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
-	rb_linebuf_newbuf(&linebuf);
+	op_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tags(&linebuf, &msgbuf, target_p, &strings);
 	va_end(args);
 
 	send_linebuf(target_p, &linebuf);
-	rb_linebuf_donebuf(&linebuf);
+	op_linebuf_donebuf(&linebuf);
 }
 
 /* Send ":<source_id> <command> <target_id> <args>" to target_p's uplink. */
@@ -351,9 +351,9 @@ sendto_one_prefix(struct Client *target_p, struct Client *source_p,
 
 	va_list args;
 	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
-	rb_linebuf_newbuf(&linebuf);
+	op_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tagsf(&linebuf, &msgbuf, target_p, &strings,
 			  ":%s %s %s ",
@@ -363,7 +363,7 @@ sendto_one_prefix(struct Client *target_p, struct Client *source_p,
 	va_end(args);
 
 	send_linebuf(dest_p, &linebuf);
-	rb_linebuf_donebuf(&linebuf);
+	op_linebuf_donebuf(&linebuf);
 }
 
 /* Send a NOTICE from the server to target_p. */
@@ -387,10 +387,10 @@ sendto_one_notice(struct Client *target_p, const char *pattern, ...)
 
 	va_list args;
 	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 	const char *to = get_id(target_p, target_p);
 
-	rb_linebuf_newbuf(&linebuf);
+	op_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tagsf(&linebuf, &msgbuf, target_p, &strings,
 			  ":%s NOTICE %s ",
@@ -399,7 +399,7 @@ sendto_one_notice(struct Client *target_p, const char *pattern, ...)
 	va_end(args);
 
 	send_linebuf(dest_p, &linebuf);
-	rb_linebuf_donebuf(&linebuf);
+	op_linebuf_donebuf(&linebuf);
 }
 
 /* Send a numeric reply to target_p. */
@@ -423,10 +423,10 @@ sendto_one_numeric(struct Client *target_p, int numeric, const char *pattern, ..
 
 	va_list args;
 	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 	const char *to = get_id(target_p, target_p);
 
-	rb_linebuf_newbuf(&linebuf);
+	op_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tagsf(&linebuf, &msgbuf, target_p, &strings,
 			  ":%s %03d %s ",
@@ -436,7 +436,7 @@ sendto_one_numeric(struct Client *target_p, int numeric, const char *pattern, ..
 	va_end(args);
 
 	send_linebuf(dest_p, &linebuf);
-	rb_linebuf_donebuf(&linebuf);
+	op_linebuf_donebuf(&linebuf);
 }
 
 /* -------------------------------------------------------------------------
@@ -456,7 +456,7 @@ sendto_server(struct Client *one, struct Channel *chptr,
 	      unsigned long caps, unsigned long nocaps,
 	      const char *format, ...)
 {
-	if(rb_dlink_list_length(&serv_list) == 0)
+	if(op_dlink_list_length(&serv_list) == 0)
 		return;
 
 	/* only relay to standard #channels */
@@ -465,15 +465,15 @@ sendto_server(struct Client *one, struct Channel *chptr,
 
 	va_list args;
 	buf_head_t linebuf;
-	rb_strf_t strings = { .format = format, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = format, .format_args = &args, .next = NULL };
 
-	rb_linebuf_newbuf(&linebuf);
+	op_linebuf_newbuf(&linebuf);
 	va_start(args, format);
 	linebuf_put_msg(&linebuf, &strings);
 	va_end(args);
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, serv_list.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, serv_list.head) {
 		struct Client *target_p = ptr->data;
 
 		if(one != NULL && target_p == one->from)
@@ -486,7 +486,7 @@ sendto_server(struct Client *one, struct Channel *chptr,
 		send_linebuf(target_p, &linebuf);
 	}
 
-	rb_linebuf_donebuf(&linebuf);
+	op_linebuf_donebuf(&linebuf);
 }
 
 /* -------------------------------------------------------------------------
@@ -514,12 +514,12 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
 
-	rb_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
+	op_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
-	buf_head_t rb_linebuf_remote;
+	buf_head_t op_linebuf_remote;
 
-	rb_linebuf_newbuf(&rb_linebuf_remote);
-	linebuf_put_msgf(&rb_linebuf_remote, NULL, ":%s %s", use_id(source_p), buf);
+	op_linebuf_newbuf(&op_linebuf_remote);
+	linebuf_put_msgf(&op_linebuf_remote, NULL, ":%s %s", use_id(source_p), buf);
 
 	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
 			   IsPerson(source_p) ? ":%1$s!%2$s@%3$s " : ":%1$s ",
@@ -527,8 +527,8 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 
 	current_serial++;
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
 		struct membership *msptr = ptr->data;
 		struct Client *target_p = msptr->client_p;
 
@@ -547,7 +547,7 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 				continue;
 
 			if(target_p->from->serial != current_serial) {
-				send_linebuf_remote(target_p, source_p, &rb_linebuf_remote);
+				send_linebuf_remote(target_p, source_p, &op_linebuf_remote);
 				target_p->from->serial = current_serial;
 			}
 		} else {
@@ -565,7 +565,7 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 					      client_caps_only(target_p)));
 	}
 
-	rb_linebuf_donebuf(&rb_linebuf_remote);
+	op_linebuf_donebuf(&op_linebuf_remote);
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
@@ -583,13 +583,13 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
 
-	rb_strf_t strings = { .format = text, .format_args = NULL, .next = NULL };
+	op_strf_t strings = { .format = text, .format_args = NULL, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
-	buf_head_t rb_linebuf_old;
-	buf_head_t rb_linebuf_new;
+	buf_head_t op_linebuf_old;
+	buf_head_t op_linebuf_new;
 
-	rb_linebuf_newbuf(&rb_linebuf_old);
-	rb_linebuf_newbuf(&rb_linebuf_new);
+	op_linebuf_newbuf(&op_linebuf_old);
+	op_linebuf_newbuf(&op_linebuf_new);
 
 	const char *statusmsg_prefix = ConfigChannel.opmod_send_statusmsg ? "@" : "";
 
@@ -607,25 +607,25 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 	}
 
 	if(chptr->mode.mode & MODE_MODERATED) {
-		linebuf_put_msgf(&rb_linebuf_old, &strings,
+		linebuf_put_msgf(&op_linebuf_old, &strings,
 				 ":%s %s %s%s :",
 				 use_id(source_p), command,
 				 statusmsg_prefix, chptr->chname);
 	} else {
-		linebuf_put_msgf(&rb_linebuf_old, &strings,
+		linebuf_put_msgf(&op_linebuf_old, &strings,
 				 ":%s NOTICE @%s :<%s:%s> ",
 				 use_id(source_p->servptr), chptr->chname,
 				 source_p->name, chptr->chname);
 	}
 
-	linebuf_put_msgf(&rb_linebuf_new, &strings,
+	linebuf_put_msgf(&op_linebuf_new, &strings,
 			 ":%s %s =%s :",
 			 use_id(source_p), command, chptr->chname);
 
 	current_serial++;
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
 		struct membership *msptr = ptr->data;
 		struct Client *target_p = msptr->client_p;
 
@@ -644,9 +644,9 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 
 			if(target_p->from->serial != current_serial) {
 				if(IsCapable(target_p->from, CAP_EOPMOD))
-					send_linebuf_remote(target_p, source_p, &rb_linebuf_new);
+					send_linebuf_remote(target_p, source_p, &op_linebuf_new);
 				else
-					send_linebuf_remote(target_p, source_p, &rb_linebuf_old);
+					send_linebuf_remote(target_p, source_p, &op_linebuf_old);
 
 				target_p->from->serial = current_serial;
 			}
@@ -665,8 +665,8 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 					      client_caps_only(target_p)));
 	}
 
-	rb_linebuf_donebuf(&rb_linebuf_old);
-	rb_linebuf_donebuf(&rb_linebuf_new);
+	op_linebuf_donebuf(&op_linebuf_old);
+	op_linebuf_donebuf(&op_linebuf_new);
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
@@ -682,12 +682,12 @@ _sendto_channel_local(struct Client *source_p, int type, const char *priv,
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
 
-	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
 		struct membership *msptr = ptr->data;
 		struct Client *target_p = msptr->client_p;
 
@@ -738,12 +738,12 @@ _sendto_channel_local_with_capability_butone(struct Client *source_p, struct Cli
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
 
-	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
 		struct membership *msptr = ptr->data;
 		struct Client *target_p = msptr->client_p;
 
@@ -803,15 +803,15 @@ sendto_channel_local_butone(struct Client *one, int type,
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, one);
 
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
 
 	va_start(args, pattern);
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 	va_end(args);
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
 		struct membership *msptr = ptr->data;
 		struct Client *target_p = msptr->client_p;
 
@@ -851,7 +851,7 @@ _sendto_common_channels_local(struct Client *user, int cap, int negcap,
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, user);
 
-	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
@@ -859,13 +859,13 @@ _sendto_common_channels_local(struct Client *user, int cap, int negcap,
 	if(exclude_self)
 		user->serial = current_serial;
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, user->user->channel.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, user->user->channel.head) {
 		struct membership *mscptr = ptr->data;
 		struct Channel *chptr = mscptr->chptr;
 
-		rb_dlink_node *uptr, *next_uptr;
-		RB_DLINK_FOREACH_SAFE(uptr, next_uptr, chptr->locmembers.head) {
+		op_dlink_node *uptr, *next_uptr;
+		OP_DLINK_FOREACH_SAFE(uptr, next_uptr, chptr->locmembers.head) {
 			struct membership *msptr = uptr->data;
 			struct Client *target_p = msptr->client_p;
 
@@ -940,20 +940,20 @@ sendto_match_butone(struct Client *one, struct Client *source_p,
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
 
-	rb_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
+	op_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
-	buf_head_t rb_linebuf_remote;
+	buf_head_t op_linebuf_remote;
 
-	rb_linebuf_newbuf(&rb_linebuf_remote);
+	op_linebuf_newbuf(&op_linebuf_remote);
 
 	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
 			   IsServer(source_p) ? ":%s " : ":%s!%s@%s ",
 			   source_p->name, source_p->username, source_p->host);
-	linebuf_put_msgf(&rb_linebuf_remote, &strings, ":%s ", use_id(source_p));
+	linebuf_put_msgf(&op_linebuf_remote, &strings, ":%s ", use_id(source_p));
 
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	if(what == MATCH_HOST) {
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head) {
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head) {
 			struct Client *target_p = ptr->data;
 			if(match(mask, target_p->host))
 				send_linebuf(target_p,
@@ -962,7 +962,7 @@ sendto_match_butone(struct Client *one, struct Client *source_p,
 		}
 	} else if(match(mask, me.name)) {
 		/* MATCH_SERVER and our name matches: send to all local clients */
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head) {
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, lclient_list.head) {
 			struct Client *target_p = ptr->data;
 			send_linebuf(target_p,
 				     msgbuf_cache_get(&msgbuf_cache,
@@ -971,15 +971,15 @@ sendto_match_butone(struct Client *one, struct Client *source_p,
 	}
 
 	/* propagate to all servers except `one` */
-	RB_DLINK_FOREACH(ptr, serv_list.head) {
+	OP_DLINK_FOREACH(ptr, serv_list.head) {
 		struct Client *target_p = ptr->data;
 		if(target_p == one)
 			continue;
-		send_linebuf_remote(target_p, source_p, &rb_linebuf_remote);
+		send_linebuf_remote(target_p, source_p, &op_linebuf_remote);
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
-	rb_linebuf_donebuf(&rb_linebuf_remote);
+	op_linebuf_donebuf(&op_linebuf_remote);
 }
 
 /*
@@ -1000,16 +1000,16 @@ sendto_match_servs(struct Client *source_p, const char *mask,
 	vsnprintf(buf, sizeof buf, pattern, args);
 	va_end(args);
 
-	rb_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
-	buf_head_t rb_linebuf_id;
+	op_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
+	buf_head_t op_linebuf_id;
 
-	rb_linebuf_newbuf(&rb_linebuf_id);
-	linebuf_put_msgf(&rb_linebuf_id, &strings, ":%s ", use_id(source_p));
+	op_linebuf_newbuf(&op_linebuf_id);
+	linebuf_put_msgf(&op_linebuf_id, &strings, ":%s ", use_id(source_p));
 
 	current_serial++;
 
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, global_serv_list.head) {
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, global_serv_list.head) {
 		struct Client *target_p = ptr->data;
 
 		if(IsMe(target_p) || target_p->from == source_p->from)
@@ -1026,11 +1026,11 @@ sendto_match_servs(struct Client *source_p, const char *mask,
 			if(nocap && !NotCapable(target_p->from, nocap))
 				continue;
 
-			send_linebuf(target_p->from, &rb_linebuf_id);
+			send_linebuf(target_p->from, &op_linebuf_id);
 		}
 	}
 
-	rb_linebuf_donebuf(&rb_linebuf_id);
+	op_linebuf_donebuf(&op_linebuf_id);
 }
 
 /* Send to all local clients that have `cap`. */
@@ -1041,15 +1041,15 @@ sendto_local_clients_with_capability(int cap, const char *pattern, ...)
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, &me);
 
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
 
 	va_start(args, pattern);
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 	va_end(args);
 
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, lclient_list.head) {
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, lclient_list.head) {
 		struct Client *target_p = ptr->data;
 
 		if(IsIOError(target_p) || !IsCapable(target_p, cap))
@@ -1076,15 +1076,15 @@ sendto_monitor(struct Client *source_p, struct monitor *monptr,
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
 
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
 
 	va_start(args, pattern);
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 	va_end(args);
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, monptr->users.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, monptr->users.head) {
 		struct Client *target_p = ptr->data;
 
 		if(IsIOError(target_p))
@@ -1114,9 +1114,9 @@ _sendto_anywhere(struct Client *dest_p, struct Client *target_p,
 		 const char *pattern, va_list *args)
 {
 	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = args, .next = NULL };
 
-	rb_linebuf_newbuf(&linebuf);
+	op_linebuf_newbuf(&linebuf);
 
 	if(MyClient(dest_p)) {
 		if(IsServer(source_p)) {
@@ -1143,7 +1143,7 @@ _sendto_anywhere(struct Client *dest_p, struct Client *target_p,
 		send_linebuf_remote(dest_p, source_p, &linebuf);
 	}
 
-	rb_linebuf_donebuf(&linebuf);
+	op_linebuf_donebuf(&linebuf);
 }
 
 /* Send to `target_p` from `source_p` with correct prefix, local or remote. */
@@ -1213,8 +1213,8 @@ sendto_realops_snomask(int flags, int level, const char *pattern, ...)
 
 	level &= ~L_NETWIDE;
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, local_oper_list.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, local_oper_list.head) {
 		struct Client *client_p = ptr->data;
 
 		if((level == L_ADMIN && !IsOperAdmin(client_p)) ||
@@ -1239,7 +1239,7 @@ sendto_realops_snomask_from(int flags, int level, struct Client *source_p,
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, &me);
 
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
 
 	va_start(args, pattern);
@@ -1247,8 +1247,8 @@ sendto_realops_snomask_from(int flags, int level, struct Client *source_p,
 			   ":%s NOTICE * :*** Notice -- ", source_p->name);
 	va_end(args);
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, local_oper_list.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, local_oper_list.head) {
 		struct Client *client_p = ptr->data;
 
 		if((level == L_ADMIN && !IsOperAdmin(client_p)) ||
@@ -1281,7 +1281,7 @@ sendto_wallops_flags(int flags, struct Client *source_p, const char *pattern, ..
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, source_p);
 
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
 
 	va_start(args, pattern);
@@ -1297,12 +1297,12 @@ sendto_wallops_flags(int flags, struct Client *source_p, const char *pattern, ..
 	}
 	va_end(args);
 
-	rb_dlink_list *list = (IsPerson(source_p) && flags == UMODE_WALLOP)
+	op_dlink_list *list = (IsPerson(source_p) && flags == UMODE_WALLOP)
 		? &lclient_list
 		: &local_oper_list;
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head) {
 		struct Client *client_p = ptr->data;
 
 		if(client_p->umodes & flags)
@@ -1328,9 +1328,9 @@ kill_client(struct Client *target_p, struct Client *diedie,
 	build_msgbuf_tags(&msgbuf, &me);
 
 	buf_head_t linebuf;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
-	rb_linebuf_newbuf(&linebuf);
+	op_linebuf_newbuf(&linebuf);
 	va_start(args, pattern);
 	linebuf_put_tagsf(&linebuf, &msgbuf, target_p, &strings,
 			  ":%s KILL %s :",
@@ -1339,7 +1339,7 @@ kill_client(struct Client *target_p, struct Client *diedie,
 	va_end(args);
 
 	send_linebuf(target_p, &linebuf);
-	rb_linebuf_donebuf(&linebuf);
+	op_linebuf_donebuf(&linebuf);
 }
 
 /*
@@ -1353,27 +1353,27 @@ kill_client_serv_butone(struct Client *one, struct Client *target_p,
 			const char *pattern, ...)
 {
 	va_list args;
-	buf_head_t rb_linebuf_id;
-	rb_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
+	buf_head_t op_linebuf_id;
+	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 
-	rb_linebuf_newbuf(&rb_linebuf_id);
+	op_linebuf_newbuf(&op_linebuf_id);
 
 	va_start(args, pattern);
-	linebuf_put_msgf(&rb_linebuf_id, &strings,
+	linebuf_put_msgf(&op_linebuf_id, &strings,
 			 ":%s KILL %s :",
 			 use_id(&me), use_id(target_p));
 	va_end(args);
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, serv_list.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, serv_list.head) {
 		struct Client *client_p = ptr->data;
 
 		if(one != NULL && client_p == one->from &&
 		   (!has_id(client_p) || !has_id(target_p)))
 			continue;
 
-		send_linebuf(client_p, &rb_linebuf_id);
+		send_linebuf(client_p, &op_linebuf_id);
 	}
 
-	rb_linebuf_donebuf(&rb_linebuf_id);
+	op_linebuf_donebuf(&op_linebuf_id);
 }

@@ -58,9 +58,9 @@ m_users(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	{
 		sendto_one_numeric(source_p, RPL_LOCALUSERS,
 				   form_str(RPL_LOCALUSERS),
-				   (int)rb_dlink_list_length(&lclient_list),
+				   (int)op_dlink_list_length(&lclient_list),
 				   Count.max_loc,
-				   (int)rb_dlink_list_length(&lclient_list),
+				   (int)op_dlink_list_length(&lclient_list),
 				   Count.max_loc);
 
 		sendto_one_numeric(source_p, RPL_GLOBALUSERS,

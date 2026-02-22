@@ -38,9 +38,9 @@
 #include "services_db.h"
 #include "services_sync.h"
 
-/* rb_random_uint32 is not exported from librb; use rb_get_random instead */
-extern int rb_get_random(void *buf, size_t len);
-static uint32_t rand_u32(void) { uint32_t v; rb_get_random(&v, sizeof(v)); return v; }
+/* op_random_uint32 is not exported from libop; use op_get_random instead */
+extern int op_get_random(void *buf, size_t len);
+static uint32_t rand_u32(void) { uint32_t v; op_get_random(&v, sizeof(v)); return v; }
 
 static const char sendpass_desc[] =
 	"Services SENDPASS command — token-based account password reset";
@@ -68,23 +68,23 @@ struct sendpass_token {
 	char account[NICKLEN + 1];
 	char token[TOKEN_HEX_LEN + 1];
 	time_t expires;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
-static rb_dlink_list token_list = { NULL, NULL, 0 };
+static op_dlink_list token_list = { NULL, NULL, 0 };
 
 static void
 token_purge_expired(void)
 {
-	rb_dlink_node *ptr, *next;
-	time_t now = rb_current_time();
-	RB_DLINK_FOREACH_SAFE(ptr, next, token_list.head)
+	op_dlink_node *ptr, *next;
+	time_t now = op_current_time();
+	OP_DLINK_FOREACH_SAFE(ptr, next, token_list.head)
 	{
 		struct sendpass_token *t = ptr->data;
 		if (t->expires <= now)
 		{
-			rb_dlinkDelete(ptr, &token_list);
-			rb_free(t);
+			op_dlinkDelete(ptr, &token_list);
+			op_free(t);
 		}
 	}
 }
@@ -92,9 +92,9 @@ token_purge_expired(void)
 static struct sendpass_token *
 token_find(const char *account)
 {
-	rb_dlink_node *ptr;
-	time_t now = rb_current_time();
-	RB_DLINK_FOREACH(ptr, token_list.head)
+	op_dlink_node *ptr;
+	time_t now = op_current_time();
+	OP_DLINK_FOREACH(ptr, token_list.head)
 	{
 		struct sendpass_token *t = ptr->data;
 		if (irccmp(t->account, account) == 0 && t->expires > now)
@@ -106,14 +106,14 @@ token_find(const char *account)
 static void
 token_remove(const char *account)
 {
-	rb_dlink_node *ptr, *next;
-	RB_DLINK_FOREACH_SAFE(ptr, next, token_list.head)
+	op_dlink_node *ptr, *next;
+	OP_DLINK_FOREACH_SAFE(ptr, next, token_list.head)
 	{
 		struct sendpass_token *t = ptr->data;
 		if (irccmp(t->account, account) == 0)
 		{
-			rb_dlinkDelete(ptr, &token_list);
-			rb_free(t);
+			op_dlinkDelete(ptr, &token_list);
+			op_free(t);
 			return;
 		}
 	}
@@ -127,13 +127,13 @@ token_create(const char *account)
 
 	token_remove(account);
 
-	t = rb_malloc(sizeof(*t));
-	rb_strlcpy(t->account, account, sizeof(t->account));
+	t = op_malloc(sizeof(*t));
+	op_strlcpy(t->account, account, sizeof(t->account));
 	for (int i = 0; i < TOKEN_HEX_LEN; i++)
 		t->token[i] = hex[rand_u32() % 16];
 	t->token[TOKEN_HEX_LEN] = '\0';
-	t->expires = rb_current_time() + TOKEN_EXPIRE_SECS;
-	rb_dlinkAdd(t, &t->node, &token_list);
+	t->expires = op_current_time() + TOKEN_EXPIRE_SECS;
+	op_dlinkAdd(t, &t->node, &token_list);
 	return t;
 }
 
@@ -195,12 +195,12 @@ build_sha512_salt(char *out, size_t outlen)
 static void
 moddeinit(void)
 {
-	rb_dlink_node *ptr, *next;
-	RB_DLINK_FOREACH_SAFE(ptr, next, token_list.head)
+	op_dlink_node *ptr, *next;
+	OP_DLINK_FOREACH_SAFE(ptr, next, token_list.head)
 	{
 		struct sendpass_token *t = ptr->data;
-		rb_dlinkDelete(ptr, &token_list);
-		rb_free(t);
+		op_dlinkDelete(ptr, &token_list);
+		op_free(t);
 	}
 }
 
@@ -244,7 +244,7 @@ m_sendpass(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 		struct sendpass_token *t = token_find(account_name);
 
-		if (t == NULL || rb_strcasecmp(t->token, given_token) != 0)
+		if (t == NULL || op_strcasecmp(t->token, given_token) != 0)
 		{
 			svc_notice(source_p, "Services",
 				"Invalid or expired reset token. "
@@ -271,7 +271,7 @@ m_sendpass(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 		char salt[21];
 		build_sha512_salt(salt, sizeof(salt));
-		const char *hash = rb_crypt(new_pass, salt);
+		const char *hash = op_crypt(new_pass, salt);
 		if (hash == NULL)
 		{
 			svc_notice(source_p, "Services",
@@ -279,7 +279,7 @@ m_sendpass(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		rb_strlcpy(acct->passhash, hash, sizeof(acct->passhash));
+		op_strlcpy(acct->passhash, hash, sizeof(acct->passhash));
 		svc_db_account_save(acct);
 		svc_sync_account_pwd(acct);
 		token_remove(account_name);

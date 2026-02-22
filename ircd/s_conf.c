@@ -61,13 +61,13 @@ struct config_server_hide ConfigServerHide;
 extern int yyparse(void);		/* defined in y.tab.c */
 extern char yy_linebuf[16384];		/* defined in ircd_lexer.l */
 
-static rb_bh *confitem_heap = NULL;
+static op_bh *confitem_heap = NULL;
 
-rb_dlink_list temp_klines[LAST_TEMP_TYPE];
-rb_dlink_list temp_dlines[LAST_TEMP_TYPE];
-rb_dlink_list service_list;
+op_dlink_list temp_klines[LAST_TEMP_TYPE];
+op_dlink_list temp_dlines[LAST_TEMP_TYPE];
+op_dlink_list service_list;
 
-rb_dictionary *prop_bans_dict;
+op_dictionary *prop_bans_dict;
 
 /* internally defined functions */
 static void set_default_conf(void);
@@ -91,25 +91,25 @@ static int attach_iline(struct Client *, struct ConfItem *);
 void
 init_s_conf(void)
 {
-	confitem_heap = rb_bh_create(sizeof(struct ConfItem), CONFITEM_HEAP_SIZE, "confitem_heap");
-	prop_bans_dict = rb_dictionary_create("prop_bans", cmp_prop_ban);
+	confitem_heap = op_bh_create(sizeof(struct ConfItem), CONFITEM_HEAP_SIZE, "confitem_heap");
+	prop_bans_dict = op_dictionary_create("prop_bans", cmp_prop_ban);
 
-	rb_event_addish("expire_prop_bans", expire_prop_bans, NULL, 60);
+	op_event_addish("expire_prop_bans", expire_prop_bans, NULL, 60);
 
-	rb_event_addish("expire_temp_klines", expire_temp_kd, &temp_klines[TEMP_MIN], 60);
-	rb_event_addish("expire_temp_dlines", expire_temp_kd, &temp_dlines[TEMP_MIN], 60);
+	op_event_addish("expire_temp_klines", expire_temp_kd, &temp_klines[TEMP_MIN], 60);
+	op_event_addish("expire_temp_dlines", expire_temp_kd, &temp_dlines[TEMP_MIN], 60);
 
-	rb_event_addish("expire_temp_klines_hour", reorganise_temp_kd,
+	op_event_addish("expire_temp_klines_hour", reorganise_temp_kd,
 			&temp_klines[TEMP_HOUR], 3600);
-	rb_event_addish("expire_temp_dlines_hour", reorganise_temp_kd,
+	op_event_addish("expire_temp_dlines_hour", reorganise_temp_kd,
 			&temp_dlines[TEMP_HOUR], 3600);
-	rb_event_addish("expire_temp_klines_day", reorganise_temp_kd,
+	op_event_addish("expire_temp_klines_day", reorganise_temp_kd,
 			&temp_klines[TEMP_DAY], 86400);
-	rb_event_addish("expire_temp_dlines_day", reorganise_temp_kd,
+	op_event_addish("expire_temp_dlines_day", reorganise_temp_kd,
 			&temp_dlines[TEMP_DAY], 86400);
-	rb_event_addish("expire_temp_klines_week", reorganise_temp_kd,
+	op_event_addish("expire_temp_klines_week", reorganise_temp_kd,
 			&temp_klines[TEMP_WEEK], 604800);
-	rb_event_addish("expire_temp_dlines_week", reorganise_temp_kd,
+	op_event_addish("expire_temp_dlines_week", reorganise_temp_kd,
 			&temp_dlines[TEMP_WEEK], 604800);
 }
 
@@ -125,7 +125,7 @@ make_conf(void)
 {
 	struct ConfItem *aconf;
 
-	aconf = rb_bh_alloc(confitem_heap);
+	aconf = op_bh_alloc(confitem_heap);
 	aconf->status = CONF_ILLEGAL;
 	return aconf;
 }
@@ -148,18 +148,18 @@ free_conf(struct ConfItem *aconf)
 	if(aconf->spasswd)
 		memset(aconf->spasswd, 0, strlen(aconf->spasswd));
 
-	rb_free(aconf->passwd);
-	rb_free(aconf->spasswd);
-	rb_free(aconf->className);
-	rb_free(aconf->user);
-	rb_free(aconf->host);
+	op_free(aconf->passwd);
+	op_free(aconf->spasswd);
+	op_free(aconf->className);
+	op_free(aconf->user);
+	op_free(aconf->host);
 
 	if(IsConfBan(aconf))
 		operhash_delete(aconf->info.oper);
 	else
-		rb_free(aconf->info.name);
+		op_free(aconf->info.name);
 
-	rb_bh_free(confitem_heap, aconf);
+	op_bh_free(confitem_heap, aconf);
 }
 
 /*
@@ -339,14 +339,14 @@ verify_access(struct Client *client_p, const char *username)
 				char *host = p+1;
 				*p = '\0';
 
-				rb_strlcpy(client_p->username, aconf->info.name,
+				op_strlcpy(client_p->username, aconf->info.name,
 					sizeof(client_p->username));
-				rb_strlcpy(client_p->host, host,
+				op_strlcpy(client_p->host, host,
 					sizeof(client_p->host));
 				*p = '@';
 			}
 			else
-				rb_strlcpy(client_p->host, aconf->info.name, sizeof(client_p->host));
+				op_strlcpy(client_p->host, aconf->info.name, sizeof(client_p->host));
 		}
 		return attach_iline(client_p, aconf);
 	}
@@ -384,8 +384,8 @@ find_address_conf_by_client(struct Client *client_p, const char *username)
 	}
 	else
 	{
-		rb_strlcpy(non_ident, "~", sizeof(non_ident));
-		rb_strlcat(non_ident, username, sizeof(non_ident));
+		op_strlcpy(non_ident, "~", sizeof(non_ident));
+		op_strlcat(non_ident, username, sizeof(non_ident));
 		aconf = find_address_conf(client_p->host, client_p->sockhost,
 					non_ident, client_p->username,
 					(struct sockaddr *) &client_p->localClient->ip,
@@ -408,7 +408,7 @@ find_address_conf_by_client(struct Client *client_p, const char *username)
 static int
 add_ip_limit(struct Client *client_p, struct ConfItem *aconf)
 {
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 	int bitlen;
 
 	/* If the limits are 0 don't do anything.. */
@@ -416,7 +416,7 @@ add_ip_limit(struct Client *client_p, struct ConfItem *aconf)
 	   || (ConfCidrIpv4Bitlen(aconf) == 0 && ConfCidrIpv6Bitlen(aconf) == 0))
 		return -1;
 
-	pnode = rb_match_ip(ConfIpLimits(aconf), (struct sockaddr *)&client_p->localClient->ip);
+	pnode = op_match_ip(ConfIpLimits(aconf), (struct sockaddr *)&client_p->localClient->ip);
 
 	if(GET_SS_FAMILY(&client_p->localClient->ip) == AF_INET)
 		bitlen = ConfCidrIpv4Bitlen(aconf);
@@ -432,7 +432,7 @@ add_ip_limit(struct Client *client_p, struct ConfItem *aconf)
 	{
 		/* This should only happen if the limits are set to 0 */
 		if((intptr_t)pnode->data == 0)
-			rb_patricia_remove(ConfIpLimits(aconf), pnode);
+			op_patricia_remove(ConfIpLimits(aconf), pnode);
 		return 0;
 	}
 
@@ -443,21 +443,21 @@ add_ip_limit(struct Client *client_p, struct ConfItem *aconf)
 static void
 remove_ip_limit(struct Client *client_p, struct ConfItem *aconf)
 {
-	rb_patricia_node_t *pnode;
+	op_patricia_node_t *pnode;
 
 	/* If the limits are 0 don't do anything.. */
 	if(ConfCidrAmount(aconf) == 0
 	   || (ConfCidrIpv4Bitlen(aconf) == 0 && ConfCidrIpv6Bitlen(aconf) == 0))
 		return;
 
-	pnode = rb_match_ip(ConfIpLimits(aconf), (struct sockaddr *)&client_p->localClient->ip);
+	pnode = op_match_ip(ConfIpLimits(aconf), (struct sockaddr *)&client_p->localClient->ip);
 	if(pnode == NULL)
 		return;
 
 	pnode->data = (void *)(((intptr_t)pnode->data) - 1);
 	if(((intptr_t)pnode->data) == 0)
 	{
-		rb_patricia_remove(ConfIpLimits(aconf), pnode);
+		op_patricia_remove(ConfIpLimits(aconf), pnode);
 	}
 
 }
@@ -474,7 +474,7 @@ static int
 attach_iline(struct Client *client_p, struct ConfItem *aconf)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int local_count = 0;
 	int global_count = 0;
 	int ident_count = 0;
@@ -487,7 +487,7 @@ attach_iline(struct Client *client_p, struct ConfItem *aconf)
 		(!IsConfDoSpoofIp(aconf) || !strchr(aconf->info.name, '@'));
 
 	/* find_hostname() returns the head of the list to search */
-	RB_DLINK_FOREACH(ptr, find_hostname(client_p->host))
+	OP_DLINK_FOREACH(ptr, find_hostname(client_p->host))
 	{
 		target_p = ptr->data;
 
@@ -621,7 +621,7 @@ attach_conf(struct Client *client_p, struct ConfItem *aconf)
 bool
 rehash(bool sig)
 {
-	rb_dlink_node *n;
+	op_dlink_node *n;
 	char old_name[HOSTLEN + 1];
 
 	hook_data_rehash hdata = { sig };
@@ -631,7 +631,7 @@ rehash(bool sig)
 				     "Got signal SIGHUP, reloading ircd conf. file");
 
 	/* Save old server name so we can detect a rename after conf reload */
-	rb_strlcpy(old_name, me.name, sizeof(old_name));
+	op_strlcpy(old_name, me.name, sizeof(old_name));
 
 	rehash_authd();
 
@@ -642,9 +642,9 @@ rehash(bool sig)
 
 	/* Update server description immediately; it is always rehashable */
 	if(ServerInfo.description != NULL)
-		rb_strlcpy(me.info, ServerInfo.description, sizeof(me.info));
+		op_strlcpy(me.info, ServerInfo.description, sizeof(me.info));
 	else
-		rb_strlcpy(me.info, "unknown", sizeof(me.info));
+		op_strlcpy(me.info, "unknown", sizeof(me.info));
 
 	/* Handle live server rename: if serverinfo::name changed, update me.name
 	 * and notify opers and linked servers.  Clients will see the new name
@@ -657,11 +657,11 @@ rehash(bool sig)
 
 		/* Update the client hash so me is findable under the new name */
 		del_from_client_hash(old_name, &me);
-		rb_strlcpy(me.name, ServerInfo.name, sizeof(me.name));
+		op_strlcpy(me.name, ServerInfo.name, sizeof(me.name));
 		add_to_client_hash(me.name, &me);
 
 		/* Notify all directly-linked servers about the rename */
-		RB_DLINK_FOREACH(n, global_serv_list.head)
+		OP_DLINK_FOREACH(n, global_serv_list.head)
 		{
 			struct Client *srv = n->data;
 			if(!MyConnect(srv) || !IsServer(srv))
@@ -674,7 +674,7 @@ rehash(bool sig)
 
 	open_logfiles();
 
-	RB_DLINK_FOREACH(n, local_oper_list.head)
+	OP_DLINK_FOREACH(n, local_oper_list.head)
 	{
 		struct Client *oper = n->data;
 		const char *modeparv[4];
@@ -689,7 +689,7 @@ rehash(bool sig)
 	/* Re-burst updated ISUPPORT 005 tokens to all registered local clients
 	 * so that any config changes (e.g. max_mode_params, network_name) are
 	 * immediately visible without requiring clients to reconnect. */
-	RB_DLINK_FOREACH(n, lclient_list.head)
+	OP_DLINK_FOREACH(n, lclient_list.head)
 	{
 		struct Client *client_p = n->data;
 		if(IsClient(client_p))
@@ -858,12 +858,12 @@ set_default_conf(void)
 	ServerInfo.default_max_clients = MAXCONNECTIONS;
 
 	ConfigFileEntry.nicklen = NICKLEN;
-	ConfigFileEntry.certfp_method = RB_SSL_CERTFP_METH_CERT_SHA1;
+	ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_CERT_SHA1;
 	ConfigFileEntry.hide_opers_in_whois = 0;
 	ConfigFileEntry.hide_opers = 0;
 
 	if (!alias_dict)
-		alias_dict = rb_dictionary_create("alias", rb_strcasecmp);
+		alias_dict = op_dictionary_create("alias", op_strcasecmp);
 
 	STSInfo.enabled = 0;
 	STSInfo.port = 6697;
@@ -911,7 +911,7 @@ validate_conf(void)
 		ConfigFileEntry.ts_max_delta = TS_MAX_DELTA_DEFAULT;
 
 	if(ServerInfo.network_name == NULL)
-		ServerInfo.network_name = rb_strdup(NETWORK_NAME_DEFAULT);
+		ServerInfo.network_name = op_strdup(NETWORK_NAME_DEFAULT);
 
 	if(ServerInfo.ssld_count < 1)
 		ServerInfo.ssld_count = 1;
@@ -919,7 +919,7 @@ validate_conf(void)
 	/* XXX: configurable? */
 	ServerInfo.wsockd_count = 1;
 
-	if(!rb_setup_ssl_server(ServerInfo.ssl_cert, ServerInfo.ssl_private_key, ServerInfo.ssl_dh_params, ServerInfo.ssl_cipher_list, ServerInfo.ssl_client_cert))
+	if(!op_setup_ssl_server(ServerInfo.ssl_cert, ServerInfo.ssl_private_key, ServerInfo.ssl_dh_params, ServerInfo.ssl_cipher_list, ServerInfo.ssl_client_cert))
 	{
 		ilog(L_MAIN, "WARNING: Unable to setup SSL.");
 		ircd_ssl_ok = false;
@@ -945,16 +945,16 @@ validate_conf(void)
 
 	/* General conf */
 	if (ConfigFileEntry.default_operstring == NULL)
-		ConfigFileEntry.default_operstring = rb_strdup("is an IRC operator");
+		ConfigFileEntry.default_operstring = op_strdup("is an IRC operator");
 
 	if (ConfigFileEntry.default_adminstring == NULL)
-		ConfigFileEntry.default_adminstring = rb_strdup("is a Server Administrator");
+		ConfigFileEntry.default_adminstring = op_strdup("is a Server Administrator");
 
 	if (ConfigFileEntry.servicestring == NULL)
-		ConfigFileEntry.servicestring = rb_strdup("is a Network Service");
+		ConfigFileEntry.servicestring = op_strdup("is a Network Service");
 
 	if (ConfigFileEntry.sasl_service == NULL)
-		ConfigFileEntry.sasl_service = rb_strdup("SaslServ");
+		ConfigFileEntry.sasl_service = op_strdup("SaslServ");
 
 	/* RFC 1459 says 1 message per 2 seconds on average and bursts of
 	 * 5 messages are acceptable, so allow at least that.
@@ -975,7 +975,7 @@ validate_conf(void)
 	if(!split_users || !split_servers ||
 	   (!ConfigChannel.no_create_on_split && !ConfigChannel.no_join_on_split))
 	{
-		rb_event_delete(check_splitmode_ev);
+		op_event_delete(check_splitmode_ev);
 		check_splitmode_ev = NULL;
 		splitmode = 0;
 		splitchecking = 0;
@@ -999,7 +999,7 @@ validate_conf(void)
 static int
 temp_conf_bucket(time_t hold)
 {
-	time_t now = rb_current_time();
+	time_t now = op_current_time();
 
 	if(hold >= now + (10080 * 60)) return TEMP_WEEK;
 	if(hold >= now + (1440 * 60))  return TEMP_DAY;
@@ -1012,7 +1012,7 @@ add_temp_kline(struct ConfItem *aconf)
 {
 	int bucket = temp_conf_bucket(aconf->hold);
 
-	rb_dlinkAddAlloc(aconf, &temp_klines[bucket]);
+	op_dlinkAddAlloc(aconf, &temp_klines[bucket]);
 	aconf->port = bucket;
 	aconf->flags |= CONF_FLAGS_TEMPORARY;
 	add_conf_by_address(aconf->host, CONF_KILL, aconf->user, NULL, aconf);
@@ -1029,7 +1029,7 @@ add_temp_dline(struct ConfItem *aconf)
 {
 	int bucket = temp_conf_bucket(aconf->hold);
 
-	rb_dlinkAddAlloc(aconf, &temp_dlines[bucket]);
+	op_dlinkAddAlloc(aconf, &temp_dlines[bucket]);
 	aconf->port = bucket;
 	aconf->flags |= CONF_FLAGS_TEMPORARY;
 	add_conf_by_address(aconf->host, CONF_DLINE, aconf->user, NULL, aconf);
@@ -1112,25 +1112,25 @@ cmp_prop_ban(const void *a_, const void *b_)
 void
 add_prop_ban(struct ConfItem *aconf)
 {
-	rb_dictionary_add(prop_bans_dict, aconf, aconf);
+	op_dictionary_add(prop_bans_dict, aconf, aconf);
 }
 
 struct ConfItem *
 find_prop_ban(unsigned status, const char *user, const char *host)
 {
 	struct ConfItem key = {.status = status, .user = (char *)user, .host = (char *)host};
-	return rb_dictionary_retrieve(prop_bans_dict, &key);
+	return op_dictionary_retrieve(prop_bans_dict, &key);
 }
 
 void
 remove_prop_ban(struct ConfItem *aconf)
 {
-	rb_dictionary_delete(prop_bans_dict, aconf);
+	op_dictionary_delete(prop_bans_dict, aconf);
 }
 
 bool lookup_prop_ban(struct ConfItem *aconf)
 {
-	return rb_dictionary_retrieve(prop_bans_dict, aconf) == aconf;
+	return op_dictionary_retrieve(prop_bans_dict, aconf) == aconf;
 }
 
 void
@@ -1144,7 +1144,7 @@ deactivate_conf(struct ConfItem *aconf, time_t now)
 			if (aconf->lifetime == 0 &&
 					aconf->flags & CONF_FLAGS_TEMPORARY)
 				for (i = 0; i < LAST_TEMP_TYPE; i++)
-					rb_dlinkFindDestroy(aconf, &temp_klines[i]);
+					op_dlinkFindDestroy(aconf, &temp_klines[i]);
 			/* Make sure delete_one_address_conf() does not
 			 * free the aconf.
 			 */
@@ -1156,16 +1156,16 @@ deactivate_conf(struct ConfItem *aconf, time_t now)
 			if (aconf->lifetime == 0 &&
 					aconf->flags & CONF_FLAGS_TEMPORARY)
 				for (i = 0; i < LAST_TEMP_TYPE; i++)
-					rb_dlinkFindDestroy(aconf, &temp_dlines[i]);
+					op_dlinkFindDestroy(aconf, &temp_dlines[i]);
 			aconf->clients++;
 			delete_one_address_conf(aconf->host, aconf);
 			aconf->clients--;
 			break;
 		case CONF_XLINE:
-			rb_dlinkFindDestroy(aconf, &xline_conf_list);
+			op_dlinkFindDestroy(aconf, &xline_conf_list);
 			break;
 		case CONF_RESV_NICK:
-			rb_dlinkFindDestroy(aconf, &resv_conf_list);
+			op_dlinkFindDestroy(aconf, &resv_conf_list);
 			break;
 		case CONF_RESV_CHANNEL:
 			del_from_resv_hash(aconf->host, aconf);
@@ -1209,7 +1209,7 @@ replace_old_ban(struct ConfItem *aconf)
 		if(aconf->lifetime < aconf->hold)
 			aconf->lifetime = aconf->hold;
 		/* Tell deactivate_conf() to destroy it. */
-		oldconf->lifetime = rb_current_time();
+		oldconf->lifetime = op_current_time();
 		deactivate_conf(oldconf, oldconf->lifetime);
 	}
 }
@@ -1219,10 +1219,10 @@ expire_prop_bans(void *unused)
 {
 	struct ConfItem *aconf;
 	time_t now;
-	rb_dictionary_iter state;
+	op_dictionary_iter state;
 
-	now = rb_current_time();
-	RB_DICTIONARY_FOREACH(aconf, &state, prop_bans_dict)
+	now = op_current_time();
+	OP_DICTIONARY_FOREACH(aconf, &state, prop_bans_dict)
 	{
 		if(aconf->lifetime <= now ||
 				(aconf->hold <= now &&
@@ -1254,15 +1254,15 @@ expire_prop_bans(void *unused)
 static void
 expire_temp_kd(void *list)
 {
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 	struct ConfItem *aconf;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, ((rb_dlink_list *) list)->head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, ((op_dlink_list *) list)->head)
 	{
 		aconf = ptr->data;
 
-		if(aconf->hold <= rb_current_time())
+		if(aconf->hold <= op_current_time())
 		{
 			/* Alert opers that a TKline expired - Hwy */
 			if(ConfigFileEntry.tkline_expire_notices)
@@ -1272,7 +1272,7 @@ expire_temp_kd(void *list)
 						     user : "*", (aconf->host) ? aconf->host : "*");
 
 			delete_one_address_conf(aconf->host, aconf);
-			rb_dlinkDestroy(ptr, list);
+			op_dlinkDestroy(ptr, list);
 		}
 	}
 }
@@ -1281,30 +1281,30 @@ static void
 reorganise_temp_kd(void *list)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, ((rb_dlink_list *) list)->head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, ((op_dlink_list *) list)->head)
 	{
 		aconf = ptr->data;
 
-		if(aconf->hold < (rb_current_time() + (60 * 60)))
+		if(aconf->hold < (op_current_time() + (60 * 60)))
 		{
-			rb_dlinkMoveNode(ptr, list, (aconf->status == CONF_KILL) ?
+			op_dlinkMoveNode(ptr, list, (aconf->status == CONF_KILL) ?
 					&temp_klines[TEMP_MIN] : &temp_dlines[TEMP_MIN]);
 			aconf->port = TEMP_MIN;
 		}
 		else if(aconf->port > TEMP_HOUR)
 		{
-			if(aconf->hold < (rb_current_time() + (1440 * 60)))
+			if(aconf->hold < (op_current_time() + (1440 * 60)))
 			{
-				rb_dlinkMoveNode(ptr, list, (aconf->status == CONF_KILL) ?
+				op_dlinkMoveNode(ptr, list, (aconf->status == CONF_KILL) ?
 						&temp_klines[TEMP_HOUR] : &temp_dlines[TEMP_HOUR]);
 				aconf->port = TEMP_HOUR;
 			}
 			else if(aconf->port > TEMP_DAY &&
-				(aconf->hold < (rb_current_time() + (10080 * 60))))
+				(aconf->hold < (op_current_time() + (10080 * 60))))
 			{
-				rb_dlinkMoveNode(ptr, list, (aconf->status == CONF_KILL) ?
+				op_dlinkMoveNode(ptr, list, (aconf->status == CONF_KILL) ?
 						&temp_klines[TEMP_DAY] : &temp_dlines[TEMP_DAY]);
 				aconf->port = TEMP_DAY;
 			}
@@ -1385,15 +1385,15 @@ get_user_ban_reason(struct ConfItem *aconf)
 	else
 		reasonbuf[0] = '\0';
 	if (aconf->passwd)
-		rb_strlcat(reasonbuf, aconf->passwd, sizeof reasonbuf);
+		op_strlcat(reasonbuf, aconf->passwd, sizeof reasonbuf);
 	else
-		rb_strlcat(reasonbuf, "No Reason", sizeof reasonbuf);
+		op_strlcat(reasonbuf, "No Reason", sizeof reasonbuf);
 	if (aconf->created)
 	{
-		rb_strlcat(reasonbuf, " (", sizeof reasonbuf);
-		rb_strlcat(reasonbuf, smalldate(aconf->created),
+		op_strlcat(reasonbuf, " (", sizeof reasonbuf);
+		op_strlcat(reasonbuf, smalldate(aconf->created),
 				sizeof reasonbuf);
-		rb_strlcat(reasonbuf, ")", sizeof reasonbuf);
+		op_strlcat(reasonbuf, ")", sizeof reasonbuf);
 	}
 	return reasonbuf;
 }
@@ -1446,7 +1446,7 @@ read_conf_files(bool cold)
 
 
 	 */
-	rb_strlcpy(conffilebuf, filename, sizeof(conffilebuf));
+	op_strlcpy(conffilebuf, filename, sizeof(conffilebuf));
 
 	if((conf_fbfile_in = fopen(filename, "r")) == NULL)
 	{
@@ -1485,13 +1485,13 @@ read_conf_files(bool cold)
  * free an alias{} entry.
  */
 static void
-free_alias_cb(rb_dictionary_element *ptr, void *unused)
+free_alias_cb(op_dictionary_element *ptr, void *unused)
 {
 	struct alias_entry *aptr = ptr->data;
 
-	rb_free(aptr->name);
-	rb_free(aptr->target);
-	rb_free(aptr);
+	op_free(aptr->name);
+	op_free(aptr->target);
+	op_free(aptr);
 }
 
 /*
@@ -1505,14 +1505,14 @@ static void
 clear_out_old_conf(void)
 {
 	struct Class *cltmp;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 
 	/*
 	 * don't delete the class table, rather mark all entries
 	 * for deletion. The table is cleaned up by check_class. - avalon
 	 */
-	RB_DLINK_FOREACH(ptr, class_list.head)
+	OP_DLINK_FOREACH(ptr, class_list.head)
 	{
 		cltmp = ptr->data;
 		MaxUsers(cltmp) = -1;
@@ -1527,19 +1527,19 @@ clear_out_old_conf(void)
 	mod_add_path(MODULE_DIR  "/autoload");
 
 	/* clean out ServerInfo */
-	rb_free(ServerInfo.description);
+	op_free(ServerInfo.description);
 	ServerInfo.description = NULL;
-	rb_free(ServerInfo.network_name);
+	op_free(ServerInfo.network_name);
 	ServerInfo.network_name = NULL;
 
 	ServerInfo.ssld_count = 1;
 
 	/* clean out AdminInfo */
-	rb_free(AdminInfo.name);
+	op_free(AdminInfo.name);
 	AdminInfo.name = NULL;
-	rb_free(AdminInfo.email);
+	op_free(AdminInfo.email);
 	AdminInfo.email = NULL;
-	rb_free(AdminInfo.description);
+	op_free(AdminInfo.description);
 	AdminInfo.description = NULL;
 
 	/* operator{} and class{} blocks are freed above */
@@ -1551,47 +1551,47 @@ clear_out_old_conf(void)
 	 */
 
 	/* clean out general */
-	rb_free(ConfigFileEntry.default_operstring);
+	op_free(ConfigFileEntry.default_operstring);
 	ConfigFileEntry.default_operstring = NULL;
-	rb_free(ConfigFileEntry.default_adminstring);
+	op_free(ConfigFileEntry.default_adminstring);
 	ConfigFileEntry.default_adminstring = NULL;
-	rb_free(ConfigFileEntry.servicestring);
+	op_free(ConfigFileEntry.servicestring);
 	ConfigFileEntry.servicestring = NULL;
-	rb_free(ConfigFileEntry.kline_reason);
+	op_free(ConfigFileEntry.kline_reason);
 	ConfigFileEntry.kline_reason = NULL;
-	rb_free(ConfigFileEntry.sasl_service);
+	op_free(ConfigFileEntry.sasl_service);
 	ConfigFileEntry.sasl_service = NULL;
 
 	/* clean out log */
-	rb_free(ConfigFileEntry.fname_userlog);
+	op_free(ConfigFileEntry.fname_userlog);
 	ConfigFileEntry.fname_userlog = NULL;
-	rb_free(ConfigFileEntry.fname_fuserlog);
+	op_free(ConfigFileEntry.fname_fuserlog);
 	ConfigFileEntry.fname_fuserlog = NULL;
-	rb_free(ConfigFileEntry.fname_operlog);
+	op_free(ConfigFileEntry.fname_operlog);
 	ConfigFileEntry.fname_operlog = NULL;
-	rb_free(ConfigFileEntry.fname_foperlog);
+	op_free(ConfigFileEntry.fname_foperlog);
 	ConfigFileEntry.fname_foperlog = NULL;
-	rb_free(ConfigFileEntry.fname_serverlog);
+	op_free(ConfigFileEntry.fname_serverlog);
 	ConfigFileEntry.fname_serverlog = NULL;
-	rb_free(ConfigFileEntry.fname_killlog);
+	op_free(ConfigFileEntry.fname_killlog);
 	ConfigFileEntry.fname_killlog = NULL;
-	rb_free(ConfigFileEntry.fname_klinelog);
+	op_free(ConfigFileEntry.fname_klinelog);
 	ConfigFileEntry.fname_klinelog = NULL;
-	rb_free(ConfigFileEntry.fname_operspylog);
+	op_free(ConfigFileEntry.fname_operspylog);
 	ConfigFileEntry.fname_operspylog = NULL;
-	rb_free(ConfigFileEntry.fname_ioerrorlog);
+	op_free(ConfigFileEntry.fname_ioerrorlog);
 	ConfigFileEntry.fname_ioerrorlog = NULL;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, service_list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, service_list.head)
 	{
-		rb_free(ptr->data);
-		rb_dlinkDestroy(ptr, &service_list);
+		op_free(ptr->data);
+		op_dlinkDestroy(ptr, &service_list);
 	}
 
 	/* remove any aliases... -- nenolod */
 	if (alias_dict != NULL)
 	{
-		rb_dictionary_destroy(alias_dict, free_alias_cb, NULL);
+		op_dictionary_destroy(alias_dict, free_alias_cb, NULL);
 		alias_dict = NULL;
 	}
 
@@ -1615,7 +1615,7 @@ conf_add_class_to_conf(struct ConfItem *aconf)
 {
 	if(aconf->className == NULL)
 	{
-		aconf->className = rb_strdup("default");
+		aconf->className = op_strdup("default");
 		ClassPtr(aconf) = default_class;
 		return;
 	}
@@ -1631,16 +1631,16 @@ conf_add_class_to_conf(struct ConfItem *aconf)
 					     aconf->className, aconf->user, aconf->host);
 		}
 
-		rb_free(aconf->className);
-		aconf->className = rb_strdup("default");
+		op_free(aconf->className);
+		aconf->className = op_strdup("default");
 		return;
 	}
 
 	if(ConfMaxUsers(aconf) < 0)
 	{
 		ClassPtr(aconf) = default_class;
-		rb_free(aconf->className);
-		aconf->className = rb_strdup("default");
+		op_free(aconf->className);
+		aconf->className = op_strdup("default");
 		return;
 	}
 }
@@ -1677,7 +1677,7 @@ conf_add_d_conf(struct ConfItem *aconf)
 static void
 strip_tabs(char *dest, const char *src, size_t size)
 {
-	rb_strlcpy(dest, src, size);
+	op_strlcpy(dest, src, size);
 
 	for(char *d = dest; *d; d++)
 		if(*d == '\t')

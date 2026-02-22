@@ -93,7 +93,7 @@ mo_dline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		loc++;
 
 	dlhost = parv[loc];
-	rb_strlcpy(cidr_form_host, dlhost, sizeof(cidr_form_host));
+	op_strlcpy(cidr_form_host, dlhost, sizeof(cidr_form_host));
 	loc++;
 
 	/* would break the protocol */
@@ -219,7 +219,7 @@ apply_dline(struct Client *source_p, const char *dlhost, int tdline_time, char *
 {
 	struct ConfItem *aconf;
 	char *oper_reason;
-	struct rb_sockaddr_storage daddr;
+	struct op_sockaddr_storage daddr;
 	int t = AF_INET, ty, b;
 	const char *creason;
 
@@ -279,13 +279,13 @@ apply_dline(struct Client *source_p, const char *dlhost, int tdline_time, char *
 		}
 	}
 
-	rb_set_time();
+	op_set_time();
 
 	aconf = make_conf();
 	aconf->status = CONF_DLINE;
-	aconf->created = rb_current_time();
-	aconf->host = rb_strdup(dlhost);
-	aconf->passwd = rb_strdup(reason);
+	aconf->created = op_current_time();
+	aconf->host = op_strdup(dlhost);
+	aconf->passwd = op_strdup(reason);
 	aconf->info.oper = operhash_add(get_oper_name(source_p));
 
 	if(strlen(reason) > BANREASONLEN)
@@ -298,12 +298,12 @@ apply_dline(struct Client *source_p, const char *dlhost, int tdline_time, char *
 		oper_reason++;
 
 		if(!EmptyString(oper_reason))
-			aconf->spasswd = rb_strdup(oper_reason);
+			aconf->spasswd = op_strdup(oper_reason);
 	}
 
 	if(tdline_time > 0)
 	{
-		aconf->hold = rb_current_time() + tdline_time;
+		aconf->hold = op_current_time() + tdline_time;
 		add_temp_dline(aconf);
 
 		if(EmptyString(oper_reason))
@@ -377,7 +377,7 @@ apply_undline(struct Client *source_p, const char *cidr)
 		return;
 	}
 
-	rb_strlcpy(buf, aconf->host, sizeof buf);
+	op_strlcpy(buf, aconf->host, sizeof buf);
 	if(remove_temp_dline(aconf))
 	{
 		sendto_one(source_p,
@@ -409,16 +409,16 @@ apply_undline(struct Client *source_p, const char *cidr)
 static bool
 remove_temp_dline(struct ConfItem *aconf)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int i;
 
 	for(i = 0; i < LAST_TEMP_TYPE; i++)
 	{
-		RB_DLINK_FOREACH(ptr, temp_dlines[i].head)
+		OP_DLINK_FOREACH(ptr, temp_dlines[i].head)
 		{
 			if(aconf == ptr->data)
 			{
-				rb_dlinkDestroy(ptr, &temp_dlines[i]);
+				op_dlinkDestroy(ptr, &temp_dlines[i]);
 				delete_one_address_conf(aconf->host, aconf);
 				return true;
 			}

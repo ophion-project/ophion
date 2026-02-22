@@ -49,21 +49,21 @@ DECLARE_MODULE_AV2(memo, NULL, NULL, memo_clist, NULL, NULL, NULL, NULL, memo_de
 static int
 count_memos_for(const char *account)
 {
-	rb_dlink_list list;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_list list;
+	op_dlink_node *ptr, *next_ptr;
 	int count = 0;
 
 	memset(&list, 0, sizeof(list));
 	if (!svc_db_memo_load_for(account, &list))
 		return 0;
 
-	count = (int) rb_dlink_list_length(&list);
+	count = (int) op_dlink_list_length(&list);
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
 	{
 		struct svc_memo *m = ptr->data;
-		rb_dlinkDelete(ptr, &list);
-		rb_free(m);
+		op_dlinkDelete(ptr, &list);
+		op_free(m);
 	}
 
 	return count;
@@ -116,19 +116,19 @@ memo_send(struct Client *source_p, int parc, const char *parv[])
 		return;
 	}
 
-	memo = rb_malloc(sizeof(*memo));
+	memo = op_malloc(sizeof(*memo));
 	memo->id = 0; /* assigned by DB */
-	rb_strlcpy(memo->to_account,   target_acct->name,            sizeof(memo->to_account));
-	rb_strlcpy(memo->from_account, source_p->user->suser,        sizeof(memo->from_account));
-	memo->sent_ts = rb_current_time();
+	op_strlcpy(memo->to_account,   target_acct->name,            sizeof(memo->to_account));
+	op_strlcpy(memo->from_account, source_p->user->suser,        sizeof(memo->from_account));
+	memo->sent_ts = op_current_time();
 	memo->read    = false;
-	rb_strlcpy(memo->text, text, sizeof(memo->text));
+	op_strlcpy(memo->text, text, sizeof(memo->text));
 
 	if (!svc_db_memo_insert(memo))
 	{
 		svc_notice(source_p, "MemoServ",
 			"An internal error occurred; memo could not be saved.");
-		rb_free(memo);
+		op_free(memo);
 		return;
 	}
 
@@ -137,8 +137,8 @@ memo_send(struct Client *source_p, int parc, const char *parv[])
 	if (target_online == NULL)
 	{
 		/* Search all clients by suser */
-		rb_dlink_node *ptr;
-		RB_DLINK_FOREACH(ptr, lclient_list.head)
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, lclient_list.head)
 		{
 			struct Client *c = ptr->data;
 			if (IsPerson(c) && irccmp(c->user->suser, target_acct->name) == 0)
@@ -155,7 +155,7 @@ memo_send(struct Client *source_p, int parc, const char *parv[])
 	svc_notice(source_p, "MemoServ",
 		"Memo sent to \2%s\2.", target_acct->name);
 
-	rb_free(memo);
+	op_free(memo);
 }
 
 /* -------------------------------------------------------------------------
@@ -165,8 +165,8 @@ static void
 memo_list(struct Client *source_p)
 {
 	const char *account = source_p->user->suser;
-	rb_dlink_list list;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_list list;
+	op_dlink_node *ptr, *next_ptr;
 	int n = 0;
 
 	memset(&list, 0, sizeof(list));
@@ -177,7 +177,7 @@ memo_list(struct Client *source_p)
 		return;
 	}
 
-	if (rb_dlink_list_length(&list) == 0)
+	if (op_dlink_list_length(&list) == 0)
 	{
 		svc_notice(source_p, "MemoServ", "You have no memos.");
 		return;
@@ -185,7 +185,7 @@ memo_list(struct Client *source_p)
 
 	svc_notice(source_p, "MemoServ", "Your memos:");
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
 	{
 		struct svc_memo *m = ptr->data;
 		char datebuf[32];
@@ -198,11 +198,11 @@ memo_list(struct Client *source_p)
 		strftime(datebuf, sizeof(datebuf), "%Y-%m-%d %H:%M", tm_p);
 
 		/* 40-character preview */
-		rb_strlcpy(preview, m->text, sizeof(preview));
+		op_strlcpy(preview, m->text, sizeof(preview));
 		if (strlen(m->text) > 40)
 		{
 			preview[40] = '\0';
-			rb_strlcat(preview, "...", sizeof(preview));
+			op_strlcat(preview, "...", sizeof(preview));
 		}
 
 		svc_notice(source_p, "MemoServ",
@@ -213,8 +213,8 @@ memo_list(struct Client *source_p)
 			datebuf,
 			preview);
 
-		rb_dlinkDelete(ptr, &list);
-		rb_free(m);
+		op_dlinkDelete(ptr, &list);
+		op_free(m);
 		n++;
 	}
 
@@ -229,8 +229,8 @@ memo_read(struct Client *source_p, int parc, const char *parv[])
 {
 	const char *account = source_p->user->suser;
 	int target_id;
-	rb_dlink_list list;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_list list;
+	op_dlink_node *ptr, *next_ptr;
 	struct svc_memo *found = NULL;
 	struct tm *tm_p;
 	char datebuf[32];
@@ -251,7 +251,7 @@ memo_read(struct Client *source_p, int parc, const char *parv[])
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, list.head)
+	OP_DLINK_FOREACH(ptr, list.head)
 	{
 		struct svc_memo *m = ptr->data;
 		if (m->id == target_id)
@@ -286,11 +286,11 @@ memo_read(struct Client *source_p, int parc, const char *parv[])
 		svc_db_memo_mark_read(found->id);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
 	{
 		struct svc_memo *m = ptr->data;
-		rb_dlinkDelete(ptr, &list);
-		rb_free(m);
+		op_dlinkDelete(ptr, &list);
+		op_free(m);
 	}
 }
 
@@ -301,8 +301,8 @@ static void
 memo_del(struct Client *source_p, int parc, const char *parv[])
 {
 	const char *account = source_p->user->suser;
-	rb_dlink_list list;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_list list;
+	op_dlink_node *ptr, *next_ptr;
 	int deleted = 0;
 
 	if (parc < 3)
@@ -321,13 +321,13 @@ memo_del(struct Client *source_p, int parc, const char *parv[])
 
 	if (irccmp(parv[2], "ALL") == 0)
 	{
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
 		{
 			struct svc_memo *m = ptr->data;
 			svc_db_memo_delete(m->id);
 			deleted++;
-			rb_dlinkDelete(ptr, &list);
-			rb_free(m);
+			op_dlinkDelete(ptr, &list);
+			op_free(m);
 		}
 		svc_notice(source_p, "MemoServ",
 			"Deleted all %d memo(s).", deleted);
@@ -337,7 +337,7 @@ memo_del(struct Client *source_p, int parc, const char *parv[])
 		int target_id = atoi(parv[2]);
 		bool found = false;
 
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
 		{
 			struct svc_memo *m = ptr->data;
 			if (m->id == target_id && irccmp(m->to_account, account) == 0)
@@ -346,8 +346,8 @@ memo_del(struct Client *source_p, int parc, const char *parv[])
 				deleted = 1;
 				found = true;
 			}
-			rb_dlinkDelete(ptr, &list);
-			rb_free(m);
+			op_dlinkDelete(ptr, &list);
+			op_free(m);
 		}
 
 		if (found)
@@ -368,8 +368,8 @@ memo_forward(struct Client *source_p, int parc, const char *parv[])
 	int target_id;
 	const char *dest_name;
 	struct svc_account *dest_acct;
-	rb_dlink_list list;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_list list;
+	op_dlink_node *ptr, *next_ptr;
 	struct svc_memo *found = NULL;
 	struct svc_memo *fwd;
 	char fwd_text[512];
@@ -415,7 +415,7 @@ memo_forward(struct Client *source_p, int parc, const char *parv[])
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, list.head)
+	OP_DLINK_FOREACH(ptr, list.head)
 	{
 		struct svc_memo *m = ptr->data;
 		if (m->id == target_id && irccmp(m->to_account, account) == 0)
@@ -427,11 +427,11 @@ memo_forward(struct Client *source_p, int parc, const char *parv[])
 
 	if (found == NULL)
 	{
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
 		{
 			struct svc_memo *m = ptr->data;
-			rb_dlinkDelete(ptr, &list);
-			rb_free(m);
+			op_dlinkDelete(ptr, &list);
+			op_free(m);
 		}
 		svc_notice(source_p, "MemoServ",
 			"Memo #%d not found or does not belong to your account.", target_id);
@@ -441,32 +441,32 @@ memo_forward(struct Client *source_p, int parc, const char *parv[])
 	snprintf(fwd_text, sizeof(fwd_text),
 		"Fwd from \2%s\2: %s", found->from_account, found->text);
 
-	fwd = rb_malloc(sizeof(*fwd));
+	fwd = op_malloc(sizeof(*fwd));
 	fwd->id = 0;
-	rb_strlcpy(fwd->to_account,   dest_acct->name, sizeof(fwd->to_account));
-	rb_strlcpy(fwd->from_account, account,          sizeof(fwd->from_account));
-	fwd->sent_ts = rb_current_time();
+	op_strlcpy(fwd->to_account,   dest_acct->name, sizeof(fwd->to_account));
+	op_strlcpy(fwd->from_account, account,          sizeof(fwd->from_account));
+	fwd->sent_ts = op_current_time();
 	fwd->read    = false;
-	rb_strlcpy(fwd->text, fwd_text, sizeof(fwd->text));
+	op_strlcpy(fwd->text, fwd_text, sizeof(fwd->text));
 
 	if (!svc_db_memo_insert(fwd))
 	{
 		svc_notice(source_p, "MemoServ",
 			"An internal error occurred; memo could not be forwarded.");
-		rb_free(fwd);
+		op_free(fwd);
 	}
 	else
 	{
 		svc_notice(source_p, "MemoServ",
 			"Memo #%d forwarded to \2%s\2.", target_id, dest_acct->name);
-		rb_free(fwd);
+		op_free(fwd);
 	}
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list.head)
 	{
 		struct svc_memo *m = ptr->data;
-		rb_dlinkDelete(ptr, &list);
-		rb_free(m);
+		op_dlinkDelete(ptr, &list);
+		op_free(m);
 	}
 }
 

@@ -44,7 +44,7 @@
 #include "hash.h"
 #include "reject.h"
 #include "whowas.h"
-#include "rb_radixtree.h"
+#include "op_radixtree.h"
 #include "sslproc.h"
 #include "s_assert.h"
 
@@ -72,7 +72,7 @@ DECLARE_MODULE_AV2(stats, NULL, NULL, stats_clist, stats_hlist, NULL, NULL, NULL
 
 const char *Lformat = "%s %d %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32" :%"PRId64" %"PRId64" %s";
 
-static void stats_l_list(struct Client *s, const char *, bool, bool, rb_dlink_list *, char,
+static void stats_l_list(struct Client *s, const char *, bool, bool, op_dlink_list *, char,
 				bool (*check_fn)(struct Client *source_p, struct Client *target_p));
 static void stats_l_client(struct Client *source_p, struct Client *target_p,
 				char statchar);
@@ -217,7 +217,7 @@ m_stats(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	if(MyClient(source_p) && !IsOperGeneral(source_p) && parc > 2)
 	{
 		/* Check the user is actually allowed to do /stats, and isnt flooding */
-		if((last_used + ConfigFileEntry.pace_wait) > rb_current_time())
+		if((last_used + ConfigFileEntry.pace_wait) > op_current_time())
 		{
 			/* safe enough to give this on a local connect only */
 			sendto_one(source_p, form_str(RPL_LOAD2HI),
@@ -227,7 +227,7 @@ m_stats(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 			return;
 		}
 		else
-			last_used = rb_current_time();
+			last_used = op_current_time();
 	}
 
 	if(hunt_server(client_p, source_p, ":%s STATS %s :%s", 2, parc, parv) != HUNTED_ISME)
@@ -284,9 +284,9 @@ stats_out:
 static void
 stats_dns_servers (struct Client *source_p)
 {
-	rb_dlink_node *n;
+	op_dlink_node *n;
 
-	RB_DLINK_FOREACH(n, nameservers.head)
+	OP_DLINK_FOREACH(n, nameservers.head)
 	{
 		sendto_one_numeric(source_p, RPL_STATSDEBUG, "A %s", (char *)n->data);
 	}
@@ -296,9 +296,9 @@ static void
 stats_delay(struct Client *source_p)
 {
 	struct nd_entry *nd;
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 
-	RB_DICTIONARY_FOREACH(nd, &iter, nd_dict)
+	OP_DICTIONARY_FOREACH(nd, &iter, nd_dict)
 	{
 		sendto_one_notice(source_p, ":Delaying: %s for %ld",
 				nd->name, (long) nd->expire);
@@ -317,8 +317,8 @@ stats_hash(struct Client *source_p)
 	sendto_one_numeric(source_p, RPL_STATSDEBUG, "B :%-30s %-15s %-10s %-10s %-10s %-10s",
 		"NAME", "TYPE", "OBJECTS", "DEPTH SUM", "AVG DEPTH", "MAX DEPTH");
 
-	rb_dictionary_stats_walk(stats_hash_cb, source_p);
-	rb_radixtree_stats_walk(stats_hash_cb, source_p);
+	op_dictionary_stats_walk(stats_hash_cb, source_p);
+	op_radixtree_stats_walk(stats_hash_cb, source_p);
 }
 
 static void
@@ -327,7 +327,7 @@ stats_connect(struct Client *source_p)
 	static char buf[BUFSIZE];
 	struct server_conf *server_p;
 	char *s;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if((ConfigFileEntry.stats_c_oper_only ||
 	    (ConfigServerHide.flatten_links && !IsExemptShide(source_p))) &&
@@ -338,7 +338,7 @@ stats_connect(struct Client *source_p)
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, server_conf_list.head)
+	OP_DLINK_FOREACH(ptr, server_conf_list.head)
 	{
 		server_p = ptr->data;
 
@@ -499,7 +499,7 @@ stats_events_cb(char *str, void *ptr)
 static void
 stats_events (struct Client *source_p)
 {
-	rb_dump_events(stats_events_cb, source_p);
+	op_dump_events(stats_events_cb, source_p);
 }
 
 static void
@@ -507,9 +507,9 @@ stats_prop_klines(struct Client *source_p)
 {
 	struct ConfItem *aconf;
 	char *user, *host, *pass, *oper_reason;
-	rb_dictionary_iter state;
+	op_dictionary_iter state;
 
-	RB_DICTIONARY_FOREACH(aconf, &state, prop_bans_dict)
+	OP_DICTIONARY_FOREACH(aconf, &state, prop_bans_dict)
 	{
 		/* Skip non-klines and deactivated klines. */
 		if(aconf->status != CONF_KILL)
@@ -530,7 +530,7 @@ static void
 stats_hubleaf(struct Client *source_p)
 {
 	struct remote_conf *hub_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if((ConfigFileEntry.stats_h_oper_only ||
 	    (ConfigServerHide.flatten_links && !IsExemptShide(source_p))) &&
@@ -541,7 +541,7 @@ stats_hubleaf(struct Client *source_p)
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, hubleaf_conf_list.head)
+	OP_DLINK_FOREACH(ptr, hubleaf_conf_list.head)
 	{
 		hub_p = ptr->data;
 
@@ -643,13 +643,13 @@ stats_tklines(struct Client *source_p)
 	else
 	{
 		struct ConfItem *aconf;
-		rb_dlink_node *ptr;
+		op_dlink_node *ptr;
 		int i;
 		char *user, *host, *pass, *oper_reason;
 
 		for(i = 0; i < LAST_TEMP_TYPE; i++)
 		{
-			RB_DLINK_FOREACH(ptr, temp_klines[i].head)
+			OP_DLINK_FOREACH(ptr, temp_klines[i].head)
 			{
 				aconf = ptr->data;
 
@@ -746,10 +746,10 @@ stats_klines(struct Client *source_p)
 static void
 stats_messages(struct Client *source_p)
 {
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct Message *msg;
 
-	RB_DICTIONARY_FOREACH(msg, &iter, cmd_dict)
+	OP_DICTIONARY_FOREACH(msg, &iter, cmd_dict)
 	{
 		s_assert(msg->cmd != NULL);
 		sendto_one_numeric(source_p, RPL_STATSCOMMANDS,
@@ -762,13 +762,13 @@ stats_messages(struct Client *source_p)
 static void
 stats_dnsbl(struct Client *source_p)
 {
-	rb_dictionary_iter iter;
+	op_dictionary_iter iter;
 	struct DNSBLEntryStats *stats;
 
 	if(dnsbl_stats == NULL)
 		return;
 
-	RB_DICTIONARY_FOREACH(stats, &iter, dnsbl_stats)
+	OP_DICTIONARY_FOREACH(stats, &iter, dnsbl_stats)
 	{
 		/* use RPL_STATSDEBUG for now -- jilles */
 		sendto_one_numeric(source_p, RPL_STATSDEBUG, "n :%d %s",
@@ -780,7 +780,7 @@ static void
 stats_oper(struct Client *source_p)
 {
 	struct oper_conf *oper_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if(!IsOperGeneral(source_p) && ConfigFileEntry.stats_o_oper_only)
 	{
@@ -789,7 +789,7 @@ stats_oper(struct Client *source_p)
 		return;
 	}
 
-	RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+	OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 	{
 		oper_p = ptr->data;
 
@@ -830,10 +830,10 @@ static void
 stats_operedup (struct Client *source_p)
 {
 	struct Client *target_p;
-	rb_dlink_node *oper_ptr;
+	op_dlink_node *oper_ptr;
 	unsigned int count = 0;
 
-	RB_DLINK_FOREACH (oper_ptr, oper_list.head)
+	OP_DLINK_FOREACH (oper_ptr, oper_list.head)
 	{
 		target_p = oper_ptr->data;
 
@@ -871,10 +871,10 @@ static void
 stats_tresv(struct Client *source_p)
 {
 	struct ConfItem *aconf;
-	rb_radixtree_iteration_state state;
-	rb_dlink_node *ptr;
+	op_radixtree_iteration_state state;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, resv_conf_list.head)
+	OP_DLINK_FOREACH(ptr, resv_conf_list.head)
 	{
 		aconf = ptr->data;
 		if(aconf->hold)
@@ -883,7 +883,7 @@ stats_tresv(struct Client *source_p)
 					'q', aconf->port, aconf->host, aconf->passwd);
 	}
 
-	RB_RADIXTREE_FOREACH(aconf, &state, resv_tree)
+	OP_RADIXTREE_FOREACH(aconf, &state, resv_tree)
 	{
 		if(aconf->hold)
 			sendto_one_numeric(source_p, RPL_STATSQLINE,
@@ -897,10 +897,10 @@ static void
 stats_resv(struct Client *source_p)
 {
 	struct ConfItem *aconf;
-	rb_radixtree_iteration_state state;
-	rb_dlink_node *ptr;
+	op_radixtree_iteration_state state;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, resv_conf_list.head)
+	OP_DLINK_FOREACH(ptr, resv_conf_list.head)
 	{
 		aconf = ptr->data;
 		if(!aconf->hold)
@@ -909,7 +909,7 @@ stats_resv(struct Client *source_p)
 					'Q', aconf->port, aconf->host, aconf->passwd);
 	}
 
-	RB_RADIXTREE_FOREACH(aconf, &state, resv_tree)
+	OP_RADIXTREE_FOREACH(aconf, &state, resv_tree)
 	{
 		if(!aconf->hold)
 			sendto_one_numeric(source_p, RPL_STATSQLINE,
@@ -964,7 +964,7 @@ stats_usage (struct Client *source_p)
 	if(0 == secs)
 		secs = 1;
 
-	rup = (rb_current_time() - startup_time) * hzz;
+	rup = (op_current_time() - startup_time) * hzz;
 	if(0 == rup)
 		rup = 1;
 
@@ -1000,31 +1000,31 @@ stats_tstats (struct Client *source_p)
 {
 	struct Client *target_p;
 	struct ServerStatistics sp;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	memcpy(&sp, &ServerStats, sizeof(struct ServerStatistics));
 
-	RB_DLINK_FOREACH(ptr, serv_list.head)
+	OP_DLINK_FOREACH(ptr, serv_list.head)
 	{
 		target_p = ptr->data;
 
 		sp.is_sbs += target_p->localClient->sendB;
 		sp.is_sbr += target_p->localClient->receiveB;
-		sp.is_sti += (unsigned long long)(rb_current_time() - target_p->localClient->firsttime);
+		sp.is_sti += (unsigned long long)(op_current_time() - target_p->localClient->firsttime);
 		sp.is_sv++;
 	}
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		target_p = ptr->data;
 
 		sp.is_cbs += target_p->localClient->sendB;
 		sp.is_cbr += target_p->localClient->receiveB;
-		sp.is_cti += (unsigned long long)(rb_current_time() - target_p->localClient->firsttime);
+		sp.is_cti += (unsigned long long)(op_current_time() - target_p->localClient->firsttime);
 		sp.is_cl++;
 	}
 
-	RB_DLINK_FOREACH(ptr, unknown_list.head)
+	OP_DLINK_FOREACH(ptr, unknown_list.head)
 	{
 		sp.is_ni++;
 	}
@@ -1052,7 +1052,7 @@ stats_tstats (struct Client *source_p)
 			   "T :numerics seen %u", sp.is_num);
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "T :tgchange blocked msgs %u restricted addrs %lu",
-			   sp.is_tgch, rb_dlink_list_length(&tgchange_list));
+			   sp.is_tgch, op_dlink_list_length(&tgchange_list));
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "T :ratelimit blocked commands %u", sp.is_rl);
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
@@ -1082,7 +1082,7 @@ stats_uptime (struct Client *source_p)
 {
 	time_t now;
 
-	now = rb_current_time() - startup_time;
+	now = op_current_time() - startup_time;
 	sendto_one_numeric(source_p, RPL_STATSUPTIME,
 			   form_str (RPL_STATSUPTIME),
 			   (int)(now / 86400), (int)((now / 3600) % 24),
@@ -1124,12 +1124,12 @@ static void
 stats_shared (struct Client *source_p)
 {
 	struct remote_conf *shared_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char buf[sizeof(shared_flagtable)/sizeof(shared_flagtable[0])];
 	char *p;
 	int i;
 
-	RB_DLINK_FOREACH(ptr, shared_conf_list.head)
+	OP_DLINK_FOREACH(ptr, shared_conf_list.head)
 	{
 		shared_p = ptr->data;
 
@@ -1151,7 +1151,7 @@ stats_shared (struct Client *source_p)
 					shared_p->host, buf);
 	}
 
-	RB_DLINK_FOREACH(ptr, cluster_conf_list.head)
+	OP_DLINK_FOREACH(ptr, cluster_conf_list.head)
 	{
 		shared_p = ptr->data;
 
@@ -1183,7 +1183,7 @@ static void
 stats_servers (struct Client *source_p)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	time_t seconds;
 	int days, hours, minutes;
 	int j = 0;
@@ -1196,12 +1196,12 @@ stats_servers (struct Client *source_p)
 		return;
 	}
 
-	RB_DLINK_FOREACH (ptr, serv_list.head)
+	OP_DLINK_FOREACH (ptr, serv_list.head)
 	{
 		target_p = ptr->data;
 
 		j++;
-		seconds = rb_current_time() - target_p->localClient->firsttime;
+		seconds = op_current_time() - target_p->localClient->firsttime;
 
 		days = (int) (seconds / 86400);
 		seconds %= 86400;
@@ -1215,8 +1215,8 @@ stats_servers (struct Client *source_p)
 				   "Connected: %d day%s, %d:%02d:%02d",
 				   target_p->name,
 				   (target_p->serv->by[0] ? target_p->serv->by : "Remote."),
-				   (int) (rb_current_time() - target_p->localClient->lasttime),
-				   (int) rb_sendbuf_len (&target_p->localClient->buf_sendq),
+				   (int) (op_current_time() - target_p->localClient->lasttime),
+				   (int) op_sendbuf_len (&target_p->localClient->buf_sendq),
 				   days, (days == 1) ? "" : "s", hours, minutes,
 				   (int) seconds);
 	}
@@ -1229,9 +1229,9 @@ static void
 stats_tgecos(struct Client *source_p)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH(ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -1247,9 +1247,9 @@ static void
 stats_gecos(struct Client *source_p)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, xline_conf_list.head)
+	OP_DLINK_FOREACH(ptr, xline_conf_list.head)
 	{
 		aconf = ptr->data;
 
@@ -1276,8 +1276,8 @@ stats_memory (struct Client *source_p)
 {
 	struct Client *target_p;
 	struct Channel *chptr;
-	rb_dlink_node *rb_dlink;
-	rb_dlink_node *ptr;
+	op_dlink_node *op_dlink;
+	op_dlink_node *ptr;
 	int channel_count = 0;
 	int local_client_conf_count = 0;	/* local client conf links */
 	int users_counted = 0;	/* user structs */
@@ -1322,7 +1322,7 @@ stats_memory (struct Client *source_p)
 
 	whowas_memory_usage(&ww, &wwm);
 
-	RB_DLINK_FOREACH(ptr, global_client_list.head)
+	OP_DLINK_FOREACH(ptr, global_client_list.head)
 	{
 		target_p = ptr->data;
 		if(MyConnect(target_p))
@@ -1333,8 +1333,8 @@ stats_memory (struct Client *source_p)
 		if(target_p->user)
 		{
 			users_counted++;
-			users_invited_count += rb_dlink_list_length(&target_p->user->invited);
-			user_channels += rb_dlink_list_length(&target_p->user->channel);
+			users_invited_count += op_dlink_list_length(&target_p->user->invited);
+			user_channels += op_dlink_list_length(&target_p->user->channel);
 			if(target_p->user->away)
 			{
 				aways_counted++;
@@ -1344,60 +1344,60 @@ stats_memory (struct Client *source_p)
 	}
 
 	/* Count up all channels, ban lists, except lists, Invex lists */
-	RB_DLINK_FOREACH(ptr, global_channel_list.head)
+	OP_DLINK_FOREACH(ptr, global_channel_list.head)
 	{
 		chptr = ptr->data;
 		channel_count++;
 		channel_memory += (strlen(chptr->chname) + sizeof(struct Channel));
 
-		channel_users += rb_dlink_list_length(&chptr->members);
-		channel_invites += rb_dlink_list_length(&chptr->invites);
+		channel_users += op_dlink_list_length(&chptr->members);
+		channel_invites += op_dlink_list_length(&chptr->invites);
 
-		RB_DLINK_FOREACH(rb_dlink, chptr->banlist.head)
+		OP_DLINK_FOREACH(op_dlink, chptr->banlist.head)
 		{
 			channel_bans++;
 
-			channel_ban_memory += sizeof(rb_dlink_node) + sizeof(struct Ban);
+			channel_ban_memory += sizeof(op_dlink_node) + sizeof(struct Ban);
 		}
 
-		RB_DLINK_FOREACH(rb_dlink, chptr->exceptlist.head)
+		OP_DLINK_FOREACH(op_dlink, chptr->exceptlist.head)
 		{
 			channel_except++;
 
-			channel_except_memory += (sizeof(rb_dlink_node) + sizeof(struct Ban));
+			channel_except_memory += (sizeof(op_dlink_node) + sizeof(struct Ban));
 		}
 
-		RB_DLINK_FOREACH(rb_dlink, chptr->invexlist.head)
+		OP_DLINK_FOREACH(op_dlink, chptr->invexlist.head)
 		{
 			channel_invex++;
 
-			channel_invex_memory += (sizeof(rb_dlink_node) + sizeof(struct Ban));
+			channel_invex_memory += (sizeof(op_dlink_node) + sizeof(struct Ban));
 		}
 	}
 
 	/* count up all classes */
 
-	class_count = rb_dlink_list_length(&class_list) + 1;
+	class_count = op_dlink_list_length(&class_list) + 1;
 
-	rb_count_rb_linebuf_memory(&linebuf_count, &linebuf_memory_used);
+	op_count_op_linebuf_memory(&linebuf_count, &linebuf_memory_used);
 
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :Users %u(%lu) Invites %u(%lu)",
 			   users_counted,
 			   (unsigned long) users_counted * sizeof(struct User),
 			   users_invited_count,
-			   (unsigned long) users_invited_count * sizeof(rb_dlink_node));
+			   (unsigned long) users_invited_count * sizeof(op_dlink_node));
 
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :User channels %u(%lu) Aways %u(%d)",
 			   user_channels,
-			   (unsigned long) user_channels * sizeof(rb_dlink_node),
+			   (unsigned long) user_channels * sizeof(op_dlink_node),
 			   aways_counted, (int) away_memory);
 
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :Attached confs %u(%lu)",
 			   local_client_conf_count,
-			   (unsigned long) local_client_conf_count * sizeof(rb_dlink_node));
+			   (unsigned long) local_client_conf_count * sizeof(op_dlink_node));
 
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :Conflines %u(%d)", conf_count, (int) conf_memory);
@@ -1420,13 +1420,13 @@ stats_memory (struct Client *source_p)
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :Channel members %u(%lu) invite %u(%lu)",
 			   channel_users,
-			   (unsigned long) channel_users * sizeof(rb_dlink_node),
+			   (unsigned long) channel_users * sizeof(op_dlink_node),
 			   channel_invites,
-			   (unsigned long) channel_invites * sizeof(rb_dlink_node));
+			   (unsigned long) channel_invites * sizeof(op_dlink_node));
 
 	total_channel_memory = channel_memory +
 		channel_ban_memory +
-		channel_users * sizeof(rb_dlink_node) + channel_invites * sizeof(rb_dlink_node);
+		channel_users * sizeof(op_dlink_node) + channel_invites * sizeof(op_dlink_node);
 
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :Whowas array %ld(%ld)",
@@ -1436,8 +1436,8 @@ stats_memory (struct Client *source_p)
 
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :Hash: client %u(%ld) chan %u(%ld)",
-			   U_MAX, (long)(U_MAX * sizeof(rb_dlink_list)),
-			   CH_MAX, (long)(CH_MAX * sizeof(rb_dlink_list)));
+			   U_MAX, (long)(U_MAX * sizeof(op_dlink_list)),
+			   CH_MAX, (long)(CH_MAX * sizeof(op_dlink_list)));
 
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :linebuf %ld(%ld)",
@@ -1451,7 +1451,7 @@ stats_memory (struct Client *source_p)
 
 	sendto_one_numeric(source_p, RPL_STATSDEBUG,
 			   "z :hostname hash %d(%ld)",
-			   HOST_MAX, (long)HOST_MAX * sizeof(rb_dlink_list));
+			   HOST_MAX, (long)HOST_MAX * sizeof(op_dlink_list));
 
 	total_memory = totww + total_channel_memory + conf_memory +
 		class_count * sizeof(struct Class);
@@ -1485,7 +1485,7 @@ stats_servlinks (struct Client *source_p)
 	static char Sformat[] = ":%s %d %s %s %d %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32" :%"PRId64" %"PRId64" %s";
 	long uptime, sendK, receiveK;
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	int j = 0;
 	char buf[128];
 
@@ -1499,7 +1499,7 @@ stats_servlinks (struct Client *source_p)
 
 	sendK = receiveK = 0;
 
-	RB_DLINK_FOREACH (ptr, serv_list.head)
+	OP_DLINK_FOREACH (ptr, serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -1510,14 +1510,14 @@ stats_servlinks (struct Client *source_p)
 		sendto_one(source_p, Sformat,
 			get_id(&me, source_p), RPL_STATSLINKINFO, get_id(source_p, source_p),
 			target_p->name,
-			(int) rb_sendbuf_len (&target_p->localClient->buf_sendq),
+			(int) op_sendbuf_len (&target_p->localClient->buf_sendq),
 			target_p->localClient->sendM,
 			target_p->localClient->sendK,
 			target_p->localClient->receiveM,
 			target_p->localClient->receiveK,
-			(int64_t)(rb_current_time() - target_p->localClient->firsttime),
-			(int64_t)((rb_current_time() > target_p->localClient->lasttime) ?
-			 (rb_current_time() - target_p->localClient->lasttime) : 0),
+			(int64_t)(op_current_time() - target_p->localClient->firsttime),
+			(int64_t)((op_current_time() > target_p->localClient->lasttime) ?
+			 (op_current_time() - target_p->localClient->lasttime) : 0),
 			IsOperGeneral (source_p) ? show_capabilities (target_p) : "TS");
 	}
 
@@ -1533,7 +1533,7 @@ stats_servlinks (struct Client *source_p)
 			   "? :Recv total : %s %s",
 			   buf, _GMKs (receiveK));
 
-	uptime = (rb_current_time() - startup_time);
+	uptime = (op_current_time() - startup_time);
 	snprintf(buf, sizeof buf, "%7.2f %s (%4.1f K/s)",
 			   _GMKv (me.localClient->sendK),
 			   _GMKs (me.localClient->sendK),
@@ -1641,16 +1641,16 @@ stats_ltrace(struct Client *source_p, int parc, const char *parv[])
 
 static void
 stats_l_list(struct Client *source_p, const char *name, bool doall, bool wilds,
-	     rb_dlink_list * list, char statchar, bool (*check_fn)(struct Client *source_p, struct Client *target_p))
+	     op_dlink_list * list, char statchar, bool (*check_fn)(struct Client *source_p, struct Client *target_p))
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct Client *target_p;
 
 	/* send information about connections which match.  note, we
 	 * dont need tests for IsInvisible(), because non-opers will
 	 * never get here for normal clients --fl
 	 */
-	RB_DLINK_FOREACH(ptr, list->head)
+	OP_DLINK_FOREACH(ptr, list->head)
 	{
 		target_p = ptr->data;
 
@@ -1670,14 +1670,14 @@ stats_l_client(struct Client *source_p, struct Client *target_p,
 	{
 		sendto_one_numeric(source_p, RPL_STATSLINKINFO, Lformat,
 				target_p->name,
-				(int) rb_sendbuf_len(&target_p->localClient->buf_sendq),
+				(int) op_sendbuf_len(&target_p->localClient->buf_sendq),
 				target_p->localClient->sendM,
 				target_p->localClient->sendK,
 				target_p->localClient->receiveM,
 				target_p->localClient->receiveK,
-				(int64_t)(rb_current_time() - target_p->localClient->firsttime),
-				(int64_t)((rb_current_time() > target_p->localClient->lasttime) ?
-				 (rb_current_time() - target_p->localClient->lasttime) : 0),
+				(int64_t)(op_current_time() - target_p->localClient->firsttime),
+				(int64_t)((op_current_time() > target_p->localClient->lasttime) ?
+				 (op_current_time() - target_p->localClient->lasttime) : 0),
 				IsOperGeneral(source_p) ? show_capabilities(target_p) : "-");
 	}
 
@@ -1689,20 +1689,20 @@ stats_l_client(struct Client *source_p, struct Client *target_p,
 				     get_client_name(target_p, SHOW_IP) :
 				     get_client_name(target_p, HIDE_IP)) :
 				    get_client_name(target_p, MASK_IP),
-				    (int) rb_sendbuf_len(&target_p->localClient->buf_sendq),
+				    (int) op_sendbuf_len(&target_p->localClient->buf_sendq),
 				    target_p->localClient->sendM,
 				    target_p->localClient->sendK,
 				    target_p->localClient->receiveM,
 				    target_p->localClient->receiveK,
-				    (int64_t)(rb_current_time() - target_p->localClient->firsttime),
-				    (int64_t)((rb_current_time() > target_p->localClient->lasttime) ?
-				     (rb_current_time() - target_p->localClient->lasttime) : 0),
+				    (int64_t)(op_current_time() - target_p->localClient->firsttime),
+				    (int64_t)((op_current_time() > target_p->localClient->lasttime) ?
+				     (op_current_time() - target_p->localClient->lasttime) : 0),
 				    "-");
 	}
 }
 
 static void
-rb_dump_fd_callback(int fd, const char *desc, void *data)
+op_dump_fd_callback(int fd, const char *desc, void *data)
 {
 	struct Client *source_p = data;
 	sendto_one_numeric(source_p, RPL_STATSDEBUG, "F :fd %-3d desc '%s'", fd, desc);
@@ -1711,7 +1711,7 @@ rb_dump_fd_callback(int fd, const char *desc, void *data)
 static void
 stats_comm(struct Client *source_p)
 {
-	rb_dump_fd(rb_dump_fd_callback, source_p);
+	op_dump_fd(op_dump_fd_callback, source_p);
 }
 
 /*
@@ -1762,7 +1762,7 @@ stats_p_spy (struct Client *source_p)
  *   - Event loop lag: how many milliseconds the 1-second heartbeat event
  *     fired late (max and average since startup).  Positive values mean the
  *     process was busy and couldn't service the timer on time.
- *   - sendq EAGAIN count: how many times rb_linebuf_flush returned EAGAIN
+ *   - sendq EAGAIN count: how many times op_linebuf_flush returned EAGAIN
  *     (kernel TCP send buffer was full).  High values mean one or more
  *     clients are consistently too slow to drain their queues.
  */

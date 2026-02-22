@@ -74,16 +74,16 @@ struct jupe_entry {
 	char reason[256];
 	char set_by[NICKLEN + 1];
 	time_t set_ts;
-	rb_dlink_node node;
+	op_dlink_node node;
 };
 
-static rb_dlink_list jupe_list = { NULL, NULL, 0 };
+static op_dlink_list jupe_list = { NULL, NULL, 0 };
 
 static struct jupe_entry *
 jupe_find(const char *server)
 {
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, jupe_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, jupe_list.head)
 	{
 		struct jupe_entry *j = ptr->data;
 		if (irccmp(j->server, server) == 0)
@@ -99,18 +99,18 @@ jupe_add(const char *server, const char *reason, const char *set_by)
 	if (j != NULL)
 	{
 		/* Update existing jupe */
-		rb_strlcpy(j->reason, reason, sizeof(j->reason));
-		rb_strlcpy(j->set_by, set_by, sizeof(j->set_by));
-		j->set_ts = rb_current_time();
+		op_strlcpy(j->reason, reason, sizeof(j->reason));
+		op_strlcpy(j->set_by, set_by, sizeof(j->set_by));
+		j->set_ts = op_current_time();
 		return j;
 	}
 
-	j = rb_malloc(sizeof(*j));
-	rb_strlcpy(j->server, server, sizeof(j->server));
-	rb_strlcpy(j->reason, reason, sizeof(j->reason));
-	rb_strlcpy(j->set_by, set_by, sizeof(j->set_by));
-	j->set_ts = rb_current_time();
-	rb_dlinkAdd(j, &j->node, &jupe_list);
+	j = op_malloc(sizeof(*j));
+	op_strlcpy(j->server, server, sizeof(j->server));
+	op_strlcpy(j->reason, reason, sizeof(j->reason));
+	op_strlcpy(j->set_by, set_by, sizeof(j->set_by));
+	j->set_ts = op_current_time();
+	op_dlinkAdd(j, &j->node, &jupe_list);
 	return j;
 }
 
@@ -120,8 +120,8 @@ jupe_remove(const char *server)
 	struct jupe_entry *j = jupe_find(server);
 	if (j == NULL)
 		return false;
-	rb_dlinkDelete(&j->node, &jupe_list);
-	rb_free(j);
+	op_dlinkDelete(&j->node, &jupe_list);
+	op_free(j);
 	return true;
 }
 
@@ -148,12 +148,12 @@ jupe_check(const char *server_name)
 static void
 moddeinit(void)
 {
-	rb_dlink_node *ptr, *next;
-	RB_DLINK_FOREACH_SAFE(ptr, next, jupe_list.head)
+	op_dlink_node *ptr, *next;
+	OP_DLINK_FOREACH_SAFE(ptr, next, jupe_list.head)
 	{
 		struct jupe_entry *j = ptr->data;
-		rb_dlinkDelete(ptr, &jupe_list);
-		rb_free(j);
+		op_dlinkDelete(ptr, &jupe_list);
+		op_free(j);
 	}
 }
 
@@ -313,7 +313,7 @@ mo_jupelist(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	if (rb_dlink_list_length(&jupe_list) == 0)
+	if (op_dlink_list_length(&jupe_list) == 0)
 	{
 		sendto_one_notice(source_p, ":No active jupes.");
 		return;
@@ -321,8 +321,8 @@ mo_jupelist(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	sendto_one_notice(source_p, ":Active jupes:");
 
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, jupe_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, jupe_list.head)
 	{
 		struct jupe_entry *j = ptr->data;
 		char timebuf[32];

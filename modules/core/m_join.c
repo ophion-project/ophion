@@ -81,7 +81,7 @@ static char *set_final_mode(char *mbuf, char *parabuf, struct Mode *mode, struct
 static void remove_our_modes(struct Channel *chptr, struct Client *source_p);
 
 static void remove_ban_list(struct Channel *chptr, struct Client *source_p,
-			    rb_dlink_list * list, char c, int mems);
+			    op_dlink_list * list, char c, int mems);
 
 static bool parse_sjoin_modes(struct Mode *mode, const char *modestr,
 			      int parc, const char **parv, int *args_out);
@@ -257,7 +257,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	 */
 	bool join_zero_seen = false;
 	chanlist = LOCAL_COPY(parv[1]);
-	for(name = rb_strtok_r(chanlist, ",", &p); name; name = rb_strtok_r(NULL, ",", &p))
+	for(name = op_strtok_r(chanlist, ",", &p); name; name = op_strtok_r(NULL, ",", &p))
 	{
 		/* "0" — part-all token.  First occurrence clears any pre-zero channels
 		 * that were already added to jbuf/kbuf; subsequent ones are ignored. */
@@ -268,8 +268,8 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 				join_zero_seen = true;
 				jbuf[0] = '\0';
 				kbuf[0] = '\0';
-				rb_strlcpy(jbuf, "0", sizeof(jbuf));
-				rb_strlcpy(kbuf, "*", sizeof(kbuf));
+				op_strlcpy(jbuf, "0", sizeof(jbuf));
+				op_strlcpy(kbuf, "*", sizeof(kbuf));
 			}
 			continue;
 		}
@@ -327,29 +327,29 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		}
 
 		if(*jbuf)
-			(void) rb_strlcat(jbuf, ",", sizeof(jbuf));
-		(void) rb_strlcat(jbuf, name, sizeof(jbuf));
+			(void) op_strlcat(jbuf, ",", sizeof(jbuf));
+		(void) op_strlcat(jbuf, name, sizeof(jbuf));
 
 		/* Record inline key (or "*" placeholder meaning "use positional key") */
 		if(*kbuf)
-			(void) rb_strlcat(kbuf, ",", sizeof(kbuf));
-		(void) rb_strlcat(kbuf, inline_key ? inline_key : "*", sizeof(kbuf));
+			(void) op_strlcat(kbuf, ",", sizeof(kbuf));
+		(void) op_strlcat(kbuf, inline_key ? inline_key : "*", sizeof(kbuf));
 	}
 
 	if(parc > 2)
 	{
 		mykey = LOCAL_COPY(parv[2]);
-		key = rb_strtok_r(mykey, ",", &p2);
+		key = op_strtok_r(mykey, ",", &p2);
 	}
 
 	/* Seed ikey from kbuf (inline keys extracted above in the first pass).
 	 * "*" means "use next positional key from parv[2]". */
-	char *ikey = rb_strtok_r(kbuf, ",", &p3);
+	char *ikey = op_strtok_r(kbuf, ",", &p3);
 
-	for(name = rb_strtok_r(jbuf, ",", &p); name;
-	    key  = (key)  ? rb_strtok_r(NULL, ",", &p2) : NULL,
-	    ikey = rb_strtok_r(NULL, ",", &p3),
-	    name = rb_strtok_r(NULL, ",", &p))
+	for(name = op_strtok_r(jbuf, ",", &p); name;
+	    key  = (key)  ? op_strtok_r(NULL, ",", &p2) : NULL,
+	    ikey = op_strtok_r(NULL, ",", &p3),
+	    name = op_strtok_r(NULL, ",", &p))
 	{
 		hook_data_channel_activity hook_info;
 
@@ -404,10 +404,10 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			flags = CHFL_ADMIN;
 		}
 
-		if((rb_dlink_list_length(&source_p->user->channel) >=
+		if((op_dlink_list_length(&source_p->user->channel) >=
 		    (unsigned long) ConfigChannel.max_chans_per_user) &&
 		   (!IsExtendChans(source_p) ||
-		    (rb_dlink_list_length(&source_p->user->channel) >=
+		    (op_dlink_list_length(&source_p->user->channel) >=
 		     (unsigned long) ConfigChannel.max_chans_per_user_large)))
 		{
 			sendto_one(source_p, form_str(ERR_TOOMANYCHANNELS),
@@ -445,7 +445,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			/* If redirected to a brand-new channel (e.g., CLONEABLE clone),
 			 * make the user the founder so SJOIN is sent to remote servers.
 			 */
-			if(rb_dlink_list_length(&chptr2->members) == 0)
+			if(op_dlink_list_length(&chptr2->members) == 0)
 				flags = CHFL_ADMIN;
 		}
 
@@ -458,10 +458,10 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		/* add the user to the channel */
 		add_user_to_channel(chptr, source_p, flags);
 		if (chptr->mode.join_num &&
-			rb_current_time() - chptr->join_delta >= chptr->mode.join_time)
+			op_current_time() - chptr->join_delta >= chptr->mode.join_time)
 		{
 			chptr->join_count = 0;
-			chptr->join_delta = rb_current_time();
+			chptr->join_delta = op_current_time();
 		}
 		chptr->join_count++;
 
@@ -476,7 +476,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		/* its a new channel, set +nt and burst. */
 		if(flags & CHFL_ADMIN)
 		{
-			chptr->channelts = rb_current_time();
+			chptr->channelts = op_current_time();
 			chptr->mode.mode |= ConfigChannel.autochanmodes;
 			modes = channel_modes(chptr, &me);
 
@@ -536,7 +536,7 @@ ms_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	time_t newts;
 	bool isnew;
 	bool keep_our_modes = true;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	char *mbuf;
 
 	/* special case for join 0 */
@@ -595,7 +595,7 @@ ms_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		mbuf = set_final_mode(mbuf, parabuf, &mode, &chptr->mode);
 		chptr->mode = mode;
 		remove_our_modes(chptr, source_p);
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->invites.head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->invites.head)
 		{
 			del_invite(chptr, ptr->data);
 		}
@@ -607,7 +607,7 @@ ms_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 				     (long) oldts, (long) newts);
 		/* Update capitalization in channel name, this makes the
 		 * capitalization timestamped like modes are -- jilles */
-		rb_strlcpy(chptr->chname, parv[2], sizeof(chptr->chname));
+		op_strlcpy(chptr->chname, parv[2], sizeof(chptr->chname));
 		if(*modebuf != '\0')
 			sendto_channel_local(source_p->servptr, ALL_MEMBERS, chptr,
 					     ":%s MODE %s %s %s",
@@ -629,10 +629,10 @@ ms_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	{
 		add_user_to_channel(chptr, source_p, CHFL_PEON);
 		if (chptr->mode.join_num &&
-			rb_current_time() - chptr->join_delta >= chptr->mode.join_time)
+			op_current_time() - chptr->join_delta >= chptr->mode.join_time)
 		{
 			chptr->join_count = 0;
-			chptr->join_delta = rb_current_time();
+			chptr->join_delta = op_current_time();
 		}
 		chptr->join_count++;
 		send_channel_join(chptr, source_p);
@@ -665,7 +665,7 @@ parse_sjoin_modes(struct Mode *mode, const char *modestr,
 		case 'y':
 			if(parc < 5 + args)
 				return false;
-			rb_strlcpy(mode->forward, parv[4 + args], sizeof(mode->forward));
+			op_strlcpy(mode->forward, parv[4 + args], sizeof(mode->forward));
 			args++;
 			break;
 		case 'j':
@@ -679,7 +679,7 @@ parse_sjoin_modes(struct Mode *mode, const char *modestr,
 		case 'k':
 			if(parc < 5 + args)
 				return false;
-			rb_strlcpy(mode->key, parv[4 + args], sizeof(mode->key));
+			op_strlcpy(mode->key, parv[4 + args], sizeof(mode->key));
 			args++;
 			break;
 		case 'l':
@@ -752,7 +752,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	char *ptr_uid;
 	char *p;
 	const char *empty = "";
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	char *mbuf;
 	int pargs;
 	const char *para[MAXMODEPARAMS];
@@ -835,9 +835,9 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		{
 			struct membership *msptr;
 			struct Client *who;
-			int l = rb_dlink_list_length(&chptr->members);
+			int l = op_dlink_list_length(&chptr->members);
 
-			RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head)
+			OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head)
 			{
 				msptr = ptr->data;
 				who = msptr->client_p;
@@ -875,7 +875,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		if(oldmode->limit > mode.limit)
 			mode.limit = oldmode->limit;
 		if(strcmp(mode.key, oldmode->key) < 0)
-			rb_strlcpy(mode.key, oldmode->key, sizeof(mode.key));
+			op_strlcpy(mode.key, oldmode->key, sizeof(mode.key));
 		if(oldmode->join_num > mode.join_num ||
 				(oldmode->join_num == mode.join_num &&
 				 oldmode->join_time > mode.join_time))
@@ -884,7 +884,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 			mode.join_time = oldmode->join_time;
 		}
 		if(irccmp(mode.forward, oldmode->forward) < 0)
-			rb_strlcpy(mode.forward, oldmode->forward, sizeof(mode.forward));
+			op_strlcpy(mode.forward, oldmode->forward, sizeof(mode.forward));
 	}
 	else
 	{
@@ -900,17 +900,17 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	if(!keep_our_modes)
 	{
 		remove_our_modes(chptr, fakesource_p);
-		RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->invites.head)
+		OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->invites.head)
 		{
 			del_invite(chptr, ptr->data);
 		}
 
-		if(rb_dlink_list_length(&chptr->banlist) > 0)
+		if(op_dlink_list_length(&chptr->banlist) > 0)
 			remove_ban_list(chptr, fakesource_p, &chptr->banlist, 'b', ALL_MEMBERS);
-		if(rb_dlink_list_length(&chptr->exceptlist) > 0)
+		if(op_dlink_list_length(&chptr->exceptlist) > 0)
 			remove_ban_list(chptr, fakesource_p, &chptr->exceptlist,
 					'e', ONLY_CHANOPS);
-		if(rb_dlink_list_length(&chptr->invexlist) > 0)
+		if(op_dlink_list_length(&chptr->invexlist) > 0)
 			remove_ban_list(chptr, fakesource_p, &chptr->invexlist,
 					'I', ONLY_CHANOPS);
 		chptr->bants++;
@@ -921,7 +921,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 				     (long) oldts, (long) newts);
 		/* Update capitalization in channel name, this makes the
 		 * capitalization timestamped like modes are -- jilles */
-		rb_strlcpy(chptr->chname, parv[2], sizeof(chptr->chname));
+		op_strlcpy(chptr->chname, parv[2], sizeof(chptr->chname));
 
 		/* since we're dropping our modes, we want to clear the mlock as well. --nenolod */
 		set_channel_mlock(client_p, source_p, chptr, NULL, false);
@@ -1104,7 +1104,7 @@ do_join_0(struct Client *client_p, struct Client *source_p)
 {
 	struct membership *msptr;
 	struct Channel *chptr = NULL;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	/* Finish the flood grace period... */
 	if(MyClient(source_p) && !IsFloodDone(source_p))
@@ -1299,7 +1299,7 @@ static void
 remove_our_modes(struct Channel *chptr, struct Client *source_p)
 {
 	struct membership *msptr;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	char lmodebuf[MODEBUFLEN];
 	const char *lpara[MAXMODEPARAMS];
 	int count = 0;
@@ -1310,7 +1310,7 @@ remove_our_modes(struct Channel *chptr, struct Client *source_p)
 	for(i = 0; i < MAXMODEPARAMS; i++)
 		lpara[i] = NULL;
 
-	RB_DLINK_FOREACH(ptr, chptr->members.head)
+	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		msptr = ptr->data;
 
@@ -1361,13 +1361,13 @@ remove_our_modes(struct Channel *chptr, struct Client *source_p)
  */
 static void
 remove_ban_list(struct Channel *chptr, struct Client *source_p,
-		rb_dlink_list * list, char c, int mems)
+		op_dlink_list * list, char c, int mems)
 {
 	char lmodebuf[BUFSIZE];
 	char lparabuf[BUFSIZE];
 	struct Ban *banptr;
-	rb_dlink_node *ptr;
-	rb_dlink_node *next_ptr;
+	op_dlink_node *ptr;
+	op_dlink_node *next_ptr;
 	char *pbuf;
 	int count = 0;
 	int cur_len, mlen, plen;
@@ -1378,7 +1378,7 @@ remove_ban_list(struct Channel *chptr, struct Client *source_p,
 	cur_len = mlen = snprintf(lmodebuf, sizeof(lmodebuf), ":%s MODE %s -", source_p->name, chptr->chname);
 	mbuf = lmodebuf + mlen;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
 	{
 		banptr = ptr->data;
 

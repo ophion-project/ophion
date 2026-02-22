@@ -103,10 +103,10 @@ DECLARE_MODULE_AV2(accountoper, NULL, NULL, accountoper_clist, NULL, NULL, NULL,
 static struct oper_conf *
 find_oper_by_name(const char *name)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 	struct oper_conf *oper_p;
 
-	RB_DLINK_FOREACH(ptr, oper_conf_list.head)
+	OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 	{
 		oper_p = ptr->data;
 		if (irccmp(oper_p->name, name) == 0)
@@ -122,9 +122,9 @@ find_oper_by_name(const char *name)
 static struct Client *
 find_online_by_account(const char *account_name)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, lclient_list.head)
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
 		struct Client *c = ptr->data;
 		if (IsPerson(c) && irccmp(c->user->suser, account_name) == 0)
@@ -212,7 +212,7 @@ mo_accountoper(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 			return;
 		}
 
-		rb_strlcpy(acct->oper_block, block_name, sizeof(acct->oper_block));
+		op_strlcpy(acct->oper_block, block_name, sizeof(acct->oper_block));
 		acct->flags |= ACCT_OPERATOR;
 		svc_db_account_save(acct);
 		svc_sync_account_oper(acct);
@@ -279,7 +279,7 @@ mo_setaccount(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			return;
 		}
 
-		rb_strlcpy(target_p->user->suser, acct->name, sizeof(target_p->user->suser));
+		op_strlcpy(target_p->user->suser, acct->name, sizeof(target_p->user->suser));
 		propagate_account_login(target_p, acct->name);
 
 		sendto_one_numeric(target_p, RPL_LOGGEDIN, form_str(RPL_LOGGEDIN),
@@ -435,7 +435,7 @@ mo_forbid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		{
 			svc_db_chanreg_delete(reg->channel);
 			svc_sync_chandrop(reg->channel);
-			rb_radixtree_delete(svc_chanreg_dict, reg->channel);
+			op_radixtree_delete(svc_chanreg_dict, reg->channel);
 			svc_chanreg_free(reg);
 			svc_notice(source_p, "OperServ",
 				"Dropped existing registration for \2%s\2.", target);
@@ -452,10 +452,10 @@ mo_forbid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 
 		if (forbidden_acct != NULL)
 		{
-			struct svc_metadata *meta = rb_malloc(sizeof(*meta));
-			rb_strlcpy(meta->key, "forbid_chan", sizeof(meta->key));
-			rb_strlcpy(meta->value, target, sizeof(meta->value));
-			rb_dlinkAddTail(meta, &meta->node, &forbidden_acct->metadata);
+			struct svc_metadata *meta = op_malloc(sizeof(*meta));
+			op_strlcpy(meta->key, "forbid_chan", sizeof(meta->key));
+			op_strlcpy(meta->value, target, sizeof(meta->value));
+			op_dlinkAddTail(meta, &meta->node, &forbidden_acct->metadata);
 		}
 
 		svc_notice(source_p, "OperServ",
@@ -475,9 +475,9 @@ mo_forbid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 
 		aconf = make_conf();
 		aconf->status = CONF_RESV_NICK;
-		aconf->host = rb_strdup(target);
-		aconf->passwd = rb_strdup("Forbidden by services");
-		rb_dlinkAddAlloc(aconf, &resv_conf_list);
+		aconf->host = op_strdup(target);
+		aconf->passwd = op_strdup("Forbidden by services");
+		op_dlinkAddAlloc(aconf, &resv_conf_list);
 
 		svc_notice(source_p, "OperServ",
 			"Nick \2%s\2 is now forbidden from registration.", target);
@@ -509,15 +509,15 @@ mo_unforbid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 
 		if (forbidden_acct != NULL)
 		{
-			rb_dlink_node *ptr, *next_ptr;
-			RB_DLINK_FOREACH_SAFE(ptr, next_ptr, forbidden_acct->metadata.head)
+			op_dlink_node *ptr, *next_ptr;
+			OP_DLINK_FOREACH_SAFE(ptr, next_ptr, forbidden_acct->metadata.head)
 			{
 				struct svc_metadata *meta = ptr->data;
 				if (irccmp(meta->key, "forbid_chan") == 0 &&
 				    irccmp(meta->value, target) == 0)
 				{
-					rb_dlinkDelete(ptr, &forbidden_acct->metadata);
-					rb_free(meta);
+					op_dlinkDelete(ptr, &forbidden_acct->metadata);
+					op_free(meta);
 					found = true;
 					break;
 				}
@@ -541,7 +541,7 @@ mo_unforbid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 			return;
 		}
 
-		rb_dlinkFindDestroy(aconf, &resv_conf_list);
+		op_dlinkFindDestroy(aconf, &resv_conf_list);
 		free_conf(aconf);
 
 		svc_notice(source_p, "OperServ",

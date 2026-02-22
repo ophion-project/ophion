@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include "stdinc.h"
-#include "rb_lib.h"
+#include "op_lib.h"
 #include "client.h"
 #include "s_conf.h"
 #include "logger.h"
@@ -48,7 +48,7 @@
 #include "operhash.h"
 
 static void
-bandb_handle_failure(rb_helper *helper, char **parv, int parc) __attribute__((noreturn));
+bandb_handle_failure(op_helper *helper, char **parv, int parc) __attribute__((noreturn));
 
 static char bandb_add_letter[LAST_BANDB_TYPE] = {
 	'K', 'D', 'X', 'R', 'G'
@@ -57,13 +57,13 @@ static char bandb_add_letter[LAST_BANDB_TYPE] = {
 static int h_bandb_gag_restore;
 static int h_bandb_gag_restore_done;
 
-rb_dlink_list bandb_pending;
+op_dlink_list bandb_pending;
 
-static rb_helper *bandb_helper;
+static op_helper *bandb_helper;
 static int start_bandb(void);
 
-static void bandb_parse(rb_helper *);
-static void bandb_restart_cb(rb_helper *);
+static void bandb_parse(op_helper *);
+static void bandb_restart_cb(op_helper *);
 static char *bandb_path;
 
 void
@@ -90,15 +90,15 @@ start_bandb(void)
 	const char *suffix = "";
 #endif
 
-	rb_setenv("BANDB_DBPATH", ircd_paths[IRCD_PATH_BANDB], 1);
+	op_setenv("BANDB_DBPATH", ircd_paths[IRCD_PATH_BANDB], 1);
 	if(bandb_path == NULL)
 	{
-		snprintf(fullpath, sizeof(fullpath), "%s%cbandb%s", ircd_paths[IRCD_PATH_LIBEXEC], RB_PATH_SEPARATOR, suffix);
+		snprintf(fullpath, sizeof(fullpath), "%s%cbandb%s", ircd_paths[IRCD_PATH_LIBEXEC], OP_PATH_SEPARATOR, suffix);
 
 		if(access(fullpath, X_OK) == -1)
 		{
 			snprintf(fullpath, sizeof(fullpath), "%s%cbin%cbandb%s",
-				    ConfigFileEntry.dpath, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR, suffix);
+				    ConfigFileEntry.dpath, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR, suffix);
 
 			if(access(fullpath, X_OK) == -1)
 			{
@@ -108,11 +108,11 @@ start_bandb(void)
 				return 0;
 			}
 		}
-		bandb_path = rb_strdup(fullpath);
+		bandb_path = op_strdup(fullpath);
 	}
 
 
-	bandb_helper = rb_helper_start("bandb", bandb_path, bandb_parse, bandb_restart_cb);
+	bandb_helper = op_helper_start("bandb", bandb_path, bandb_parse, bandb_restart_cb);
 
 	if(bandb_helper == NULL)
 	{
@@ -122,7 +122,7 @@ start_bandb(void)
 		return 1;
 	}
 
-	rb_helper_run(bandb_helper);
+	op_helper_run(bandb_helper);
 	return 0;
 }
 
@@ -138,15 +138,15 @@ bandb_add(bandb_type type, struct Client *source_p, const char *mask1,
 	snprintf(buf, sizeof(buf), "%c %s ", bandb_add_letter[type], mask1);
 
 	if(!EmptyString(mask2))
-		rb_snprintf_append(buf, sizeof(buf), "%s ", mask2);
+		op_snprintf_append(buf, sizeof(buf), "%s ", mask2);
 
-	rb_snprintf_append(buf, sizeof(buf), "%s %ld %d :%s",
-			   get_oper_name(source_p), (long int)rb_current_time(), perm, reason);
+	op_snprintf_append(buf, sizeof(buf), "%s %ld %d :%s",
+			   get_oper_name(source_p), (long int)op_current_time(), perm, reason);
 
 	if(!EmptyString(oper_reason))
-		rb_snprintf_append(buf, sizeof(buf), "|%s", oper_reason);
+		op_snprintf_append(buf, sizeof(buf), "|%s", oper_reason);
 
-	rb_helper_write(bandb_helper, "%s", buf);
+	op_helper_write(bandb_helper, "%s", buf);
 }
 
 static char bandb_del_letter[LAST_BANDB_TYPE] = {
@@ -163,12 +163,12 @@ bandb_del(bandb_type type, const char *mask1, const char *mask2)
 
 	buf[0] = '\0';
 
-	rb_snprintf_append(buf, sizeof(buf), "%c %s", bandb_del_letter[type], mask1);
+	op_snprintf_append(buf, sizeof(buf), "%c %s", bandb_del_letter[type], mask1);
 
 	if(!EmptyString(mask2))
-		rb_snprintf_append(buf, sizeof(buf), " %s", mask2);
+		op_snprintf_append(buf, sizeof(buf), " %s", mask2);
 
-	rb_helper_write(bandb_helper, "%s", buf);
+	op_helper_write(bandb_helper, "%s", buf);
 }
 
 static void
@@ -182,9 +182,9 @@ bandb_handle_ban(char *parv[], int parc)
 	aconf->port = 0;
 
 	if(parv[0][0] == 'K')
-		aconf->user = rb_strdup(parv[para++]);
+		aconf->user = op_strdup(parv[para++]);
 
-	aconf->host = rb_strdup(parv[para++]);
+	aconf->host = op_strdup(parv[para++]);
 	aconf->info.oper = operhash_add(parv[para++]);
 
 	switch (parv[0][0])
@@ -213,18 +213,18 @@ bandb_handle_ban(char *parv[], int parc)
 	if((p = strchr(parv[para], '|')))
 	{
 		*p++ = '\0';
-		aconf->spasswd = rb_strdup(p);
+		aconf->spasswd = op_strdup(p);
 	}
 
-	aconf->passwd = rb_strdup(parv[para]);
+	aconf->passwd = op_strdup(parv[para]);
 
-	rb_dlinkAddAlloc(aconf, &bandb_pending);
+	op_dlinkAddAlloc(aconf, &bandb_pending);
 }
 
 static int
 bandb_check_kline(struct ConfItem *aconf)
 {
-	struct rb_sockaddr_storage daddr;
+	struct op_sockaddr_storage daddr;
 	struct ConfItem *kconf = NULL;
 	int aftype;
 	const char *p;
@@ -265,7 +265,7 @@ bandb_check_kline(struct ConfItem *aconf)
 static int
 bandb_check_dline(struct ConfItem *aconf)
 {
-	struct rb_sockaddr_storage daddr;
+	struct op_sockaddr_storage daddr;
 	int bits;
 
 	if(!parse_netmask(aconf->host, &daddr, &bits))
@@ -319,12 +319,12 @@ bandb_check_resv_nick(struct ConfItem *aconf)
 static void
 bandb_handle_clear(void)
 {
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, bandb_pending.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, bandb_pending.head)
 	{
 		free_conf(ptr->data);
-		rb_dlinkDestroy(ptr, &bandb_pending);
+		op_dlinkDestroy(ptr, &bandb_pending);
 	}
 }
 
@@ -332,16 +332,16 @@ static void
 bandb_handle_finish(void)
 {
 	struct ConfItem *aconf;
-	rb_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
 	clear_out_address_conf_bans();
 	clear_s_newconf_bans();
 
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, bandb_pending.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, bandb_pending.head)
 	{
 		aconf = ptr->data;
 
-		rb_dlinkDestroy(ptr, &bandb_pending);
+		op_dlinkDestroy(ptr, &bandb_pending);
 
 		switch (aconf->status)
 		{
@@ -363,7 +363,7 @@ bandb_handle_finish(void)
 
 		case CONF_XLINE:
 			if(bandb_check_xline(aconf))
-				rb_dlinkAddAlloc(aconf, &xline_conf_list);
+				op_dlinkAddAlloc(aconf, &xline_conf_list);
 			else
 				free_conf(aconf);
 
@@ -379,7 +379,7 @@ bandb_handle_finish(void)
 
 		case CONF_RESV_NICK:
 			if(bandb_check_resv_nick(aconf))
-				rb_dlinkAddAlloc(aconf, &resv_conf_list);
+				op_dlinkAddAlloc(aconf, &resv_conf_list);
 			else
 				free_conf(aconf);
 
@@ -391,7 +391,7 @@ bandb_handle_finish(void)
 }
 
 static void
-bandb_handle_failure(rb_helper *helper, char **parv, int parc)
+bandb_handle_failure(op_helper *helper, char **parv, int parc)
 {
 	if(server_state_foreground)
 		fprintf(stderr, "bandb - bandb failure: %s\n", parv[1]);
@@ -402,15 +402,15 @@ bandb_handle_failure(rb_helper *helper, char **parv, int parc)
 }
 
 static void
-bandb_parse(rb_helper *helper)
+bandb_parse(op_helper *helper)
 {
 	static char buf[READBUF_SIZE];
 	char *parv[MAXPARA];
 	int len, parc;
 
-	while((len = rb_helper_read(helper, buf, sizeof(buf))))
+	while((len = op_helper_read(helper, buf, sizeof(buf))))
 	{
-		parc = rb_string_to_array(buf, parv, sizeof(parv));
+		parc = op_string_to_array(buf, parv, sizeof(parv));
 
 		if(parc < 1)
 			continue;
@@ -437,7 +437,7 @@ bandb_parse(rb_helper *helper)
 				char reason_buf[512];
 				char *hold_str;
 
-				rb_strlcpy(reason_buf, parv[3], sizeof(reason_buf));
+				op_strlcpy(reason_buf, parv[3], sizeof(reason_buf));
 				hold_str = strchr(reason_buf, '|');
 				if(hold_str != NULL)
 				{
@@ -473,7 +473,7 @@ void
 bandb_rehash_bans(void)
 {
 	if(bandb_helper != NULL)
-		rb_helper_write(bandb_helper, "L");
+		op_helper_write(bandb_helper, "L");
 }
 
 /*
@@ -489,18 +489,18 @@ void
 bandb_rehash_gags(void)
 {
 	if(bandb_helper != NULL)
-		rb_helper_write(bandb_helper, "W");
+		op_helper_write(bandb_helper, "W");
 }
 
 static void
-bandb_restart_cb(rb_helper *helper)
+bandb_restart_cb(op_helper *helper)
 {
 	ilog(L_MAIN, "bandb - bandb_restart_cb called, bandb helper died?");
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
 			     "bandb - bandb_restart_cb called, bandb helper died?");
 	if(helper != NULL)
 	{
-		rb_helper_close(helper);
+		op_helper_close(helper);
 		bandb_helper = NULL;
 	}
 	start_bandb();

@@ -47,12 +47,12 @@
  * ---------------------------------------------------------------------- */
 
 struct config_channel_entry ConfigChannel;
-rb_dlink_list global_channel_list;
+op_dlink_list global_channel_list;
 
-static rb_bh *channel_heap;
-static rb_bh *ban_heap;
-static rb_bh *topic_heap;
-static rb_bh *member_heap;
+static op_bh *channel_heap;
+static op_bh *ban_heap;
+static op_bh *topic_heap;
+static op_bh *member_heap;
 
 /* -------------------------------------------------------------------------
  * Membership hash — O(1) lookup for find_channel_membership()
@@ -64,7 +64,7 @@ static rb_bh *member_heap;
 #define MEMBERSHIP_HASH_BITS 14
 #define MEMBERSHIP_HASH_SIZE (1u << MEMBERSHIP_HASH_BITS) /* 16 384 buckets */
 
-static rb_dlink_list membership_hash[MEMBERSHIP_HASH_SIZE];
+static op_dlink_list membership_hash[MEMBERSHIP_HASH_SIZE];
 
 static inline unsigned int
 membership_hash_fn(const struct Channel *chptr, const struct Client *client_p)
@@ -94,13 +94,13 @@ int        h_get_channel_access;
 void
 init_channels(void)
 {
-	channel_heap = rb_bh_create(sizeof(struct Channel),
+	channel_heap = op_bh_create(sizeof(struct Channel),
 				    CHANNEL_HEAP_SIZE, "channel_heap");
-	ban_heap     = rb_bh_create(sizeof(struct Ban),
+	ban_heap     = op_bh_create(sizeof(struct Ban),
 				    BAN_HEAP_SIZE,     "ban_heap");
-	topic_heap   = rb_bh_create(TOPICLEN + 1 + USERHOST_REPLYLEN,
+	topic_heap   = op_bh_create(TOPICLEN + 1 + USERHOST_REPLYLEN,
 				    TOPIC_HEAP_SIZE,   "topic_heap");
-	member_heap  = rb_bh_create(sizeof(struct membership),
+	member_heap  = op_bh_create(sizeof(struct membership),
 				    MEMBER_HEAP_SIZE,  "member_heap");
 
 	h_can_join          = register_hook("can_join");
@@ -115,36 +115,36 @@ init_channels(void)
 struct Channel *
 allocate_channel(const char *chname)
 {
-	struct Channel *chptr = rb_bh_alloc(channel_heap);
-	chptr->chname = rb_strdup(chname);
+	struct Channel *chptr = op_bh_alloc(channel_heap);
+	chptr->chname = op_strdup(chname);
 	return chptr;
 }
 
 void
 free_channel(struct Channel *chptr)
 {
-	rb_free(chptr->chname);
-	rb_free(chptr->mode_lock);
-	rb_bh_free(channel_heap, chptr);
+	op_free(chptr->chname);
+	op_free(chptr->mode_lock);
+	op_bh_free(channel_heap, chptr);
 }
 
 struct Ban *
 allocate_ban(const char *banstr, const char *who, const char *forward)
 {
-	struct Ban *bptr = rb_bh_alloc(ban_heap);
-	bptr->banstr  = rb_strdup(banstr);
-	bptr->who     = rb_strdup(who);
-	bptr->forward = forward ? rb_strdup(forward) : NULL;
+	struct Ban *bptr = op_bh_alloc(ban_heap);
+	bptr->banstr  = op_strdup(banstr);
+	bptr->who     = op_strdup(who);
+	bptr->forward = forward ? op_strdup(forward) : NULL;
 	return bptr;
 }
 
 void
 free_ban(struct Ban *bptr)
 {
-	rb_free(bptr->banstr);
-	rb_free(bptr->who);
-	rb_free(bptr->forward);
-	rb_bh_free(ban_heap, bptr);
+	op_free(bptr->banstr);
+	op_free(bptr->who);
+	op_free(bptr->forward);
+	op_bh_free(ban_heap, bptr);
 }
 
 /* -------------------------------------------------------------------------
@@ -160,7 +160,7 @@ allocate_topic(struct Channel *chptr)
 	if(chptr == NULL)
 		return;
 
-	char *mem = rb_bh_alloc(topic_heap);
+	char *mem = op_bh_alloc(topic_heap);
 	chptr->topic      = mem;
 	chptr->topic_info = mem + TOPICLEN + 1;
 	*chptr->topic      = '\0';
@@ -173,7 +173,7 @@ free_topic(struct Channel *chptr)
 	if(chptr == NULL || chptr->topic == NULL)
 		return;
 
-	rb_bh_free(topic_heap, chptr->topic);
+	op_bh_free(topic_heap, chptr->topic);
 	chptr->topic      = NULL;
 	chptr->topic_info = NULL;
 }
@@ -184,10 +184,10 @@ free_topic(struct Channel *chptr)
 
 /* Release all bans in a ban/exception/invex/quiet list. */
 void
-free_channel_list(rb_dlink_list *list)
+free_channel_list(op_dlink_list *list)
 {
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, list->head)
 		free_ban(ptr->data);
 
 	list->head = list->tail = NULL;
@@ -198,8 +198,8 @@ free_channel_list(rb_dlink_list *list)
 void
 destroy_channel(struct Channel *chptr)
 {
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->invites.head)
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->invites.head)
 		del_invite(chptr, ptr->data);
 
 	free_channel_list(&chptr->banlist);
@@ -210,7 +210,7 @@ destroy_channel(struct Channel *chptr)
 	channel_access_clear(chptr);
 	free_topic(chptr);
 
-	rb_dlinkDelete(&chptr->node, &global_channel_list);
+	op_dlinkDelete(&chptr->node, &global_channel_list);
 	del_from_channel_hash(chptr->chname, chptr);
 	free_channel(chptr);
 }
@@ -227,8 +227,8 @@ find_channel_membership(struct Channel *chptr, struct Client *client_p)
 		return NULL;
 
 	unsigned int bucket = membership_hash_fn(chptr, client_p);
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, membership_hash[bucket].head) {
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, membership_hash[bucket].head) {
 		struct membership *msptr = ptr->data;
 		if(msptr->chptr == chptr && msptr->client_p == client_p)
 			return msptr;
@@ -268,18 +268,18 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 	if(client_p->user == NULL)
 		return;
 
-	struct membership *msptr = rb_bh_alloc(member_heap);
+	struct membership *msptr = op_bh_alloc(member_heap);
 	msptr->chptr    = chptr;
 	msptr->client_p = client_p;
 	msptr->flags    = flags;
 
-	rb_dlinkAdd(msptr, &msptr->usernode, &client_p->user->channel);
-	rb_dlinkAdd(msptr, &msptr->channode, &chptr->members);
-	rb_dlinkAdd(msptr, &msptr->hashnode,
+	op_dlinkAdd(msptr, &msptr->usernode, &client_p->user->channel);
+	op_dlinkAdd(msptr, &msptr->channode, &chptr->members);
+	op_dlinkAdd(msptr, &msptr->hashnode,
 		    &membership_hash[membership_hash_fn(chptr, client_p)]);
 
 	if(MyClient(client_p))
-		rb_dlinkAdd(msptr, &msptr->locchannode, &chptr->locmembers);
+		op_dlinkAdd(msptr, &msptr->locchannode, &chptr->locmembers);
 }
 
 /* Unlink a membership record and destroy the channel if it becomes empty. */
@@ -293,19 +293,19 @@ remove_user_from_channel(struct membership *msptr)
 	struct Client  *client_p = msptr->client_p;
 	struct Channel *chptr    = msptr->chptr;
 
-	rb_dlinkDelete(&msptr->usernode, &client_p->user->channel);
-	rb_dlinkDelete(&msptr->channode, &chptr->members);
-	rb_dlinkDelete(&msptr->hashnode,
+	op_dlinkDelete(&msptr->usernode, &client_p->user->channel);
+	op_dlinkDelete(&msptr->channode, &chptr->members);
+	op_dlinkDelete(&msptr->hashnode,
 		       &membership_hash[membership_hash_fn(chptr, client_p)]);
 
 	if(client_p->servptr == &me)
-		rb_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
+		op_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
 
 	if(!(chptr->mode.mode & MODE_PERMANENT) &&
-	   rb_dlink_list_length(&chptr->members) == 0)
+	   op_dlink_list_length(&chptr->members) == 0)
 		destroy_channel(chptr);
 
-	rb_bh_free(member_heap, msptr);
+	op_bh_free(member_heap, msptr);
 }
 
 /* Remove a client from every channel it is in (used on quit/kill). */
@@ -315,23 +315,23 @@ remove_user_from_channels(struct Client *client_p)
 	if(client_p == NULL)
 		return;
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->user->channel.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->user->channel.head) {
 		struct membership *msptr = ptr->data;
 		struct Channel    *chptr = msptr->chptr;
 
-		rb_dlinkDelete(&msptr->channode, &chptr->members);
-		rb_dlinkDelete(&msptr->hashnode,
+		op_dlinkDelete(&msptr->channode, &chptr->members);
+		op_dlinkDelete(&msptr->hashnode,
 			       &membership_hash[membership_hash_fn(chptr, client_p)]);
 
 		if(client_p->servptr == &me)
-			rb_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
+			op_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
 
 		if(!(chptr->mode.mode & MODE_PERMANENT) &&
-		   rb_dlink_list_length(&chptr->members) == 0)
+		   op_dlink_list_length(&chptr->members) == 0)
 			destroy_channel(chptr);
 
-		rb_bh_free(member_heap, msptr);
+		op_bh_free(member_heap, msptr);
 	}
 
 	client_p->user->channel.head   = NULL;
@@ -346,8 +346,8 @@ invalidate_bancache_user(struct Client *client_p)
 	if(client_p == NULL)
 		return;
 
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, client_p->user->channel.head) {
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, client_p->user->channel.head) {
 		struct membership *msptr = ptr->data;
 		msptr->bants  = 0;
 		msptr->qbants = 0;
@@ -444,8 +444,8 @@ check_channel_name(const char *name)
 void
 del_invite(struct Channel *chptr, struct Client *who)
 {
-	rb_dlinkFindDestroy(who,   &chptr->invites);
-	rb_dlinkFindDestroy(chptr, &who->user->invited);
+	op_dlinkFindDestroy(who,   &chptr->invites);
+	op_dlinkFindDestroy(chptr, &who->user->invited);
 }
 
 /* -------------------------------------------------------------------------
@@ -468,7 +468,7 @@ del_invite(struct Channel *chptr, struct Client *who)
  * if not matched.
  */
 static int
-is_banned_list(struct Channel *chptr, rb_dlink_list *list,
+is_banned_list(struct Channel *chptr, op_dlink_list *list,
 	       struct Client *who, struct membership *msptr,
 	       const struct matchset *ms, const char **forward)
 {
@@ -483,8 +483,8 @@ is_banned_list(struct Channel *chptr, rb_dlink_list *list,
 
 	/* Scan the ban list. */
 	struct Ban *actualBan = NULL;
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, list->head) {
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, list->head) {
 		actualBan = ptr->data;
 		if(matches_mask(ms, actualBan->banstr) ||
 		   match_extban(actualBan->banstr, who, chptr, CHFL_BAN))
@@ -494,7 +494,7 @@ is_banned_list(struct Channel *chptr, rb_dlink_list *list,
 
 	/* If matched, check the exception list. */
 	if(actualBan != NULL && ConfigChannel.use_except) {
-		RB_DLINK_FOREACH(ptr, chptr->exceptlist.head) {
+		OP_DLINK_FOREACH(ptr, chptr->exceptlist.head) {
 			struct Ban *actualExcept = ptr->data;
 			if(matches_mask(ms, actualExcept->banstr) ||
 			   match_extban(actualExcept->banstr, who, chptr, CHFL_BAN)) {
@@ -544,9 +544,9 @@ is_quieted(struct Channel *chptr, struct Client *who, struct membership *msptr)
 	matchset_for_client(who, &ms);
 
 	int result = 0;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, chptr->quietlist.head) {
+	OP_DLINK_FOREACH(ptr, chptr->quietlist.head) {
 		struct Ban *ban = ptr->data;
 		if(matches_mask(&ms, ban->banstr) ||
 		   match_extban(ban->banstr, who, chptr, CHFL_QUIET)) {
@@ -557,7 +557,7 @@ is_quieted(struct Channel *chptr, struct Client *who, struct membership *msptr)
 
 	/* +e exceptions also lift quiet restrictions. */
 	if(result == CHFL_QUIET && ConfigChannel.use_except) {
-		RB_DLINK_FOREACH(ptr, chptr->exceptlist.head) {
+		OP_DLINK_FOREACH(ptr, chptr->exceptlist.head) {
 			struct Ban *ban = ptr->data;
 			if(matches_mask(&ms, ban->banstr) ||
 			   match_extban(ban->banstr, who, chptr, CHFL_EXCEPTION)) {
@@ -640,10 +640,10 @@ can_join(struct Client *source_p, struct Channel *chptr,
 			*forward = chptr->mode.forward;
 
 		/* --- Invite-only (+i) ----------------------------------- */
-		rb_dlink_node *invite = NULL;
+		op_dlink_node *invite = NULL;
 
 		if(chptr->mode.mode & MODE_INVITEONLY) {
-			RB_DLINK_FOREACH(invite, source_p->user->invited.head) {
+			OP_DLINK_FOREACH(invite, source_p->user->invited.head) {
 				if(invite->data == chptr)
 					break;
 			}
@@ -652,8 +652,8 @@ can_join(struct Client *source_p, struct Channel *chptr,
 				if(!ConfigChannel.use_invex) {
 					moduledata.approved = ERR_INVITEONLYCHAN;
 				} else {
-					rb_dlink_node *iptr;
-					RB_DLINK_FOREACH(iptr, chptr->invexlist.head) {
+					op_dlink_node *iptr;
+					OP_DLINK_FOREACH(iptr, chptr->invexlist.head) {
 						struct Ban *invex = iptr->data;
 						if(matches_mask(&ms, invex->banstr) ||
 						   match_extban(invex->banstr, source_p,
@@ -670,12 +670,12 @@ can_join(struct Client *source_p, struct Channel *chptr,
 		int limit_err = 0;
 
 		if(chptr->mode.limit &&
-		   rb_dlink_list_length(&chptr->members) >=
+		   op_dlink_list_length(&chptr->members) >=
 		   (unsigned long)chptr->mode.limit)
 			limit_err = ERR_CHANNELISFULL;
 
 		if(chptr->mode.join_num > 0 && chptr->mode.join_time > 0 &&
-		   (rb_current_time() - chptr->join_delta <= chptr->mode.join_time) &&
+		   (op_current_time() - chptr->join_delta <= chptr->mode.join_time) &&
 		   chptr->join_count >= chptr->mode.join_num)
 			limit_err = ERR_THROTTLE;
 
@@ -683,7 +683,7 @@ can_join(struct Client *source_p, struct Channel *chptr,
 		if(limit_err != 0) {
 			if(invite == NULL) {
 				/* Scan invite list if we didn't already (non +i channel). */
-				RB_DLINK_FOREACH(invite, source_p->user->invited.head) {
+				OP_DLINK_FOREACH(invite, source_p->user->invited.head) {
 					if(invite->data == chptr)
 						break;
 				}
@@ -792,7 +792,7 @@ flood_attack_channel(int p_or_n, struct Client *source_p, struct Channel *chptr)
 	if(!GlobalSetOptions.floodcount || !MyClient(source_p))
 		return false;
 
-	time_t now = rb_current_time();
+	time_t now = op_current_time();
 
 	/* Decay the counter by the number of elapsed seconds. */
 	if(chptr->first_received_message_time + 1 < now) {
@@ -851,8 +851,8 @@ find_bannickchange_channel(struct Client *client_p)
 	struct matchset ms;
 	matchset_for_client(client_p, &ms);
 
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, client_p->user->channel.head) {
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, client_p->user->channel.head) {
 		struct membership *msptr = ptr->data;
 		struct Channel    *chptr = msptr->chptr;
 
@@ -886,7 +886,7 @@ void
 check_spambot_warning(struct Client *source_p, const char *name)
 {
 	struct LocalUser *lc = source_p->localClient;
-	time_t              now = rb_current_time();
+	time_t              now = op_current_time();
 
 	/* Already flagged as a potential spambot. */
 	if(GlobalSetOptions.spam_num &&
@@ -935,7 +935,7 @@ check_spambot_warning(struct Client *source_p, const char *name)
 /*
  * check_splitmode - compare server/user counts against split thresholds.
  *
- * Called periodically (rb_event) and on server disconnect.  Activates
+ * Called periodically (op_event) and on server disconnect.  Activates
  * splitmode when the network appears partitioned, deactivates it once the
  * counts recover.
  */
@@ -953,14 +953,14 @@ check_splitmode(void *unused)
 			splitmode = 1;
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					       "Network split, activating splitmode");
-			check_splitmode_ev = rb_event_addish("check_splitmode",
+			check_splitmode_ev = op_event_addish("check_splitmode",
 							     check_splitmode, NULL, 2);
 		}
 	} else if(eob_count >= split_servers && Count.total >= split_users) {
 		splitmode = 0;
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				       "Network rejoined, deactivating splitmode");
-		rb_event_delete(check_splitmode_ev);
+		op_event_delete(check_splitmode_ev);
 		check_splitmode_ev = NULL;
 	}
 }
@@ -976,8 +976,8 @@ set_channel_topic(struct Channel *chptr, const char *topic,
 	if(*topic) {
 		if(chptr->topic == NULL)
 			allocate_topic(chptr);
-		rb_strlcpy(chptr->topic,      topic,      TOPICLEN + 1);
-		rb_strlcpy(chptr->topic_info, topic_info, USERHOST_REPLYLEN);
+		op_strlcpy(chptr->topic,      topic,      TOPICLEN + 1);
+		op_strlcpy(chptr->topic_info, topic_info, USERHOST_REPLYLEN);
 		chptr->topic_time = topicts;
 	} else {
 		if(chptr->topic != NULL)
@@ -1035,8 +1035,8 @@ channel_member_names(struct Channel *chptr, struct Client *client_p,
 	int cur_len = mlen;
 	char *t = lbuf + mlen;
 
-	rb_dlink_node *ptr;
-	RB_DLINK_FOREACH(ptr, chptr->members.head) {
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, chptr->members.head) {
 		struct membership *msptr   = ptr->data;
 		struct Client     *target_p = msptr->client_p;
 
@@ -1152,8 +1152,8 @@ channel_modes(struct Channel *chptr, struct Client *client_p)
 	}
 
 	*mp = '\0';
-	rb_strlcpy(final, modes,   sizeof final);
-	rb_strlcat(final, params,  sizeof final);
+	op_strlcpy(final, modes,   sizeof final);
+	op_strlcat(final, params,  sizeof final);
 	return final;
 }
 
@@ -1255,8 +1255,8 @@ resv_chan_forcepart(const char *name, const char *reason, int temp_time)
 	if(chptr == NULL)
 		return;
 
-	rb_dlink_node *ptr, *next_ptr;
-	RB_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
+	op_dlink_node *ptr, *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->locmembers.head) {
 		struct membership *msptr   = ptr->data;
 		struct Client     *target_p = msptr->client_p;
 

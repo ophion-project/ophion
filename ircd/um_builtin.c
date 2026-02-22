@@ -30,9 +30,9 @@
 static bool
 callerid_has_common_channel(struct Client *source_p, struct Client *target_p)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, source_p->user->channel.head)
+	OP_DLINK_FOREACH(ptr, source_p->user->channel.head)
 	{
 		struct membership *msptr = ptr->data;
 		if (IsMember(target_p, msptr->chptr))
@@ -73,7 +73,7 @@ callerid_send_notice(enum message_type msgtype,
 	                   IsSetStrictCallerID(target_p) ? "+g" : "+B");
 
 	if ((target_p->localClient->last_caller_id_time +
-	     ConfigFileEntry.caller_id_wait) < rb_current_time())
+	     ConfigFileEntry.caller_id_wait) < op_current_time())
 	{
 		sendto_one_numeric(source_p, RPL_TARGNOTIFY,
 		                   form_str(RPL_TARGNOTIFY), target_p->name);
@@ -81,7 +81,7 @@ callerid_send_notice(enum message_type msgtype,
 		           me.name, target_p->name, source_p->name,
 		           source_p->username, source_p->host,
 		           IsSetStrictCallerID(target_p) ? "+g" : "+B");
-		target_p->localClient->last_caller_id_time = rb_current_time();
+		target_p->localClient->last_caller_id_time = op_current_time();
 	}
 }
 
@@ -97,11 +97,11 @@ callerid_add_accept(enum message_type msgtype,
 	    !accept_message(target_p, source_p) &&
 	    !IsOperGeneral(target_p))
 	{
-		if (rb_dlink_list_length(&source_p->localClient->allow_list) <
+		if (op_dlink_list_length(&source_p->localClient->allow_list) <
 		    (unsigned long)ConfigFileEntry.max_accept)
 		{
-			rb_dlinkAddAlloc(target_p, &source_p->localClient->allow_list);
-			rb_dlinkAddAlloc(source_p, &target_p->on_allow_list);
+			op_dlinkAddAlloc(target_p, &source_p->localClient->allow_list);
+			op_dlinkAddAlloc(source_p, &target_p->on_allow_list);
 		}
 		else
 		{
@@ -239,7 +239,7 @@ h_umode_noctcp_privmsg_user(void *vdata)
 	if (user_modes['C'] &&
 	    (data->target_p->umodes & user_modes['C']) &&
 	    *data->text == '\001' &&
-	    rb_strncasecmp(data->text + 1, "ACTION", 6))
+	    op_strncasecmp(data->text + 1, "ACTION", 6))
 	{
 		sendto_one_numeric(data->source_p, ERR_CANNOTSENDTOUSER,
 		                   form_str(ERR_CANNOTSENDTOUSER),

@@ -25,16 +25,16 @@
 #ifndef OPHION_HASH_H
 #define OPHION_HASH_H
 
-#include "rb_dictionary.h"
-#include "rb_radixtree.h"
+#include "op_dictionary.h"
+#include "op_radixtree.h"
 
 /* -------------------------------------------------------------------------
  * Global tree handles
  * ---------------------------------------------------------------------- */
 
-extern rb_dictionary *nd_dict;       /* nick-delay entries */
-extern rb_radixtree  *resv_tree;     /* channel/nick RESVs */
-extern rb_radixtree  *channel_tree;  /* all channels */
+extern op_dictionary *nd_dict;       /* nick-delay entries */
+extern op_radixtree  *resv_tree;     /* channel/nick RESVs */
+extern op_radixtree  *channel_tree;  /* all channels */
 
 /* -------------------------------------------------------------------------
  * FNV hash constants
@@ -112,7 +112,7 @@ struct Channel *find_channel(const char *name);
 
 void          add_to_hostname_hash(const char *hostname, struct Client *client_p);
 void          del_from_hostname_hash(const char *hostname, struct Client *client_p);
-rb_dlink_node *find_hostname(const char *hostname);
+op_dlink_node *find_hostname(const char *hostname);
 
 /* -------------------------------------------------------------------------
  * RESV lookup

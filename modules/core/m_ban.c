@@ -91,7 +91,7 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	int valid;
  	bool new = false;
 
-	now = rb_current_time();
+	now = op_current_time();
 	if (strlen(parv[1]) != 1)
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
@@ -158,15 +158,15 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			return;
 		/* Deactivate, it will be reactivated later if appropriate. */
 		deactivate_conf(aconf, now);
-		rb_free(aconf->user);
+		op_free(aconf->user);
 		aconf->user = NULL;
-		rb_free(aconf->host);
+		op_free(aconf->host);
 		aconf->host = NULL;
 		operhash_delete(aconf->info.oper);
 		aconf->info.oper = NULL;
-		rb_free(aconf->passwd);
+		op_free(aconf->passwd);
 		aconf->passwd = NULL;
-		rb_free(aconf->spasswd);
+		op_free(aconf->spasswd);
 		aconf->spasswd = NULL;
 	}
 	else
@@ -180,19 +180,19 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	}
 	aconf->flags &= ~CONF_FLAGS_MYOPER;
 	aconf->flags |= CONF_FLAGS_TEMPORARY;
-	aconf->user = ntype == CONF_KILL ? rb_strdup(parv[2]) : NULL;
-	aconf->host = rb_strdup(parv[3]);
+	aconf->user = ntype == CONF_KILL ? op_strdup(parv[2]) : NULL;
+	aconf->host = op_strdup(parv[3]);
 	aconf->info.oper = operhash_add(oper);
 	aconf->created = created;
 	aconf->hold = hold;
 	if (new)
 		add_prop_ban(aconf);
 	if (ntype != CONF_KILL || (p = strchr(parv[parc - 1], '|')) == NULL)
-		aconf->passwd = rb_strdup(parv[parc - 1]);
+		aconf->passwd = op_strdup(parv[parc - 1]);
 	else
 	{
-		aconf->passwd = rb_strndup(parv[parc - 1], p - parv[parc - 1] + 1);
-		aconf->spasswd = rb_strdup(p + 1);
+		aconf->passwd = op_strndup(parv[parc - 1], p - parv[parc - 1] + 1);
+		aconf->spasswd = op_strdup(p + 1);
 	}
 	/* The ban is fully filled in and in the prop_bans list
 	 * but still deactivated. Now determine if it should be activated
@@ -295,7 +295,7 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 				remove_reject_mask(aconf->host, NULL);
 			else
 			{
-				rb_dlinkAddAlloc(aconf, &xline_conf_list);
+				op_dlinkAddAlloc(aconf, &xline_conf_list);
 				check_xlines();
 			}
 			break;
@@ -308,7 +308,7 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			break;
 		case CONF_RESV_NICK:
 			if (!(aconf->status & CONF_ILLEGAL))
-				rb_dlinkAddAlloc(aconf, &resv_conf_list);
+				op_dlinkAddAlloc(aconf, &resv_conf_list);
 			break;
 	}
 	sendto_server(client_p, NULL, CAP_BAN|CAP_TS6, NOCAPS,

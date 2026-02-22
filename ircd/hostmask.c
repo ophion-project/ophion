@@ -37,12 +37,12 @@ static unsigned long hash_ipv4(struct sockaddr *, int);
 
 
 static int
-_parse_netmask(const char *text, struct rb_sockaddr_storage *naddr, int *nb, bool strict)
+_parse_netmask(const char *text, struct op_sockaddr_storage *naddr, int *nb, bool strict)
 {
 	char *ip = LOCAL_COPY(text);
 	char *ptr;
 	char *endp;
-	struct rb_sockaddr_storage *addr, xaddr;
+	struct op_sockaddr_storage *addr, xaddr;
 	int *b, xb;
 	if(nb == NULL)
 		b = &xb;
@@ -77,7 +77,7 @@ _parse_netmask(const char *text, struct rb_sockaddr_storage *naddr, int *nb, boo
 			*b = n;
 		} else
 			*b = 128;
-		if(rb_inet_pton_sock(ip, addr) > 0)
+		if(op_inet_pton_sock(ip, addr) > 0)
 			return HM_IPV6;
 		else
 			return HM_HOST;
@@ -101,7 +101,7 @@ _parse_netmask(const char *text, struct rb_sockaddr_storage *naddr, int *nb, boo
 			*b = n;
 		} else
 			*b = 32;
-		if(rb_inet_pton_sock(ip, addr) > 0)
+		if(op_inet_pton_sock(ip, addr) > 0)
 			return HM_IPV4;
 		else
 			return HM_HOST;
@@ -109,19 +109,19 @@ _parse_netmask(const char *text, struct rb_sockaddr_storage *naddr, int *nb, boo
 	return HM_HOST;
 }
 
-/* int parse_netmask(const char *, struct rb_sockaddr_storage *, int *);
+/* int parse_netmask(const char *, struct op_sockaddr_storage *, int *);
  * Input: A hostmask, or an IPV4/6 address.
  * Output: An integer describing whether it is an IPV4, IPV6 address or a
  *         hostmask, an address(if it is an IP mask),
  *         a bitlength(if it is IP mask).
  * Side effects: None
  */
-int parse_netmask(const char *mask, struct rb_sockaddr_storage *addr, int *blen)
+int parse_netmask(const char *mask, struct op_sockaddr_storage *addr, int *blen)
 {
 	return _parse_netmask(mask, addr, blen, false);
 }
 
-int parse_netmask_strict(const char *mask, struct rb_sockaddr_storage *addr, int *blen)
+int parse_netmask_strict(const char *mask, struct op_sockaddr_storage *addr, int *blen)
 {
 	return _parse_netmask(mask, addr, blen, true);
 }
@@ -135,7 +135,7 @@ init_host_hash(void)
 	memset(&atable, 0, sizeof(atable));
 }
 
-/* unsigned long hash_ipv4(struct rb_sockaddr_storage*)
+/* unsigned long hash_ipv4(struct op_sockaddr_storage*)
  * Input: An IP address.
  * Output: A hash value of the IP address.
  * Side effects: None
@@ -154,7 +154,7 @@ hash_ipv4(struct sockaddr *saddr, int bits)
 	return 0;
 }
 
-/* unsigned long hash_ipv6(struct rb_sockaddr_storage*)
+/* unsigned long hash_ipv6(struct op_sockaddr_storage*)
  * Input: An IP address.
  * Output: A hash value of the IP address.
  * Side effects: None
@@ -220,7 +220,7 @@ get_mask_hash(const char *text)
 	return hash_text(text);
 }
 
-/* struct ConfItem* find_conf_by_address(const char*, struct rb_sockaddr_storage*,
+/* struct ConfItem* find_conf_by_address(const char*, struct op_sockaddr_storage*,
  *         int type, int fam, const char *username)
  *
  * This process needs to be kept in sync with check_one_kline().
@@ -254,7 +254,7 @@ find_conf_by_address(const char *name, const char *sockhost,
 
 		if (fam == AF_INET6)
 		{
-			if (type == CONF_KILL && rb_ipv4_from_ipv6((struct sockaddr_in6 *)addr, &ip4))
+			if (type == CONF_KILL && op_ipv4_from_ipv6((struct sockaddr_in6 *)addr, &ip4))
 				pip4 = (struct sockaddr *)&ip4;
 
 			for (b = 128; b >= 0; b -= 16)
@@ -383,7 +383,7 @@ find_conf_by_address(const char *name, const char *sockhost,
 }
 
 /* struct ConfItem* find_address_conf(const char*, const char*,
- * 	                               struct rb_sockaddr_storage*, int);
+ * 	                               struct op_sockaddr_storage*, int);
  * Input: The hostname, username, address, address family.
  * Output: The applicable ConfItem.
  * Side-effects: None
@@ -451,7 +451,7 @@ find_address_conf(const char *host, const char *sockhost, const char *user,
 	return iconf;
 }
 
-/* struct ConfItem* find_dline(struct rb_sockaddr_storage*, int)
+/* struct ConfItem* find_dline(struct op_sockaddr_storage*, int)
  * Input: An address, an address family.
  * Output: The best matching D-line or exempt line.
  * Side effects: None.
@@ -469,7 +469,7 @@ find_dline(struct sockaddr *addr, int aftype)
 	if(aconf)
 		return aconf;
 	if(addr->sa_family == AF_INET6 &&
-			rb_ipv4_from_ipv6((const struct sockaddr_in6 *)(const void *)addr, &addr2))
+			op_ipv4_from_ipv6((const struct sockaddr_in6 *)(const void *)addr, &addr2))
 	{
 		aconf = find_conf_by_address(NULL, NULL, NULL, (struct sockaddr *)&addr2, CONF_DLINE | 1, AF_INET, NULL, NULL);
 		if(aconf)
@@ -489,7 +489,7 @@ find_exact_conf_by_address(const char *address, int type, const char *username)
 	int masktype, bits;
 	unsigned long hv;
 	struct AddressRec *arec;
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 
 	if(address == NULL)
 		address = "/NOMATCH!/";
@@ -546,7 +546,7 @@ add_conf_by_address(const char *address, int type, const char *username, const c
 
 	if(address == NULL)
 		address = "/NOMATCH!/";
-	arec = rb_malloc(sizeof(struct AddressRec));
+	arec = op_malloc(sizeof(struct AddressRec));
 	arec->masktype = parse_netmask(address, &arec->Mask.ipa.addr, &bits);
 	if(arec->masktype == HM_IPV6)
 	{
@@ -589,7 +589,7 @@ delete_one_address_conf(const char *address, struct ConfItem *aconf)
 	int masktype, bits;
 	unsigned long hv;
 	struct AddressRec *arec, *arecl = NULL;
-	struct rb_sockaddr_storage addr;
+	struct op_sockaddr_storage addr;
 	masktype = parse_netmask(address, &addr, &bits);
 	if(masktype == HM_IPV6)
 	{
@@ -616,7 +616,7 @@ delete_one_address_conf(const char *address, struct ConfItem *aconf)
 			aconf->status |= CONF_ILLEGAL;
 			if(!aconf->clients)
 				free_conf(aconf);
-			rb_free(arec);
+			op_free(arec);
 			return;
 		}
 		arecl = arec;
@@ -656,7 +656,7 @@ clear_out_address_conf(void)
 				arec->aconf->status |= CONF_ILLEGAL;
 				if(!arec->aconf->clients)
 					free_conf(arec->aconf);
-				rb_free(arec);
+				op_free(arec);
 			}
 		}
 		*store_next = NULL;
@@ -689,7 +689,7 @@ clear_out_address_conf_bans(void)
 				arec->aconf->status |= CONF_ILLEGAL;
 				if(!arec->aconf->clients)
 					free_conf(arec->aconf);
-				rb_free(arec);
+				op_free(arec);
 			}
 		}
 		*store_next = NULL;

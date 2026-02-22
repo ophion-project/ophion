@@ -135,10 +135,10 @@ m_kick(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		int kick_count = 0;
 		int max_kicks = MyClient(source_p) ? ConfigFileEntry.max_mode_params : INT_MAX;
 
-		rb_strlcpy(targets_buf, parv[2], sizeof(targets_buf));
+		op_strlcpy(targets_buf, parv[2], sizeof(targets_buf));
 		target_ptr = targets_buf;
 
-		while ((target_tok = rb_strtok_r(target_ptr, ",", &target_ptr)) != NULL)
+		while ((target_tok = op_strtok_r(target_ptr, ",", &target_ptr)) != NULL)
 		{
 			if(kick_count >= max_kicks)
 				break;

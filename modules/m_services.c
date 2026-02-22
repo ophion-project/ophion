@@ -135,7 +135,7 @@ me_su(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 		target_p->user->suser[0] = '\0';
 	else
 	{
-		rb_strlcpy(target_p->user->suser, parv[2], sizeof(target_p->user->suser));
+		op_strlcpy(target_p->user->suser, parv[2], sizeof(target_p->user->suser));
 
 		/* Notify subsystems (e.g. Discord bridge) that an account login occurred. */
 		hook_data_account_login hdata = {
@@ -159,7 +159,7 @@ me_login(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	if(!IsPerson(source_p))
 		return;
 
-	rb_strlcpy(source_p->user->suser, parv[1], sizeof(source_p->user->suser));
+	op_strlcpy(source_p->user->suser, parv[1], sizeof(source_p->user->suser));
 }
 
 static void
@@ -231,8 +231,8 @@ doit:
 	newts = atol(parv[3]);
 
 	/* timestamp is older than 15mins, ignore it */
-	if(newts < (rb_current_time() - 900))
-		newts = rb_current_time() - 900;
+	if(newts < (op_current_time() - 900))
+		newts = op_current_time() - 900;
 
 	target_p->tsinfo = newts;
 
@@ -254,7 +254,7 @@ doit:
 			use_id(target_p), parv[2], (long) target_p->tsinfo);
 
 	del_from_client_hash(target_p->name, target_p);
-	rb_strlcpy(target_p->name, parv[2], NICKLEN);
+	op_strlcpy(target_p->name, parv[2], NICKLEN);
 	add_to_client_hash(target_p->name, target_p);
 
 	monitor_signon(target_p);
@@ -262,7 +262,7 @@ doit:
 	del_all_accepts(target_p);
 
 	snprintf(note, sizeof(note), "Nick: %s", target_p->name);
-	rb_note(target_p->localClient->F, note);
+	op_note(target_p->localClient->F, note);
 }
 
 /*
@@ -286,7 +286,7 @@ me_nickdelay(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *so
 	duration = atoi(parv[1]);
 	if (duration <= 0)
 	{
-		nd = rb_dictionary_retrieve(nd_dict, parv[2]);
+		nd = op_dictionary_retrieve(nd_dict, parv[2]);
 		if (nd != NULL)
 			free_nd_entry(nd);
 	}
@@ -295,18 +295,18 @@ me_nickdelay(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *so
 		if (duration > 86400)
 			duration = 86400;
 		add_nd_entry(parv[2]);
-		nd = rb_dictionary_retrieve(nd_dict, parv[2]);
+		nd = op_dictionary_retrieve(nd_dict, parv[2]);
 		if (nd != NULL)
-			nd->expire = rb_current_time() + duration;
+			nd->expire = op_current_time() + duration;
 	}
 }
 
 static void
 h_svc_server_introduced(hook_data_client *hdata)
 {
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, service_list.head)
+	OP_DLINK_FOREACH(ptr, service_list.head)
 	{
 		if(!irccmp((const char *) ptr->data, hdata->target->name))
 		{
@@ -341,11 +341,11 @@ static void
 h_svc_stats(hook_data_int *data)
 {
 	char statchar = (char) data->arg2;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
 	if (statchar == 'U' && IsOperGeneral(data->client))
 	{
-		RB_DLINK_FOREACH(ptr, service_list.head)
+		OP_DLINK_FOREACH(ptr, service_list.head)
 		{
 			sendto_one_numeric(data->client, RPL_STATSULINE,
 						form_str(RPL_STATSULINE),
@@ -364,9 +364,9 @@ static void
 unmark_services(void)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, global_serv_list.head)
+	OP_DLINK_FOREACH(ptr, global_serv_list.head)
 	{
 		target_p = ptr->data;
 
@@ -384,9 +384,9 @@ static void
 mark_services(void)
 {
 	struct Client *target_p;
-	rb_dlink_node *ptr;
+	op_dlink_node *ptr;
 
-	RB_DLINK_FOREACH(ptr, service_list.head)
+	OP_DLINK_FOREACH(ptr, service_list.head)
 	{
 		target_p = find_server(NULL, (const char *)ptr->data);
 

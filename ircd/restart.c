@@ -61,7 +61,7 @@ server_reboot(void)
 	/*
 	 * XXX we used to call flush_connections() here. But since this routine
 	 * doesn't exist anymore, we won't be flushing. This is ok, since
-	 * when close handlers come into existance, rb_close() will be called
+	 * when close handlers come into existance, op_close() will be called
 	 * below, and the data flushing will be implicit.
 	 *    -- adrian
 	 *
@@ -75,7 +75,7 @@ server_reboot(void)
 	execv(ircd_paths[IRCD_PATH_IRCD_EXEC], (void *)myargv);
 
 	/* use this if execv of SPATH fails */
-	snprintf(path, sizeof(path), "%s%cbin%circd", ConfigFileEntry.dpath, RB_PATH_SEPARATOR, RB_PATH_SEPARATOR);
+	snprintf(path, sizeof(path), "%s%cbin%circd", ConfigFileEntry.dpath, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
 
 	execv(path, (void *)myargv);
 	exit(-1);

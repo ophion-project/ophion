@@ -132,27 +132,27 @@ update_style_from_config(void)
 		return;
 	}
 
-	if (!rb_strcasecmp(style, "charybdis") || !rb_strcasecmp(style, "fnv"))
+	if (!op_strcasecmp(style, "charybdis") || !op_strcasecmp(style, "fnv"))
 		active_style = CLOAK_CHARYBDIS;
-	else if (!rb_strcasecmp(style, "legacy") || !rb_strcasecmp(style, "old"))
+	else if (!op_strcasecmp(style, "legacy") || !op_strcasecmp(style, "old"))
 		active_style = CLOAK_LEGACY;
-	else if (!rb_strcasecmp(style, "entropy"))
+	else if (!op_strcasecmp(style, "entropy"))
 		active_style = CLOAK_ENTROPY;
-	else if (!rb_strcasecmp(style, "hex"))
+	else if (!op_strcasecmp(style, "hex"))
 		active_style = CLOAK_HEX;
-	else if (!rb_strcasecmp(style, "unrealircd") || !rb_strcasecmp(style, "unreal"))
+	else if (!op_strcasecmp(style, "unrealircd") || !op_strcasecmp(style, "unreal"))
 		active_style = CLOAK_UNREALIRCD;
-	else if (!rb_strcasecmp(style, "words"))
+	else if (!op_strcasecmp(style, "words"))
 		active_style = CLOAK_WORDS;
-	else if (!rb_strcasecmp(style, "geo"))
+	else if (!op_strcasecmp(style, "geo"))
 		active_style = CLOAK_GEO;
-	else if (!rb_strcasecmp(style, "account"))
+	else if (!op_strcasecmp(style, "account"))
 		active_style = CLOAK_ACCOUNT;
-	else if (!rb_strcasecmp(style, "truncated") || !rb_strcasecmp(style, "short"))
+	else if (!op_strcasecmp(style, "truncated") || !op_strcasecmp(style, "short"))
 		active_style = CLOAK_TRUNCATED;
-	else if (!rb_strcasecmp(style, "stellar") || !rb_strcasecmp(style, "constellation"))
+	else if (!op_strcasecmp(style, "stellar") || !op_strcasecmp(style, "constellation"))
 		active_style = CLOAK_STELLAR;
-	else if (!rb_strcasecmp(style, "none") || !rb_strcasecmp(style, "off") || !rb_strcasecmp(style, "disabled"))
+	else if (!op_strcasecmp(style, "none") || !op_strcasecmp(style, "off") || !op_strcasecmp(style, "disabled"))
 		active_style = CLOAK_NONE;
 	else
 		active_style = CLOAK_CHARYBDIS;
@@ -266,7 +266,7 @@ charybdis_cloak_ip(const char *inbuf, char *outbuf)
 	int totalcount = 0;
 	int ipv6 = 0;
 
-	rb_strlcpy(outbuf, inbuf, HOSTLEN + 1);
+	op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
 
 	if (strchr(outbuf, ':'))
 	{
@@ -304,7 +304,7 @@ charybdis_cloak_host(const char *inbuf, char *outbuf)
 	char *tptr;
 	uint32_t accum = fnv_hash((const unsigned char *)inbuf, 32);
 
-	rb_strlcpy(outbuf, inbuf, HOSTLEN + 1);
+	op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
 
 	for (tptr = outbuf; *tptr != '\0'; tptr++)
 	{
@@ -359,7 +359,7 @@ legacy_cloak(const char *inbuf, char *outbuf, int ipmask)
 			rest = ".";
 		while (len1 + (int)strlen(rest) >= HOSTLEN && (next = strchr(rest + 1, '.')) != NULL)
 			rest = next;
-		rb_strlcat(outbuf, rest, HOSTLEN);
+		op_strlcat(outbuf, rest, HOSTLEN);
 	}
 	else
 		snprintf(outbuf, HOSTLEN, "%X%X.%s",
@@ -744,7 +744,7 @@ cloak_ip(const char *inbuf, char *outbuf, struct Client *client_p)
 		stellar_cloak(inbuf, outbuf, 1);
 		break;
 	case CLOAK_NONE:
-		rb_strlcpy(outbuf, inbuf, HOSTLEN + 1);
+		op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
 		break;
 	}
 }
@@ -785,7 +785,7 @@ cloak_host(const char *inbuf, char *outbuf, struct Client *client_p)
 		stellar_cloak(inbuf, outbuf, 0);
 		break;
 	case CLOAK_NONE:
-		rb_strlcpy(outbuf, inbuf, HOSTLEN + 1);
+		op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
 		break;
 	}
 }
@@ -849,7 +849,7 @@ check_new_user(void *vdata)
 		source_p->umodes &= ~user_modes['x'];
 		return;
 	}
-	source_p->localClient->mangledhost = rb_malloc(HOSTLEN + 1);
+	source_p->localClient->mangledhost = op_malloc(HOSTLEN + 1);
 	if (!irccmp(source_p->orighost, source_p->sockhost))
 		cloak_ip(source_p->orighost, source_p->localClient->mangledhost, source_p);
 	else
@@ -858,7 +858,7 @@ check_new_user(void *vdata)
 		source_p->umodes &= ~user_modes['x'];
 	if (source_p->umodes & user_modes['x'])
 	{
-		rb_strlcpy(source_p->host, source_p->localClient->mangledhost, sizeof(source_p->host));
+		op_strlcpy(source_p->host, source_p->localClient->mangledhost, sizeof(source_p->host));
 		if (irccmp(source_p->host, source_p->orighost))
 			SetDynSpoof(source_p);
 	}

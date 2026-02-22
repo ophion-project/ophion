@@ -113,7 +113,7 @@ m_knock(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 
 	if(!((chptr->mode.mode & MODE_INVITEONLY) || (*chptr->mode.key) ||
 	     (chptr->mode.limit &&
-	      rb_dlink_list_length(&chptr->members) >= (unsigned long)chptr->mode.limit)))
+	      op_dlink_list_length(&chptr->members) >= (unsigned long)chptr->mode.limit)))
 	{
 		sendto_one_numeric(source_p, ERR_CHANOPEN,
 				   form_str(ERR_CHANOPEN), name);
@@ -155,13 +155,13 @@ m_knock(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		 * allow one knock per channel per knock_delay_channel
 		 */
 		if(!IsOperGeneral(source_p) &&
-		   (source_p->localClient->last_knock + ConfigChannel.knock_delay) > rb_current_time())
+		   (source_p->localClient->last_knock + ConfigChannel.knock_delay) > op_current_time())
 		{
 			sendto_one(source_p, form_str(ERR_TOOMANYKNOCK),
 					me.name, source_p->name, name, "user");
 			return;
 		}
-		else if((chptr->last_knock + ConfigChannel.knock_delay_channel) > rb_current_time())
+		else if((chptr->last_knock + ConfigChannel.knock_delay_channel) > op_current_time())
 		{
 			sendto_one(source_p, form_str(ERR_TOOMANYKNOCK),
 					me.name, source_p->name, name, "channel");
@@ -169,13 +169,13 @@ m_knock(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		}
 
 		/* ok, we actually can send the knock, tell client */
-		source_p->localClient->last_knock = rb_current_time();
+		source_p->localClient->last_knock = op_current_time();
 
 		sendto_one(source_p, form_str(RPL_KNOCKDLVR),
 			   me.name, source_p->name, name);
 	}
 
-	chptr->last_knock = rb_current_time();
+	chptr->last_knock = op_current_time();
 
 	if(ConfigChannel.use_knock)
 		sendto_channel_local(source_p, (chptr->mode.mode & MODE_FREEINVITE) ? ALL_MEMBERS : ONLY_CHANOPS,
