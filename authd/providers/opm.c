@@ -268,10 +268,7 @@ opm_connected(rb_fde_t *F, int error, void *data)
 	struct opm_lookup *lookup = get_provider_data(auth, SELF_PID);
 
 	if(error || !opm_enable)
-	{
-		//notice_client(scan->auth->cid, "*** Scan not connected: %s", proxy->note);
 		goto end;
-	}
 
 	switch(GET_SS_FAMILY(&auth->c_addr))
 	{
@@ -353,7 +350,7 @@ socks5_connected(struct opm_scan *scan)
 	}
 
 	/* Send header */
-	if(rb_write(scan->F, sendbuf, (size_t)(sendbuf - c)) <= 0)
+	if(rb_write(scan->F, sendbuf, (size_t)(c - sendbuf)) <= 0)
 		return;
 
 	/* Now the note in a separate write */
@@ -538,9 +535,7 @@ create_listener(const char *ip, uint16_t port)
 
 	listener->F = F;
 
-	/* Cancel clients that may be on old listener
-	 * XXX - should rescan clients that need it
-	 */
+	/* Cancel clients that may be on old listener */
 	RB_DICTIONARY_FOREACH(auth, &iter, auth_clients)
 	{
 		opm_cancel(auth);
@@ -573,7 +568,6 @@ opm_scan(struct auth_client *auth)
 	RB_DLINK_FOREACH(ptr, proxy_scanners.head)
 	{
 		struct opm_proxy *proxy = ptr->data;
-		//notice_client(auth->cid, "*** Scanning for proxy type %s", proxy->note);
 		establish_connection(auth, proxy);
 	}
 
@@ -669,15 +663,16 @@ opm_destroy(void)
 static void
 add_conf_opm_timeout(const char *key __unused, int parc __unused, const char **parv)
 {
-	int timeout = atoi(parv[0]);
+	char *end;
+	long timeout = strtol(parv[0], &end, 10);
 
-	if(timeout < 0)
+	if(*end != '\0' || timeout < 0)
 	{
-		warn_opers(L_CRIT, "opm: opm timeout < 0 (value: %d)", timeout);
+		warn_opers(L_CRIT, "opm: opm timeout < 0 (value: %s)", parv[0]);
 		return;
 	}
 
-	opm_timeout = timeout;
+	opm_timeout = (int)timeout;
 }
 
 static void
@@ -732,9 +727,10 @@ static void
 set_opm_listener(const char *key __unused, int parc __unused, const char **parv)
 {
 	const char *ip = parv[0];
-	int iport = atoi(parv[1]);
+	char *end;
+	long iport = strtol(parv[1], &end, 10);
 
-	if(iport > 65535 || iport <= 0)
+	if(*end != '\0' || iport <= 0 || iport > 65535)
 	{
 		warn_opers(L_CRIT, "OPM: got a bad listener: %s:%s", parv[0], parv[1]);
 		exit(EX_PROVIDER_ERROR);
@@ -746,10 +742,11 @@ set_opm_listener(const char *key __unused, int parc __unused, const char **parv)
 static void
 create_opm_scanner(const char *key __unused, int parc __unused, const char **parv)
 {
-	int iport = atoi(parv[1]);
+	char *end;
+	long iport = strtol(parv[1], &end, 10);
 	struct opm_proxy *proxy = rb_malloc(sizeof(struct opm_proxy));
 
-	if(iport <= 0 || iport > 65535)
+	if(*end != '\0' || iport <= 0 || iport > 65535)
 	{
 		warn_opers(L_CRIT, "OPM: got a bad scanner: %s (port %s)", parv[0], parv[1]);
 		exit(EX_PROVIDER_ERROR);
@@ -800,10 +797,11 @@ delete_opm_scanner(const char *key __unused, int parc __unused, const char **par
 	struct auth_client *auth;
 	struct opm_proxy *proxy;
 	protocol_t proto = get_protocol_from_string(parv[0]);
-	int iport = atoi(parv[1]);
+	char *end;
+	long iport = strtol(parv[1], &end, 10);
 	rb_dictionary_iter iter;
 
-	if(iport <= 0 || iport > 65535)
+	if(*end != '\0' || iport <= 0 || iport > 65535)
 	{
 		warn_opers(L_CRIT, "OPM: got a bad scanner to delete: %s (port %s)", parv[0], parv[1]);
 		exit(EX_PROVIDER_ERROR);

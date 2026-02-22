@@ -239,21 +239,22 @@ rdns_start(struct auth_client *auth)
 static void
 add_conf_dns_timeout(const char *key __unused, int parc __unused, const char **parv)
 {
-	int t = atoi(parv[0]);
+	char *end;
+	long t = strtol(parv[0], &end, 10);
 
-	if(t < 0)
+	if(*end != '\0' || t < 0)
 	{
-		warn_opers(L_CRIT, "rDNS: DNS timeout < 0 (value: %d)", t);
+		warn_opers(L_CRIT, "rDNS: DNS timeout < 0 (value: %s)", parv[0]);
 		exit(EX_PROVIDER_ERROR);
 	}
 
-	rdns_timeout = t;
+	rdns_timeout = (int)t;
 }
 
 static void
 set_rdns_enabled(const char *key __unused, int parc __unused, const char **parv)
 {
-	rdns_enabled = atoi(parv[0]) != 0;
+	rdns_enabled = (*parv[0] == '1');
 }
 
 struct auth_opts_handler rdns_options[] =

@@ -219,7 +219,7 @@ submit_dns_answer(const char *reply, bool status, query_type type, void *data)
 		exit(EX_DNS_ERROR);
 	}
 
-	if(reply == NULL || status == false)
+	if(reply == NULL || !status)
 	{
 		rb_helper_write(authd_helper, "E %s E %c *", id, type);
 		rb_free(id);
@@ -242,6 +242,7 @@ handle_resolve_dns(int parc, char *parv[])
 	{
 	case '6':
 		aftype = AF_INET6;
+		/* fall through */
 	case '4':
 		if(!lookup_ip(record, aftype, submit_dns_answer, id))
 			submit_dns_answer(NULL, false, qtype, NULL);
@@ -300,6 +301,6 @@ enumerate_nameservers(uint32_t rid, const char letter)
 void
 reload_nameservers(const char letter)
 {
-	/* Not a whole lot to it */
+	(void)letter;
 	restart_resolver();
 }

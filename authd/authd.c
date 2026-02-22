@@ -155,7 +155,7 @@ error_cb(rb_helper *helper)
 static void
 dummy_handler(int sig)
 {
-	return;
+	(void)sig;
 }
 #endif
 
@@ -193,7 +193,7 @@ main(int argc, char *argv[])
 {
 	setup_signals();
 
-	authd_helper = rb_helper_child(parse_request, error_cb, NULL, NULL, NULL, 256, 256, 256);	/* XXX fix me */
+	authd_helper = rb_helper_child(parse_request, error_cb, NULL, NULL, NULL, 256, 256, 256);
 	if(authd_helper == NULL)
 	{
 		fprintf(stderr, "authd is not meant to be invoked by end users\n");
@@ -209,11 +209,6 @@ main(int argc, char *argv[])
 	rb_init_prng(NULL, RB_PRNG_DEFAULT);
 
 	rb_helper_loop(authd_helper, 0);
-
-	/*
-	 * XXX this function will never be called from here -- is it necessary?
-	 */
-	destroy_providers();
 
 	return 0;
 }

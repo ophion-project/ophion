@@ -48,8 +48,9 @@
 
 /* DNSBL result cache: maps client IP → pass/block outcome.
  * Avoids repeating DNS lookups for IPs seen recently. */
-#define DNSBL_CACHE_TTL  60	/* seconds before a cache entry expires */
-#define DNSBL_CACHE_MAX  4096	/* max entries; evict oldest beyond this */
+#define DNSBL_CACHE_TTL      60	/* seconds before a cache entry expires */
+#define DNSBL_CACHE_MAX    4096	/* max entries; evict oldest beyond this */
+#define DNSBL_WARN_RATE_SECS 3600	/* minimum gap between garbage-reply warnings */
 
 struct dnsbl_cache_entry
 {
@@ -297,7 +298,7 @@ dnsbl_check_reply(struct dnsbl_lookup *bllookup, const char *ipaddr)
 
 	return false;
 blwarn:
-	if (bl->lastwarning + 3600 < rb_current_time())
+	if (bl->lastwarning + DNSBL_WARN_RATE_SECS < rb_current_time())
 	{
 		warn_opers(L_WARN, "Garbage/undecipherable reply received from dnsbl %s (reply %s)",
 				bl->host, ipaddr);
@@ -628,7 +629,16 @@ add_conf_dnsbl(const char *key, int parc, const char **parv)
 end:
 	rb_free(elemlist);
 
-	iptype = atoi(parv[1]) & 0x3;
+	{
+		char *end;
+		long val = strtol(parv[1], &end, 10);
+		if(*end != '\0' || val < 0 || val > 3)
+		{
+			warn_opers(L_CRIT, "dnsbl: addr_conf_dnsbl got a bad iptype: %s", parv[1]);
+			exit(EX_PROVIDER_ERROR);
+		}
+		iptype = (uint8_t)val;
+	}
 	if(new_dnsbl(parv[0], parv[3], iptype, &filters) == NULL)
 	{
 		warn_opers(L_CRIT, "dnsbl: addr_conf_dnsbl got a malformed dnsbl");
@@ -659,36 +669,18 @@ del_conf_dnsbl_all(const char *key, int parc, const char **parv)
 static void
 add_conf_dnsbl_timeout(const char *key, int parc, const char **parv)
 {
-	int timeout = atoi(parv[0]);
+	char *end;
+	long timeout = strtol(parv[0], &end, 10);
 
-	if(timeout < 0)
+	if(*end != '\0' || timeout < 0)
 	{
-		warn_opers(L_CRIT, "dnsbl: dnsbl timeout < 0 (value: %d)", timeout);
+		warn_opers(L_CRIT, "dnsbl: dnsbl timeout < 0 (value: %s)", parv[0]);
 		exit(EX_PROVIDER_ERROR);
 	}
 
-	dnsbl_timeout = timeout;
+	dnsbl_timeout = (int)timeout;
 }
 
-#if 0
-static void
-dnsbl_stats(uint32_t rid, char letter)
-{
-	rb_dlink_node *ptr;
-
-	RB_DLINK_FOREACH(ptr, dnsbl_list.head)
-	{
-		struct dnsbl *bl = ptr->data;
-
-		if(bl->delete)
-			continue;
-
-		stats_result(rid, letter, "%s %hhu %u", bl->host, bl->iptype, bl->hits);
-	}
-
-	stats_done(rid, letter);
-}
-#endif
 
 struct auth_opts_handler dnsbl_options[] =
 {
@@ -710,5 +702,4 @@ struct auth_provider dnsbl_provider =
 	.timeout = dnsbls_timeout,
 	.completed = dnsbls_initiate,
 	.opt_handlers = dnsbl_options,
-	/* .stats_handler = { 'B', dnsbl_stats }, */
 };
