@@ -7,6 +7,34 @@ See LICENSE for licensing details (GPL v2).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### server-link transport (2026)
+- **MessagePack framing for S2S links** (`ircd/msgpack_link.c`,
+  `modules/m_startmsgpack.c`): server-to-server links can now negotiate
+  binary MessagePack framing via the `MSGPACK` server capability and
+  `STARTMSGPACK` handshake command.  Once both ends agree, all subsequent
+  bytes are 4-byte-length-prefixed MessagePack frames containing
+  `fixarray(3) [origin|nil, command, [params…]]` rather than
+  `\r\n`-delimited plain text.  No external library required.  Mutually
+  exclusive with zstd compression (msgpack is not activated if zstd is
+  already active on the same link).
+- **zstd stream compression for S2S links** (`ircd/zstd_link.c`,
+  `modules/m_startcompress.c`): server-to-server links can negotiate
+  zstd stream compression via the `ZSTD` server capability (advertised
+  only when built with `libzstd`) and `STARTCOMPRESS` handshake command.
+  Enable per connect-block with `compressed;`.  Uses
+  `ZSTD_compressStream2` / `ZSTD_decompressStream` for streaming
+  operation.
+- **Channel state desync detection and repair** (`modules/m_hashcheck.c`):
+  servers that advertise `CAP_HASHCHECK` broadcast an `ENCAP * HASHCHECK
+  #chan <hash> <ts>` digest every 60 seconds.  If a peer's hash does not
+  match, it sends `ENCAP <server> RESYNC #chan` to request a full
+  single-channel reburst (SJOIN + bans + TB + MLOCK).
+  `burst_channel_one()` helper added to `ircd/s_serv.c`.
+- **Channel mode sequence counter** (`include/channel.h`,
+  `ircd/chmode.c`): `uint64_t mode_seq` added to `struct Channel` and
+  incremented on every mode change.  Groundwork for future `CAP_MSEQ`
+  ordered-mode protocol.
+
 #### performance (2026)
 - **Eliminated patricia trie library**: the `op_patricia` trie has been
   removed from libop entirely.  All three former use sites are now served

@@ -28,6 +28,10 @@ EUID        - supports EUID, non-ENCAP CHGHOST and NICKDELAY
 ZIP         - supports ziplinks
 ENC         - supports encryption (cryptlinks)
 AUTOSID     - supports automatic SID assignment via SVSSID
+ZSTD        - supports zstd stream compression for server-link traffic (STARTCOMPRESS)
+MSGPACK     - supports MessagePack binary framing for server-link traffic (STARTMSGPACK)
+HASHCHECK   - supports channel-state hash digest broadcasts and RESYNC repair
+MSEQ        - tracks channel mode sequence numbers (groundwork; not yet used in protocol)
 
 The KLN, UNKLN and CLUSTER capabilities do not apply to klines, xlines
 and resvs sent over ENCAP.
@@ -46,6 +50,67 @@ link.  The leaf adopts the new SID and reconnects automatically.
 
 Servers with an explicit `sid =` in serverinfo{} do not advertise
 AUTOSID and will not accept SVSSID.
+
+ZSTD capability
+---------------
+
+Advertised only when the server is built with libzstd (meson detects
+`libzstd` at configure time).
+
+When both ends of a link advertise ZSTD and the connect{} block on the
+initiating side includes `compressed;`, the initiator sends STARTCOMPRESS
+as the last plain-text line and immediately activates zstd-stream
+compression on its send path.  The receiving server echoes STARTCOMPRESS
+back (the last plain-text line it sends) and activates both directions.
+
+See `doc/technical/ts6-protocol.txt` (STARTCOMPRESS) and
+`doc/oper-guide/config.rst` (connect{} `compressed` flag).
+
+MSGPACK capability
+------------------
+
+Advertised unconditionally (no external dependency; compiled from
+`ircd/msgpack_link.c`).
+
+When both ends of a link advertise MSGPACK, the initiating server sends
+STARTMSGPACK as the last plain-text line and switches its send path to
+MessagePack binary framing immediately.  The receiving server echoes
+STARTMSGPACK and activates both directions.
+
+Wire format: each message is preceded by a 4-byte big-endian frame
+length, followed by a msgpack `fixarray(3)` of:
+  [origin_string_or_nil, command_string, [param_string, ...]]
+
+MessagePack framing is mutually exclusive with ZSTD compression.  If
+zstd compression is already active on a link, MSGPACK is not activated.
+
+See `doc/technical/msgpack-framing.txt` for the full wire-format
+specification and `doc/technical/ts6-protocol.txt` (STARTMSGPACK).
+
+HASHCHECK capability
+--------------------
+
+When both ends advertise HASHCHECK, each server periodically (every
+~60 s) broadcasts:
+
+  :SID ENCAP * HASHCHECK #channel <hash> <channelTS>
+
+to all servers that share that channel.  If a receiver's locally
+computed hash differs, it replies:
+
+  ENCAP <source-server> RESYNC #channel
+
+The source server then performs a full single-channel reburst
+(SJOIN membership, bans/invex/exempt, TB topic, MLOCK), repairing
+any channel-state desync without a full netburst.
+
+MSEQ capability
+---------------
+
+Advertised as groundwork for future ordered-mode protocol extensions.
+Each channel gains a `uint64_t mode_seq` counter that is incremented on
+every mode change.  Currently stored but not transmitted; no protocol
+behaviour is gated on MSEQ in this release.
 
 IRCv3 client capabilities
 --------------------------

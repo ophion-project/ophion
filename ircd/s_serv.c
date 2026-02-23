@@ -146,7 +146,7 @@ init_builtin_capabs(void)
 #endif
 	CAP_HASHCHECK = capability_put(serv_capindex, "HASHCHECK", NULL);
 	CAP_MSEQ      = capability_put(serv_capindex, "MSEQ", NULL);
-	/* Capability advertised; no actual binary encoding yet (future work). */
+	/* MessagePack framing: negotiated via STARTMSGPACK; implemented in msgpack_link.c */
 	CAP_MSGPACK   = capability_put(serv_capindex, "MSGPACK", NULL);
 
 	capability_require(serv_capindex, "QS");

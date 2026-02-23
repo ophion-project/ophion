@@ -402,6 +402,37 @@ Ophion supports TS6 server linking with automatic SID generation:
    and reconnects automatically.
  * Explicit `sid = "XYZ";` in `serverinfo{}` always takes precedence.
 
+### Server-Link Transport Upgrades
+
+When both ends of a server link support optional transport capabilities,
+Ophion upgrades the link after the initial plain-text handshake:
+
+| Capability | Command | Description |
+|------------|---------|-------------|
+| `ZSTD` | `STARTCOMPRESS` | zstd stream compression (requires libzstd at build time) |
+| `MSGPACK` | `STARTMSGPACK` | MessagePack binary framing (always compiled; no external dependency) |
+
+Both upgrades use a "last plain-text line" handshake: the initiating
+server sends `STARTCOMPRESS` or `STARTMSGPACK` as the final plain-text
+line, then switches its send path to the new format immediately. The
+receiving server mirrors the command back and activates both directions
+at the same time.
+
+**MessagePack framing** replaces `\r\n`-delimited IRC text with compact
+4-byte-length-prefixed binary frames.  Each frame carries a msgpack
+`fixarray(3)` of `[origin|nil, command, [params…]]`.  No external
+library is required.
+
+**zstd compression** wraps the raw byte stream in zstd frames for
+bandwidth savings, especially during server bursts.  It requires
+`libzstd` at build time and the `compressed;` flag in the `connect{}`
+block (see `doc/oper-guide/config.rst`).
+
+The two transports are mutually exclusive: if zstd compression is
+active on a link, MessagePack framing is not activated.  In practice,
+msgpack framing reduces per-message overhead while zstd is better suited
+for high-volume burst scenarios.
+
 ### Dotless server names
 
 Server names do not require a domain suffix.  Simple hostnames like

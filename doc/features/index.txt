@@ -13,6 +13,14 @@ sasl.txt		- Description of the SASL services authentication
 			  system
 services.txt		- Overview of features added by services
 tgchange.txt		- Overview of the target change system
+discord.txt		- Discord bridge configuration and usage
+
+Server-link transport features (see also doc/technical/):
+
+See doc/technical/msgpack-framing.txt for the MessagePack binary framing
+  specification (CAP_MSGPACK, STARTMSGPACK command).
+See doc/technical/capab.txt for ZSTD (zstd compression), MSGPACK,
+  HASHCHECK (desync detection/repair), and MSEQ capability descriptions.
 
 IRCv3 feature documentation:
 

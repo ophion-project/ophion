@@ -1,0 +1,200 @@
+MessagePack Server-Link Framing
+================================
+Ophion IRC server — technical reference
+
+Overview
+--------
+
+Ophion implements a binary framing layer for server-to-server (S2S)
+links using a subset of the MessagePack serialisation format.  When
+negotiated, all bytes exchanged between two servers after the
+STARTMSGPACK handshake line are packed as length-prefixed MessagePack
+frames rather than plain-text `\r\n`-delimited IRC lines.
+
+The implementation lives entirely in `ircd/msgpack_link.c` and
+`include/msgpack_link.h`.  No external library is required.
+
+Capability and Negotiation
+--------------------------
+
+Server capability token: MSGPACK
+
+Negotiation command: STARTMSGPACK
+
+Both tokens are exchanged in the normal TS6 CAPAB / connection-setup
+phase.  If both servers advertise MSGPACK and the link is not already
+using ZSTD compression, the connecting (initiating) server sends:
+
+    STARTMSGPACK
+
+as the last plain-text line after SVINFO.  All bytes it sends after
+that line are MessagePack-framed.
+
+The accepting server, upon receiving STARTMSGPACK, activates its recv-
+side decoder immediately.  If it has not yet activated its own send-
+side framing (i.e. it was the passive end), it replies:
+
+    STARTMSGPACK
+
+as its last plain-text line and activates send-side framing.  Both
+ends are now in MessagePack mode.
+
+Mutual exclusion with ZSTD
+--------------------------
+
+STARTMSGPACK and STARTCOMPRESS (ZSTD) are mutually exclusive.  If ZSTD
+compression is already active on a link, MessagePack framing is NOT
+activated for that link.  This is enforced both in `ircd/s_serv.c`
+(connect-side) and `modules/m_startmsgpack.c` (accept-side).
+
+Wire Format
+-----------
+
+Each message is encoded as:
+
+    ┌──────────────────────────────────────────────────────────┐
+    │  frame_length  (4 bytes, big-endian uint32)              │
+    │  payload       (frame_length bytes of msgpack)           │
+    └──────────────────────────────────────────────────────────┘
+
+The payload is a MessagePack fixarray(3) with exactly three elements:
+
+    [origin, command, params]
+
+where:
+
+  origin   — fixstr / str8 / str16 containing the nick or server name
+             that would appear after the leading ":" in plain-text IRC,
+             OR nil (0xc0) if the message has no origin prefix.
+
+  command  — fixstr / str8 / str16 containing the uppercase IRC command
+             name (e.g. "PRIVMSG", "SJOIN", "PING").
+
+  params   — fixarray(n) where each element is a fixstr / str8 / str16
+             parameter string.  The last parameter may contain spaces;
+             no special quoting or leading ":" is used inside the frame
+             (the receiver reconstructs the trailing colon when handing
+             the message to the plain-text parser).
+
+Limits:
+
+  MSGPACK_LINK_FRAME_HDR    = 4     (bytes, frame length header)
+  MSGPACK_LINK_MAX_PAYLOAD  = 640   (bytes, maximum payload size)
+  MSGPACK_LINK_RECV_BUF_INIT = 5120 (bytes, initial receive buffer)
+
+MessagePack type subset
+-----------------------
+
+Only the following msgpack types are produced by the encoder:
+
+  0xc0            nil          — absent origin
+  0x90 | n        fixarray(n)  — outer array (n=3) and params array
+  0xa0 | len      fixstr       — strings with len ≤ 31 bytes
+  0xd9 len        str8         — strings with 32 ≤ len ≤ 255 bytes
+  0xda len_hi len_lo  str16    — strings with 256 ≤ len ≤ 65535 bytes
+
+The decoder accepts the same types.  Any other msgpack type in the
+payload is treated as a framing error and the link is closed.
+
+Send path
+---------
+
+The send path is implemented in `msgpack_send_queued()`:
+
+1. Raw IRC text is drained from the client's `op_sendbuf` into a static
+   working buffer (up to 128 KiB per call).
+2. The buffer is split on newline characters.  Partial (incomplete) lines
+   that do not end with '\n' are saved in `localClient->msgpack_send_tail`
+   and prepended to the next call.
+3. Each complete line is parsed with `msgbuf_parse()` (the same parser
+   used for received plain-text lines) to extract origin, command, and
+   parameters.
+4. The parsed message is encoded as a MessagePack frame and appended to
+   an output buffer.
+5. The output buffer is written to the socket with `op_write()`.  On
+   EAGAIN, any data not yet written is re-queued into the send buffer
+   so it is retried on the next writable event.
+
+The function mirrors the structure of `zstd_send_queued()`.
+
+Receive path
+------------
+
+The receive path is implemented in `msgpack_recv_consume()`:
+
+1. Raw bytes from the socket read buffer are appended to a per-client
+   `localClient->msgpack_recv_buf`.  The buffer grows dynamically via
+   `op_realloc()`.
+2. Frames are decoded one by one from the buffer.  For each frame:
+   a. Read the 4-byte big-endian frame length.
+   b. Wait until `frame_length` bytes of payload are available.
+   c. Decode the msgpack fixarray(3) from the payload.
+   d. Reconstruct a plain-text IRC line in the form:
+        `:origin CMD param1 param2 ... :lastparam\r\n`
+      (origin prefix is omitted if nil; the last param always gets a
+      leading ":" so the plain-text parser handles spaces correctly).
+   e. Feed the reconstructed line to `op_linebuf_parse()`.
+3. Consumed bytes are shifted out of the receive buffer.
+
+Any decoding error (wrong msgpack type, truncated data, payload
+exceeding MSGPACK_LINK_MAX_PAYLOAD) returns -1, which causes the link
+to be closed via `error_exit_client()`.
+
+Per-client state
+----------------
+
+All msgpack state is stored in `struct LocalUser` fields added to
+`include/client.h`:
+
+  bool   msgpack_send_active;   — send path is using msgpack framing
+  bool   msgpack_recv_active;   — recv path is decoding msgpack frames
+  char  *msgpack_send_tail;     — partial IRC line carried over between sends
+  size_t msgpack_send_tail_len; — byte count of the tail
+  char  *msgpack_recv_buf;      — accumulation buffer for received bytes
+  size_t msgpack_recv_len;      — bytes currently in the recv buffer
+  size_t msgpack_recv_cap;      — allocated capacity of the recv buffer
+
+All heap memory is freed in `msgpack_link_free()`, called from
+`free_local_client()`.
+
+Public API
+----------
+
+  void    msgpack_link_activate_send(struct Client *client_p);
+      Marks the send path as active and logs the event.
+
+  void    msgpack_link_activate_recv(struct Client *client_p);
+      Allocates the recv buffer and marks the recv path as active.
+
+  void    msgpack_link_free(struct Client *client_p);
+      Frees send tail and recv buffer; resets all flags.
+
+  ssize_t msgpack_send_queued(struct Client *client_p);
+      Called from send_queued() when msgpack_send_active is set.
+      Returns bytes written, 0 on EAGAIN, or -1 on error.
+
+  int     msgpack_recv_consume(struct Client *client_p,
+                               const char *ibuf, int ilen);
+      Called from read_packet() when msgpack_recv_active is set.
+      Returns 0 on success, -1 on framing error.
+
+Configuration
+-------------
+
+No configuration options are required.  MessagePack framing is
+negotiated automatically whenever both servers advertise the MSGPACK
+capability.  There is no `msgpack;` flag in connect{} blocks (unlike
+ZSTD's `compressed;` flag) — the upgrade happens unconditionally
+between MSGPACK-capable peers.
+
+See also
+--------
+
+  doc/technical/capab.txt       — capability token reference
+  doc/technical/ts6-protocol.txt — STARTMSGPACK and STARTCOMPRESS
+  include/msgpack_link.h        — public API and constants
+  ircd/msgpack_link.c           — full implementation
+  modules/m_startmsgpack.c      — STARTMSGPACK server command handler
+  tests/test_msgpack_codec.c    — standalone C codec unit test
+  tests/test_s2s_link.py        — Python S2S integration tests (§11–§13)
+  tests/test_stress.py          — stress tests (§20)
