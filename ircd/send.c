@@ -741,14 +741,20 @@ _sendto_channel_local(struct Client *source_p, int type, const char *priv,
 		 * and iterate only the K eligible members.  No per-member type
 		 * check — bucket membership is the authoritative filter.
 		 *
+		 *   ONLY_CAN_TALK (0x0080)
+		 *     → send_can_talk  (speakers given current +m state)
 		 *   ONLY_CHANOPSVOICED (CHFL_CHANOP|CHFL_OWNER|CHFL_VOICE)
-		 *     → send_voice  (ops and voiced members)
+		 *     → send_voice     (ops and voiced members)
 		 *   ONLY_CHANOPS (CHFL_CHANOP|CHFL_OWNER)
-		 *     → send_ops   (ops only)
+		 *     → send_ops       (ops only)
 		 */
-		op_dlink_list *bucket = (type & CHFL_VOICE)
-			? &chptr->send_voice
-			: &chptr->send_ops;
+		op_dlink_list *bucket;
+		if(type & ONLY_CAN_TALK)
+			bucket = &chptr->send_can_talk;
+		else if(type & CHFL_VOICE)
+			bucket = &chptr->send_voice;
+		else
+			bucket = &chptr->send_ops;
 
 		op_dlink_node *ptr;
 		OP_DLINK_FOREACH(ptr, bucket->head) {
@@ -831,9 +837,13 @@ _sendto_channel_local_with_capability_butone(struct Client *source_p, struct Cli
 						      client_caps_only(target_p)));
 		}
 	} else {
-		op_dlink_list *bucket = (type & CHFL_VOICE)
-			? &chptr->send_voice
-			: &chptr->send_ops;
+		op_dlink_list *bucket;
+		if(type & ONLY_CAN_TALK)
+			bucket = &chptr->send_can_talk;
+		else if(type & CHFL_VOICE)
+			bucket = &chptr->send_voice;
+		else
+			bucket = &chptr->send_ops;
 
 		op_dlink_node *ptr;
 		OP_DLINK_FOREACH(ptr, bucket->head) {
@@ -919,9 +929,13 @@ sendto_channel_local_butone(struct Client *one, int type,
 						      client_caps_only(target_p)));
 		}
 	} else {
-		op_dlink_list *bucket = (type & CHFL_VOICE)
-			? &chptr->send_voice
-			: &chptr->send_ops;
+		op_dlink_list *bucket;
+		if(type & ONLY_CAN_TALK)
+			bucket = &chptr->send_can_talk;
+		else if(type & CHFL_VOICE)
+			bucket = &chptr->send_voice;
+		else
+			bucket = &chptr->send_ops;
 
 		op_dlink_node *ptr;
 		OP_DLINK_FOREACH(ptr, bucket->head) {

@@ -99,20 +99,26 @@ struct Channel {
 	 * Each list contains only LOCAL members whose current privilege flags
 	 * match the bucket's criteria.  These lists are updated by
 	 * channel_recompute_membership() on every relevant state change (join,
-	 * part, quit, +o/-o, +v/-v, +q/-q).
+	 * part, quit, +o/-o, +v/-v, +q/-q, +m/-m).
 	 *
 	 * INVARIANTS:
 	 *   1. A membership appears ONLY in buckets consistent with its flags.
 	 *   2. Buckets contain LOCAL clients only (remote members are excluded).
 	 *   3. Buckets are updated only when state changes, never during send.
 	 *
-	 * send_all   — every local member (for ALL_MEMBERS broadcasts)
-	 * send_ops   — local members with CHFL_CHANOP or CHFL_OWNER
-	 * send_voice — local members with CHFL_CHANOP, CHFL_OWNER, or CHFL_VOICE
+	 * send_all      — every local member (for ALL_MEMBERS broadcasts)
+	 * send_ops      — local members with CHFL_CHANOP or CHFL_OWNER
+	 * send_voice    — local members with CHFL_CHANOP, CHFL_OWNER, or CHFL_VOICE
+	 * send_can_talk — local members currently allowed to speak:
+	 *                   +m set → CHFL_CHANOP | CHFL_OWNER | CHFL_VOICE
+	 *                   +m clear → every member (same as send_all)
+	 *                 Rebuilt by channel_recompute_all_local() whenever +m
+	 *                 is toggled, and per-member on join/part/mode changes.
 	 * --------------------------------------------------------------------- */
 	op_dlink_list  send_all;       /* all local members */
 	op_dlink_list  send_ops;       /* local ops (CHFL_CHANOP | CHFL_OWNER) */
 	op_dlink_list  send_voice;     /* local ops + voiced (adds CHFL_VOICE) */
+	op_dlink_list  send_can_talk;  /* local members who may currently speak */
 
 	op_dlink_list  invites;        /* clients holding an /INVITE */
 	op_dlink_list  banlist;        /* +b ban list */
@@ -150,9 +156,10 @@ struct Channel {
  * membership is currently linked into.  They are maintained exclusively by
  * channel_recompute_membership() and must never be set by hand.
  * ---------------------------------------------------------------------- */
-#define PMASK_IN_ALL    0x01u   /* linked in chptr->send_all   */
-#define PMASK_IN_OPS    0x02u   /* linked in chptr->send_ops   */
-#define PMASK_IN_VOICE  0x04u   /* linked in chptr->send_voice */
+#define PMASK_IN_ALL    0x01u   /* linked in chptr->send_all      */
+#define PMASK_IN_OPS    0x02u   /* linked in chptr->send_ops      */
+#define PMASK_IN_VOICE  0x04u   /* linked in chptr->send_voice    */
+#define PMASK_IN_TALK   0x08u   /* linked in chptr->send_can_talk */
 
 /* Per-user membership record linking a client to a channel. */
 struct membership {
@@ -186,9 +193,10 @@ struct membership {
 	 * INVARIANT: only local (MyClient) members are ever inserted into
 	 * buckets.  Remote members always have sendmask == 0.
 	 * --------------------------------------------------------------------- */
-	op_dlink_node  bucket_all_node;    /* link in chptr->send_all   */
-	op_dlink_node  bucket_ops_node;    /* link in chptr->send_ops   */
-	op_dlink_node  bucket_voice_node;  /* link in chptr->send_voice */
+	op_dlink_node  bucket_all_node;    /* link in chptr->send_all      */
+	op_dlink_node  bucket_ops_node;    /* link in chptr->send_ops      */
+	op_dlink_node  bucket_voice_node;  /* link in chptr->send_voice    */
+	op_dlink_node  bucket_talk_node;   /* link in chptr->send_can_talk */
 	uint32_t       sendmask;           /* PMASK_* bits: active bucket links */
 };
 
@@ -269,6 +277,7 @@ typedef int (*ExtbanFunc)(const char *data, struct Client *client_p,
 /* Membership-class selectors (used by sendto_channel_*). */
 #define ONLY_SERVERS          0x0020
 #define ONLY_OPERS            0x0040
+#define ONLY_CAN_TALK         0x0080  /* send_can_talk bucket: speakers given current +m */
 #define ALL_MEMBERS           CHFL_PEON
 #define ONLY_CHANOPS          (CHFL_CHANOP | CHFL_OWNER)
 #define ONLY_CHANOPSVOICED    (ONLY_CHANOPS | CHFL_VOICE)
@@ -387,6 +396,9 @@ void invalidate_bancache_user(struct Client *client_p);
  * Must be called after any change to msptr->flags or to the client's
  * local/remote status.  No-op for remote members (sendmask stays 0). */
 void channel_recompute_membership(struct membership *msptr);
+/* Recompute all local members of chptr; call after channel-wide mode changes
+ * that affect send bucket eligibility (e.g. +m/-m). */
+void channel_recompute_all_local(struct Channel *chptr);
 
 
 /* -------------------------------------------------------------------------
