@@ -126,11 +126,13 @@ static void
 channel_remove_from_buckets(struct membership *m)
 {
 	if(m->sendmask & PMASK_IN_ALL)
-		op_dlinkDelete(&m->bucket_all_node, &m->chptr->send_all);
+		op_dlinkDelete(&m->bucket_all_node,   &m->chptr->send_all);
 	if(m->sendmask & PMASK_IN_OPS)
-		op_dlinkDelete(&m->bucket_ops_node, &m->chptr->send_ops);
+		op_dlinkDelete(&m->bucket_ops_node,   &m->chptr->send_ops);
 	if(m->sendmask & PMASK_IN_VOICE)
 		op_dlinkDelete(&m->bucket_voice_node, &m->chptr->send_voice);
+	if(m->sendmask & PMASK_IN_TALK)
+		op_dlinkDelete(&m->bucket_talk_node,  &m->chptr->send_can_talk);
 	m->sendmask = 0;
 }
 
@@ -187,7 +189,36 @@ channel_recompute_membership(struct membership *m)
 		op_dlinkAdd(m, &m->bucket_voice_node, &m->chptr->send_voice);
 	}
 
+	/*
+	 * send_can_talk: members who may currently speak.
+	 *   +m set   → only ops/voiced (CHFL_CHANOP | CHFL_OWNER | CHFL_VOICE)
+	 *   +m clear → every member (mirrors send_all)
+	 */
+	if(!(m->chptr->mode.mode & MODE_MODERATED) ||
+	   (m->flags & (CHFL_CHANOP | CHFL_OWNER | CHFL_VOICE))) {
+		mask |= PMASK_IN_TALK;
+		op_dlinkAdd(m, &m->bucket_talk_node, &m->chptr->send_can_talk);
+	}
+
 	m->sendmask = mask;
+}
+
+/*
+ * channel_recompute_all_local - recompute bucket membership for every local
+ * member of chptr.
+ *
+ * Call this after any channel-wide mode change that affects send_can_talk
+ * eligibility (e.g. +m/-m).  Per-member changes (+o/-o, +v/-v, join, part)
+ * are handled individually by channel_recompute_membership().
+ */
+void
+channel_recompute_all_local(struct Channel *chptr)
+{
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, chptr->locmembers.head) {
+		struct membership *m = ptr->data;
+		channel_recompute_membership(m);
+	}
 }
 
 /* -------------------------------------------------------------------------

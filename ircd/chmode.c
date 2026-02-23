@@ -615,6 +615,13 @@ chm_simple(struct Client *source_p, struct Channel *chptr,
 
 		chptr->mode.mode |= mode_type;
 
+		/*
+		 * +m changes who may speak: rebuild send_can_talk for every
+		 * local member so the bucket reflects the new policy instantly.
+		 */
+		if(mode_type == MODE_MODERATED)
+			channel_recompute_all_local(chptr);
+
 		mode_changes[mode_count].letter = c;
 		mode_changes[mode_count].dir = MODE_ADD;
 		mode_changes[mode_count].id = NULL;
@@ -624,6 +631,13 @@ chm_simple(struct Client *source_p, struct Channel *chptr,
 	else if((dir == MODE_DEL) && (chptr->mode.mode & mode_type))
 	{
 		chptr->mode.mode &= ~mode_type;
+
+		/*
+		 * -m restores speak permission to all members: rebuild
+		 * send_can_talk so plain members re-enter the bucket.
+		 */
+		if(mode_type == MODE_MODERATED)
+			channel_recompute_all_local(chptr);
 
 		mode_changes[mode_count].letter = c;
 		mode_changes[mode_count].dir = MODE_DEL;
