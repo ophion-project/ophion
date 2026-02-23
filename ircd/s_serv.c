@@ -53,6 +53,7 @@
 #include "capability.h"
 #include "s_assert.h"
 #include "zstd_link.h"
+#include "msgpack_link.h"
 
 int MaxConnectionCount = 1;
 int MaxClientCount = 1;
@@ -1037,6 +1038,17 @@ server_estab(struct Client *client_p)
 		     client_p->name);
 	}
 #endif
+
+	/* Activate msgpack framing if both sides advertise the MSGPACK capability.
+	 * STARTMSGPACK is sent as the last plain-text line before the switch. */
+	if(IsCapable(client_p, CAP_MSGPACK) &&
+	   !client_p->localClient->msgpack_send_active)
+	{
+		sendto_one(client_p, "STARTMSGPACK");
+		msgpack_link_activate_send(client_p);
+		ilog(L_SERVER, "msgpack framing activated (send) for %s",
+		     client_p->name);
+	}
 
 	burst_TS6(client_p);
 

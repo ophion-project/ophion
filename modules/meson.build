@@ -124,7 +124,8 @@ modules = [
   'm_whowas',
   'm_xline',
   'sno_routing',
-  'm_hashcheck'
+  'm_hashcheck',
+  'm_startmsgpack'
 ]
 
 foreach module : modules
