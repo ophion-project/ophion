@@ -176,6 +176,28 @@ parse_client_queued(struct Client *client_p)
 		int limit = client_burst_limit(client_p);
 		int cost  = client_msg_cost();
 
+		/* When cost == 0 the token bucket is disabled (equivalent to
+		 * client_flood_message_time = 0).  Drain the entire receive
+		 * queue unconditionally, mirroring the IsExemptFlood path.
+		 * This prevents flood_endgrace()'s sent_parsed reset from
+		 * stranding messages in the queue when there is no per-message
+		 * cost to enforce. */
+		if(cost == 0)
+		{
+			while(!IsAnyDead(client_p))
+			{
+				dolen = op_linebuf_get(&client_p->localClient->buf_recvq,
+						       readBuf, READBUF_SIZE,
+						       LINEBUF_COMPLETE, LINEBUF_PARSED);
+				if(!dolen)
+					break;
+
+				client_dopacket(client_p, readBuf, dolen);
+			}
+			client_p->localClient->sent_parsed = 0;
+			return;
+		}
+
 		/* Honour the post-registration grace window. */
 		if(op_current_time() >= client_p->localClient->firsttime +
 		                        ConfigFileEntry.post_registration_delay)
