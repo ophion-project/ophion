@@ -31,6 +31,10 @@ Coverage
   §19 Module stress             (MODLIST, MODLOAD/UNLOAD/RELOAD, core guard, nonexistent)
   §20 MSGPACK framing stress    (10 concurrent STARTMSGPACK, negative-path, frame integrity,
                                  20-user burst frame count and format validation)
+  §21 Server-link backpressure  (200-msg burst to 30-member channel, per-tick fairness)
+  §22 MSEQ mode-sequence resync (CAP_MSEQ in CAPAB, post-burst MSEQ advertisements,
+                                 gap→MSYNC, MSYNC trailing MSEQ, unknown-channel no-crash,
+                                 malformed input survivability, burst seq-adoption no MSYNC)
 
 Run:  python3 tests/test_stress.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
@@ -182,6 +186,12 @@ class IRC:
                 if re.search(p, line):
                     return i, line
         return None, None
+
+    def recv(self, timeout=2.0):
+        """Return the next complete line within *timeout* seconds, or None."""
+        for line in self._lines(time.time() + timeout):
+            return line
+        return None
 
     def drain(self, secs=0.4):
         for _ in self._lines(time.time() + secs):
@@ -2546,6 +2556,444 @@ def test_per_tick_fairness_no_starvation():
 
 
 # ===========================================================================
+# §22  MSEQ mode-sequence resync
+# ===========================================================================
+#
+# These tests exercise the CAP_MSEQ / MSEQ / MSYNC / MRESYNC protocol using
+# raw TS6 S2S connections.  They reuse the S2S infrastructure from §20.
+#
+# Protocol recap (from doc/technical/mseq-resync.txt):
+#   MSEQ   <channel> <seq>              — "I just applied a mode; my seq is now N"
+#   MSYNC  <channel> <from_seq>         — "I am behind; replay deltas since from_seq"
+#                                         (named MSYNC not RESYNC to avoid collision
+#                                          with m_hashcheck's ENCAP RESYNC handler)
+#   MRESYNC <channel> <seq> <ts> <modes> [params…]  — one replayed delta
+#
+# After a full S2S burst the hub fires burst_finished and sends MSEQ for
+# every channel with mode_seq > 0 so the new leaf can adopt the counter.
+# ---------------------------------------------------------------------------
+
+def _mseq_read_until_svinfo(sock, timeout=10):
+    """
+    Read hub lines until SVINFO is seen.
+    Returns (hub_caps, hub_sid, hub_name, ok).
+    """
+    buf = ""
+    hub_caps = set()
+    hub_sid = ""
+    hub_name = ""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            sock.settimeout(max(0.05, deadline - time.time()))
+            chunk = sock.recv(4096).decode("utf-8", errors="replace")
+            if not chunk:
+                break
+            buf += chunk
+        except (socket.timeout, OSError):
+            break
+        while "\r\n" in buf:
+            line, buf = buf.split("\r\n", 1)
+            if re.match(r"^CAPAB\b", line, re.IGNORECASE):
+                cs = line.split(":", 1)[-1] if ":" in line else ""
+                hub_caps = set(cs.split())
+            elif re.match(r"^PASS\b", line, re.IGNORECASE):
+                m = re.search(r":(\w+)\s*$", line)
+                if m:
+                    hub_sid = m.group(1)
+            elif re.match(r"^SERVER\b", line, re.IGNORECASE):
+                parts = line.split()
+                if len(parts) >= 2:
+                    hub_name = parts[1]
+            elif re.match(r"^SVINFO\b", line, re.IGNORECASE):
+                return hub_caps, hub_sid, hub_name, True
+    return hub_caps, hub_sid, hub_name, False
+
+
+def _mseq_read_lines(sock, timeout=3.0):
+    """Drain all available CRLF lines from *sock* within *timeout* seconds."""
+    buf = ""
+    lines = []
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            sock.settimeout(max(0.05, deadline - time.time()))
+            chunk = sock.recv(4096).decode("utf-8", errors="replace")
+            if not chunk:
+                break
+            buf += chunk
+        except (socket.timeout, OSError):
+            break
+        while "\r\n" in buf:
+            line, buf = buf.split("\r\n", 1)
+            lines.append(line)
+    return lines
+
+
+def _mseq_complete_s2s(sid, name="leaf.test", timeout_burst=15):
+    """
+    Open a full S2S link (PASS/CAPAB/SERVER + SVINFO exchange), send our
+    end-of-burst PING, then wait for the hub's end-of-burst PING and reply
+    with PONG.
+
+    The hub fires burst_finished BEFORE sending its own end-of-burst PING.
+    That hook sends MSEQ for every channel with mode_seq > 0, so those MSEQ
+    lines arrive in the same recv chunk as the hub's PING.  We save every line
+    seen after the PING (remaining buf + a short drain) as post_burst_lines so
+    callers don't have to re-read from the now-empty socket.
+
+    Note: lines that arrived BEFORE the PING in the same chunk (e.g. MSEQ from
+    burst_finished) are returned via pre_ping_mseq; post_burst_lines = those
+    MSEQ lines + anything drained from the socket after PONG is sent.
+
+    Returns (sock, hub_sid, hub_caps, burst_ok, post_burst_lines).
+    On failure sock is closed and None is returned for sock.
+    """
+    sock = _mp_s2s_connect(sid, name)   # reuse §20 helper; MSEQ already in caps
+    hub_caps, hub_sid, hub_name, got_svinfo = _mseq_read_until_svinfo(sock)
+    if not got_svinfo:
+        sock.close()
+        return None, "", set(), False, []
+
+    # Send our SVINFO + end-of-burst PING
+    sock.sendall(f"SVINFO 6 6 0 :{int(time.time())}\r\n".encode())
+    sock.sendall(f"PING :{name}\r\n".encode())
+
+    # Read hub's burst until we see its end-of-burst PING.
+    # burst_finished fires on the hub side just before the PING is sent, so
+    # MSEQ lines land in buf before we see the PING.  Collect them.
+    buf = ""
+    hub_ping_token = ""
+    pre_ping_lines = []   # lines accumulated before hub's PING
+    deadline = time.time() + timeout_burst
+    while time.time() < deadline:
+        try:
+            sock.settimeout(max(0.05, deadline - time.time()))
+            chunk = sock.recv(8192).decode("utf-8", errors="replace")
+            if not chunk:
+                break
+            buf += chunk
+        except (socket.timeout, OSError):
+            break
+        while "\r\n" in buf:
+            line, buf = buf.split("\r\n", 1)
+            # Hub's end-of-burst: plain "PING :<token>" or ":<sid> PING <srv> :<token>"
+            if re.match(r"^(?::\S+\s+)?PING\b", line, re.IGNORECASE):
+                m = re.search(r":(\S+)\s*$", line)
+                hub_ping_token = m.group(1) if m else name
+                # Respond to hub's end-of-burst PING
+                sock.sendall(f":{sid} PONG {name} :{hub_ping_token}\r\n".encode())
+                # Build post_burst_lines: pre-PING lines (MSEQ etc.) + remaining
+                # buf content + a short drain to catch hub's PONG to our PING
+                post_lines = list(pre_ping_lines)
+                while "\r\n" in buf:
+                    pline, buf = buf.split("\r\n", 1)
+                    post_lines.append(pline)
+                drain_dl = time.time() + 0.5
+                while time.time() < drain_dl:
+                    try:
+                        sock.settimeout(max(0.05, drain_dl - time.time()))
+                        extra = sock.recv(8192).decode("utf-8", errors="replace")
+                        if not extra:
+                            break
+                        buf += extra
+                    except (socket.timeout, OSError):
+                        break
+                    while "\r\n" in buf:
+                        pline, buf = buf.split("\r\n", 1)
+                        post_lines.append(pline)
+                return sock, hub_sid, hub_caps, True, post_lines
+            else:
+                pre_ping_lines.append(line)
+
+    return sock, hub_sid, hub_caps, False, []
+
+
+def test_mseq_cap_advertised():
+    """
+    MSEQ must appear in the server's CAPAB string during S2S handshake.
+    This verifies CAP_MSEQ is registered and advertised to linking servers.
+    """
+    sid = "9MA"
+    name = "leaf.test"
+    sock = _mp_s2s_connect(sid, name)
+    try:
+        hub_caps, _, _, ok = _mseq_read_until_svinfo(sock)
+        _check("mseq-cap: MSEQ present in server CAPAB",
+               "MSEQ" in hub_caps,
+               f"hub caps: {sorted(hub_caps)}")
+    finally:
+        sock.close()
+
+
+def test_mseq_burst_advertises_seq():
+    """
+    After a full S2S burst the hub fires burst_finished, which sends MSEQ for
+    every channel with mode_seq > 0.  We create a channel and set a mode before
+    linking so mode_seq == 1, then verify we receive at least one MSEQ line and
+    that its format is correct (<:sid> MSEQ #channel <seq>).
+    """
+    channel = f"#mseqburst{int(time.time()) % 100000}"
+    client = IRC(_nick("mseqb"))
+    try:
+        client.register()
+        client.send(f"JOIN {channel}")
+        client.drain(0.5)
+        client.send(f"MODE {channel} +m")   # increments mode_seq → 1
+        client.drain(0.5)
+
+        sid = "9MB"
+        sock, hub_sid, hub_caps, burst_ok, post_burst_lines = _mseq_complete_s2s(sid)
+        try:
+            _check("mseq-burst: S2S handshake + burst completed", burst_ok)
+            if not burst_ok:
+                return
+
+            # MSEQ lines arrive before hub's PING (burst_finished fires first),
+            # so they are in post_burst_lines rather than the live socket.
+            lines = post_burst_lines
+            mseq_lines = [l for l in lines
+                          if re.match(r"^:\S+ MSEQ\b", l, re.IGNORECASE)]
+            _check("mseq-burst: hub sends ≥1 MSEQ post-burst",
+                   len(mseq_lines) > 0,
+                   f"{len(mseq_lines)} MSEQ / {len(lines)} total lines")
+
+            # Verify format: :<sid> MSEQ #channel <decimal-seq>
+            if mseq_lines:
+                m = re.match(r"^:\S+ MSEQ (\S+) (\d+)$",
+                             mseq_lines[0], re.IGNORECASE)
+                _check("mseq-burst: MSEQ line format correct (channel + seq)",
+                       m is not None,
+                       f"line: {mseq_lines[0]!r}")
+        finally:
+            if sock:
+                sock.close()
+    finally:
+        client.close()
+
+
+def test_mseq_gap_triggers_msync():
+    """
+    When we (as a leaf) advertise a mode_seq higher than the hub's for a
+    channel, the hub concludes it is behind and replies with MSYNC, asking
+    us to replay the missing deltas.
+
+    We create a channel, change modes (+m, since +n is already the default;
+    mode_seq → 1), link with MSEQ cap, then send MSEQ #channel 999999.
+    The hub's seq (1) < 999999, so it sends MSYNC #channel 1 back to us.
+    """
+    channel = f"#mseqgap{int(time.time()) % 100000}"
+    client = IRC(_nick("mseqg"))
+    try:
+        client.register()
+        client.send(f"JOIN {channel}")
+        client.drain(0.5)
+        client.send(f"MODE {channel} +m")   # mode_seq → 1 (+n is default, use +m)
+        client.drain(0.5)
+
+        sid = "9MC"
+        sock, hub_sid, hub_caps, burst_ok, post_burst_lines = _mseq_complete_s2s(sid)
+        try:
+            if not burst_ok:
+                _fail("mseq-gap: S2S handshake prerequisite failed")
+                return
+
+            # post_burst_lines already contains the burst_finished MSEQ lines;
+            # socket is now empty — no need to drain.
+
+            # Claim we have a much higher seq; hub must ask us for deltas via MSYNC
+            sock.sendall(f":{sid} MSEQ {channel} 999999\r\n".encode())
+
+            lines = _mseq_read_lines(sock, timeout=4.0)
+            msync_lines = [l for l in lines
+                           if re.search(
+                               rf"MSYNC\s+{re.escape(channel)}", l, re.IGNORECASE)]
+            _check("mseq-gap: hub replies MSYNC when leaf seq > hub seq",
+                   len(msync_lines) > 0,
+                   f"got lines: {lines[:8]}")
+
+            if msync_lines:
+                m = re.match(r"^:\S+ MSYNC (\S+) (\d+)$",
+                             msync_lines[0], re.IGNORECASE)
+                _check("mseq-gap: MSYNC line format correct (channel + from_seq)",
+                       m is not None,
+                       f"line: {msync_lines[0]!r}")
+        finally:
+            if sock:
+                sock.close()
+    finally:
+        client.close()
+
+
+def test_mseq_msync_yields_trailing_mseq():
+    """
+    When we send MSYNC #channel 0 (requesting all deltas), the hub must
+    always finish its reply with a trailing MSEQ so we know its current seq.
+    (The hub may also send MRESYNC entries before the trailing MSEQ, or fall
+    back to a full SJOIN re-burst — both paths end with MSEQ.)
+    """
+    channel = f"#mseqmsync{int(time.time()) % 100000}"
+    client = IRC(_nick("mseqr"))
+    try:
+        client.register()
+        client.send(f"JOIN {channel}")
+        client.drain(0.5)
+        client.send(f"MODE {channel} +i")   # mode_seq → 1, log entry added
+        client.drain(0.5)
+
+        sid = "9MD"
+        sock, hub_sid, hub_caps, burst_ok, _post = _mseq_complete_s2s(sid)
+        try:
+            if not burst_ok:
+                _fail("mseq-msync: S2S handshake prerequisite failed")
+                return
+
+            # post_burst_lines (_post) already drained; socket is now empty.
+
+            # Request all deltas since seq=0
+            sock.sendall(f":{sid} MSYNC {channel} 0\r\n".encode())
+
+            lines = _mseq_read_lines(sock, timeout=5.0)
+            # Must receive trailing MSEQ for the channel (always sent by ms_resync)
+            mseq_reply = [l for l in lines
+                          if re.search(
+                              rf"MSEQ\s+{re.escape(channel)}", l, re.IGNORECASE)]
+            _check("mseq-msync: hub sends trailing MSEQ after MSYNC",
+                   len(mseq_reply) > 0,
+                   f"{len(lines)} total lines; mseq: {mseq_reply}")
+        finally:
+            if sock:
+                sock.close()
+    finally:
+        client.close()
+
+
+def test_mseq_unknown_channel_msync_no_crash():
+    """
+    MSYNC for a channel that does not exist on the hub must be handled
+    silently (hub just returns — nothing to replay).  A regular client must
+    still be able to PING the server afterward, confirming no crash.
+    """
+    sid = "9ME"
+    sock, hub_sid, hub_caps, burst_ok, _post = _mseq_complete_s2s(sid)
+    try:
+        pass  # post_burst_lines already drained by _mseq_complete_s2s
+
+        ghost = f"#ghostchan{int(time.time())}"
+        sock.sendall(f":{sid} MSYNC {ghost} 0\r\n".encode())
+        _mseq_read_lines(sock, timeout=1.0)   # hub is silent — that is correct
+    finally:
+        if sock:
+            sock.close()
+
+    # Verify the main server is still alive
+    c = IRC(_nick("msequnk"))
+    try:
+        c.register()
+        c.send("PING :mseq-unk-alive")
+        pong = c.wait(r"PONG.*mseq-unk-alive", timeout=4)
+        _check("mseq-unk: server alive after MSYNC for unknown channel",
+               pong is not None)
+    finally:
+        c.close()
+
+
+def test_mseq_malformed_server_survives():
+    """
+    Send a variety of malformed MSEQ / MSYNC / MRESYNC messages from a linked
+    server.  The ircd must survive every one and remain responsive to a regular
+    client PING afterwards.
+
+    Malformed cases exercised:
+      • MSEQ with too few params (handler requires 3 including cmd)
+      • MSEQ with non-numeric seq
+      • MSYNC with too few params
+      • MRESYNC with too few params (min 5 including cmd)
+      • MRESYNC with a non-channel first arg (IsChanPrefix check)
+      • MRESYNC with seq ≤ current mode_seq (dup guard — silently dropped)
+    """
+    sid = "9MF"
+    sock, hub_sid, hub_caps, burst_ok, _post = _mseq_complete_s2s(sid)
+    try:
+        pass  # post_burst_lines already drained by _mseq_complete_s2s
+
+        bad_lines = [
+            f":{sid} MSEQ\r\n",                          # no params at all
+            f":{sid} MSEQ #chan\r\n",                     # missing seq
+            f":{sid} MSEQ #chan notanumber\r\n",          # non-numeric seq
+            f":{sid} MSYNC\r\n",                          # no params
+            f":{sid} MSYNC #chan\r\n",                    # missing from_seq
+            f":{sid} MRESYNC #chan 1 12345\r\n",          # too few params
+            f":{sid} MRESYNC notachan 1 12345 +m\r\n",   # no IsChanPrefix
+            f":{sid} MRESYNC #chan 0 12345 +m\r\n",       # seq 0 ≤ mode_seq → dup
+        ]
+        for bl in bad_lines:
+            sock.sendall(bl.encode())
+        _mseq_read_lines(sock, timeout=1.5)
+    finally:
+        if sock:
+            sock.close()
+
+    c = IRC(_nick("mseqmal"))
+    try:
+        c.register()
+        c.send("PING :mseq-mal-alive")
+        pong = c.wait(r"PONG.*mseq-mal-alive", timeout=4)
+        _check("mseq-malformed: server alive after all malformed MSEQ messages",
+               pong is not None)
+    finally:
+        c.close()
+
+
+def test_mseq_seq_adoption_no_msync():
+    """
+    When a leaf receives MSEQ for a channel whose local mode_seq == 0 (it was
+    just given the channel state via SJOIN burst), it must adopt the sender's
+    seq counter directly without issuing MSYNC.
+
+    We verify this by checking that, after a full burst, we receive MSEQ lines
+    from the hub for channels with mode_seq > 0, but the hub does NOT send us
+    any MSYNC (the hub never sends MSYNC in response to its own MSEQ
+    advertisements at burst time).
+    """
+    channel = f"#mseqadopt{int(time.time()) % 100000}"
+    client = IRC(_nick("mseqa"))
+    try:
+        client.register()
+        client.send(f"JOIN {channel}")
+        client.drain(0.5)
+        client.send(f"MODE {channel} +s")   # mode_seq → 1
+        client.drain(0.5)
+
+        sid = "9MG"
+        sock, hub_sid, hub_caps, burst_ok, post_burst_lines = _mseq_complete_s2s(sid)
+        try:
+            _check("mseq-adopt: S2S burst completed", burst_ok)
+            if not burst_ok:
+                return
+
+            # MSEQ lines are in post_burst_lines (burst_finished fires before PING).
+            lines = post_burst_lines
+            msync_lines = [l for l in lines
+                           if re.match(r"^:\S+ MSYNC\b", l, re.IGNORECASE)]
+            mseq_lines = [l for l in lines
+                          if re.match(r"^:\S+ MSEQ\b", l, re.IGNORECASE)]
+
+            _check("mseq-adopt: hub sends MSEQ post-burst (seq adoption path)",
+                   len(mseq_lines) > 0,
+                   f"{len(mseq_lines)} MSEQ lines")
+            _check("mseq-adopt: hub does NOT send MSYNC during seq adoption",
+                   len(msync_lines) == 0,
+                   f"unexpected MSYNC lines: {msync_lines}")
+        finally:
+            if sock:
+                sock.close()
+    finally:
+        client.close()
+
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -2675,6 +3123,14 @@ TESTS = [
     # §21 Server-link backpressure
     ("sendq-warn: server survives 200-msg burst (30 members)", test_sendq_warn_threshold_logged),
     ("sendq-fair: 5 clients × 50 msgs, all pong within 5 s", test_per_tick_fairness_no_starvation),
+    # §22 MSEQ mode-sequence resync
+    ("mseq-cap: MSEQ present in server CAPAB",                test_mseq_cap_advertised),
+    ("mseq-burst: hub sends MSEQ post-burst for mode channels", test_mseq_burst_advertises_seq),
+    ("mseq-gap: leaf high seq → hub sends MSYNC",             test_mseq_gap_triggers_msync),
+    ("mseq-msync: MSYNC always gets trailing MSEQ reply",     test_mseq_msync_yields_trailing_mseq),
+    ("mseq-unk: MSYNC unknown channel, server survives",      test_mseq_unknown_channel_msync_no_crash),
+    ("mseq-malformed: server survives bad MSEQ/MSYNC msgs",   test_mseq_malformed_server_survives),
+    ("mseq-adopt: burst-seq adoption, no MSYNC storm",        test_mseq_seq_adoption_no_msync),
 ]
 
 

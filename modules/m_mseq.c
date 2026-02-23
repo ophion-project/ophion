@@ -9,11 +9,13 @@
  *     new mode_seq.  Recipients compare against their own mode_seq for the
  *     channel; if they are behind they send RESYNC to request missing deltas.
  *
- *   RESYNC <channel> <from_seq>
+ *   MSYNC <channel> <from_seq>
  *     Request from a server that is behind.  We walk our mode_log and send
  *     MRESYNC for each entry whose seq > from_seq.  If the log does not go
  *     back far enough (the gap is too large) we fall back to a full SJOIN
  *     channel burst via burst_channel_one().
+ *     (Command is named MSYNC not RESYNC to avoid a top-level command
+ *     conflict with m_hashcheck, which registers ENCAP RESYNC.)
  *
  *   MRESYNC <channel> <seq> <channelts> <modes> [params...]
  *     One replayed mode change.  The receiver applies it exactly like a TMODE:
@@ -59,7 +61,7 @@
 #include "send.h"
 
 static const char mseq_desc[] =
-	"CAP_MSEQ mode-sequence incremental resync (MSEQ/RESYNC/MRESYNC)";
+	"CAP_MSEQ mode-sequence incremental resync (MSEQ/MSYNC/MRESYNC)";
 
 /* Forward declarations */
 static void ms_mseq(struct MsgBuf *, struct Client *, struct Client *,
@@ -78,9 +80,11 @@ struct Message mseq_msgtab = {
 	{mg_ignore, mg_ignore, {ms_mseq, 3}, {ms_mseq, 3}, mg_ignore, mg_ignore}
 };
 
-/* RESYNC <channel> <from_seq>   — server-to-server only */
+/* MSYNC <channel> <from_seq>   — server-to-server only
+ * (named MSYNC rather than RESYNC to avoid collision with m_hashcheck's
+ * ENCAP RESYNC handler, which also registers a top-level RESYNC command.) */
 struct Message resync_msgtab = {
-	"RESYNC", 0, 0, 0, 0,
+	"MSYNC", 0, 0, 0, 0,
 	{mg_ignore, mg_ignore, {ms_resync, 3}, {ms_resync, 3}, mg_ignore, mg_ignore}
 };
 
@@ -157,13 +161,13 @@ ms_mseq(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		 * exactly where to start replaying from.
 		 */
 		ilog(L_SERVER,
-		     "MSEQ gap on %s: local=%" "llu" " remote=%" "llu" " from %s — sending RESYNC",
+		     "MSEQ gap on %s: local=%" "llu" " remote=%" "llu" " from %s — sending MSYNC",
 		     chname,
 		     (unsigned long long)chptr->mode_seq,
 		     (unsigned long long)seq,
 		     source_p->name);
 
-		sendto_one(source_p, ":%s RESYNC %s %llu",
+		sendto_one(source_p, ":%s MSYNC %s %llu",
 		           use_id(&me), chname,
 		           (unsigned long long)chptr->mode_seq);
 	}
@@ -171,7 +175,7 @@ ms_mseq(struct MsgBuf *msgbuf_p, struct Client *client_p,
 }
 
 /* =========================================================================
- * ms_resync - :sid RESYNC <channel> <from_seq>
+ * ms_resync - :sid MSYNC <channel> <from_seq>
  *
  * A peer wants mode-change deltas since from_seq.
  *

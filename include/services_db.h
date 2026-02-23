@@ -16,6 +16,7 @@
 #define OPHION_SERVICES_DB_H
 
 #include "services.h"
+#include "propertyset.h"
 
 /* Open/create the database.  path may be NULL to use services.db_path. */
 bool svc_db_init(const char *path);
