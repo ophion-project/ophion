@@ -204,12 +204,18 @@ channel_remove_from_buckets(struct membership *m)
 {
 	if(m->sendmask & PMASK_IN_ALL)
 		op_dlinkDelete(&m->bucket_all_node, &m->chptr->send_all);
-	if(m->sendmask & PMASK_IN_OPS)
+	if(m->sendmask & PMASK_IN_OPS) {
 		ops_hot_remove(m->chptr, m->ops_idx);
-	if(m->sendmask & PMASK_IN_VOICE)
+		m->ops_idx = UINT32_MAX;
+	}
+	if(m->sendmask & PMASK_IN_VOICE) {
 		voice_hot_remove(m->chptr, m->voice_idx);
-	if(m->sendmask & PMASK_IN_TALK)
+		m->voice_idx = UINT32_MAX;
+	}
+	if(m->sendmask & PMASK_IN_TALK) {
 		talk_hot_remove(m->chptr, m->talk_idx);
+		m->talk_idx = UINT32_MAX;
+	}
 	m->sendmask = 0;
 }
 
