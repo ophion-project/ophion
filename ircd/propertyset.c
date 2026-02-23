@@ -103,10 +103,39 @@ propertyset_add(op_dlink_list *prop_list, const char *name, const char *value, s
 	propertyset_delete(prop_list, name);
 
 	prop = op_malloc(sizeof(*prop));
-	prop->set_at = op_current_time();
-	prop->name = op_strdup(name);
-	prop->value = op_strdup(value);
-	prop->setter = op_strdup(setter_p->name);
+	prop->set_at    = op_current_time();
+	prop->name      = op_strdup(name);
+	prop->value     = op_strdup(value);
+	prop->setter    = op_strdup(setter_p->name);
+	prop->persistent = false;
+
+	op_dlinkAdd(prop, &prop->prop_node, prop_list);
+
+	return prop;
+}
+
+/*
+ * propertyset_add_raw - upsert a property using plain-string setter and
+ * explicit timestamp.  Used when loading properties from persistent storage
+ * (services SQLite DB) where no live Client object is available.
+ *
+ * Callers that load from the DB must set prop->persistent = true after
+ * this call; this function leaves it false so normal upserts stay ephemeral.
+ */
+struct Property *
+propertyset_add_raw(op_dlink_list *prop_list, const char *name, const char *value,
+                    const char *setter_name, time_t set_at)
+{
+	struct Property *prop;
+
+	propertyset_delete(prop_list, name);
+
+	prop = op_malloc(sizeof(*prop));
+	prop->set_at     = set_at;
+	prop->name       = op_strdup(name);
+	prop->value      = op_strdup(value);
+	prop->setter     = op_strdup(setter_name ? setter_name : "");
+	prop->persistent = false;
 
 	op_dlinkAdd(prop, &prop->prop_node, prop_list);
 

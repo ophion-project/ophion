@@ -55,6 +55,41 @@ bool svc_db_vhost_offer_add(const char *vhost, const char *offered_by);
 bool svc_db_vhost_offer_delete(const char *vhost);
 bool svc_db_vhost_offers_load(op_dlink_list *out);
 
+/* ---- Account property persistence ---- */
+/*
+ * Account properties can be marked "persistent" by the owning user via
+ * PROP account:name PERSIST key [on|off].  Persistent properties are saved
+ * to the svc_account_props table and reloaded into the in-memory Account
+ * radixtree on startup and whenever the account is identified.
+ *
+ * Persistence is LOCAL: the persistent flag is not carried in TPROP/BTPROP
+ * server-to-server messages.  Network synchronisation after a restart
+ * restores all properties via burst; the DB copy serves as a fallback for
+ * the window between restart and network reconnection.
+ */
+
+/*
+ * svc_db_account_prop_save - upsert a persistent property for account_name.
+ * Stores the property's name, value, set_at timestamp, and setter.
+ * Returns true on success.
+ */
+bool svc_db_account_prop_save(const char *account_name, const struct Property *prop);
+
+/*
+ * svc_db_account_prop_delete - remove a persistent property from the DB.
+ * Idempotent: safe to call even if the property was not persistent.
+ */
+bool svc_db_account_prop_delete(const char *account_name, const char *prop_name);
+
+/*
+ * svc_db_account_props_load_into - load all persistent properties for
+ * account_name from the DB into prop_list.  Properties that are already
+ * present in prop_list (loaded via TPROP burst) are left untouched so
+ * that the network-synchronised version takes precedence over the on-disk
+ * copy.  Newly loaded properties have their persistent flag set to true.
+ */
+bool svc_db_account_props_load_into(const char *account_name, op_dlink_list *prop_list);
+
 /* ---- Bulk dirty-record sync after netsplit resolution ---- */
 int  svc_db_flush_dirty(void);   /* returns count of dirty records written */
 

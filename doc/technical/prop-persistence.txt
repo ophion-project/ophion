@@ -1,0 +1,289 @@
+IRCX PROP Persistence — Technical Reference
+============================================
+Ophion IRC Server  ·  doc/technical/prop-persistence.txt
+Copyright (c) 2026 Ophion development team.  GPL v2.
+
+
+1. Overview
+-----------
+Ophion's IRCX PROP system lets clients attach arbitrary key/value metadata
+to channels, users, and registered accounts.  By default every property is
+*ephemeral*: it lives in the server's in-memory radixtree and is lost when
+the server restarts.
+
+Properties on *account* targets (PROP account:name …) can be individually
+promoted to *persistent*.  A persistent property is saved to the services
+SQLite database (svc_account_props table) and is automatically restored the
+next time the server starts or the owning account is identified.
+
+Key design decisions:
+
+  • Only account:{name} targets support persistence today.
+    Channel and per-connection user properties are always ephemeral.
+
+  • The persistent flag is LOCAL to each server.
+    It is NOT carried in TPROP or BTPROP server-to-server messages.
+    Each server independently decides which properties to persist.
+    Network synchronisation via burst (TPROP/BTPROP on netjoin) restores
+    all properties whether or not they were individually marked persistent
+    — the DB copy is only needed for the window between a cold restart and
+    the server reconnecting to the network.
+
+  • Network-synchronised props take precedence over disk.
+    When loading from DB, svc_db_account_props_load_into() skips any key
+    already present in the in-memory prop_list.  This prevents a stale
+    on-disk copy from overwriting a fresher value delivered by burst.
+
+
+2. User Interface
+-----------------
+
+2.1 Mark a property as persistent (survive restart)
+  PROP account:me PERSIST KEY
+  PROP account:me PERSIST KEY on
+
+  Sets prop->persistent = true and writes a row to svc_account_props.
+  The property must already exist (created earlier with a normal SET).
+
+  Example:
+    PROP account:myuser SET BIO :Ophion developer
+    PROP account:myuser PERSIST BIO
+    ← server replies: PROP account:myuser: key 'BIO' is now persistent
+
+2.2 Remove persistence (property stays in memory, lost on restart)
+  PROP account:me PERSIST KEY off
+
+  Sets prop->persistent = false and deletes the row from svc_account_props.
+  The property value is unchanged and remains in memory for this session.
+
+  Example:
+    PROP account:myuser PERSIST BIO off
+    ← server replies: PROP account:myuser: key 'BIO' persistence disabled
+
+2.3 Normal set still respects persistence
+  If a property is already marked persistent and the user updates its value:
+    PROP account:myuser SET BIO :new biography
+
+  The h_prop_change_account hook fires, finds prop->persistent == true,
+  and calls svc_db_account_prop_save() to update the DB row automatically.
+
+2.4 Deleting a persistent property
+  PROP account:myuser BIO :
+
+  The empty value triggers deletion from prop_list.  The h_prop_change_account
+  hook also calls svc_db_account_prop_delete() so the DB row is removed.
+  This is idempotent; calling it for a non-persistent property is harmless.
+
+2.5 Listing properties (PROP GET / LIST)
+  The PERSIST flag is internal bookkeeping and is NOT shown in RPL_PROPLIST
+  responses.  Use the standard list command to view current values:
+    PROP account:myuser
+    PROP account:myuser BIO
+
+  A future extension may add a PROP STATUS KEY verb to expose the flag.
+
+
+3. Data Flow
+------------
+
+3.1 Cold startup
+  services_db.c: svc_db_init()
+    └─ svc_db_account_load_all()
+         ├─ loads svc_accounts → svc_account_dict
+         └─ loads svc_account_props
+              └─ for each row: account_find(name, create=true)
+                               propertyset_add_raw(prop_list, …)
+                               prop->persistent = true
+
+  After svc_db_init() returns, all persistent account properties are in the
+  in-memory account_dict radixtree and will be burst to linking servers.
+
+3.2 User identifies (IDENTIFY command)
+  m_identify.c calls the ircx_account_login hook.
+  m_ircx_prop_entity_account.c: h_ircx_account_login()
+    ├─ sets client_p->user->suser = account_name
+    ├─ propagates ENCAP * LOGIN to other servers
+    └─ calls svc_db_account_props_load_into(account_name, &acct->prop_list)
+         └─ for each DB row not already in prop_list:
+              propertyset_add_raw(…)
+              prop->persistent = true
+
+  This restores persistent props on the server the user actually connects
+  to, even if that server started after the most recent network burst.
+
+3.3 PROP SET — write-through for persistent properties
+  m_ircx_prop.c: handle_prop_upsert_or_delete()
+    ├─ propertyset_add(prop_list, key, value, source_p)
+    └─ fires h_prop_change hook
+
+  m_ircx_prop_entity_account.c: h_prop_change_account()
+    ├─ check: target starts with "account:"?   → no: return
+    ├─ check: IsPerson(data->client)?           → no (server/TPROP): return
+    ├─ data->value is empty (deletion)?
+    │    └─ svc_db_account_prop_delete(account, key)   ← idempotent
+    └─ data->value non-empty (set)?
+         └─ prop->persistent?
+              └─ svc_db_account_prop_save(account, prop)
+
+3.4 PROP PERSIST verb
+  m_ircx_prop.c: m_prop() detects is_persist_verb
+    └─ handle_prop_persist(prop_match, source_p, key, on)
+         ├─ guard: target must be "account:" → ERR_PROPDENIED otherwise
+         ├─ look up property in prop_list → ERR_PROP_MISSING if absent
+         ├─ on = true:
+         │    prop->persistent = true
+         │    svc_db_account_prop_save(account_name, prop)
+         │    NOTICE to user
+         └─ on = false:
+              prop->persistent = false
+              svc_db_account_prop_delete(account_name, prop->name)
+              NOTICE to user
+
+
+4. Database Schema
+------------------
+
+Table: svc_account_props
+
+  Column        Type     Description
+  ──────────────────────────────────────────────────────────────────
+  account_name  TEXT PK  Account name (FK → svc_accounts ON DELETE CASCADE)
+  prop_name     TEXT PK  Property key (case-sensitive)
+  prop_value    TEXT     Property value
+  set_at        INTEGER  Unix timestamp of last modification
+  setter        TEXT     IRC nick of last writer
+
+  PRIMARY KEY (account_name, prop_name) — natural composite key.
+  INDEX idx_svc_account_props_account ON (account_name) — for fast
+    per-account loads without a full table scan.
+  Foreign key CASCADE ensures rows are removed when the parent account
+    is dropped (DROPACCOUNT / svc_db_account_delete()).
+
+SQL (as written in svc_schema in ircd/services_db.c):
+  CREATE TABLE IF NOT EXISTS svc_account_props (
+    account_name TEXT    NOT NULL COLLATE NOCASE
+                 REFERENCES svc_accounts(name) ON DELETE CASCADE,
+    prop_name    TEXT    NOT NULL,
+    prop_value   TEXT    NOT NULL DEFAULT '',
+    set_at       INTEGER NOT NULL DEFAULT 0,
+    setter       TEXT    NOT NULL DEFAULT '',
+    PRIMARY KEY (account_name, prop_name)
+  );
+
+
+5. API Reference
+----------------
+
+5.1 struct Property (include/propertyset.h)
+
+  Fields added for persistence:
+    bool persistent
+      If true, this property is durably stored in the services DB.
+      Defaults to false (ephemeral) for all newly-created properties,
+      including those received via TPROP.
+
+5.2 propertyset_add_raw() (ircd/propertyset.c)
+
+  struct Property *propertyset_add_raw(
+      op_dlink_list *prop_list,
+      const char    *name,
+      const char    *value,
+      const char    *setter_name,   /* plain string, may be NULL */
+      time_t         set_at);
+
+  Upsert without a Client pointer.  Used when loading from DB.
+  Callers that want the property to be persistent must set
+  prop->persistent = true after this returns.
+
+5.3 svc_db_account_prop_save() (ircd/services_db.c)
+
+  bool svc_db_account_prop_save(const char *account_name,
+                                 const struct Property *prop);
+
+  Upsert (INSERT OR REPLACE) one row in svc_account_props.
+  Returns true on success.  No-ops if svc_db is NULL (DB not open).
+
+5.4 svc_db_account_prop_delete() (ircd/services_db.c)
+
+  bool svc_db_account_prop_delete(const char *account_name,
+                                   const char *prop_name);
+
+  Delete one row.  Idempotent: safe to call even if the property was
+  never persisted.  Returns true on success (including "no rows deleted").
+
+5.5 svc_db_account_props_load_into() (ircd/services_db.c)
+
+  bool svc_db_account_props_load_into(const char     *account_name,
+                                       op_dlink_list *prop_list);
+
+  Load all persistent rows for account_name into prop_list, skipping
+  any keys already present.  Sets prop->persistent = true for each
+  loaded property.  Called from:
+    • svc_db_account_load_all()  — bulk startup load
+    • h_ircx_account_login()     — per-identify restore
+
+
+6. Interaction with Network Synchronisation
+-------------------------------------------
+TPROP/BTPROP server-to-server messages synchronise account properties
+across all servers in the network.  They do NOT carry the persistent flag.
+When ms_tprop() or ms_btprop() writes a property via propertyset_add(),
+the resulting Property has persistent = false.  This is correct: the
+receiving server does not need to persist the value itself (it will receive
+it again via burst if it restarts before the source server does).
+
+The only case where the DB copy is the authoritative source is a full
+network partition where this server restarted and has not yet reconnected.
+In that scenario svc_db_account_load_all() restores the persistent props
+at startup so they are ready to burst when the link comes back up.
+
+If a persistent prop's value was changed by another server (via TPROP)
+while this server was down, the burst on reconnect will deliver the
+updated value.  Because svc_db_account_props_load_into() does not
+overwrite in-memory props, the burst value wins.  The DB copy will
+be updated the next time the local account owner identifies and explicitly
+re-runs a SET, which triggers h_prop_change_account and a new DB write.
+
+
+7. Persistence and Services Modes
+----------------------------------
+Persistence works identically in all services modes:
+
+  SVCS_MODE_LOCAL  — this server has a services DB; everything works as
+                     described above.
+
+  SVCS_MODE_REMOTE — services are on a remote hub.  The local server still
+                     has its own svc_account_props table.  Identifies are
+                     processed remotely; the ENCAP * LOGIN message causes
+                     h_ircx_account_login to fire locally which triggers
+                     the DB load.
+
+  SVCS_MODE_SPLIT  — during a netsplit, the local copy of svc_account_props
+                     is the only copy available.  All persistent prop
+                     changes are written to the local DB.  When the split
+                     heals, svc_db_flush_dirty() syncs account records;
+                     persistent props are not part of the dirty-flush
+                     mechanism (they are already in the local DB and will
+                     be burst via TPROP when the link comes up).
+
+  SVCS_MODE_DISABLED — services not enabled; svc_db is NULL; all
+                       svc_db_account_prop_* calls return false silently.
+
+
+8. Limitations and Future Work
+-------------------------------
+  • Only account:name targets support persistence today.  Channel PROP
+    persistence (for registered channels) is a natural extension but is
+    not implemented yet.
+
+  • The persistent flag is not visible to the client in RPL_PROPLIST.
+    A PROP STATUS KEY verb could expose it.
+
+  • No limit on the number of persistent properties per account beyond
+    the general max_prop channel{} knob (which also governs account props).
+    A separate per-account persistent-prop limit may be added later.
+
+  • TPROP does not carry the persistent flag.  A future protocol extension
+    (e.g. a flag field in the TPROP message) could synchronise persistence
+    across the network so that marking a prop persistent on one server
+    automatically marks it persistent everywhere.

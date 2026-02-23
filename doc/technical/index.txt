@@ -1,10 +1,15 @@
 Technical Documentation for Ophion
 
-capab.txt                 - Description of server capabilities
-cluster.txt               - Technical description of the cluster system
-euid.txt                  - Description of TS6 EUIDs
-event.txt                 - Outline of the event system
-hooks.txt                 - Internal IRC daemon hoks
-hostmask.txt              - Outline of hostmask handling
-linebuf.txt               - Outline of the linebuf system (dbuf replacement)
-ts6-protocol.txt          - Description of the TS6 protocol
+capab.txt                       - Description of server capabilities
+cluster.txt                     - Technical description of the cluster system
+euid.txt                        - Description of TS6 EUIDs
+event.txt                       - Outline of the event system
+hooks.txt                       - Internal IRC daemon hooks
+hostmask.txt                    - Outline of hostmask handling
+linebuf.txt                     - Outline of the linebuf system (dbuf replacement)
+ts6-protocol.txt                - Description of the TS6 protocol
+msgpack-framing.txt             - MessagePack binary framing for server links
+capab.txt                       - Server capability negotiation (ZSTD, MSGPACK, etc.)
+link-transport-state-machine.txt - S2S link transport state machine and invariants
+services.txt                    - Services subsystem: architecture, schema, API reference
+prop-persistence.txt            - IRCX PROP persistence: svc_account_props, PROP PERSIST verb

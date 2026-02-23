@@ -44,10 +44,13 @@
 #include "match.h"
 #include "propertyset.h"
 #include "flood.h"
+#include "account.h"
+#include "services_db.h"
 
 static const char ircx_prop_desc[] = "Provides IRCX PROP command";
 
 static void m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[]);
+static void handle_prop_persist(const struct PropMatch *prop_match, struct Client *source_p, const char *key, bool on);
 
 struct Message prop_msgtab = {
 	"PROP", 0, 0, 0, 0,
@@ -287,6 +290,67 @@ handle_prop_clear(const struct PropMatch *prop_match, struct Client *source_p)
 }
 
 /*
+ * handle_prop_persist - toggle the persistent flag on an account property.
+ *
+ * Syntax:
+ *   PROP account:name PERSIST key          → mark key persistent (on)
+ *   PROP account:name PERSIST key on       → explicit on
+ *   PROP account:name PERSIST key off      → remove persistence
+ *
+ * Only account:{name} targets support persistence.  The property must
+ * already exist in the account's prop_list; this verb does not create it.
+ *
+ * On "on":  sets prop->persistent = true and calls svc_db_account_prop_save().
+ * On "off": sets prop->persistent = false and calls svc_db_account_prop_delete().
+ *
+ * The PERSIST state is LOCAL to this server (not carried in TPROP/BTPROP);
+ * each server independently decides which properties to persist.
+ */
+static void
+handle_prop_persist(const struct PropMatch *prop_match, struct Client *source_p,
+                    const char *key, bool on)
+{
+	/* PERSIST only applies to account targets */
+	if (strncmp(prop_match->target_name, "account:", 8) != 0)
+	{
+		sendto_one_numeric(source_p, ERR_PROPDENIED,
+			form_str(ERR_PROPDENIED), prop_match->target_name);
+		return;
+	}
+
+	struct Property *prop = propertyset_find(prop_match->prop_list, key);
+	if (prop == NULL)
+	{
+		sendto_one_numeric(source_p, ERR_PROP_MISSING,
+			form_str(ERR_PROP_MISSING), prop_match->target_name, key);
+		return;
+	}
+
+	const char *account_name = prop_match->target_name + 8; /* skip "account:" */
+
+	if (on)
+	{
+		prop->persistent = true;
+		svc_db_account_prop_save(account_name, prop);
+		sendto_one(source_p,
+			":%s NOTICE %s :PROP %s: key '%s' is now persistent "
+			"(will survive server restart)",
+			me.name, source_p->name,
+			prop_match->target_name, prop->name);
+	}
+	else
+	{
+		prop->persistent = false;
+		svc_db_account_prop_delete(account_name, prop->name);
+		sendto_one(source_p,
+			":%s NOTICE %s :PROP %s: key '%s' persistence disabled "
+			"(ephemeral; lost on server restart)",
+			me.name, source_p->name,
+			prop_match->target_name, prop->name);
+	}
+}
+
+/*
  * LIST: PROP target [filters] (parc <= 3)
  * SET: PROP target key :value (parc == 4)
  * DELETE: PROP target key : (parc == 4)
@@ -308,12 +372,23 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	bool is_get_verb = parc == 4 && parv[2] != NULL && !op_strcasecmp(parv[2], "GET");
 	bool is_set_verb = parc == 5 && parv[2] != NULL && !op_strcasecmp(parv[2], "SET");
 
+	/*
+	 * PERSIST verb — toggle DB persistence on an existing account property:
+	 *   PROP account:name PERSIST key        (parc==4, turn on)
+	 *   PROP account:name PERSIST key on     (parc==5, explicit on)
+	 *   PROP account:name PERSIST key off    (parc==5, turn off)
+	 *
+	 * This is a write operation (requires owner-level access on the account).
+	 * Only effective for account:name targets; returns ERR_PROPDENIED otherwise.
+	 */
+	bool is_persist_verb = parc >= 4 && parv[2] != NULL && !op_strcasecmp(parv[2], "PERSIST");
+
 	struct PropMatch prop_match = {
 		.target_name = parv[1],
-		.match_request = ((parc > 3 && !is_get_verb) || is_clear || is_set_verb) ? PROP_WRITE : PROP_READ,
+		.match_request = ((parc > 3 && !is_get_verb) || is_clear || is_set_verb || is_persist_verb) ? PROP_WRITE : PROP_READ,
 		.source_p = source_p,
-		.key = is_get_verb ? parv[3] : (is_set_verb ? parv[3] : parv[2]),
-		.value = is_set_verb ? parv[4] : ((parc >= 4 && !is_get_verb) ? parv[3] : NULL),
+		.key = is_get_verb ? parv[3] : (is_set_verb ? parv[3] : (is_persist_verb ? parv[3] : parv[2])),
+		.value = is_set_verb ? parv[4] : ((parc >= 4 && !is_get_verb && !is_persist_verb) ? parv[3] : NULL),
 		.alevel = CHFL_PEON,
 	};
 
@@ -321,6 +396,22 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 
 	if (prop_match.prop_list == NULL)
 		return;
+
+	/* Handle PERSIST verb: PROP account:name PERSIST key [on|off] */
+	if (is_persist_verb)
+	{
+		if (prop_match.match_grant != PROP_WRITE && MyClient(source_p))
+		{
+			sendto_one_numeric(source_p, ERR_PROPDENIED,
+				form_str(ERR_PROPDENIED), parv[1]);
+			return;
+		}
+		/* parv[4] is optional "on" or "off"; default is "on" */
+		bool want_on = (parc < 5 || parv[4] == NULL ||
+		                op_strcasecmp(parv[4], "off") != 0);
+		handle_prop_persist(&prop_match, source_p, parv[3], want_on);
+		return;
+	}
 
 	/* Handle explicit GET verb: PROP target GET key → list that key */
 	if (is_get_verb)
