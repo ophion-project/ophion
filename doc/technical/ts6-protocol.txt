@@ -61,6 +61,15 @@ send its own PASS, CAPAB and SERVER messages, followed by SVINFO and the burst.
 Upon receiving the SERVER, the initiator will send SVINFO and the burst. If
 ziplinks are used, SVINFO is the first compressed message.
 
+If the ZSTD capability is advertised by both sides and the initiating
+connect{} block has `compressed;`, STARTCOMPRESS is sent immediately after
+SVINFO.  All subsequent bytes from that end are zstd-compressed.
+
+If the MSGPACK capability is advertised by both sides (and ZSTD is not
+already active), STARTMSGPACK is sent immediately after SVINFO (or after
+STARTCOMPRESS is exchanged if compression is not in use).  All subsequent
+bytes from that end are MessagePack-framed (see STARTMSGPACK below).
+
 The burst consists of SID and SERVER messages for all known servers, BAN
 messages for all propagated bans, UID or EUID messages for all known users
 (possibly followed by ENCAP REALHOST, ENCAP LOGIN and/or AWAY) and SJOIN
@@ -948,6 +957,52 @@ SQUIT
 parameters: target server, comment
 
 Removes the target server and all servers and users behind it from the network.
+
+STARTCOMPRESS
+Ophion TS6
+capab: ZSTD  (only compiled/advertised when built with libzstd)
+source: server (during connection setup only)
+propagation: none
+parameters: none
+
+Signals that all bytes sent by this server after this line will be
+compressed using a zstd stream.  The receiving server must activate its
+recv-side zstd decompressor immediately upon seeing this line.
+
+If the receiving server has not yet activated its own send-side compressor
+(i.e. it is the passive/accepting end), it must send STARTCOMPRESS back as
+its last plain-text line and activate send-side compression.
+
+Only meaningful if both ends advertised ZSTD in their CAPAB exchange and
+the connecting side has `compressed;` in its connect{} block.
+
+STARTMSGPACK
+Ophion TS6
+capab: MSGPACK
+source: server (during connection setup only)
+propagation: none
+parameters: none
+
+Signals that all bytes sent by this server after this line will be encoded
+as length-prefixed MessagePack frames rather than plain-text IRC lines.
+
+Wire format for each frame:
+  [4 bytes, big-endian] payload_length
+  [payload_length bytes] msgpack fixarray(3):
+    [0]  origin: fixstr/str8/str16 nick-or-server, or nil (0xc0) if absent
+    [1]  command: fixstr/str8/str16 uppercase command name
+    [2]  params: fixarray(n) of fixstr/str8/str16 parameter strings
+
+The receiving server must activate its recv-side MessagePack decoder
+immediately upon seeing this line.
+
+If the receiving server has not yet activated its own send-side framing
+(i.e. it is the passive/accepting end) and ZSTD compression is not already
+active, it must send STARTMSGPACK back as its last plain-text line and
+activate send-side framing.
+
+STARTMSGPACK and STARTCOMPRESS are mutually exclusive: if ZSTD compression
+is active on a link, MSGPACK framing is not activated.
 
 If the target server is the receiving server or the local link this came from,
 this is an announcement that the link is being closed.

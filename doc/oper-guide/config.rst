@@ -562,11 +562,23 @@ autoconn
     max\_number in the class is not reached yet.
 
 compressed
-    Ziplinks should be used with this server connection. This compresses
-    traffic using zlib, saving some bandwidth and speeding up netbursts.
+    Enable zstd stream compression for this server connection (requires
+    Ophion to be built with libzstd).  When set and both ends advertise
+    the ``ZSTD`` server capability, the initiating server sends
+    ``STARTCOMPRESS`` after the handshake and compresses all subsequent
+    traffic.  Compression reduces bandwidth and speeds up netbursts.
 
-    If you have trouble setting up a link, you should turn this off as
-    it often hides error messages.
+    Only meaningful on the initiating (connecting) side.  The accepting
+    side activates compression automatically when it receives
+    ``STARTCOMPRESS``.
+
+    .. note:: If you have trouble establishing a link, disable this flag
+              first — compression can mask error messages during setup.
+
+    .. note:: zstd compression and MessagePack framing (``MSGPACK``
+              capability) are mutually exclusive.  When ``compressed;``
+              is active, MessagePack framing is not activated.  To use
+              MessagePack framing, omit the ``compressed;`` flag.
 
 topicburst
     Topics should be bursted to this server.

@@ -17,5 +17,14 @@ logfiles.txt            - Description of formatting of some logfiles
 modes.txt               - User mode, channel mode, and snomask reference
 server-version-info.txt - Overview of the flags shown in /version
 
+Key technical documents (technical/):
+
+capab.txt               - Server capability tokens (CAPAB exchange), including
+                          ZSTD, MSGPACK, HASHCHECK, MSEQ
+ts6-protocol.txt        - TS6 server-to-server protocol command reference,
+                          including STARTCOMPRESS and STARTMSGPACK
+msgpack-framing.txt     - MessagePack binary framing: wire format, send/recv
+                          paths, per-client state, and public API reference
+
 Also in the extensions/ directory you will find extension modules and their
 documentation.  See extensions/README for an overview.
