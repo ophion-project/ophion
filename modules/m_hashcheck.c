@@ -145,12 +145,12 @@ channel_state_hash(struct Channel *chptr)
 
 struct Message hashcheck_msgtab = {
 	"HASHCHECK", 0, 0, 0, 0,
-	{mg_ignore, mg_ignore, mg_ignore, {ms_hashcheck, 3}, mg_ignore, mg_ignore}
+	{mg_ignore, mg_ignore, mg_ignore, mg_ignore, {ms_hashcheck, 3}, mg_ignore}
 };
 
 struct Message resync_msgtab = {
 	"RESYNC", 0, 0, 0, 0,
-	{mg_ignore, mg_ignore, mg_ignore, {ms_resync, 2}, mg_ignore, mg_ignore}
+	{mg_ignore, mg_ignore, mg_ignore, mg_ignore, {ms_resync, 2}, mg_ignore}
 };
 
 mapi_clist_av1 hashcheck_clist[] = { &hashcheck_msgtab, &resync_msgtab, NULL };
@@ -250,16 +250,18 @@ ms_hashcheck(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	     source_p->name, client_p->name, parv[1], parv[2],
 	     (unsigned long long)local_hash);
 
-	/* Ask source server to re-burst the channel to us. */
+	/* Ask source server to re-burst the channel to us.
+	 * Use server names (not SIDs) as the ENCAP target so that ms_encap's
+	 * match(parv[1], me.name) check fires correctly on the receiving side. */
 	if(IsServer(source_p) && source_p->localClient != NULL)
 	{
 		sendto_one(source_p, ":%s ENCAP %s RESYNC %s",
-		           me.id, source_p->id, parv[1]);
+		           me.name, source_p->name, parv[1]);
 	}
 	else if(IsServer(client_p))
 	{
 		sendto_one(client_p, ":%s ENCAP %s RESYNC %s",
-		           me.id, client_p->id, parv[1]);
+		           me.name, client_p->name, parv[1]);
 	}
 }
 
