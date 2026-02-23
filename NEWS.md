@@ -35,6 +35,20 @@ See LICENSE for licensing details (GPL v2).
   incremented on every mode change.  Groundwork for future `CAP_MSEQ`
   ordered-mode protocol.
 
+#### stability and backpressure (2026)
+- **Transport mode state machine** (`ircd/zstd_link.c`, `ircd/msgpack_link.c`):
+  all four link-transport activation functions now enforce mutual exclusion at
+  the function level.  Attempting to activate zstd on a msgpack-active link (or
+  vice versa) calls `exit_client()` immediately with reason "Transport state
+  machine violation" and logs a `L_SERVER` error.  `doc/technical/link-transport-state-machine.txt`
+  documents the state diagram, invariants, and valid transition table.
+- **Server-link sendq hard cap** (`ircd/send.c`): new `general{}` config knobs
+  `server_max_sendq` (default 10 MiB) and `server_sendq_warn_percent` (default
+  75%).  If a server's outbound send-queue exceeds `server_max_sendq` bytes the
+  link is dropped via `dead_link()` before memory pressure becomes critical.
+  A warning is logged at the `server_sendq_warn_percent` threshold on every
+  flush attempt above it.  Set `server_max_sendq = 0;` to disable.
+
 #### performance (2026)
 - **Eliminated patricia trie library**: the `op_patricia` trie has been
   removed from libop entirely.  All three former use sites are now served

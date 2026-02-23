@@ -268,7 +268,23 @@ mp_decode_to_irc(const uint8_t *buf, size_t buflen,
 void
 msgpack_link_activate_send(struct Client *client_p)
 {
-	client_p->localClient->msgpack_send_active = true;
+	struct LocalUser *lc = client_p->localClient;
+
+#ifdef HAVE_LIBZSTD
+	/* Transport invariant: msgpack and zstd are mutually exclusive. */
+	if(lc->zstd_send_active || lc->zstd_recv_active)
+	{
+		ilog(L_SERVER,
+		     "TRANSPORT INVARIANT VIOLATED: msgpack activate_send on "
+		     "zstd-active link %s — dropping link",
+		     client_p->name);
+		exit_client(client_p, client_p, &me,
+		            "Transport state machine violation");
+		return;
+	}
+#endif
+
+	lc->msgpack_send_active = true;
 }
 
 void
@@ -278,6 +294,20 @@ msgpack_link_activate_recv(struct Client *client_p)
 
 	if(lc->msgpack_recv_active)
 		return;
+
+#ifdef HAVE_LIBZSTD
+	/* Transport invariant: msgpack and zstd are mutually exclusive. */
+	if(lc->zstd_send_active || lc->zstd_recv_active)
+	{
+		ilog(L_SERVER,
+		     "TRANSPORT INVARIANT VIOLATED: msgpack activate_recv on "
+		     "zstd-active link %s — dropping link",
+		     client_p->name);
+		exit_client(client_p, client_p, &me,
+		            "Transport state machine violation");
+		return;
+	}
+#endif
 
 	lc->msgpack_recv_buf = op_malloc(MSGPACK_LINK_RECV_BUF_INIT);
 	lc->msgpack_recv_cap = MSGPACK_LINK_RECV_BUF_INIT;

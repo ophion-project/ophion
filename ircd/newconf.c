@@ -2808,6 +2808,8 @@ static struct ConfEntry conf_general_table[] =
 	{ "mode_flood_time",		CF_TIME,  NULL, 0, &ConfigFileEntry.mode_flood_time		},
 	{ "prop_flood_count",		CF_INT,   NULL, 0, &ConfigFileEntry.prop_flood_count		},
 	{ "prop_flood_time",		CF_TIME,  NULL, 0, &ConfigFileEntry.prop_flood_time		},
+	{ "server_max_sendq",		CF_INT,   NULL, 0, &ConfigFileEntry.server_max_sendq		},
+	{ "server_sendq_warn_percent",	CF_INT,   NULL, 0, &ConfigFileEntry.server_sendq_warn_percent	},
 	{ "\0", 		0, 	  NULL, 0, NULL }
 };
 

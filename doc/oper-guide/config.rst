@@ -708,6 +708,29 @@ mode\_broadcast\_params
     ``MODE`` change to other servers.  ``0`` (default) means no limit
     beyond protocol constraints.
 
+**Server-link backpressure options**
+
+server\_max\_sendq
+    Hard limit on the outbound send-queue size for server-to-server links,
+    in bytes.  If a server's send queue grows beyond this value the link is
+    treated as stuck and dropped immediately, preventing runaway memory
+    growth during slow or unresponsive peer connections.
+
+    Set to ``0`` to disable (not recommended for production).  Default:
+    ``10485760`` (10 MiB).
+
+    The per-tick fairness cap (``SEND_MAX_FLUSH_BYTES_PER_TICK``, compiled
+    to 128 KiB) limits how many bytes are written per event-loop iteration
+    regardless of queue depth, ensuring that a bursty server link cannot
+    starve client connections.
+
+server\_sendq\_warn\_percent
+    Percentage of ``server_max_sendq`` at which a warning is written to the
+    server log (``L_SERVER``) each time the flush loop runs above this
+    level.  Useful for capacity planning before the hard cap is reached.
+
+    Set to ``0`` to disable.  Default: ``75``.
+
 **IRC operator protection options**
 
 Two Ophion-specific options in the ``general {}`` block control oper

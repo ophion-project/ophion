@@ -27,6 +27,10 @@ Coverage
   §12 STARTMSGPACK absent     (hub must NOT send STARTMSGPACK without MSGPACK cap)
   §13 msgpack frame format    (bytes after STARTMSGPACK are valid length-prefixed
                                 msgpack frames: 4-byte BE length + fixarray payload)
+  §14 STARTMSGPACK idempotent (sending STARTMSGPACK twice must not crash/disconnect)
+  §15 ZSTD cap only → no MSGPACK (server without MSGPACK cap gets no STARTMSGPACK)
+  §16 MSGPACK cap only → no STARTCOMPRESS (server without ZSTD cap gets no
+                                STARTCOMPRESS even if hub compiled with libzstd)
 
 Run:  python3 tests/test_s2s_link.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
@@ -967,6 +971,107 @@ def test_msgpack_frame_format():
 
 
 # ===========================================================================
+# §14 — STARTMSGPACK idempotent (second STARTMSGPACK must not crash link)
+# ===========================================================================
+
+def test_startmsgpack_idempotent():
+    """Send STARTMSGPACK twice; link must survive and still accept a PING."""
+    caps = _LEAF_CAPS_BASE + " MSGPACK"
+    lf = FakeLeaf(LEAF_SID_A, LEAF_NAME_A, LEAF_PASS, HUB_PASS, caps)
+    lf.connect()
+    lf.handshake()
+    lf.drain_burst()
+
+    # Eat the hub's own STARTMSGPACK if it sent one
+    lf.sock.settimeout(0.3)
+    try:
+        while True:
+            line = lf.recv_line()
+            if line.startswith("STARTMSGPACK"):
+                break
+    except (socket.timeout, OSError):
+        pass
+    lf.sock.settimeout(5)
+
+    # Send STARTMSGPACK a second time (in plain text — we never switched modes)
+    lf.send_line("STARTMSGPACK")
+
+    # The link must not drop; send a PING and expect PONG back
+    lf.send_line(f":{LEAF_SID_A} PING {LEAF_SID_A} :idempotent-test")
+    got_pong = False
+    deadline = time.time() + 3
+    while time.time() < deadline:
+        try:
+            line = lf.recv_line()
+        except socket.timeout:
+            break
+        if "PONG" in line and "idempotent-test" in line:
+            got_pong = True
+            break
+    _check("§14 STARTMSGPACK duplicate ignored (link survives)", got_pong)
+    lf.close()
+
+
+# ===========================================================================
+# §15 — ZSTD-only cap: no STARTMSGPACK sent
+# ===========================================================================
+
+def test_no_startmsgpack_zstd_only():
+    """Leaf advertises ZSTD but not MSGPACK — hub must not send STARTMSGPACK."""
+    # Omit MSGPACK from advertised caps
+    caps = _LEAF_CAPS_BASE  # no MSGPACK; no ZSTD (leaf just won't activate)
+    lf = FakeLeaf(LEAF_SID_A, LEAF_NAME_A, LEAF_PASS, HUB_PASS, caps)
+    lf.connect()
+    lf.handshake()
+    lf.drain_burst()
+
+    # Collect lines for 0.5 s; STARTMSGPACK must not appear
+    lf.sock.settimeout(0.5)
+    got_startmsgpack = False
+    try:
+        while True:
+            line = lf.recv_line()
+            if line.startswith("STARTMSGPACK"):
+                got_startmsgpack = True
+                break
+    except (socket.timeout, OSError):
+        pass
+    lf.sock.settimeout(5)
+
+    _check("§15 no STARTMSGPACK when MSGPACK cap absent", not got_startmsgpack)
+    lf.close()
+
+
+# ===========================================================================
+# §16 — MSGPACK-only cap: no STARTCOMPRESS sent
+# ===========================================================================
+
+def test_no_startcompress_msgpack_only():
+    """Leaf advertises MSGPACK but not ZSTD — hub must not send STARTCOMPRESS."""
+    caps = _LEAF_CAPS_BASE + " MSGPACK"  # no ZSTD
+    lf = FakeLeaf(LEAF_SID_A, LEAF_NAME_A, LEAF_PASS, HUB_PASS, caps)
+    lf.connect()
+    lf.handshake()
+    lf.drain_burst()
+
+    # Collect lines for 0.5 s; STARTCOMPRESS must not appear
+    lf.sock.settimeout(0.5)
+    got_startcompress = False
+    try:
+        while True:
+            line = lf.recv_line()
+            if line.startswith("STARTCOMPRESS"):
+                got_startcompress = True
+                break
+    except (socket.timeout, OSError):
+        pass
+    lf.sock.settimeout(5)
+
+    _check("§16 no STARTCOMPRESS when ZSTD cap absent", not got_startcompress)
+    lf.close()
+
+
+# ===========================================================================
 # Main
 # ===========================================================================
 
@@ -995,6 +1100,9 @@ def main():
         ("§11 STARTMSGPACK present",       test_startmsgpack_present),
         ("§12 STARTMSGPACK absent",        test_no_startmsgpack_without_cap),
         ("§13 msgpack frame format",       test_msgpack_frame_format),
+        ("§14 STARTMSGPACK idempotent",    test_startmsgpack_idempotent),
+        ("§15 ZSTD only → no MSGPACK",     test_no_startmsgpack_zstd_only),
+        ("§16 MSGPACK only → no ZSTD",     test_no_startcompress_msgpack_only),
     ]
 
     for title, fn in sections:

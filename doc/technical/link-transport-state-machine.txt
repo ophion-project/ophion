@@ -1,0 +1,171 @@
+Link Transport State Machine
+=============================
+Ophion IRC server — technical reference
+
+Overview
+--------
+
+Each server-to-server link has two independent transport directions,
+each modelled as a state machine with three states:
+
+    PLAIN    — default; raw \r\n-delimited IRC text
+    ZSTD     — zstd stream compression (requires HAVE_LIBZSTD build)
+    MSGPACK  — MessagePack length-prefixed binary framing
+
+The send direction and recv direction of a single link can be in
+different states transiently during negotiation (e.g. send=MSGPACK,
+recv=PLAIN while waiting for the peer's echo), but once both sides have
+exchanged handshake commands they both become the same state.
+
+State machine per direction (send or recv)
+------------------------------------------
+
+    ┌────────────────────────────────────────────────────────┐
+    │                        PLAIN                           │
+    │  (initial state; \r\n IRC text)                        │
+    └─────────────┬───────────────────┬──────────────────────┘
+                  │ STARTCOMPRESS      │ STARTMSGPACK
+                  │ (if ZSTD capab     │ (if MSGPACK capab
+                  │  + compressed;)    │  + !ZSTD active)
+                  ▼                   ▼
+    ┌─────────────────┐   ┌─────────────────────────────────┐
+    │      ZSTD       │   │           MSGPACK               │
+    │  (stream compr) │   │  (length-prefixed binary frames)│
+    └─────────────────┘   └─────────────────────────────────┘
+
+No transitions out of ZSTD or MSGPACK exist.  Once a transport mode is
+activated it persists for the lifetime of the link.
+
+ZSTD → MSGPACK and MSGPACK → ZSTD transitions are FORBIDDEN.
+
+Invariants
+----------
+
+The following invariants are enforced at runtime by the activation
+functions in `ircd/zstd_link.c` and `ircd/msgpack_link.c`.  Violation
+causes an immediate `exit_client()` call with reason
+"Transport state machine violation" and an L_SERVER log entry.
+
+  I1.  `zstd_link_activate_send()` requires:
+         !client_p->localClient->msgpack_send_active
+         !client_p->localClient->msgpack_recv_active
+
+  I2.  `zstd_link_activate_recv()` requires:
+         !client_p->localClient->msgpack_send_active
+         !client_p->localClient->msgpack_recv_active
+
+  I3.  `msgpack_link_activate_send()` requires:
+         !client_p->localClient->zstd_send_active
+         !client_p->localClient->zstd_recv_active
+
+  I4.  `msgpack_link_activate_recv()` requires:
+         !client_p->localClient->zstd_send_active
+         !client_p->localClient->zstd_recv_active
+
+  I5.  STARTCOMPRESS is rejected (link dropped) by `ms_startcompress()`
+       if `msgpack_recv_active || msgpack_send_active`.
+
+  I6.  STARTMSGPACK is not sent in `server_estab()` if `zstd_send_active`.
+
+  I7.  STARTMSGPACK is not mirrored in `ms_startmsgpack()` if
+       `zstd_send_active`.
+
+The invariants are layered:
+
+  - Layer 1 (command handlers, I5–I7): prevent the illegal state from
+    being requested in the first place.
+  - Layer 2 (activation functions, I1–I4): catch any path that somehow
+    bypasses the command-handler guards (e.g. a future code path, a
+    module, or a unit test).
+
+Negotiation sequence (normal case)
+------------------------------------
+
+Initiating server (connects):
+
+    1. Sends PASS, CAPAB, SERVER
+    2. Receives peer's PASS, CAPAB, SERVER
+    3. Sends SVINFO + burst
+    4. If ZSTD capab + compressed{}: sends STARTCOMPRESS
+       → activates send=ZSTD (recv still PLAIN until peer echoes)
+    5. Else if MSGPACK capab + !zstd_send_active:
+       sends STARTMSGPACK
+       → activates send=MSGPACK (recv still PLAIN until peer echoes)
+    6. Continues in the new send mode for all subsequent output
+
+Accepting server (listens):
+
+    1. Receives PASS, CAPAB, SERVER
+    2. Sends PASS, CAPAB, SERVER, SVINFO + burst
+    3. Receives STARTCOMPRESS or STARTMSGPACK from initiator
+       → activates recv=ZSTD or recv=MSGPACK immediately
+    4. If send side not yet active, mirrors the command back
+       → activates send=ZSTD or send=MSGPACK
+
+After both sides have activated, all bytes are in the new format.
+
+Allowed send/recv state combinations during handshake
+------------------------------------------------------
+
+    send  recv   valid?  when
+    ────  ────   ──────  ────────────────────────────────────────────
+    P     P      yes     initial state
+    Z     P      yes     initiator just sent STARTCOMPRESS, waiting for echo
+    P     Z      yes     acceptor just got STARTCOMPRESS, not yet sent echo
+    Z     Z      yes     steady-state zstd
+    M     P      yes     initiator just sent STARTMSGPACK, waiting for echo
+    P     M      yes     acceptor just got STARTMSGPACK, not yet sent echo
+    M     M      yes     steady-state msgpack
+    Z     M      NO      invariant violation → drop link
+    M     Z      NO      invariant violation → drop link
+
+(P=PLAIN, Z=ZSTD, M=MSGPACK)
+
+Client state fields (struct LocalUser, include/client.h)
+---------------------------------------------------------
+
+    bool zstd_send_active;      — send path is zstd-compressed
+    bool zstd_recv_active;      — recv path is zstd-decompressed
+    bool msgpack_send_active;   — send path is msgpack-framed
+    bool msgpack_recv_active;   — recv path is msgpack-decoded
+
+All four are initialised to false and only ever transition false→true.
+They are reset to false in `zstd_link_free()` / `msgpack_link_free()`
+when the client is freed, but that is purely for memory safety; by that
+point the link is already being torn down.
+
+Activation functions and their callers
+---------------------------------------
+
+Function                    Callers
+─────────────────────────── ─────────────────────────────────────────
+zstd_link_activate_send()   ircd/s_serv.c server_estab()
+                            modules/m_startcompress.c ms_startcompress()
+zstd_link_activate_recv()   modules/m_startcompress.c ms_startcompress()
+
+msgpack_link_activate_send() ircd/s_serv.c server_estab()
+                             modules/m_startmsgpack.c ms_startmsgpack()
+msgpack_link_activate_recv() modules/m_startmsgpack.c ms_startmsgpack()
+
+Testing illegal transitions
+---------------------------
+
+`tests/test_s2s_link.py` §14–§16 cover:
+
+  §14  STARTCOMPRESS sent after STARTMSGPACK → link drops or is ignored
+       (requires libzstd build; skipped otherwise)
+  §15  STARTMSGPACK sent twice → second is ignored, link stays up
+  §16  Server with only one capability does not receive the other
+       transport upgrade command
+
+See also
+--------
+
+  doc/technical/msgpack-framing.txt   — msgpack wire format detail
+  doc/technical/capab.txt             — capability token reference
+  doc/technical/ts6-protocol.txt      — STARTCOMPRESS / STARTMSGPACK
+  ircd/zstd_link.c                    — ZSTD activation + enforcement
+  ircd/msgpack_link.c                 — MSGPACK activation + enforcement
+  modules/m_startcompress.c           — STARTCOMPRESS command handler
+  modules/m_startmsgpack.c            — STARTMSGPACK command handler
+  ircd/s_serv.c (server_estab)        — initiating-side upgrade logic

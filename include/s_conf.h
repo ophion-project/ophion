@@ -283,6 +283,21 @@ struct config_file_entry
 	int mode_flood_time;
 	int prop_flood_count;
 	int prop_flood_time;
+
+	/*
+	 * server_max_sendq: maximum bytes allowed in a server link's outbound
+	 * send queue before the link is considered stuck and dropped.
+	 * 0 = unlimited (not recommended for production).
+	 * Default: 10 MiB (10 * 1024 * 1024).
+	 */
+	int server_max_sendq;
+
+	/*
+	 * server_sendq_warn_percent: log a warning when a server's sendq
+	 * reaches this percentage of server_max_sendq (0 = disabled).
+	 * Default: 75.
+	 */
+	int server_sendq_warn_percent;
 };
 
 struct config_channel_entry

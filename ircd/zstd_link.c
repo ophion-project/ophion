@@ -20,6 +20,7 @@
 #include "logger.h"
 #include "s_stats.h"
 #include "zstd_link.h"
+#include "msgpack_link.h"
 
 /* ---- lifecycle ----------------------------------------------------------- */
 
@@ -30,6 +31,18 @@ zstd_link_activate_send(struct Client *client_p)
 
 	if(lc->zstd_cstream != NULL)
 		return; /* already active */
+
+	/* Transport invariant: zstd and msgpack are mutually exclusive. */
+	if(lc->msgpack_send_active || lc->msgpack_recv_active)
+	{
+		ilog(L_SERVER,
+		     "TRANSPORT INVARIANT VIOLATED: zstd activate_send on "
+		     "msgpack-active link %s — dropping link",
+		     client_p->name);
+		exit_client(client_p, client_p, &me,
+		            "Transport state machine violation");
+		return;
+	}
 
 	lc->zstd_cstream = ZSTD_createCStream();
 	if(lc->zstd_cstream == NULL)
@@ -61,6 +74,18 @@ zstd_link_activate_recv(struct Client *client_p)
 
 	if(lc->zstd_dstream != NULL)
 		return;
+
+	/* Transport invariant: zstd and msgpack are mutually exclusive. */
+	if(lc->msgpack_send_active || lc->msgpack_recv_active)
+	{
+		ilog(L_SERVER,
+		     "TRANSPORT INVARIANT VIOLATED: zstd activate_recv on "
+		     "msgpack-active link %s — dropping link",
+		     client_p->name);
+		exit_client(client_p, client_p, &me,
+		            "Transport state machine violation");
+		return;
+	}
 
 	lc->zstd_dstream = ZSTD_createDStream();
 	if(lc->zstd_dstream == NULL)

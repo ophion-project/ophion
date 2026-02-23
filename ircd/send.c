@@ -158,6 +158,35 @@ send_queued(struct Client *to)
 	if(op_sendbuf_len(&to->localClient->buf_sendq) == 0)
 		return;
 
+	/* Server-link sendq hard cap.  If a server's outbound queue exceeds
+	 * server_max_sendq bytes, the link is stuck and we drop it rather than
+	 * accumulating unbounded memory.  A warning is logged at
+	 * server_sendq_warn_percent of the limit (each flush attempt while
+	 * above the threshold; the event loop naturally rate-limits this). */
+	if(IsServer(to) && ConfigFileEntry.server_max_sendq > 0)
+	{
+		size_t qlen = op_sendbuf_len(&to->localClient->buf_sendq);
+		size_t max  = (size_t)ConfigFileEntry.server_max_sendq;
+
+		if(qlen >= max)
+		{
+			ilog(L_SERVER,
+			     "sendq hard cap exceeded for server %s "
+			     "(%zu bytes queued, limit %zu) — dropping link",
+			     to->name, qlen, max);
+			dead_link(to, 0);
+			return;
+		}
+
+		int warn_pct = ConfigFileEntry.server_sendq_warn_percent;
+		if(warn_pct > 0 && qlen >= max * (size_t)warn_pct / 100)
+		{
+			ilog(L_SERVER,
+			     "sendq warning for server %s: %zu/%zu bytes (%d%% of limit)",
+			     to->name, qlen, max, (int)(qlen * 100 / max));
+		}
+	}
+
 	int retlen;
 	size_t flushed = 0;
 
