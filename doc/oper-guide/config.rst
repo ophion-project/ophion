@@ -649,8 +649,52 @@ general {} block
     };
 
 The general block specifies a variety of options, many of which were in
-``config.h`` in older daemons. The options are documented in
-``reference.conf``.
+``config.h`` in older daemons. The full set of options with defaults is
+documented in ``reference.conf``. The sections below highlight options
+most commonly customised on Ophion networks.
+
+**Flood control options**
+
+These options limit the rate at which clients may perform certain
+operations. A value of ``0`` disables the limit entirely (the default
+for all three).
+
+kick\_flood\_count / kick\_flood\_time
+    Controls how many ``KICK`` commands a client may issue within
+    *kick\_flood\_time* seconds before being throttled.  Example::
+
+        kick_flood_count = 4;
+        kick_flood_time  = 10;
+
+    (Allow at most 4 kicks per 10 seconds.  Default: ``0``/``10``,
+    i.e. unlimited.)
+
+mode\_flood\_count / mode\_flood\_time
+    Controls how many ``MODE`` changes a client may apply within
+    *mode\_flood\_time* seconds.  Example::
+
+        mode_flood_count = 8;
+        mode_flood_time  = 10;
+
+    (Default: ``0``/``10``.)
+
+prop\_flood\_count / prop\_flood\_time
+    Controls how many ``PROP`` (property set/get) operations a client
+    may perform per *prop\_flood\_time* seconds.  Example::
+
+        prop_flood_count = 6;
+        prop_flood_time  = 10;
+
+    (Default: ``0``/``10``.)
+
+max\_mode\_params
+    Maximum number of mode parameters Ophion will accept in a single
+    ``MODE`` command from a client.  Default: ``4``.
+
+mode\_broadcast\_params
+    Maximum number of mode parameters included when broadcasting a
+    ``MODE`` change to other servers.  ``0`` (default) means no limit
+    beyond protocol constraints.
 
 **IRC operator protection options**
 
@@ -969,6 +1013,105 @@ block.
 name
     The server name to grant special privileges. This may not contain
     wildcards.
+
+services {} block
+-----------------
+
+::
+
+    services {
+        enabled = yes;
+        hub = yes;
+        db_path = "/var/lib/ophion/services.db";
+        nick_expire_days = 30;
+        chan_expire_days = 60;
+        enforce_delay_secs = 30;
+        maxnicks = 10;
+        maxmemos = 20;
+        registration_open = yes;
+    };
+
+The ``services {}`` block configures Ophion's **built-in** account
+services layer (NickServ, ChanServ, memos, etc.).  If you are running
+an external services package (e.g. Atheme) listed in a ``service {}``
+block you do **not** need this block — leave ``enabled = no`` or omit
+the block entirely.
+
+.. note:: ``service {}`` (singular) is the *external* privileged server
+          block (see above).  ``services {}`` (plural) is the *built-in*
+          services configuration.
+
+**services {} variables**
+
+enabled
+    Boolean. Activates the built-in services layer.  Default: ``no``.
+
+hub
+    Boolean. Set to ``yes`` on the server that owns the services
+    database.  Leaf servers participating in a services cluster set
+    this to ``no``.
+
+db\_path
+    Path to the SQLite database file.  The directory must be writable
+    by the ircd process.  Default: ``/var/lib/ophion/services.db``.
+
+nick\_expire\_days
+    Days of inactivity before a registered nick is considered expired.
+    Default: ``30``.
+
+chan\_expire\_days
+    Days of inactivity before a registered channel is expired.
+    Default: ``60``.
+
+enforce\_delay\_secs
+    Seconds after connection before services enforces nick ownership
+    (ghosting/renaming).  Gives users time to identify.  Default: ``30``.
+
+maxnicks
+    Maximum nicks a single account may register.  Default: ``10``.
+
+maxmemos
+    Maximum unread memos an account may hold.  Default: ``20``.
+
+registration\_open
+    Boolean. Whether new nick/channel registrations are accepted.  Set
+    to ``no`` to freeze registrations.  Default: ``yes``.
+
+discord {} block
+----------------
+
+::
+
+    discord {
+        enabled = yes;
+        token = "your-bot-token";
+        guild_id = "123456789012345678";
+        channel_map = "#general=987654321098765432";
+        channel_map = "#ops=111222333444555666";
+    };
+
+The ``discord {}`` block enables Ophion's Discord bridge.  When
+active, the server connects to Discord as a bot and relays messages
+between mapped IRC channels and Discord channels in both directions.
+
+**discord {} variables**
+
+enabled
+    Boolean. Activates the Discord bridge.  Default: ``no``.
+
+token
+    Your Discord bot token.  Obtain it from the Discord developer
+    portal.  **Keep this secret** — treat it like a password.
+
+guild\_id
+    The snowflake ID of the Discord server (guild) to connect to.
+    Enable Developer Mode in Discord, then right-click the server
+    icon and choose *Copy Server ID*.
+
+channel\_map
+    Maps an IRC channel to a Discord channel.  Format:
+    ``"#ircchannel=discord_channel_snowflake_id"``.  Multiple
+    ``channel_map`` entries may be listed, one per line.
 
 Hostname resolution (DNS)
 ~~~~~~~~~~~~~~~~~~~~~~~~~

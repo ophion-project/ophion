@@ -122,8 +122,11 @@ Notes
 Limitations
 -----------
 
-* all the buffers are a fixed size - here they are current 513 bytes
-  (510 bytes + CR/LF/NUL)
+* Buffer size is configurable at the libop layer and is no longer
+  hard-coded.  The default allocation granularity is set to accommodate
+  standard IRC lines (512 bytes + CR/LF/NUL = 515 bytes) but the linebuf
+  code itself does not enforce a per-line maximum; oversized lines are
+  handled by the overflow flag at the caller level.
 
 
 TODO

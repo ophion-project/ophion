@@ -56,8 +56,15 @@ typedef struct op_sendbuf_block
  * LINE:  data lives at line->buf + rpos, total = line->len bytes.
  * BLOCK: data lives at block->buf + rpos, total = block->wpos bytes.
  */
+/*
+ * The queue is an intrusive singly-linked list (next pointer embedded here)
+ * to avoid a separate op_dlink_node allocation per chunk.  Only FIFO access
+ * is needed, so a singly-linked list is sufficient and saves one heap
+ * alloc+free per queued message under channel fanout.
+ */
 typedef struct op_sendbuf_chunk
 {
+	struct op_sendbuf_chunk *next;  /* intrusive link; NULL = end of queue */
 	uint8_t  type;
 	uint16_t rpos;   /* bytes consumed from this chunk so far */
 	union
@@ -72,8 +79,9 @@ typedef struct op_sendbuf_chunk
  * struct is embedded in a zero-initialised LocalUser. */
 typedef struct op_sendbuf
 {
-	op_dlink_list chunks;  /* ordered list of op_sendbuf_chunk_t */
-	size_t        len;     /* total queued bytes across all chunks */
+	op_sendbuf_chunk_t *head;  /* oldest chunk (flushed first) */
+	op_sendbuf_chunk_t *tail;  /* newest chunk (appended last) */
+	size_t              len;   /* total queued bytes           */
 } op_sendbuf_t;
 
 #define op_sendbuf_len(sb)  ((sb)->len)

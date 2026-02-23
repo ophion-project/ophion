@@ -15,8 +15,12 @@ servers, it is intended as a reference for network staff.
 Heritage
 --------
 
-Ophion is based on charybdis, which is based on ircd-ratbox 2.1.4.
-This document, and various ideas for features, have been taken from
+Ophion is derived from charybdis (which was itself based on
+ircd-ratbox 2.1.4), but has been significantly rewritten and extended.
+The core protocol engine, configuration parser, and support library
+(libop, originally libratbox) have all been substantially modernised.
+
+Some documentation and ideas for features have been taken from
 dancer-ircd/hyperion, the ircd used on freenode, mainly written by
 Andrew Suffield and Jilles Tjoelker.
 
