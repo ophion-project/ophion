@@ -112,27 +112,104 @@ init_channels(void)
  * Privilege-bucket management
  * ---------------------------------------------------------------------- */
 
+/* -------------------------------------------------------------------------
+ * Flat hot-array helpers for the three filtered privilege buckets.
+ *
+ * Each set of helpers mirrors the local_hot[] pattern:
+ *   _hot_insert  — append to the array, growing capacity as needed; sets *_idx
+ *   _hot_remove  — O(1) swap-delete using the stored *_idx; clears *_idx
+ *
+ * When removing, if the removed slot is not the last element, the last
+ * element is copied into the vacated slot and its *_idx is updated.
+ * ---------------------------------------------------------------------- */
+
+static void
+ops_hot_insert(struct Channel *chptr, struct membership *m)
+{
+	if(chptr->ops_count >= chptr->ops_cap) {
+		uint32_t new_cap = chptr->ops_cap ? chptr->ops_cap * 2 : 8;
+		chptr->ops_hot = op_realloc(chptr->ops_hot,
+					    new_cap * sizeof(membership_hot_t));
+		chptr->ops_cap = new_cap;
+	}
+	m->ops_idx = chptr->ops_count;
+	chptr->ops_hot[chptr->ops_count++] = (membership_hot_t){ m->client_p, m };
+}
+
+static void
+ops_hot_remove(struct Channel *chptr, uint32_t idx)
+{
+	uint32_t last = --chptr->ops_count;
+	if(idx < last) {
+		chptr->ops_hot[idx] = chptr->ops_hot[last];
+		chptr->ops_hot[idx].msptr->ops_idx = idx;
+	}
+}
+
+static void
+voice_hot_insert(struct Channel *chptr, struct membership *m)
+{
+	if(chptr->voice_count >= chptr->voice_cap) {
+		uint32_t new_cap = chptr->voice_cap ? chptr->voice_cap * 2 : 8;
+		chptr->voice_hot = op_realloc(chptr->voice_hot,
+					      new_cap * sizeof(membership_hot_t));
+		chptr->voice_cap = new_cap;
+	}
+	m->voice_idx = chptr->voice_count;
+	chptr->voice_hot[chptr->voice_count++] = (membership_hot_t){ m->client_p, m };
+}
+
+static void
+voice_hot_remove(struct Channel *chptr, uint32_t idx)
+{
+	uint32_t last = --chptr->voice_count;
+	if(idx < last) {
+		chptr->voice_hot[idx] = chptr->voice_hot[last];
+		chptr->voice_hot[idx].msptr->voice_idx = idx;
+	}
+}
+
+static void
+talk_hot_insert(struct Channel *chptr, struct membership *m)
+{
+	if(chptr->talk_count >= chptr->talk_cap) {
+		uint32_t new_cap = chptr->talk_cap ? chptr->talk_cap * 2 : 8;
+		chptr->talk_hot = op_realloc(chptr->talk_hot,
+					     new_cap * sizeof(membership_hot_t));
+		chptr->talk_cap = new_cap;
+	}
+	m->talk_idx = chptr->talk_count;
+	chptr->talk_hot[chptr->talk_count++] = (membership_hot_t){ m->client_p, m };
+}
+
+static void
+talk_hot_remove(struct Channel *chptr, uint32_t idx)
+{
+	uint32_t last = --chptr->talk_count;
+	if(idx < last) {
+		chptr->talk_hot[idx] = chptr->talk_hot[last];
+		chptr->talk_hot[idx].msptr->talk_idx = idx;
+	}
+}
+
 /*
- * channel_remove_from_buckets - unconditionally unlink a membership from
- * every send_* bucket list it is currently in, then zero sendmask.
+ * channel_remove_from_buckets - remove a membership from every bucket it is
+ * currently in and zero sendmask.
  *
- * Uses the sendmask bits to decide which op_dlinkDelete calls to make,
- * avoiding any call on a node that is not actually in a list.
- *
- * This is internal to channel.c; callers outside this file use
- * channel_recompute_membership() instead.
+ * send_all uses a dlink delete; ops/voice/talk use O(1) swap-delete on
+ * the flat hot arrays via the stored *_idx fields.
  */
 static void
 channel_remove_from_buckets(struct membership *m)
 {
 	if(m->sendmask & PMASK_IN_ALL)
-		op_dlinkDelete(&m->bucket_all_node,   &m->chptr->send_all);
+		op_dlinkDelete(&m->bucket_all_node, &m->chptr->send_all);
 	if(m->sendmask & PMASK_IN_OPS)
-		op_dlinkDelete(&m->bucket_ops_node,   &m->chptr->send_ops);
+		ops_hot_remove(m->chptr, m->ops_idx);
 	if(m->sendmask & PMASK_IN_VOICE)
-		op_dlinkDelete(&m->bucket_voice_node, &m->chptr->send_voice);
+		voice_hot_remove(m->chptr, m->voice_idx);
 	if(m->sendmask & PMASK_IN_TALK)
-		op_dlinkDelete(&m->bucket_talk_node,  &m->chptr->send_can_talk);
+		talk_hot_remove(m->chptr, m->talk_idx);
 	m->sendmask = 0;
 }
 
@@ -174,30 +251,30 @@ channel_recompute_membership(struct membership *m)
 		/*
 		 * Ops and admins receive @#channel status messages and
 		 * op-moderated (=) deliveries.
-		 * Buckets: send_ops (ops only) and send_voice (ops+voiced).
+		 * Hot arrays: ops_hot (ops only) and voice_hot (ops+voiced).
 		 */
 		mask |= PMASK_IN_OPS | PMASK_IN_VOICE;
-		op_dlinkAdd(m, &m->bucket_ops_node,   &m->chptr->send_ops);
-		op_dlinkAdd(m, &m->bucket_voice_node, &m->chptr->send_voice);
+		ops_hot_insert(m->chptr, m);
+		voice_hot_insert(m->chptr, m);
 	} else if(m->flags & CHFL_VOICE) {
 		/*
 		 * Voiced-only members receive +#channel status messages but
 		 * are excluded from @#channel (ops-only) sends.
-		 * Bucket: send_voice only.
+		 * Hot array: voice_hot only.
 		 */
 		mask |= PMASK_IN_VOICE;
-		op_dlinkAdd(m, &m->bucket_voice_node, &m->chptr->send_voice);
+		voice_hot_insert(m->chptr, m);
 	}
 
 	/*
-	 * send_can_talk: members who may currently speak.
+	 * talk_hot: members who may currently speak.
 	 *   +m set   → only ops/voiced (CHFL_CHANOP | CHFL_OWNER | CHFL_VOICE)
 	 *   +m clear → every member (mirrors send_all)
 	 */
 	if(!(m->chptr->mode.mode & MODE_MODERATED) ||
 	   (m->flags & (CHFL_CHANOP | CHFL_OWNER | CHFL_VOICE))) {
 		mask |= PMASK_IN_TALK;
-		op_dlinkAdd(m, &m->bucket_talk_node, &m->chptr->send_can_talk);
+		talk_hot_insert(m->chptr, m);
 	}
 
 	m->sendmask = mask;
@@ -323,17 +400,33 @@ destroy_channel(struct Channel *chptr)
 	channel_access_clear(chptr);
 	free_topic(chptr);
 
-	/* Release the flat hot-member array. */
+	/* Release all flat hot-member arrays. */
 	op_free(chptr->local_hot);
 	chptr->local_hot   = NULL;
 	chptr->local_count = 0;
 	chptr->local_cap   = 0;
 
-	/* Privilege bucket lists must be empty: every departing member removes
-	 * itself via channel_remove_from_buckets() before reaching here. */
-	s_assert(chptr->send_all.length   == 0);
-	s_assert(chptr->send_ops.length   == 0);
-	s_assert(chptr->send_voice.length == 0);
+	op_free(chptr->ops_hot);
+	chptr->ops_hot   = NULL;
+	chptr->ops_count = 0;
+	chptr->ops_cap   = 0;
+
+	op_free(chptr->voice_hot);
+	chptr->voice_hot   = NULL;
+	chptr->voice_count = 0;
+	chptr->voice_cap   = 0;
+
+	op_free(chptr->talk_hot);
+	chptr->talk_hot   = NULL;
+	chptr->talk_count = 0;
+	chptr->talk_cap   = 0;
+
+	/* send_all dlist and the three flat arrays must be empty: every
+	 * departing member removes itself via channel_remove_from_buckets(). */
+	s_assert(chptr->send_all.length == 0);
+	s_assert(chptr->ops_count       == 0);
+	s_assert(chptr->voice_count     == 0);
+	s_assert(chptr->talk_count      == 0);
 
 	op_dlinkDelete(&chptr->node, &global_channel_list);
 	del_from_channel_hash(chptr->chname, chptr);
@@ -398,6 +491,12 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 	msptr->chptr    = chptr;
 	msptr->client_p = client_p;
 	msptr->flags    = flags;
+	/* Sentinel: not yet in any flat hot array.  sendmask starts at 0
+	 * (op_bh_alloc zeroes memory); channel_recompute_membership() will
+	 * overwrite these with real indices if the member is eligible. */
+	msptr->ops_idx   = UINT32_MAX;
+	msptr->voice_idx = UINT32_MAX;
+	msptr->talk_idx  = UINT32_MAX;
 
 	op_dlinkAdd(msptr, &msptr->usernode, &client_p->user->channel);
 	op_dlinkAdd(msptr, &msptr->channode, &chptr->members);
