@@ -96,29 +96,37 @@ struct Channel {
 	/* -----------------------------------------------------------------------
 	 * Privilege buckets — pre-sorted local membership for O(K) broadcast.
 	 *
-	 * Each list contains only LOCAL members whose current privilege flags
-	 * match the bucket's criteria.  These lists are updated by
-	 * channel_recompute_membership() on every relevant state change (join,
-	 * part, quit, +o/-o, +v/-v, +q/-q, +m/-m).
+	 * send_all is a linked list used only for bookkeeping (the hot path for
+	 * ALL_MEMBERS uses local_hot[]).  The three filtered buckets are flat
+	 * contiguous arrays, identical in layout to local_hot[], enabling the
+	 * same prefetch-friendly sequential iteration.
 	 *
 	 * INVARIANTS:
 	 *   1. A membership appears ONLY in buckets consistent with its flags.
 	 *   2. Buckets contain LOCAL clients only (remote members are excluded).
 	 *   3. Buckets are updated only when state changes, never during send.
+	 *   4. membership.*_idx == UINT32_MAX ↔ not in the corresponding array.
 	 *
-	 * send_all      — every local member (for ALL_MEMBERS broadcasts)
-	 * send_ops      — local members with CHFL_CHANOP or CHFL_OWNER
-	 * send_voice    — local members with CHFL_CHANOP, CHFL_OWNER, or CHFL_VOICE
-	 * send_can_talk — local members currently allowed to speak:
-	 *                   +m set → CHFL_CHANOP | CHFL_OWNER | CHFL_VOICE
-	 *                   +m clear → every member (same as send_all)
-	 *                 Rebuilt by channel_recompute_all_local() whenever +m
-	 *                 is toggled, and per-member on join/part/mode changes.
+	 * send_all      — linked list: every local member
+	 * ops_hot[]     — flat array: CHFL_CHANOP | CHFL_OWNER
+	 * voice_hot[]   — flat array: CHFL_CHANOP | CHFL_OWNER | CHFL_VOICE
+	 * talk_hot[]    — flat array: speakers given current +m state
+	 *                   +m set   → CHFL_CHANOP | CHFL_OWNER | CHFL_VOICE
+	 *                   +m clear → every local member
 	 * --------------------------------------------------------------------- */
-	op_dlink_list  send_all;       /* all local members */
-	op_dlink_list  send_ops;       /* local ops (CHFL_CHANOP | CHFL_OWNER) */
-	op_dlink_list  send_voice;     /* local ops + voiced (adds CHFL_VOICE) */
-	op_dlink_list  send_can_talk;  /* local members who may currently speak */
+	op_dlink_list    send_all;        /* linked list: all local members */
+
+	membership_hot_t *ops_hot;        /* flat array: local ops             */
+	uint32_t          ops_count;      /* used slots in ops_hot             */
+	uint32_t          ops_cap;        /* allocated capacity                */
+
+	membership_hot_t *voice_hot;      /* flat array: local ops + voiced    */
+	uint32_t          voice_count;
+	uint32_t          voice_cap;
+
+	membership_hot_t *talk_hot;       /* flat array: local speakers        */
+	uint32_t          talk_count;
+	uint32_t          talk_cap;
 
 	op_dlink_list  invites;        /* clients holding an /INVITE */
 	op_dlink_list  banlist;        /* +b ban list */
@@ -152,14 +160,14 @@ struct Channel {
 /* -------------------------------------------------------------------------
  * Privilege-bucket membership bits (stored in membership.sendmask).
  *
- * These bits record which of the channel's send_* bucket lists this
- * membership is currently linked into.  They are maintained exclusively by
- * channel_recompute_membership() and must never be set by hand.
+ * These bits record which privilege buckets this membership is in.
+ * Maintained exclusively by channel_recompute_membership(); never set by hand.
+ * For the three flat-array buckets, *_idx == UINT32_MAX ↔ PMASK_IN_* not set.
  * ---------------------------------------------------------------------- */
-#define PMASK_IN_ALL    0x01u   /* linked in chptr->send_all      */
-#define PMASK_IN_OPS    0x02u   /* linked in chptr->send_ops      */
-#define PMASK_IN_VOICE  0x04u   /* linked in chptr->send_voice    */
-#define PMASK_IN_TALK   0x08u   /* linked in chptr->send_can_talk */
+#define PMASK_IN_ALL    0x01u   /* linked in chptr->send_all (dlist)   */
+#define PMASK_IN_OPS    0x02u   /* present in chptr->ops_hot[]  array  */
+#define PMASK_IN_VOICE  0x04u   /* present in chptr->voice_hot[] array */
+#define PMASK_IN_TALK   0x08u   /* present in chptr->talk_hot[]  array */
 
 /* Per-user membership record linking a client to a channel. */
 struct membership {
@@ -184,20 +192,25 @@ struct membership {
 	int             flood_prop_count;
 
 	/* -----------------------------------------------------------------------
-	 * Privilege-bucket intrusive list nodes.
+	 * Privilege-bucket membership state.
 	 *
-	 * These nodes are embedded directly in the membership struct so that no
-	 * separate allocation is needed.  A membership may appear in up to three
-	 * send_* lists simultaneously; sendmask tracks which ones.
+	 * bucket_all_node: intrusive dlink node in chptr->send_all.
 	 *
+	 * For the three flat hot arrays (ops_hot, voice_hot, talk_hot) we store
+	 * the member's current index in the array instead of a list node.  This
+	 * enables O(1) swap-delete without a linear scan.
+	 *
+	 *   UINT32_MAX == not present in the corresponding array.
+	 *
+	 * sendmask: bitmask of PMASK_IN_* flags indicating active memberships.
 	 * INVARIANT: only local (MyClient) members are ever inserted into
 	 * buckets.  Remote members always have sendmask == 0.
 	 * --------------------------------------------------------------------- */
-	op_dlink_node  bucket_all_node;    /* link in chptr->send_all      */
-	op_dlink_node  bucket_ops_node;    /* link in chptr->send_ops      */
-	op_dlink_node  bucket_voice_node;  /* link in chptr->send_voice    */
-	op_dlink_node  bucket_talk_node;   /* link in chptr->send_can_talk */
-	uint32_t       sendmask;           /* PMASK_* bits: active bucket links */
+	op_dlink_node  bucket_all_node;    /* link in chptr->send_all (dlist) */
+	uint32_t       ops_idx;            /* index in chptr->ops_hot[]       */
+	uint32_t       voice_idx;          /* index in chptr->voice_hot[]     */
+	uint32_t       talk_idx;           /* index in chptr->talk_hot[]      */
+	uint32_t       sendmask;           /* PMASK_* bits: active bucket membership */
 };
 
 #define BANLEN 195

@@ -625,13 +625,12 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 	current_serial++;
 
 	/*
-	 * Local ops: iterate the send_ops bucket — only members with
-	 * CHFL_CHANOP or CHFL_OWNER are in it, so no per-member flag check.
+	 * Local ops: iterate ops_hot[] — only members with CHFL_CHANOP or
+	 * CHFL_OWNER are in it, so no per-member flag check.  Sequential
+	 * array access is cache-friendly and branch-free.
 	 */
-	op_dlink_node *ptr;
-	OP_DLINK_FOREACH(ptr, chptr->send_ops.head) {
-		struct membership *msptr    = ptr->data;
-		struct Client     *target_p = msptr->client_p;
+	for(uint32_t i = 0; i < chptr->ops_count; i++) {
+		struct Client *target_p = chptr->ops_hot[i].client_p;
 
 		if(MyClient(source_p) && target_p == one)
 			continue;
@@ -647,7 +646,7 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 	 * Remote ops: still need to scan chptr->members to reach all
 	 * remote servers; skip locals (already handled above) and non-ops.
 	 */
-	op_dlink_node *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
 		struct membership *msptr    = ptr->data;
 		struct Client     *target_p = msptr->client_p;
@@ -737,29 +736,28 @@ _sendto_channel_local(struct Client *source_p, int type, const char *priv,
 		}
 	} else {
 		/*
-		 * Type-filtered send: select the pre-sorted privilege bucket
-		 * and iterate only the K eligible members.  No per-member type
-		 * check — bucket membership is the authoritative filter.
+		 * Type-filtered send: select the matching flat hot array and
+		 * iterate it sequentially — same cache-friendly pattern as
+		 * local_hot[] above, with no per-member privilege check.
 		 *
 		 *   ONLY_CAN_TALK (0x0080)
-		 *     → send_can_talk  (speakers given current +m state)
+		 *     → talk_hot[]   (speakers given current +m state)
 		 *   ONLY_CHANOPSVOICED (CHFL_CHANOP|CHFL_OWNER|CHFL_VOICE)
-		 *     → send_voice     (ops and voiced members)
+		 *     → voice_hot[]  (ops and voiced members)
 		 *   ONLY_CHANOPS (CHFL_CHANOP|CHFL_OWNER)
-		 *     → send_ops       (ops only)
+		 *     → ops_hot[]    (ops only)
 		 */
-		op_dlink_list *bucket;
+		membership_hot_t *arr;
+		uint32_t n;
 		if(type & ONLY_CAN_TALK)
-			bucket = &chptr->send_can_talk;
+			{ arr = chptr->talk_hot;  n = chptr->talk_count;  }
 		else if(type & CHFL_VOICE)
-			bucket = &chptr->send_voice;
+			{ arr = chptr->voice_hot; n = chptr->voice_count; }
 		else
-			bucket = &chptr->send_ops;
+			{ arr = chptr->ops_hot;   n = chptr->ops_count;   }
 
-		op_dlink_node *ptr;
-		OP_DLINK_FOREACH(ptr, bucket->head) {
-			struct membership *msptr   = ptr->data;
-			struct Client     *target_p = msptr->client_p;
+		for(uint32_t i = 0; i < n; i++) {
+			struct Client *target_p = arr[i].client_p;
 
 			if(IsIOError(target_p))
 				continue;
@@ -837,18 +835,17 @@ _sendto_channel_local_with_capability_butone(struct Client *source_p, struct Cli
 						      client_caps_only(target_p)));
 		}
 	} else {
-		op_dlink_list *bucket;
+		membership_hot_t *arr;
+		uint32_t n;
 		if(type & ONLY_CAN_TALK)
-			bucket = &chptr->send_can_talk;
+			{ arr = chptr->talk_hot;  n = chptr->talk_count;  }
 		else if(type & CHFL_VOICE)
-			bucket = &chptr->send_voice;
+			{ arr = chptr->voice_hot; n = chptr->voice_count; }
 		else
-			bucket = &chptr->send_ops;
+			{ arr = chptr->ops_hot;   n = chptr->ops_count;   }
 
-		op_dlink_node *ptr;
-		OP_DLINK_FOREACH(ptr, bucket->head) {
-			struct membership *msptr    = ptr->data;
-			struct Client     *target_p = msptr->client_p;
+		for(uint32_t i = 0; i < n; i++) {
+			struct Client *target_p = arr[i].client_p;
 
 			if(target_p == one)
 				continue;
@@ -929,18 +926,17 @@ sendto_channel_local_butone(struct Client *one, int type,
 						      client_caps_only(target_p)));
 		}
 	} else {
-		op_dlink_list *bucket;
+		membership_hot_t *arr;
+		uint32_t n;
 		if(type & ONLY_CAN_TALK)
-			bucket = &chptr->send_can_talk;
+			{ arr = chptr->talk_hot;  n = chptr->talk_count;  }
 		else if(type & CHFL_VOICE)
-			bucket = &chptr->send_voice;
+			{ arr = chptr->voice_hot; n = chptr->voice_count; }
 		else
-			bucket = &chptr->send_ops;
+			{ arr = chptr->ops_hot;   n = chptr->ops_count;   }
 
-		op_dlink_node *ptr;
-		OP_DLINK_FOREACH(ptr, bucket->head) {
-			struct membership *msptr    = ptr->data;
-			struct Client     *target_p = msptr->client_p;
+		for(uint32_t i = 0; i < n; i++) {
+			struct Client *target_p = arr[i].client_p;
 
 			if(target_p == one || IsIOError(target_p))
 				continue;
