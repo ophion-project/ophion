@@ -131,6 +131,10 @@ class IRC:
 
     def _lines(self, deadline):
         while time.time() < deadline:
+            # Yield already-buffered lines before blocking on recv().
+            while "\r\n" in self._buf:
+                line, self._buf = self._buf.split("\r\n", 1)
+                yield line
             try:
                 self.sock.settimeout(max(0.05, deadline - time.time()))
                 chunk = self.sock.recv(4096).decode("utf-8", errors="replace")
@@ -139,9 +143,10 @@ class IRC:
                 self._buf += chunk
             except (socket.timeout, OSError):
                 break
-            while "\r\n" in self._buf:
-                line, self._buf = self._buf.split("\r\n", 1)
-                yield line
+        # Drain any remaining complete lines left in the buffer.
+        while "\r\n" in self._buf:
+            line, self._buf = self._buf.split("\r\n", 1)
+            yield line
 
     def register(self, sasl_account=None, sasl_pass=None):
         if sasl_account:
