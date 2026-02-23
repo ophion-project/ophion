@@ -130,6 +130,14 @@ send_linebuf_remote(struct Client *to, struct Client *from, buf_head_t *linebuf)
  * Queue management
  * ---------------------------------------------------------------------- */
 
+/*
+ * Maximum bytes drained from a single client's send queue per event-loop
+ * tick.  Capping this prevents one client with a large backlog and a fast
+ * socket from monopolising the I/O thread.  When the cap is reached we
+ * re-arm POLLOUT so the remainder is sent on the next writable event.
+ */
+#define SEND_MAX_FLUSH_BYTES_PER_TICK (128 * 1024)
+
 /* Flush the outbound send queue for a locally connected client. */
 void
 send_queued(struct Client *to)
@@ -149,6 +157,7 @@ send_queued(struct Client *to)
 		return;
 
 	int retlen;
+	size_t flushed = 0;
 	while((retlen = op_sendbuf_flush(&to->localClient->buf_sendq, F)) > 0) {
 		ClearFlush(to);
 
@@ -163,6 +172,19 @@ send_queued(struct Client *to)
 			me.localClient->sendK += (me.localClient->sendB >> 10);
 			me.localClient->sendB &= 0x03ff;
 		}
+
+		flushed += (size_t)retlen;
+		if(flushed >= SEND_MAX_FLUSH_BYTES_PER_TICK)
+			break;
+	}
+
+	/* Cap hit: queue still has data; re-arm POLLOUT for the next tick. */
+	if(retlen > 0 && op_sendbuf_len(&to->localClient->buf_sendq)) {
+		ServerStats.is_sendq_cap++;
+		SetFlush(to);
+		op_setselect(to->localClient->F, OP_SELECT_WRITE,
+			     send_queued_write, to);
+		return;
 	}
 
 	if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno))) {
