@@ -1771,6 +1771,10 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 	if(!mode_count)
 		return;
 
+	/* Increment mode sequence counter (CAP_MSEQ) so remote servers can
+	 * detect dropped or out-of-order mode changes via HASHCHECK/RESYNC. */
+	chptr->mode_seq++;
+
 	if(IsServer(source_p))
 		mlen = sprintf(modebuf, ":%s MODE %s ", fakesource_p->name, chptr->chname);
 	else

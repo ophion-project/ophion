@@ -100,6 +100,10 @@ extern unsigned int CAP_BAN;			/* supports propagated bans */
 extern unsigned int CAP_MLOCK;			/* supports MLOCK messages */
 extern unsigned int CAP_BPROP;			/* supports batched TPROP/TACCESS burst */
 extern unsigned int CAP_AUTOSID;		/* supports hub-assigned SID negotiation (SVSSID) */
+extern unsigned int CAP_ZSTD;			/* supports zstd link compression (STARTCOMPRESS) */
+extern unsigned int CAP_HASHCHECK;		/* supports ENCAP HASHCHECK desync detection */
+extern unsigned int CAP_MSEQ;			/* supports mode sequence numbers */
+extern unsigned int CAP_MSGPACK;		/* supports binary MessagePack framing (future) */
 
 /* XXX: added for backwards compatibility. --nenolod */
 #define CAP_MASK	(capability_index_mask(serv_capindex) & ~(CAP_TS6 | CAP_CAP))
@@ -144,5 +148,8 @@ extern int check_server(const char *name, struct Client *server);
 extern int server_estab(struct Client *client_p);
 
 extern int serv_connect(struct server_conf *, struct Client *);
+
+/* Re-burst a single channel to a server (used by RESYNC). */
+extern void burst_channel_one(struct Client *client_p, struct Channel *chptr);
 
 #endif /* INCLUDED_s_serv_h */

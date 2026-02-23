@@ -251,6 +251,17 @@ struct LocalUser
 	/* Set by SASL when the client pre-authenticated as an oper;
 	 * register_local_user() calls oper_up() when it sees this. */
 	struct oper_conf *pending_oper;
+
+#ifdef HAVE_LIBZSTD
+	/* zstd link compression (server-to-server only).
+	 * Streams are NULL until STARTCOMPRESS negotiation completes. */
+	struct ZSTD_CStream_s *zstd_cstream;   /* send-side compressor   */
+	struct ZSTD_DStream_s *zstd_dstream;   /* recv-side decompressor */
+	void                  *zstd_obuf;      /* compressed output buf  */
+	size_t                 zstd_obuf_sz;   /* size of zstd_obuf      */
+	bool                   zstd_send_active; /* send compression on  */
+	bool                   zstd_recv_active; /* recv decompression on */
+#endif
 };
 
 /* Authentication state during connection registration. */

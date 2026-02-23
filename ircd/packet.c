@@ -33,9 +33,15 @@
 #include "send.h"
 #include "s_assert.h"
 #include "s_newconf.h"
+#include "zstd_link.h"
 
 /* Single shared read buffer — we are single-threaded. */
 static char readBuf[READBUF_SIZE];
+
+#ifdef HAVE_LIBZSTD
+/* Secondary decompress buffer — sized to worst-case expansion. */
+static char zstdDecompBuf[ZSTD_LINK_INBUF_SIZE * 4];
+#endif
 
 static void client_dopacket(struct Client *client_p, char *buffer, size_t length);
 
@@ -304,6 +310,23 @@ read_packet(op_fde_t *F, void *data)
 		 * don't treat NUL as a line terminator. */
 		int binary = (IsHandshake(client_p) || IsUnknown(client_p)) ? 1 : 0;
 
+#ifdef HAVE_LIBZSTD
+		if(client_p->localClient->zstd_recv_active)
+		{
+			int dlen = zstd_recv_decompress(client_p,
+			                                readBuf, length,
+			                                zstdDecompBuf,
+			                                sizeof(zstdDecompBuf));
+			if(dlen < 0)
+			{
+				error_exit_client(client_p, -1);
+				return;
+			}
+			op_linebuf_parse(&client_p->localClient->buf_recvq,
+			                 zstdDecompBuf, dlen, binary);
+		}
+		else
+#endif
 		op_linebuf_parse(&client_p->localClient->buf_recvq,
 				 readBuf, length, binary);
 

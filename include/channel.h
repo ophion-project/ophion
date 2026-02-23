@@ -147,6 +147,11 @@ struct Channel {
 	time_t         channelts;      /* channel creation TS */
 	char          *chname;         /* channel name (heap-allocated) */
 
+	/* Mode sequence counter (CAP_MSEQ).
+	 * Incremented on every mode change so remote servers can detect
+	 * dropped/reordered mode messages and request a RESYNC. */
+	uint64_t       mode_seq;
+
 	/* Cache for the last can_send / access check. */
 	struct Client *last_checked_client;
 	time_t         last_checked_ts;
