@@ -1027,8 +1027,12 @@ server_estab(struct Client *client_p)
 #ifdef HAVE_LIBZSTD
 	/* Activate zstd link compression if both sides support it and the
 	 * connect{} block has compressed = yes.  STARTCOMPRESS is the last
-	 * plaintext line; all subsequent sends are zstd-compressed. */
+	 * plaintext line; all subsequent sends are zstd-compressed.
+	 * Mutually exclusive with msgpack framing (msgpack_send_active guard
+	 * is a no-op here since we activate zstd before msgpack, but kept
+	 * for symmetry with the reciprocal check in m_startcompress.c). */
 	if(IsCapable(client_p, CAP_ZSTD) &&
+	   !client_p->localClient->msgpack_send_active &&
 	   client_p->localClient->att_sconf != NULL &&
 	   ServerConfCompressed(client_p->localClient->att_sconf))
 	{
