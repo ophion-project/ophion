@@ -560,6 +560,18 @@ class IrcdConf:
         new = self._upsert_key_in_block(block, key, value)
         self.text = self.text.replace(block, new, 1)
 
+    # ---- module loading ---------------------------------------------------
+
+    def ensure_loadmodule(self, module_name):
+        """Add 'loadmodule "<module_name>";' if not already present."""
+        pattern = re.compile(
+            r'loadmodule\s+"' + re.escape(module_name) + r'"\s*;',
+            re.IGNORECASE
+        )
+        if pattern.search(self.text):
+            return  # already loaded
+        self.text += f'\nloadmodule "{module_name}";\n'
+
     # ---- operators --------------------------------------------------------
 
     def list_operators(self):
@@ -818,6 +830,25 @@ def menu_general(conf, mode):
                 "server_sendq_warn_percent (log warning at this %% of limit, 0=off)",
                 default=75, min_val=0, max_val=100)
             conf.upsert_general_key("server_sendq_warn_percent", str(warn_pct))
+
+        subsection("CAP_MSEQ — Mode-Sequence Incremental Resync")
+        info("CAP_MSEQ assigns a sequence counter to every channel mode change.")
+        info("When a server misses a mode change it requests only the missing deltas")
+        info("(RESYNC) instead of a full channel reburst.  This saves significant")
+        info("bandwidth on netsplit recovery for busy or large channels.")
+        info("")
+        info("Requires: loadmodule \"m_mseq\" in ircd.conf (see reference.conf).")
+        info("Works alongside CAP_HASHCHECK automatically.")
+        info("")
+        info("The mode-change log depth (MSEQ_LOG_MAX, default 32 entries) is a")
+        info("compile-time constant in include/channel.h.  Increase it on networks")
+        info("with long splits or high mode-change rates to avoid falling back to")
+        info("full rebursts.  Memory cost is negligible (< 2 KB per active channel).")
+        if prompt_yn("Load m_mseq module? (adds MSEQ/RESYNC/MRESYNC to conf)", default="yes"):
+            conf.ensure_loadmodule("m_mseq")
+            ok("m_mseq loadmodule added")
+        else:
+            info("Skipped.  Add 'loadmodule \"m_mseq\";' to ircd.conf to enable later.")
 
     ok("General settings saved")
 
@@ -1092,6 +1123,13 @@ def menu_servers(conf):
         section("Server Links (connect blocks)")
         servers = conf.list_servers()
         print(f"  Defined: {', '.join(servers) if servers else 'none'}")
+        print()
+        print("  Server capabilities are negotiated automatically during link setup.")
+        print("  Both servers must load the same optional modules to use them:")
+        print("    CAP_MSEQ     — incremental mode-change resync (load m_mseq)")
+        print("    CAP_HASHCHECK— periodic channel-state hash verification (built-in)")
+        print("    CAP_MSGPACK  — binary MessagePack framing (load m_startmsgpack)")
+        print("    CAP_ZSTD     — zstd link compression  (load m_startcompress)")
         print()
         print("  1) Add server link")
         print("  2) Remove server link")

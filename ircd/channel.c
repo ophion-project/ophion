@@ -319,6 +319,7 @@ allocate_channel(const char *chname)
 void
 free_channel(struct Channel *chptr)
 {
+	channel_modelog_free(chptr);
 	op_free(chptr->chname);
 	op_free(chptr->mode_lock);
 	op_bh_free(channel_heap, chptr);
@@ -341,6 +342,113 @@ free_ban(struct Ban *bptr)
 	op_free(bptr->who);
 	op_free(bptr->forward);
 	op_bh_free(ban_heap, bptr);
+}
+
+/* -------------------------------------------------------------------------
+ * Mode-change log (CAP_MSEQ incremental resync)
+ * ---------------------------------------------------------------------- */
+
+/*
+ * channel_modelog_free - free all entries in chptr->mode_log.
+ *
+ * Called from free_channel() and from channel_modelog_append() when the ring
+ * is full and we need to evict the oldest entry.
+ */
+void
+channel_modelog_free(struct Channel *chptr)
+{
+	op_dlink_node *ptr, *next;
+
+	OP_DLINK_FOREACH_SAFE(ptr, next, chptr->mode_log.head)
+	{
+		struct ModeLogEntry *e = ptr->data;
+		op_dlinkDelete(ptr, &chptr->mode_log);
+		op_free(e->modebuf);
+		op_free(e->parabuf);
+		op_free(e);
+	}
+	chptr->mode_log_len = 0;
+}
+
+/*
+ * channel_modelog_append - record a mode change in the channel's mode log.
+ *
+ * Builds a TS6-wire-form mode string (modebuf) and UID parameter string
+ * (parabuf) from the ChModeChange array, then appends a new ModeLogEntry
+ * to chptr->mode_log.
+ *
+ * When the ring is at capacity (MSEQ_LOG_MAX entries), the oldest entry is
+ * freed first.  This is O(1): the list head is the oldest entry.
+ *
+ * mode_changes[i].id is used if non-empty (UID form); otherwise .arg is
+ * used.  This mirrors the logic in send_cap_mode_changes().
+ */
+void
+channel_modelog_append(struct Channel *chptr,
+                       struct ChModeChange mode_changes[], int mode_count)
+{
+	char  modebuf[MODEBUFLEN + 2];
+	char  parabuf[BUFSIZE];
+	char *mbuf = modebuf;
+	char *pbuf = parabuf;
+	size_t pbl = 0;
+	int dir = MODE_QUERY;
+
+	parabuf[0] = '\0';
+
+	for (int i = 0; i < mode_count; i++)
+	{
+		if (mode_changes[i].letter == 0)
+			continue;
+
+		const char *arg = !EmptyString(mode_changes[i].id)
+			? mode_changes[i].id
+			: mode_changes[i].arg;
+
+		if (dir != mode_changes[i].dir)
+		{
+			*mbuf++ = (mode_changes[i].dir == MODE_ADD) ? '+' : '-';
+			dir = mode_changes[i].dir;
+		}
+		*mbuf++ = mode_changes[i].letter;
+
+		if (arg != NULL)
+		{
+			int len = snprintf(pbuf, sizeof(parabuf) - pbl, "%s ", arg);
+			if (len > 0 && (size_t)len < sizeof(parabuf) - pbl)
+			{
+				pbuf += len;
+				pbl  += (size_t)len;
+			}
+		}
+	}
+	*mbuf = '\0';
+
+	/* Nothing to log if modebuf is empty. */
+	if (mbuf == modebuf)
+		return;
+
+	/* Trim trailing space from parabuf. */
+	if (pbl > 0 && parabuf[pbl - 1] == ' ')
+		parabuf[--pbl] = '\0';
+
+	/* Evict oldest entry if ring is full. */
+	if (chptr->mode_log_len >= MSEQ_LOG_MAX)
+	{
+		struct ModeLogEntry *old = chptr->mode_log.head->data;
+		op_dlinkDelete(&old->node, &chptr->mode_log);
+		op_free(old->modebuf);
+		op_free(old->parabuf);
+		op_free(old);
+		chptr->mode_log_len--;
+	}
+
+	struct ModeLogEntry *e = op_malloc(sizeof(*e));
+	e->seq     = chptr->mode_seq;
+	e->modebuf = op_strdup(modebuf);
+	e->parabuf = op_strdup(parabuf);
+	op_dlinkAddTail(e, &e->node, &chptr->mode_log);
+	chptr->mode_log_len++;
 }
 
 /* -------------------------------------------------------------------------

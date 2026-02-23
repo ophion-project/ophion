@@ -1,0 +1,176 @@
+CAP_MSEQ — Mode Sequence Numbers and Incremental Resync
+========================================================
+Ophion IRC Server  ·  doc/technical/mseq-resync.txt
+Copyright (c) 2026 Ophion development team.  GPL v2.
+
+
+1. Overview
+-----------
+CAP_MSEQ assigns every channel a monotonically increasing 64-bit sequence
+counter (mode_seq) incremented on each applied mode change.  After every
+mode change, MSEQ-capable servers advertise the new counter to directly
+connected peers.  A peer that observes a gap requests only the missing
+deltas (RESYNC) rather than a full channel reburst.
+
+Goals:
+  • Detect dropped or reordered mode messages within one propagation round.
+  • Repair desyncs with minimal bandwidth: replay N deltas, not full SJOIN.
+  • Backward compatible: servers without CAP_MSEQ continue using the
+    existing CAP_HASHCHECK / ENCAP RESYNC fallback unchanged.
+
+Key files:
+  include/channel.h    — struct ModeLogEntry; mode_seq/mode_log in struct
+                         Channel; MSEQ_LOG_MAX constant
+  ircd/channel.c       — channel_modelog_append(), channel_modelog_free()
+  ircd/chmode.c        — mode_seq++, log append, MSEQ send
+  modules/m_mseq.c     — MSEQ / RESYNC / MRESYNC handlers + burst_finished hook
+  doc/reference.conf   — loadmodule "m_mseq" entry and general{} notes
+
+
+2. Data Structures
+------------------
+
+2.1 struct Channel (include/channel.h)
+
+  uint64_t      mode_seq       Counter.  0 = no history.  Incremented by
+                               set_channel_mode() on every applied change.
+                               All servers converge to the same value in a
+                               consistent network.
+
+  op_dlink_list mode_log       Bounded FIFO of ModeLogEntry (head=oldest).
+                               Capacity: MSEQ_LOG_MAX (default 32).
+                               Oldest entry evicted when ring is full.
+
+  size_t        mode_log_len   Current entry count (0..MSEQ_LOG_MAX).
+
+2.2 struct ModeLogEntry (include/channel.h)
+
+  uint64_t      seq            mode_seq AFTER this change.
+  char         *modebuf        Heap-alloc'd TS6 mode string, e.g. "+im-k".
+  char         *parabuf        Heap-alloc'd UID params, e.g. "9AA0 9BB0".
+                               Empty string if no params.
+  op_dlink_node node           Intrusive list link in Channel.mode_log.
+
+2.3 MSEQ_LOG_MAX (include/channel.h, default 32)
+  Compile-time ring depth.  Memory cost ≈ 30–60 B × depth per active
+  channel (entries are dynamically sized to actual string lengths).
+  Increase on networks with slow links or high mode-change rates.
+
+
+3. Wire Protocol
+----------------
+All three messages are server-to-server only; non-server sources are
+silently dropped.
+
+3.1 MSEQ  :<sid> MSEQ <channel> <seq>
+  Sent after every MODE propagation to all CAP_MSEQ-capable peers,
+  excluding the server the MODE came from.
+
+  Recipient action:
+    local == received          no-op (in sync)
+    local == 0                 adopt directly (post-burst init, §5)
+    local <  received          gap — send RESYNC to source_p
+    local >  received          ahead (TS divergence) — ignore
+
+3.2 RESYNC  :<sid> RESYNC <channel> <from_seq>
+  Gap recovery request.  <from_seq> = requester's current mode_seq.
+
+  Responder:
+    • Walks mode_log for entries with seq > from_seq → sends MRESYNC each.
+    • Falls back to burst_channel_one() if log is empty OR
+      oldest_entry->seq > from_seq+1 (gap exceeds log depth).
+    • Always sends a trailing MSEQ to confirm current seq.
+
+3.3 MRESYNC  :<sid> MRESYNC <channel> <seq> <channelts> <modes> [params...]
+  Replays one stored mode change (mirrors TMODE format).
+
+  Recipient:
+    1. TS check: channelts > chptr->channelts → drop.
+    2. Dup guard: chptr->mode_seq >= seq → drop.
+    3. Apply: set_channel_mode(client_p, source_p, chptr, NULL, parc-4, parv+4)
+       which increments mode_seq, logs, and propagates TMODE+MSEQ onward.
+
+
+4. Data Flow
+------------
+
+Normal case (no gap):
+  Client → leaf1: MODE #foo +m
+  leaf1: mode_seq 4→5, sends TMODE to all, appends log{seq=5,"+m",""},
+         sends MSEQ #foo 5 to MSEQ peers (not back to client).
+  hub:   applies TMODE, mode_seq 4→5, propagates TMODE to leaf2/leaf3,
+         appends log, sends MSEQ #foo 5 to leaf2/leaf3.
+  leaf2: applies TMODE → mode_seq=5, receives MSEQ 5 → in sync ✓
+
+Gap case (leaf2 missed TMODE for seq=4):
+  leaf2 mode_seq=3, receives MSEQ #foo 5 → 3<5 → sends RESYNC #foo 3.
+  hub: oldest log seq=4, 4 <= 3+1 → sends MRESYNC{4,+n}, MRESYNC{5,+m},
+       then MSEQ #foo 5.
+  leaf2: applies seq=4 → mode_seq=4, applies seq=5 → mode_seq=5 ✓
+
+Log overflow (gap older than log depth):
+  Responder calls burst_channel_one() for a full SJOIN reburst.
+
+
+5. Burst Synchronisation
+------------------------
+h_mseq_burst_finished() fires after the channel burst to a new server and
+sends MSEQ for all channels with mode_seq > 0.
+
+The new server's mode_seq for those channels is 0 (freshly allocated from
+SJOIN).  ms_mseq() detects mode_seq==0 and adopts the received seq directly
+WITHOUT sending RESYNC.  This is correct: the SJOIN already delivered the
+correct state; we only need mode_seq to detect FUTURE gaps.
+
+
+6. Interaction with CAP_HASHCHECK
+----------------------------------
+CAP_HASHCHECK broadcasts FNV-64 channel-state hashes every 60 s and triggers
+burst_channel_one() on mismatch.  It catches membership and topic desync that
+MSEQ does not cover.  Both modules should be loaded together:
+  MSEQ  = fast, efficient incremental mode-change repair
+  HASHCHECK = safety net for edge-case desync (TS divergence, membership)
+
+
+7. Backward Compatibility
+--------------------------
+sendto_server(CAP_MSEQ, ...) in chmode.c filters MSEQ to capable peers only.
+Non-MSEQ servers receive no MSEQ/RESYNC/MRESYNC messages and continue to
+use TMODE/BMASK/SJOIN burst mechanisms unchanged.  Mixed networks work fully.
+
+
+8. Failure Modes
+-----------------
+
+TS collision divergence:
+  B rejects a TMODE A applied → B's seq stays behind A's → repeated RESYNC.
+  No infinite loop: MSEQ is only sent after a new local mode change.
+  HASHCHECK catches persistent TS divergence and triggers a full reburst.
+
+Netsplit recovery:
+  After split heals, burst completes, h_mseq_burst_finished sends MSEQ.
+  If seqs differ and the log covers the gap → incremental replay.
+  If the split was too long and the log is stale → burst_channel_one().
+
+Server restart:
+  mode_seq=0 for all channels after restart.  SJOIN burst + post-burst MSEQ
+  → mode_seq==0 fast path adopts seq directly (§5).
+
+
+9. Configuration
+-----------------
+  loadmodule "m_mseq";            (ircd.conf — enable the feature)
+  MSEQ_LOG_MAX (include/channel.h, default 32) — compile-time log depth.
+  No runtime ircd.conf keys needed.
+
+See doc/reference.conf for the commented loadmodule line and general{} notes.
+
+
+10. Wire Message Summary
+-------------------------
+  :<sid> MSEQ     <channel> <seq>
+  :<sid> RESYNC   <channel> <from_seq>
+  :<sid> MRESYNC  <channel> <seq> <channelts> <modes> [param ...]
+
+  All numeric values are unsigned decimal.  Parameters use TS6 UID form.
+  MSEQ/RESYNC: 3 params min.  MRESYNC: 5 params min.

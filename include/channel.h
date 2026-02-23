@@ -33,6 +33,9 @@
 
 #define MODEBUFLEN          200
 
+/* Maximum mode-change log entries per channel (CAP_MSEQ ring buffer). */
+#define MSEQ_LOG_MAX        32
+
 #define MAXMODEPARAMS       4   /* max mode params per client MODE command */
 #define MAXMODEPARAMSSERV   10  /* max mode params per server TMODE line */
 
@@ -70,6 +73,19 @@ struct Mode {
 	unsigned int join_num;           /* +j: max joins per join_time window */
 	unsigned int join_time;          /* +j: window length in seconds */
 	char         forward[LOC_CHANNELLEN + 1]; /* +y: forward-to channel */
+};
+
+/* One entry in the per-channel mode-change log (CAP_MSEQ incremental resync).
+ *
+ * modebuf holds the compact mode string (e.g. "+im-k"), parabuf holds the
+ * space-separated parameters in TS6 UID form (e.g. "9AAAB0001 9BAAB0002").
+ * Both are heap-allocated; freed by channel_modelog_free().
+ */
+struct ModeLogEntry {
+	uint64_t       seq;      /* value of channel mode_seq AFTER this change */
+	char          *modebuf;  /* heap-allocated TS6 mode string  */
+	char          *parabuf;  /* heap-allocated UID param string */
+	op_dlink_node  node;     /* link in Channel.mode_log        */
 };
 
 /* A channel on the network. */
@@ -149,8 +165,18 @@ struct Channel {
 
 	/* Mode sequence counter (CAP_MSEQ).
 	 * Incremented on every mode change so remote servers can detect
-	 * dropped/reordered mode messages and request a RESYNC. */
+	 * dropped/reordered mode messages and request a RESYNC.
+	 *
+	 * mode_log is a bounded FIFO of the most recent MSEQ_LOG_MAX mode
+	 * changes in UID wire form.  The oldest entry is evicted when the
+	 * ring is full.  mode_log_len tracks the number of entries.
+	 *
+	 * Invariant: every entry in mode_log has entry->seq <= mode_seq.
+	 * If the oldest entry has seq > peer_seq+1, we cannot satisfy a
+	 * RESYNC from that peer incrementally and fall back to full SJOIN. */
 	uint64_t       mode_seq;
+	op_dlink_list  mode_log;       /* ring of struct ModeLogEntry */
+	size_t         mode_log_len;   /* entries currently in mode_log */
 
 	/* Cache for the last can_send / access check. */
 	struct Client *last_checked_client;
@@ -395,6 +421,19 @@ void        free_ban(struct Ban *bptr);
 
 void destroy_channel(struct Channel *chptr);
 void free_channel_list(op_dlink_list *list);
+
+/* -------------------------------------------------------------------------
+ * Function declarations — mode-change log (CAP_MSEQ)
+ * ---------------------------------------------------------------------- */
+
+/* Append a mode change (in ChModeChange[] form) to chptr->mode_log.
+ * Evicts the oldest entry when the log is full (MSEQ_LOG_MAX entries).
+ * No-op if mode_count == 0 or all entries have letter == 0. */
+void channel_modelog_append(struct Channel *chptr,
+                            struct ChModeChange mode_changes[], int mode_count);
+
+/* Free all entries in chptr->mode_log and reset mode_log_len to 0. */
+void channel_modelog_free(struct Channel *chptr);
 
 /* -------------------------------------------------------------------------
  * Function declarations — membership

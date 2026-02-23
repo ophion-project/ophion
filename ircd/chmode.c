@@ -1880,6 +1880,19 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 	/* only propagate modes originating locally, or if we're hubbing */
 	if(MyClient(source_p) || op_dlink_list_length(&serv_list) > 1)
 		send_cap_mode_changes(client_p, source_p, chptr, mode_changes, mode_count);
+
+	/* Log this change for CAP_MSEQ incremental resync.
+	 * Done unconditionally (even on leaf nodes) so that any directly
+	 * connected MSEQ-capable peer can request deltas from us. */
+	channel_modelog_append(chptr, mode_changes, mode_count);
+
+	/* Advertise the new mode_seq to all directly connected MSEQ-capable
+	 * servers except the one we received the change from (client_p).
+	 * Receiving servers compare against their own chptr->mode_seq; if
+	 * they are behind they send RESYNC to request missing deltas. */
+	sendto_server(client_p, chptr, CAP_MSEQ, NOCAPS,
+		      ":%s MSEQ %s %llu",
+		      use_id(&me), chptr->chname, (unsigned long long)chptr->mode_seq);
 }
 
 /* set_channel_mlock()
