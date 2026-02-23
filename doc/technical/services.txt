@@ -1,0 +1,419 @@
+Services — Technical Reference
+==============================
+Ophion IRC Server  ·  doc/technical/services.txt
+Copyright (c) 2026 Ophion development team.  GPL v2.
+
+
+1. Overview
+-----------
+Ophion includes an integrated services layer (NickServ, ChanServ, MemoServ,
+HostServ) that provides nick/channel registration, memo delivery, vhost
+management, and SASL authentication.  Unlike external services packages,
+Ophion's services run in-process: they share the same event loop, memory
+allocator, and hook system as the IRC engine.
+
+Services data is persisted to a dedicated SQLite 3 database (services.db,
+separate from the ban database).  The in-process SQLite amalgamation from
+bandb/ is reused — no helper process or socket is involved.
+
+Key files:
+
+  include/services.h          — public structs and radixtree exports
+  include/services_db.h       — SQLite persistence API
+  ircd/services_core.c        — in-memory store, lifecycle, mode transitions
+  ircd/services_db.c          — SQLite schema, load, save, delete helpers
+  modules/m_identify.c        — IDENTIFY / GHOST / RELEASE commands
+  modules/m_nickserv.c        — NickServ pseudo-client command dispatcher
+  modules/m_chanserv.c        — ChanServ pseudo-client
+  modules/m_memoserv.c        — MemoServ pseudo-client
+  modules/m_hostserv.c        — HostServ pseudo-client
+  modules/m_cregister.c       — REGISTER channel command
+  modules/m_accountoper.c     — oper-level account management
+  modules/m_accountinfo.c     — ACCOUNTINFO command
+  modules/m_ircx_prop_entity_account.c  — persistent PROP on accounts
+
+
+2. Architecture
+---------------
+
+2.1 In-memory store
+  Three radixtrees are the primary in-memory indexes:
+
+    svc_account_dict  (op_radixtree *)
+      Maps account name → struct svc_account.
+      Populated at startup from svc_accounts table; updated on every
+      REGISTER, DROPACCOUNT, or field change.
+
+    svc_nick_dict  (op_radixtree *)
+      Maps nick → struct svc_nick (which points back to its account).
+      Secondary index; populated from svc_nicks at startup.
+
+    svc_chanreg_dict  (op_radixtree *)
+      Maps channel name → struct svc_chanreg.
+      Populated from svc_chanregs at startup.
+
+  A fourth radixtree (svc_certfp_dict) provides O(1) fingerprint → account
+  lookup for SASL EXTERNAL authentication.
+
+2.2 IRCX account_dict (separate from svc_account_dict)
+  The IRCX PROP system maintains a DIFFERENT radixtree, account_dict
+  (include/account.h), that maps account names → struct Account.
+  struct Account holds only the IRCX prop_list; services metadata lives in
+  struct svc_account.  The two dicts are keyed on the same account names
+  but are independent objects.
+
+  Relationship:
+    svc_account_dict["alice"] → struct svc_account { passhash, email, … }
+    account_dict["alice"]     → struct Account      { prop_list }
+
+  They are linked only by name.  account_dict is populated lazily (when
+  an IRCX PROP is set or received via TPROP/BTPROP).  It is also populated
+  eagerly at startup by services_db.c when loading persistent account props
+  (see doc/technical/prop-persistence.txt).
+
+2.3 Persistence model
+  All write functions in services_db.c update BOTH the in-memory radixtree
+  AND the SQLite DB atomically (each write is wrapped in BEGIN/COMMIT).
+
+  On a clean shutdown, svc_db_shutdown() closes the database.  On startup,
+  svc_db_init() runs the schema DDL (CREATE TABLE IF NOT EXISTS — safe
+  to run against an existing DB), then loads all records into memory.
+
+  SQLite WAL mode is enabled so read-heavy operations (e.g. WHOIS, IDENTIFY
+  lookups) do not block concurrent writes.
+
+
+3. Database Schema
+------------------
+All tables are prefixed with svc_.  Full DDL is in ircd/services_db.c
+(svc_schema constant).
+
+svc_accounts
+  PRIMARY KEY: name (COLLATE NOCASE)
+  Fields: passhash, email, registered_ts, last_seen_ts, last_seen_nick,
+          last_seen_host, flags, oper_block, vhost, language
+
+svc_nicks
+  PRIMARY KEY: nick
+  FK: account → svc_accounts(name) ON DELETE CASCADE
+  Fields: registered_ts
+
+svc_certfps
+  PRIMARY KEY: (account, fingerprint)
+  FK: account → svc_accounts(name) ON DELETE CASCADE
+  Fields: added_ts
+
+svc_access_masks
+  PRIMARY KEY: (account, mask)
+  FK: account → svc_accounts(name) ON DELETE CASCADE
+  Fields: added_ts
+
+svc_metadata
+  PRIMARY KEY: (account, key)
+  FK: account → svc_accounts(name) ON DELETE CASCADE
+  Fields: value
+  Used for arbitrary key/value metadata set by services internally.
+
+svc_chanregs
+  PRIMARY KEY: channel (COLLATE NOCASE)
+  Fields: founder, successor, registered_ts, topic, topic_setter, topic_ts,
+          flags, url, description, mlock_on, mlock_off, mlock_limit, mlock_key
+
+svc_chanaccess
+  PRIMARY KEY: (channel, entity)
+  FK: channel → svc_chanregs(channel) ON DELETE CASCADE
+  Fields: flags, setter, set_ts
+
+svc_memos
+  PRIMARY KEY: id (AUTOINCREMENT)
+  Fields: to_account, from_account, sent_ts, read, text
+
+svc_vhost_offers
+  PRIMARY KEY: vhost
+  Fields: offered_by, offered_ts
+
+svc_account_props          ← persistent IRCX PROP entries
+  PRIMARY KEY: (account_name, prop_name)
+  FK: account_name → svc_accounts(name) ON DELETE CASCADE
+  Fields: prop_value, set_at, setter
+  See doc/technical/prop-persistence.txt for full documentation.
+
+Indexes (in addition to primary keys):
+  idx_svc_nicks_account        ON svc_nicks(account)
+  idx_svc_certfps_fp           ON svc_certfps(fingerprint)
+  idx_svc_memos_to_account     ON svc_memos(to_account)
+  idx_svc_chanaccess_entity    ON svc_chanaccess(entity)
+  idx_svc_account_props_account ON svc_account_props(account_name)
+
+
+4. Services Modes
+-----------------
+Services can operate in three modes, tracked by services.mode:
+
+  SVCS_MODE_LOCAL
+    This server has a direct-write services DB.  All commands (IDENTIFY,
+    REGISTER, etc.) resolve locally.  This is the standard leaf-node mode.
+
+  SVCS_MODE_REMOTE
+    This server is a pure relay; services commands are forwarded to a
+    designated hub server via SVCSREQ.  The hub replies with SVCSREP.
+    The local DB is kept in sync via SVCSREG/SVCSCHAN/SVCSLOGOUT S2S
+    messages that propagate from the hub.
+
+  SVCS_MODE_SPLIT
+    The services hub is unreachable (netsplit).  The server falls back to
+    its local DB copy.  IDENTIFY succeeds against the local passhash.
+    Modified records are marked dirty (acct->dirty = true) and flushed via
+    svc_db_flush_dirty() when the split heals.
+
+  SVCS_MODE_DISABLED
+    Services subsystem not initialised (services.enabled = false in conf).
+    All svc_db_* functions are no-ops (svc_db == NULL guard).
+
+
+5. Account Lifecycle
+--------------------
+
+5.1 Registration (REGISTER command → NickServ REGISTER)
+  1. Client sends:  /msg NickServ REGISTER <password> <email>
+  2. m_nickserv.c validates input (nick not already registered, password
+     strength, registration open, etc.).
+  3. svc_db_account_save() writes the new account row.
+  4. svc_db_nick_add() links the current nick to the account.
+  5. Client receives confirmation; suser field is set on the connection.
+
+5.2 Identification (IDENTIFY command)
+  1. Client sends:  /msg NickServ IDENTIFY <password>
+     or:            IDENTIFY <password>
+     or:            IDENTIFY <account> <password>
+  2. m_identify.c looks up the account by current nick (svc_nick_dict)
+     or by explicitly named account.
+  3. svc_authenticate_password() verifies the SHA-512 passhash.
+  4. On success:
+     a. client_p->user->suser is set to the account name.
+     b. hook ircx_account_login fires (see §5.3).
+     c. ENCAP * LOGIN propagates to all servers.
+     d. svc_db_account_update_lastseen() updates last_seen fields.
+  5. If the nick is registered but not yet claimed, nick enforcement
+     countdown begins (enforce_delay_secs).
+
+5.3 ircx_account_login hook
+  Fired by m_identify.c (and SASL handlers) after successful authentication.
+  Consumers:
+    m_ircx_prop_entity_account.c:
+      • Sets client_p->user->suser
+      • Sends ENCAP * LOGIN
+      • Calls svc_db_account_props_load_into() to restore persistent props
+    Other modules may hook in for account-level grants (vhost, oper block, etc.)
+
+5.4 Ghosting / Release
+  GHOST <nick> [password]  — disconnect a nick currently held by another
+    client using this account.  The ghost is given a 30-second grace
+    period (configurable: enforce_delay_secs) before being disconnected.
+
+  RELEASE <nick> [password]  — release a nick held in enforcement mode
+    (server assigned a UID-based temporary nick) back to the original holder.
+
+5.5 Expiry
+  nick_expire_days (default: 30)  — nicks whose accounts have not been seen
+    within this many days are removed from svc_nick_dict.  The account
+    itself is expired if it has no remaining nicks.
+
+  chan_expire_days (default: 60)  — channel registrations inactive for
+    this many days are removed.
+
+  A periodic timer (services_expire_timer, runs daily) performs the scans.
+
+5.6 Account deletion (DROPACCOUNT)
+  svc_db_account_delete() deletes the svc_accounts row; foreign key CASCADE
+  removes all nicks, certfps, access_masks, metadata, memos, and persistent
+  PROP entries (svc_account_props) atomically.
+
+
+6. Nick Registration and Enforcement
+-------------------------------------
+A nick is registered by linking it to an account via svc_db_nick_add().
+Multiple nicks may be linked to a single account (up to maxnicks, default 10).
+
+Enforcement flow:
+  1. An unidentified user has a registered nick.
+  2. m_nick.c fires hook nick_change or services sees the NICK.
+  3. If enforce mode is active (SVC_ACCT_FLAG_ENFORCE), services sends
+     a warning and starts the enforce_delay_secs countdown.
+  4. If the user does not identify within the countdown, services changes
+     their nick to their UID (FNC — Forced Nick Change).
+  5. The original nick is then released and may be reclaimed by identifying.
+
+
+7. Channel Registration (ChanServ)
+------------------------------------
+/msg ChanServ REGISTER #channel [description]
+  1. m_cregister.c validates the request (founder must be in channel,
+     channel not already registered, chanreg slot available).
+  2. svc_db_chanreg_save() writes the svc_chanregs row.
+  3. Founder is automatically added to the access list with OWNER flags.
+
+Access levels:
+  CHANACCESS_OWNER  (flag bit)  — full control
+  CHANACCESS_SOP    — super-operator
+  CHANACCESS_AOP    — auto-operator (+o on join)
+  CHANACCESS_HOP    — auto-halfop (+h on join)
+  CHANACCESS_VOP    — auto-voice (+v on join)
+
+MODE lock (mlock):
+  mlock_on  / mlock_off bitmasks enforce channel modes regardless of who
+  tries to change them.  mlock_key holds a locked +k key value.
+
+Channel expiry:
+  chan_expire_days — same timer as nick expiry.
+
+
+8. MemoServ
+-----------
+MemoServ provides offline messaging between registered accounts.
+
+  SEND <account> <message>
+    Creates a svc_memo row via svc_db_memo_insert().
+
+  READ [id]
+    Loads memos via svc_db_memo_load_for() and marks them read.
+
+  DELETE <id>
+    Removes a memo via svc_db_memo_delete().
+
+Memos are stored indefinitely until explicitly deleted.  A per-account
+limit (maxmemos, default 20) caps the inbox size.
+
+
+9. HostServ
+-----------
+HostServ manages virtual hostnames (vhosts) for users.
+
+  vhost is stored in svc_accounts.vhost (applied on identify).
+  Opers may offer vhosts to non-opers via svc_db_vhost_offer_add().
+  A user claims an offered vhost with:  /msg HostServ TAKE <vhost>
+
+Offered vhosts are stored in svc_vhost_offers.
+
+
+10. SASL Authentication
+-----------------------
+Ophion supports SASL PLAIN and SASL EXTERNAL (certificate fingerprint).
+
+SASL PLAIN:
+  Client sends base64-encoded "authzid\0authcid\0password".
+  Server looks up the account via svc_nick_dict or svc_account_dict,
+  verifies passhash, and fires ircx_account_login.
+
+SASL EXTERNAL:
+  Client authenticates with a TLS client certificate.
+  The SHA-512 fingerprint is looked up in svc_certfp_dict (O(1)).
+  On match, ircx_account_login fires immediately without a password.
+  Fingerprints are managed via NickServ CERTFP commands:
+    /msg NickServ CERTFP ADD [fingerprint]
+    /msg NickServ CERTFP DEL <fingerprint>
+    /msg NickServ CERTFP LIST
+
+
+11. Services S2S Protocol (hub mode)
+--------------------------------------
+When services.hub = yes, this server is a services hub.  It receives
+SVCSREQ messages from leaf servers, processes them, and replies via SVCSREP.
+Leaf servers receive DB replication messages:
+
+  SVCSREG  <account_blob>   — account create/update from hub
+  SVCSCHAN <chanreg_blob>   — channel registration create/update
+  SVCSLOGOUT <nick>         — account logout propagation
+
+After a netsplit heals, the hub sends a SVCSBURST containing all accounts
+and channel registrations since the split.  Leaf servers apply the burst
+records, discarding their locally-dirty copies if the hub's version is newer.
+
+
+12. IRCX PROP Integration
+--------------------------
+Account properties (PROP account:name key :value) are managed by
+m_ircx_prop_entity_account.c.  Properties are stored in the Account struct's
+prop_list (account_dict), separate from services metadata in svc_account_dict.
+
+The services layer participates at two points:
+
+  a) Startup: svc_db_account_load_all() loads persistent props into account_dict
+     so they are available for TPROP burst before any user identifies.
+
+  b) Identify: h_ircx_account_login() calls svc_db_account_props_load_into()
+     to restore persistent props for the newly-identified user.
+
+The persistent prop mechanism is documented in detail in:
+  doc/technical/prop-persistence.txt
+
+
+13. Configuration Knobs
+------------------------
+All services{} block keys in ircd.conf:
+
+  enabled = yes|no;            (default: yes)
+    Enable the services subsystem.  If no, all modules short-circuit.
+
+  hub = yes|no;                (default: no)
+    If yes, this server is a services hub (see §11).
+
+  db_path = "/path/to/services.db";
+    Path to the SQLite database file.  Default: @ETC_DIR@/services.db.
+
+  registration_open = yes|no;  (default: yes)
+    Allow users to /msg NickServ REGISTER.  If no, only opers can create
+    accounts via ACCTCREATE or direct DB manipulation.
+
+  nick_expire_days = N;        (default: 30)
+    Days of inactivity before a nick registration is expired.  0 = never.
+
+  chan_expire_days = N;        (default: 60)
+    Days of inactivity before a channel registration is expired.  0 = never.
+
+  enforce_delay_secs = N;      (default: 30)
+    Seconds after connect before enforcing nick ownership.
+
+  maxnicks = N;                (default: 10)
+    Maximum registered nicks per account.
+
+  maxmemos = N;                (default: 20)
+    Maximum unread memos per account inbox.
+
+Related general{} knobs:
+  prop_flood_count = N;        (default: 0 = off)
+    Maximum PROP SET operations per prop_flood_time window per user.
+    Applies to channel, user, AND account PROP operations.
+
+  prop_flood_time = N;         (default: 10)
+    Window in seconds for prop_flood_count.
+
+Related channel{} knobs:
+  max_prop = N;                (default: 25)
+    Maximum PROP keys per channel or user/account entity.
+
+  max_access = N;              (default: 25)
+    Maximum IRCX ACCESS list entries per channel.
+
+
+14. Persistence Guarantees and Failure Modes
+--------------------------------------------
+  • Normal operation: every write is immediately flushed to WAL; the DB is
+    consistent after every individual INSERT/UPDATE/DELETE.
+
+  • Crash without COMMIT: SQLite's WAL ensures the partially-written
+    transaction is rolled back on next open; no data corruption.
+
+  • Dirty-record flag: if services.mode == SVCS_MODE_SPLIT, modified
+    account and chanreg records are flagged dirty.  On split heal,
+    svc_db_flush_dirty() re-saves all dirty records to the DB and resets
+    the dirty flag.  Persistent account props are NOT part of this flush
+    (they are already in the local DB; the hub will re-sync them via burst).
+
+  • Account deletion cascade: dropping an account removes all child rows
+    (nicks, certfps, access_masks, metadata, memos, persistent props) in
+    a single atomic DELETE via SQLite foreign key CASCADE.
+
+  • Backup: copy services.db while the server is running.  WAL mode means
+    a consistent snapshot can be taken with a plain file copy (SQLite
+    guarantees read consistency even for external readers during WAL).

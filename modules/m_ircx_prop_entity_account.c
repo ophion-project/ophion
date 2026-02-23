@@ -43,6 +43,7 @@
 #include "hash.h"
 #include "propertyset.h"
 #include "account.h"
+#include "services_db.h"
 
 static const char ircx_prop_entity_account_desc[] = "Provides IRCX PROP support for accounts";
 
@@ -56,11 +57,13 @@ mapi_hlist_av1 ircx_prop_entity_account_hlist[] = {
 static void h_fn_burst_finished(void *);
 static void h_prop_match(void *);
 static void h_ircx_account_login(void *);
+static void h_prop_change_account(void *);
 
 mapi_hfn_list_av1 ircx_prop_entity_account_hfnlist[] = {
-	{ "burst_finished", (hookfn) h_fn_burst_finished },
-	{ "prop_match", (hookfn) h_prop_match },
-	{ "ircx_account_login", (hookfn) h_ircx_account_login },
+	{ "burst_finished",     (hookfn) h_fn_burst_finished     },
+	{ "prop_match",         (hookfn) h_prop_match            },
+	{ "ircx_account_login", (hookfn) h_ircx_account_login    },
+	{ "prop_change",        (hookfn) h_prop_change_account   },
 	{ NULL, NULL }
 };
 
@@ -230,6 +233,76 @@ h_ircx_account_login(void *vdata)
 
 	sendto_server(NULL, NULL, CAP_ENCAP, NOCAPS, ":%s ENCAP * LOGIN %s",
 		      use_id(client_p), client_p->user->suser);
+
+	/*
+	 * Restore persistent account properties from the services DB.
+	 *
+	 * Persistent properties are user-marked (via PROP account:X PERSIST key)
+	 * and saved to svc_account_props.  They survive server restarts: each
+	 * server loads its own copy of the DB at startup, but a user who
+	 * identifies on this server immediately gets their persistent props even
+	 * before any TPROP burst arrives from the rest of the network.
+	 *
+	 * svc_db_account_props_load_into() skips props already present in
+	 * the Account's prop_list (from startup load or earlier TPROP) so
+	 * the network-synchronised value always takes precedence over the
+	 * stale-on-disk copy.
+	 */
+	bool new_acct = false;
+	struct Account *acct = account_find(hdata->account_name, true, &new_acct);
+	if (acct != NULL)
+		svc_db_account_props_load_into(hdata->account_name, &acct->prop_list);
+}
+
+/*
+ * h_prop_change_account - write-through hook for account PROP changes.
+ *
+ * Fires after every PROP set or delete on any target (channel, user,
+ * account, …).  We only act when:
+ *   1. The target is an account:  prefix string is "account:"
+ *   2. The change came from a local user (IsPerson check prevents TPROP
+ *      server-to-server relay from writing to the DB; each server manages
+ *      its own persistence independently).
+ *
+ * On SET (value non-empty): if the property is marked persistent, update
+ *   the DB row so the new value survives a restart.
+ * On DELETE (empty value): attempt to delete the DB row; this is idempotent
+ *   so it is safe even if the property was not persistent.
+ */
+static void
+h_prop_change_account(void *vdata)
+{
+	hook_data_prop_activity *data = vdata;
+
+	/* Only care about account-namespace targets */
+	if (strncmp(data->target, "account:", 8) != 0)
+		return;
+
+	/*
+	 * Only persist changes made by local clients.  TPROP propagation uses
+	 * &me as the client (IsPerson(&me) == false), so server-originated
+	 * updates correctly skip the DB write-through.
+	 */
+	if (!IsPerson(data->client))
+		return;
+
+	const char *account_name = data->target + 8;
+
+	if (!*data->value)
+	{
+		/* Deletion: remove from DB; idempotent if not persistent */
+		svc_db_account_prop_delete(account_name, data->key);
+		return;
+	}
+
+	/* SET: only write to DB if the property is marked persistent */
+	struct Account *acct = (struct Account *)data->target_ptr;
+	if (acct == NULL)
+		return;
+
+	struct Property *prop = propertyset_find(&acct->prop_list, data->key);
+	if (prop != NULL && prop->persistent)
+		svc_db_account_prop_save(account_name, prop);
 }
 
 DECLARE_MODULE_AV2(ircx_prop_entity_account, NULL, NULL, NULL, ircx_prop_entity_account_hlist, ircx_prop_entity_account_hfnlist, NULL, NULL, ircx_prop_entity_account_desc);

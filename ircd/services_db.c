@@ -23,6 +23,8 @@
 #include "match.h"
 #include "services.h"
 #include "services_db.h"
+#include "account.h"
+#include "propertyset.h"
 #include <sqlite3.h>
 
 /* -------------------------------------------------------------------------
@@ -129,6 +131,27 @@ static const char svc_schema[] =
     ");"
 
     /*
+     * svc_account_props — persistent IRCX PROP entries for registered accounts.
+     *
+     * When a user marks an account property as persistent (via
+     * PROP account:name PERSIST key), that property is saved here and
+     * reloaded into the in-memory Account radixtree on startup and
+     * on every successful IDENTIFY.
+     *
+     * Foreign key cascades ensure rows are removed automatically when the
+     * parent svc_accounts row is deleted (account dropped).
+     */
+    "CREATE TABLE IF NOT EXISTS svc_account_props ("
+    "  account_name TEXT    NOT NULL COLLATE NOCASE"
+    "               REFERENCES svc_accounts(name) ON DELETE CASCADE,"
+    "  prop_name    TEXT    NOT NULL,"
+    "  prop_value   TEXT    NOT NULL DEFAULT '',"
+    "  set_at       INTEGER NOT NULL DEFAULT 0,"
+    "  setter       TEXT    NOT NULL DEFAULT '',"
+    "  PRIMARY KEY (account_name, prop_name)"
+    ");"
+
+    /*
      * Secondary indexes — not created by the initial table DDL because the
      * tables only declare their PRIMARY KEY constraints.  These four indexes
      * cover the most common non-PK lookup patterns:
@@ -148,7 +171,9 @@ static const char svc_schema[] =
     "CREATE INDEX IF NOT EXISTS idx_svc_memos_to_account"
     "    ON svc_memos(to_account);"
     "CREATE INDEX IF NOT EXISTS idx_svc_chanaccess_entity"
-    "    ON svc_chanaccess(entity);";
+    "    ON svc_chanaccess(entity);"
+    "CREATE INDEX IF NOT EXISTS idx_svc_account_props_account"
+    "    ON svc_account_props(account_name);";
 
 /* -------------------------------------------------------------------------
  * Internal helpers
@@ -454,6 +479,50 @@ svc_db_account_load_all(void)
 				            &acct->access_masks);
 			}
 			sqlite3_finalize(as);
+		}
+	}
+
+	/* Load persistent account PROP entries into the IRCX account_dict.
+	 *
+	 * These are user-marked persistent properties (set via PROP PERSIST).
+	 * We populate the in-memory Account objects so that the properties are
+	 * available for burst to linking servers before any user identifies.
+	 *
+	 * We only add properties that are NOT already present in the Account's
+	 * prop_list; if an account was already populated (e.g. by a previous
+	 * TPROP burst replayed from a core dump), the network version wins.
+	 */
+	{
+		static const char prop_sql[] =
+		    "SELECT account_name, prop_name, prop_value, set_at, setter"
+		    "  FROM svc_account_props"
+		    " ORDER BY account_name, prop_name;";
+		sqlite3_stmt *ps;
+		if(sqlite3_prepare_v2(svc_db, prop_sql, -1, &ps, NULL) == SQLITE_OK)
+		{
+			while(sqlite3_step(ps) == SQLITE_ROW)
+			{
+				const char *an  = (const char *)sqlite3_column_text(ps, 0);
+				const char *pn  = (const char *)sqlite3_column_text(ps, 1);
+				const char *pv  = (const char *)sqlite3_column_text(ps, 2);
+				time_t set_at   = (time_t)sqlite3_column_int64(ps, 3);
+				const char *stt = (const char *)sqlite3_column_text(ps, 4);
+
+				bool new_acct = false;
+				struct Account *acct = account_find(an, true, &new_acct);
+				if(acct == NULL)
+					continue;
+
+				/* Skip if a fresher in-memory copy already exists */
+				if(propertyset_find(&acct->prop_list, pn) != NULL)
+					continue;
+
+				struct Property *prop =
+				    propertyset_add_raw(&acct->prop_list, pn, pv, stt, set_at);
+				if(prop != NULL)
+					prop->persistent = true;
+			}
+			sqlite3_finalize(ps);
 		}
 	}
 
@@ -1283,6 +1352,130 @@ svc_db_vhost_offers_load(op_dlink_list *out)
 		           sizeof vo->offered_by);
 		vo->offered_ts = (time_t)sqlite3_column_int64(stmt, 2);
 		op_dlinkAddTail(vo, &vo->node, out);
+	}
+	sqlite3_finalize(stmt);
+	return true;
+}
+
+/* -------------------------------------------------------------------------
+ * Account property persistence
+ * ---------------------------------------------------------------------- */
+
+/*
+ * svc_db_account_prop_save - upsert a persistent property row.
+ *
+ * Writes or overwrites the (account_name, prop_name) row in
+ * svc_account_props.  Called when:
+ *   • The user runs:  PROP account:me PERSIST key          (mark + save)
+ *   • A persistent prop's value changes via a local SET    (value update)
+ */
+bool
+svc_db_account_prop_save(const char *account_name, const struct Property *prop)
+{
+	if(svc_db == NULL || account_name == NULL || prop == NULL)
+		return false;
+
+	static const char sql[] =
+	    "INSERT OR REPLACE INTO svc_account_props"
+	    "  (account_name, prop_name, prop_value, set_at, setter)"
+	    "  VALUES (?,?,?,?,?);";
+	sqlite3_stmt *stmt;
+	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	{
+		ilog(L_MAIN, "services_db: account_prop_save prepare: %s",
+		     sqlite3_errmsg(svc_db));
+		return false;
+	}
+	sqlite3_bind_text (stmt, 1, account_name, -1, SQLITE_STATIC);
+	sqlite3_bind_text (stmt, 2, prop->name,   -1, SQLITE_STATIC);
+	sqlite3_bind_text (stmt, 3, prop->value,  -1, SQLITE_STATIC);
+	sqlite3_bind_int64(stmt, 4, (sqlite3_int64)prop->set_at);
+	sqlite3_bind_text (stmt, 5, prop->setter ? prop->setter : "",
+	                   -1, SQLITE_STATIC);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+	if(rc != SQLITE_DONE)
+	{
+		ilog(L_MAIN, "services_db: account_prop_save step: %s",
+		     sqlite3_errmsg(svc_db));
+		return false;
+	}
+	return true;
+}
+
+/*
+ * svc_db_account_prop_delete - remove a persistent property row.
+ *
+ * Idempotent: safe to call even if the property was never persisted.
+ * Called when:
+ *   • The user runs:  PROP account:me PERSIST key off      (unmark)
+ *   • A persistent prop is deleted:  PROP account:me key : (value empty)
+ */
+bool
+svc_db_account_prop_delete(const char *account_name, const char *prop_name)
+{
+	if(svc_db == NULL || account_name == NULL || prop_name == NULL)
+		return false;
+
+	static const char sql[] =
+	    "DELETE FROM svc_account_props"
+	    " WHERE account_name = ? AND prop_name = ?;";
+	sqlite3_stmt *stmt;
+	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+		return false;
+	sqlite3_bind_text(stmt, 1, account_name, -1, SQLITE_STATIC);
+	sqlite3_bind_text(stmt, 2, prop_name,    -1, SQLITE_STATIC);
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+	return (rc == SQLITE_DONE);
+}
+
+/*
+ * svc_db_account_props_load_into - restore persistent properties for one
+ * account from the DB into an in-memory prop_list.
+ *
+ * Called from h_ircx_account_login (in m_ircx_prop_entity_account.c) when
+ * a user successfully identifies.  Properties already present in prop_list
+ * (loaded via startup or TPROP burst from another server) are left intact
+ * so the network-synchronised version takes precedence over the disk copy.
+ *
+ * Returns true on success (even if no rows were found).
+ */
+bool
+svc_db_account_props_load_into(const char *account_name, op_dlink_list *prop_list)
+{
+	if(svc_db == NULL || account_name == NULL || prop_list == NULL)
+		return false;
+
+	static const char sql[] =
+	    "SELECT prop_name, prop_value, set_at, setter"
+	    "  FROM svc_account_props"
+	    " WHERE account_name = ?;";
+	sqlite3_stmt *stmt;
+	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	{
+		ilog(L_MAIN, "services_db: account_props_load_into prepare: %s",
+		     sqlite3_errmsg(svc_db));
+		return false;
+	}
+	sqlite3_bind_text(stmt, 1, account_name, -1, SQLITE_STATIC);
+
+	while(sqlite3_step(stmt) == SQLITE_ROW)
+	{
+		const char *pn  = (const char *)sqlite3_column_text(stmt, 0);
+		const char *pv  = (const char *)sqlite3_column_text(stmt, 1);
+		time_t set_at   = (time_t)sqlite3_column_int64(stmt, 2);
+		const char *stt = (const char *)sqlite3_column_text(stmt, 3);
+
+		/* Network-synchronised copy takes precedence */
+		if(propertyset_find(prop_list, pn) != NULL)
+			continue;
+
+		struct Property *prop =
+		    propertyset_add_raw(prop_list, pn, pv, stt, set_at);
+		if(prop != NULL)
+			prop->persistent = true;
 	}
 	sqlite3_finalize(stmt);
 	return true;
