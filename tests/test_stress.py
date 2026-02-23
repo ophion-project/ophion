@@ -2171,7 +2171,9 @@ def _mp_s2s_connect(sid, name, extra_caps=""):
 def _mp_s2s_handshake(sock, sid):
     """
     Read hub PASS/CAPAB/SERVER/SVINFO; send our SVINFO; return hub_caps set.
-    Returns (hub_caps, True) on success or (set(), False) on timeout.
+    Returns (hub_caps, True, leftover_str) on success or (set(), False, "")
+    on timeout.  leftover_str contains any bytes read past SVINFO (e.g.
+    STARTMSGPACK or early burst lines) so callers don't discard them.
     """
     buf = ""
     hub_caps = set()
@@ -2198,26 +2200,24 @@ def _mp_s2s_handshake(sock, sid):
             elif re.match(r"^SVINFO\b", line, re.IGNORECASE):
                 got_svinfo = True
                 sock.sendall((f"SVINFO 6 6 0 :{int(time.time())}\r\n").encode())
-    return hub_caps, (got_pass and got_server and got_svinfo)
+                # Return immediately: everything still in buf (STARTMSGPACK,
+                # burst lines, …) is the caller's responsibility.
+                return hub_caps, True, buf
+    return hub_caps, (got_pass and got_server and got_svinfo), ""
 
 
-def _mp_find_startmsgpack(sock, timeout=8):
+def _mp_find_startmsgpack(sock, timeout=8, initial_buf=""):
     """
     Read plain-text lines until STARTMSGPACK or end-of-burst PING.
+    initial_buf is a str of lines already read by _mp_s2s_handshake that
+    must be scanned before calling recv().
     Returns (seen, leftover_raw_bytes_after_STARTMSGPACK).
     """
-    buf = b""
+    # Seed byte buffer from any leftover plain-text lines the handshake read.
+    buf = initial_buf.encode("utf-8", errors="replace") if initial_buf else b""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
-            sock.settimeout(max(0.05, deadline - time.time()))
-            chunk = sock.recv(4096)
-            if not chunk:
-                break
-            buf += chunk
-        except (socket.timeout, OSError):
-            break
-        # Parse CRLF-delimited lines from buf
+        # Drain already-buffered lines before blocking on recv().
         while b"\r\n" in buf:
             idx = buf.index(b"\r\n")
             line_b = buf[:idx]
@@ -2227,6 +2227,24 @@ def _mp_find_startmsgpack(sock, timeout=8):
                 return True, buf   # leftover = already-read msgpack bytes
             if re.match(r"^PING\b", line, re.IGNORECASE):
                 return False, b""
+        try:
+            sock.settimeout(max(0.05, deadline - time.time()))
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        except (socket.timeout, OSError):
+            break
+    # Drain remaining buffer after timeout.
+    while b"\r\n" in buf:
+        idx = buf.index(b"\r\n")
+        line_b = buf[:idx]
+        buf = buf[idx + 2:]
+        line = line_b.decode("utf-8", errors="replace")
+        if re.match(r"^STARTMSGPACK\b", line, re.IGNORECASE):
+            return True, buf
+        if re.match(r"^PING\b", line, re.IGNORECASE):
+            return False, b""
     return False, b""
 
 
@@ -2245,7 +2263,7 @@ def test_msgpack_startmsgpack_10_concurrent():
         name = f"mpstress{i}.test"
         try:
             sock = _mp_s2s_connect(sid, name, extra_caps="MSGPACK")
-            hub_caps, ok = _mp_s2s_handshake(sock, sid)
+            hub_caps, ok, leftover = _mp_s2s_handshake(sock, sid)
             if not ok:
                 results[i] = "handshake_fail"
                 sock.close()
@@ -2254,7 +2272,7 @@ def test_msgpack_startmsgpack_10_concurrent():
                 results[i] = "no_msgpack_cap"
                 sock.close()
                 return
-            seen, _ = _mp_find_startmsgpack(sock, timeout=8)
+            seen, _ = _mp_find_startmsgpack(sock, timeout=8, initial_buf=leftover)
             results[i] = "ok" if seen else "no_startmsgpack"
             sock.close()
         except Exception as exc:
@@ -2282,13 +2300,13 @@ def test_msgpack_no_startmsgpack_without_cap():
     even when the hub supports it.  Validates negative-path correctness.
     """
     sock = _mp_s2s_connect("9MZ", "mpnone.test")   # no MSGPACK cap
-    hub_caps, ok = _mp_s2s_handshake(sock, "9MZ")
+    hub_caps, ok, leftover = _mp_s2s_handshake(sock, "9MZ")
     if not ok:
         _fail("msgpack-no-cap: handshake failed")
         sock.close()
         return
 
-    seen, _ = _mp_find_startmsgpack(sock, timeout=6)
+    seen, _ = _mp_find_startmsgpack(sock, timeout=6, initial_buf=leftover)
     _check("msgpack-no-cap: no STARTMSGPACK without MSGPACK advertised", not seen)
     sock.close()
 
@@ -2307,7 +2325,7 @@ def test_msgpack_frame_integrity():
     import struct as _struct
 
     sock = _mp_s2s_connect("9MF", "mpfmt.test", extra_caps="MSGPACK")
-    hub_caps, ok = _mp_s2s_handshake(sock, "9MF")
+    hub_caps, ok, hs_leftover = _mp_s2s_handshake(sock, "9MF")
     if not ok:
         _fail("msgpack-integrity: handshake failed")
         sock.close()
@@ -2317,7 +2335,7 @@ def test_msgpack_frame_integrity():
         sock.close()
         return
 
-    seen, leftover = _mp_find_startmsgpack(sock, timeout=8)
+    seen, leftover = _mp_find_startmsgpack(sock, timeout=8, initial_buf=hs_leftover)
     if not seen:
         _fail("msgpack-integrity: STARTMSGPACK not received")
         sock.close()
@@ -2398,7 +2416,7 @@ def test_msgpack_large_burst_framing():
         return
 
     sock = _mp_s2s_connect("9MB", "mpburst.test", extra_caps="MSGPACK")
-    hub_caps, ok = _mp_s2s_handshake(sock, "9MB")
+    hub_caps, ok, hs_leftover = _mp_s2s_handshake(sock, "9MB")
     if not ok:
         _fail("msgpack-burst: handshake failed")
         sock.close()
@@ -2412,7 +2430,7 @@ def test_msgpack_large_burst_framing():
             c.close()
         return
 
-    seen, leftover = _mp_find_startmsgpack(sock, timeout=10)
+    seen, leftover = _mp_find_startmsgpack(sock, timeout=10, initial_buf=hs_leftover)
     if not seen:
         _fail("msgpack-burst: STARTMSGPACK not received")
         sock.close()
