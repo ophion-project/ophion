@@ -79,7 +79,7 @@ cap_prop_notify_change(hook_data_prop_activity *data)
 		 * Respect the visibility hierarchy: if the prop change set
 		 * min_broadcast_alevel, only send to members at that level or above.
 		 * For example, OWNERKEY changes are only sent to channel owners
-		 * (CHFL_ADMIN) to avoid leaking the key to regular members.
+		 * (CHFL_OWNER) to avoid leaking the key to regular members.
 		 */
 		sendto_channel_local_with_capability(client, data->min_broadcast_alevel,
 			CLICAP_PROP_NOTIFY, 0, chptr,

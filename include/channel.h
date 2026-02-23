@@ -93,6 +93,27 @@ struct Channel {
 	uint32_t          local_count; /* used slots */
 	uint32_t          local_cap;   /* allocated capacity */
 
+	/* -----------------------------------------------------------------------
+	 * Privilege buckets — pre-sorted local membership for O(K) broadcast.
+	 *
+	 * Each list contains only LOCAL members whose current privilege flags
+	 * match the bucket's criteria.  These lists are updated by
+	 * channel_recompute_membership() on every relevant state change (join,
+	 * part, quit, +o/-o, +v/-v, +q/-q).
+	 *
+	 * INVARIANTS:
+	 *   1. A membership appears ONLY in buckets consistent with its flags.
+	 *   2. Buckets contain LOCAL clients only (remote members are excluded).
+	 *   3. Buckets are updated only when state changes, never during send.
+	 *
+	 * send_all   — every local member (for ALL_MEMBERS broadcasts)
+	 * send_ops   — local members with CHFL_CHANOP or CHFL_OWNER
+	 * send_voice — local members with CHFL_CHANOP, CHFL_OWNER, or CHFL_VOICE
+	 * --------------------------------------------------------------------- */
+	op_dlink_list  send_all;       /* all local members */
+	op_dlink_list  send_ops;       /* local ops (CHFL_CHANOP | CHFL_OWNER) */
+	op_dlink_list  send_voice;     /* local ops + voiced (adds CHFL_VOICE) */
+
 	op_dlink_list  invites;        /* clients holding an /INVITE */
 	op_dlink_list  banlist;        /* +b ban list */
 	op_dlink_list  exceptlist;     /* +e exception list */
@@ -122,6 +143,17 @@ struct Channel {
 	op_dlink_list  access_list;    /* channel access list (ACL) */
 };
 
+/* -------------------------------------------------------------------------
+ * Privilege-bucket membership bits (stored in membership.sendmask).
+ *
+ * These bits record which of the channel's send_* bucket lists this
+ * membership is currently linked into.  They are maintained exclusively by
+ * channel_recompute_membership() and must never be set by hand.
+ * ---------------------------------------------------------------------- */
+#define PMASK_IN_ALL    0x01u   /* linked in chptr->send_all   */
+#define PMASK_IN_OPS    0x02u   /* linked in chptr->send_ops   */
+#define PMASK_IN_VOICE  0x04u   /* linked in chptr->send_voice */
+
 /* Per-user membership record linking a client to a channel. */
 struct membership {
 	op_dlink_node  channode;       /* link in chptr->members */
@@ -143,6 +175,21 @@ struct membership {
 	int             flood_mode_count;
 	time_t          flood_prop_time;
 	int             flood_prop_count;
+
+	/* -----------------------------------------------------------------------
+	 * Privilege-bucket intrusive list nodes.
+	 *
+	 * These nodes are embedded directly in the membership struct so that no
+	 * separate allocation is needed.  A membership may appear in up to three
+	 * send_* lists simultaneously; sendmask tracks which ones.
+	 *
+	 * INVARIANT: only local (MyClient) members are ever inserted into
+	 * buckets.  Remote members always have sendmask == 0.
+	 * --------------------------------------------------------------------- */
+	op_dlink_node  bucket_all_node;    /* link in chptr->send_all   */
+	op_dlink_node  bucket_ops_node;    /* link in chptr->send_ops   */
+	op_dlink_node  bucket_voice_node;  /* link in chptr->send_voice */
+	uint32_t       sendmask;           /* PMASK_* bits: active bucket links */
 };
 
 #define BANLEN 195
@@ -212,8 +259,8 @@ typedef int (*ExtbanFunc)(const char *data, struct Client *client_p,
 #define CHFL_PEON        0x0000  /* ordinary channel member */
 #define CHFL_VOICE       0x0001  /* +v: the power to speak in +m channels */
 #define CHFL_CHANOP      0x0002  /* +o: channel operator */
-#define CHFL_ADMIN       0x0004  /* +a: channel owner (legacy name retained) */
-#define CHFL_OWNER       CHFL_ADMIN  /* preferred alias */
+#define CHFL_OWNER       0x0004  /* +q: channel owner */
+#define CHFL_ADMIN       CHFL_OWNER  /* compatibility alias */
 
 /* Cached permission bits (not wire flags). */
 #define CHFL_BANNED      0x0008  /* cached: user is +b banned */
@@ -223,7 +270,7 @@ typedef int (*ExtbanFunc)(const char *data, struct Client *client_p,
 #define ONLY_SERVERS          0x0020
 #define ONLY_OPERS            0x0040
 #define ALL_MEMBERS           CHFL_PEON
-#define ONLY_CHANOPS          (CHFL_CHANOP | CHFL_ADMIN)
+#define ONLY_CHANOPS          (CHFL_CHANOP | CHFL_OWNER)
 #define ONLY_CHANOPSVOICED    (ONLY_CHANOPS | CHFL_VOICE)
 
 /* Ban-list mode type flags (used in extban matching). */
@@ -285,11 +332,11 @@ typedef int (*ExtbanFunc)(const char *data, struct Client *client_p,
  * Membership predicates
  * ---------------------------------------------------------------------- */
 
-#define is_admin(x)          ((x) && (x)->flags & CHFL_ADMIN)
 #define is_owner(x)          ((x) && (x)->flags & CHFL_OWNER)
+#define is_admin(x)          is_owner(x)  /* compatibility alias */
 #define is_chanop(x)         ((x) && (x)->flags & CHFL_CHANOP)
 #define is_voiced(x)         ((x) && (x)->flags & CHFL_VOICE)
-#define is_chanop_voiced(x)  ((x) && (x)->flags & (CHFL_CHANOP | CHFL_VOICE | CHFL_ADMIN))
+#define is_chanop_voiced(x)  ((x) && (x)->flags & (CHFL_CHANOP | CHFL_VOICE | CHFL_OWNER))
 #define can_send_banned(x)   ((x) && (x)->flags & CHFL_BANNED)
 #define can_send_quieted(x)  ((x) && (x)->flags & CHFL_QUIETED)
 
@@ -335,6 +382,11 @@ void add_user_to_channel(struct Channel *chptr, struct Client *client_p,
 void remove_user_from_channel(struct membership *msptr);
 void remove_user_from_channels(struct Client *client_p);
 void invalidate_bancache_user(struct Client *client_p);
+
+/* Recompute which privilege buckets a membership belongs to.
+ * Must be called after any change to msptr->flags or to the client's
+ * local/remote status.  No-op for remote members (sendmask stays 0). */
+void channel_recompute_membership(struct membership *msptr);
 
 
 /* -------------------------------------------------------------------------

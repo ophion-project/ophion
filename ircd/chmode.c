@@ -183,7 +183,7 @@ get_channel_access(struct Client *source_p, struct Channel *chptr, struct member
 	hook_data_channel_approval moduledata;
 
 	if(!MyClient(source_p))
-		return CHFL_ADMIN;
+		return CHFL_OWNER;
 
 	moduledata.client = source_p;
 	moduledata.chptr = chptr;
@@ -191,7 +191,7 @@ get_channel_access(struct Client *source_p, struct Channel *chptr, struct member
 	moduledata.target = NULL;
 
 	if (is_admin(msptr))
-		moduledata.approved = CHFL_ADMIN;
+		moduledata.approved = CHFL_OWNER;
 	else if (is_chanop(msptr))
 		moduledata.approved = CHFL_CHANOP;
 	else
@@ -1043,7 +1043,7 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 	const char *opnick;
 	struct Client *targ_p;
 
-	if(!allow_mode_change(source_p, chptr, alevel, errors, c) || alevel < CHFL_ADMIN)
+	if(!allow_mode_change(source_p, chptr, alevel, errors, c) || alevel < CHFL_OWNER)
 		return;
 
 	if((dir == MODE_QUERY) || (parc <= *parn))
@@ -1080,7 +1080,7 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 
 	if(dir == MODE_ADD)
 	{
-		if(targ_p == source_p && mstptr->flags & CHFL_ADMIN)
+		if(targ_p == source_p && mstptr->flags & CHFL_OWNER)
 			return;
 
 		/* IRCX: +q (owner) implies +o (chanop); track prior chanop state */
@@ -1092,7 +1092,8 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 		mode_changes[mode_count].id = targ_p->id;
 		mode_changes[mode_count++].arg = targ_p->name;
 
-		mstptr->flags |= CHFL_ADMIN | CHFL_CHANOP;
+		mstptr->flags |= CHFL_OWNER | CHFL_CHANOP;
+		channel_recompute_membership(mstptr);
 
 		/* +o companion: emit separately if target wasn't already a chanop */
 		if(!was_chanop)
@@ -1115,7 +1116,7 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 
 		/*
 		 * Oper mode protection: when oper_kick_protection is enabled, a
-		 * non-operator client cannot remove channel-admin (+q) from an IRC
+		 * non-operator client cannot remove channel-owner (+q) from an IRC
 		 * operator or server admin.
 		 */
 		if(MyClient(source_p) && ConfigFileEntry.oper_kick_protection &&
@@ -1137,7 +1138,7 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 		mode_changes[mode_count].id = targ_p->id;
 		mode_changes[mode_count++].arg = targ_p->name;
 
-		mstptr->flags &= ~CHFL_ADMIN;
+		mstptr->flags &= ~CHFL_OWNER;
 
 		/*
 		 * IRCX: -q (remove owner) demotes to chanop level (+o).
@@ -1145,6 +1146,7 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 		 * target retains operator status.
 		 */
 		mstptr->flags |= CHFL_CHANOP;
+		channel_recompute_membership(mstptr);
 
 		mode_changes[mode_count].letter = 'o';
 		mode_changes[mode_count].dir = MODE_ADD;
@@ -1210,6 +1212,7 @@ chm_op(struct Client *source_p, struct Channel *chptr,
 		mode_changes[mode_count++].arg = targ_p->name;
 
 		mstptr->flags |= CHFL_CHANOP;
+		channel_recompute_membership(mstptr);
 	}
 	else
 	{
@@ -1251,7 +1254,7 @@ chm_op(struct Client *source_p, struct Channel *chptr,
 		 * IRCX: -o on an owner (-q) strips ownership too.
 		 * Owner status requires chanop; removing chanop removes ownership.
 		 */
-		if(mstptr->flags & CHFL_ADMIN)
+		if(mstptr->flags & CHFL_OWNER)
 		{
 			mode_changes[mode_count].letter = 'q';
 			mode_changes[mode_count].dir = MODE_DEL;
@@ -1259,8 +1262,10 @@ chm_op(struct Client *source_p, struct Channel *chptr,
 			mode_changes[mode_count].id = targ_p->id;
 			mode_changes[mode_count++].arg = targ_p->name;
 
-			mstptr->flags &= ~CHFL_ADMIN;
+			mstptr->flags &= ~CHFL_OWNER;
 		}
+
+		channel_recompute_membership(mstptr);
 	}
 }
 
@@ -1317,6 +1322,7 @@ chm_voice(struct Client *source_p, struct Channel *chptr,
 		mode_changes[mode_count++].arg = targ_p->name;
 
 		mstptr->flags |= CHFL_VOICE;
+		channel_recompute_membership(mstptr);
 	}
 	else
 	{
@@ -1344,6 +1350,7 @@ chm_voice(struct Client *source_p, struct Channel *chptr,
 		mode_changes[mode_count++].arg = targ_p->name;
 
 		mstptr->flags &= ~CHFL_VOICE;
+		channel_recompute_membership(mstptr);
 	}
 }
 

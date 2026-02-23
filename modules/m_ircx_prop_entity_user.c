@@ -75,7 +75,7 @@ can_write_to_user_property(struct Client *source_p, struct Client *target_p, con
 	prop_activity.prop_list = &target_p->user->prop_list;
 	prop_activity.key = key;
 	prop_activity.value = value;
-	prop_activity.alevel = CHFL_ADMIN;
+	prop_activity.alevel = CHFL_OWNER;
 	prop_activity.approved = true;
 	prop_activity.target_ptr = target_p;
 

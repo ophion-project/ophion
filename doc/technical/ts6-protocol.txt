@@ -101,7 +101,7 @@ type D
 +t (only chanops may change topic)
 (charybdis TS6)
 type A
-+q (channel admin, prefix ~)
++q (channel owner, prefix .)
 +Z (quiet/mute list)
 type C
 +y (forward: channel name <= 30 chars)

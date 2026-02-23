@@ -149,8 +149,8 @@ When this privilege is present in an oper's privset **without**
 Crucially, this also sets the oper's **channel access ceiling** to
 ``CHFL_CHANOP``.  Even in god mode (``+G``), this oper cannot:
 
-- Grant or remove ``+q`` (channel-admin) status from any user.
-- Perform any operation requiring admin-level (``CHFL_ADMIN``) access.
+- Grant or remove ``+q`` (channel-owner) status from any user.
+- Perform any operation requiring owner-level (``CHFL_OWNER``) access.
 - Exceed chanop level when modifying channel properties (PROPs).
 
 They can still kick users, set ``+o``/``+v``/``+b``, and do all other
@@ -161,12 +161,12 @@ the privilege is only meaningful for non-admin IRC operators.
 
 Provided by the ``m_ircx_oper_godmode`` module.
 
-oper:auto\_admin, channel-admin auto-join level
+oper:auto\_admin, channel-owner auto-join level
 ------------------------------------------------
 
 When this privilege is present, the oper automatically joins channels with
-``+q`` (channel-admin, prefix ``.``) when ``oper_auto_op = yes`` in
-``ircd.conf``.  This gives full ``CHFL_ADMIN`` channel access with no
+``+q`` (channel-owner, prefix ``.``) when ``oper_auto_op = yes`` in
+``ircd.conf``.  This gives full ``CHFL_OWNER`` channel access with no
 ceiling.
 
 ``oper:auto_admin`` overrides ``oper:auto_op`` if both are present in the

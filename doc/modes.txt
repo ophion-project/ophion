@@ -60,7 +60,7 @@ ACCESS Hierarchy Overrides
   When the m_ircx_access module is loaded, ACCESS list entries can
   override channel join restrictions based on hierarchy:
 
-    OWNER/ADMIN (CHFL_ADMIN) - overrides: +b, +k, +i, +l, +j, +r
+    OWNER (CHFL_OWNER)       - overrides: +b, +k, +i, +l, +j, +r
     HOST/OP (CHFL_CHANOP)    - overrides: +b, +k, +i, +l, +j
     VOICE (CHFL_VOICE)       - overrides: +b
 
@@ -77,7 +77,7 @@ Oper God Mode and Auto-Promote (m_ircx_oper_godmode module)
   privset:
 
     oper:auto_op      - joins with +o (chanop); access ceiling CHFL_CHANOP
-    oper:auto_admin   - joins with +q (admin); full CHFL_ADMIN access
+    oper:auto_admin   - joins with +q (owner); full CHFL_OWNER access
     (neither)         - joins with +q by default when oper_auto_op = yes
 
   IRC server admins (oper:admin) always get +q with no ceiling.

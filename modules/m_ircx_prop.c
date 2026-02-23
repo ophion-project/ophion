@@ -236,7 +236,7 @@ broadcast:
 	prop_activity.prop_list = prop_match->prop_list;
 	prop_activity.key = prop;
 	prop_activity.value = value;
-	prop_activity.alevel = CHFL_ADMIN;
+	prop_activity.alevel = CHFL_OWNER;
 	prop_activity.approved = 1;
 	prop_activity.target_ptr = prop_match->target;
 
@@ -276,7 +276,7 @@ handle_prop_clear(const struct PropMatch *prop_match, struct Client *source_p)
 		prop_activity.prop_list = prop_match->prop_list;
 		prop_activity.key = prop->name;
 		prop_activity.value = "";
-		prop_activity.alevel = CHFL_ADMIN;
+		prop_activity.alevel = CHFL_OWNER;
 		prop_activity.approved = 1;
 		prop_activity.target_ptr = prop_match->target;
 
@@ -441,7 +441,7 @@ ms_tprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		prop_activity.prop_list = prop_match.prop_list;
 		prop_activity.key = parv[4];
 		prop_activity.value = "";
-		prop_activity.alevel = CHFL_ADMIN;
+		prop_activity.alevel = CHFL_OWNER;
 		prop_activity.approved = 1;
 		prop_activity.target_ptr = prop_match.target;
 
@@ -463,7 +463,7 @@ ms_tprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	prop_activity.prop_list = prop_match.prop_list;
 	prop_activity.key = prop->name;
 	prop_activity.value = prop->value;
-	prop_activity.alevel = CHFL_ADMIN;
+	prop_activity.alevel = CHFL_OWNER;
 	prop_activity.approved = 1;
 	prop_activity.target_ptr = prop_match.target;
 
@@ -547,7 +547,7 @@ ms_btprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		prop_activity.prop_list = prop_match.prop_list;
 		prop_activity.key = prop->name;
 		prop_activity.value = prop->value;
-		prop_activity.alevel = CHFL_ADMIN;
+		prop_activity.alevel = CHFL_OWNER;
 		prop_activity.approved = 1;
 		prop_activity.target_ptr = prop_match.target;
 

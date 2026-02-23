@@ -129,8 +129,8 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	/* add user as channel admin/owner */
-	add_user_to_channel(chptr, source_p, CHFL_ADMIN);
+	/* add user as channel owner */
+	add_user_to_channel(chptr, source_p, CHFL_OWNER);
 
 	chptr->channelts = op_current_time();
 	chptr->mode.mode |= ConfigChannel.autochanmodes;

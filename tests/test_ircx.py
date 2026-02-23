@@ -19,13 +19,13 @@ Numerics:
   ERR_PROP_TOOMANY = 917   ERR_PROPDENIED   = 918
 
 Implementation notes:
-  - IRCX channel creators receive CHFL_ADMIN (owner, '.' prefix), not CHFL_CHANOP.
+  - IRCX channel creators receive CHFL_OWNER (owner, '.' prefix), not CHFL_CHANOP.
     EVENT CHANNEL CREATE checks is_chanop() only, so it does NOT fire for
     IRCX-created channels. Tests reflect this actual server behaviour.
   - The nick_change hook is not called by the ircd core for local nick changes,
     so EVENT USER NICK notifications are not delivered locally.
   - ERR_EVENTMIS (822) = not subscribed; ERR_NOSUCHEVENT (823) = invalid type.
-  - ACCESS ADMIN maps to IRCX owner/founder ('.' prefix, CHFL_ADMIN).
+  - ACCESS ADMIN maps to IRCX owner/founder ('.' prefix, CHFL_OWNER).
 """
 
 import socket
@@ -429,7 +429,7 @@ def test_event_delivery_part():
 def test_event_delivery_channel_create_not_fired_for_ircx():
     """EVENT CHANNEL CREATE does NOT fire for IRCX channel creation.
 
-    IRCX channel creators receive CHFL_ADMIN (owner '.' prefix) rather than
+    IRCX channel creators receive CHFL_OWNER (owner '.' prefix) rather than
     CHFL_CHANOP.  The h_event_channel_create handler checks is_chanop() only,
     so the CREATE event is never dispatched for IRCX-style joins.
     This test verifies that actual server behaviour.
@@ -1337,7 +1337,7 @@ def test_event_channel_owner_non_oper_blocked():
     owner_s, owner_n = connect()
     ch = chan()
     try:
-        # owner_s creates the channel → gets IRCX owner (.) via CHFL_ADMIN
+        # owner_s creates the channel → gets IRCX owner (.) via CHFL_OWNER
         _send(owner_s, f"JOIN {ch}")
         _drain(owner_s, 0.5)
         # Attempt EVENT without being an IRC oper
@@ -1640,7 +1640,7 @@ def test_prop_hierarchy_chanop_can_set():
 
 
 def test_prop_hierarchy_owner_can_set():
-    """IRCX channel owner (CHFL_ADMIN, '.') can set PROP."""
+    """IRCX channel owner (CHFL_OWNER, '.') can set PROP."""
     owner_s, owner_n = connect()
     ch = chan()
     try:

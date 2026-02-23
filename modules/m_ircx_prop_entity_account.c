@@ -77,7 +77,7 @@ can_write_to_account_property(struct Client *source_p, struct Account *target_p,
 	prop_activity.target = target_p->name;
 	prop_activity.prop_list = &target_p->prop_list;
 	prop_activity.key = key;
-	prop_activity.alevel = CHFL_ADMIN;
+	prop_activity.alevel = CHFL_OWNER;
 	prop_activity.approved = true;
 	prop_activity.target_ptr = target_p;
 

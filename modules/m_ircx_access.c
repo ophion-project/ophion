@@ -59,7 +59,7 @@ static const char ircx_access_desc[] = "Provides IRCX ACCESS command";
 static uint32_t
 ircx_to_ca_flags(unsigned int chfl)
 {
-	if (chfl & CHFL_ADMIN)   return CA_SOP | CA_OWNER;
+	if (chfl & CHFL_OWNER)   return CA_SOP | CA_OWNER;
 	if (chfl & CHFL_CHANOP)  return CA_AOP;
 	if (chfl & CHFL_VOICE)   return CA_VOP;
 	return 0;
@@ -208,12 +208,12 @@ struct AccessLevel {
 
 /* keep this in alphabetical order for bsearch(3)! */
 static const struct AccessLevel alevel[] = {
-	{"ADMIN", 'q', CHFL_ADMIN},
+	{"ADMIN", 'q', CHFL_OWNER},
 	{"DENY", 0, ACCESS_DENY_FLAG},
 	{"GRANT", 0, ACCESS_GRANT_FLAG},
 	{"HOST", 'o', CHFL_CHANOP},
 	{"OP", 'o', CHFL_CHANOP},
-	{"OWNER", 'q', CHFL_ADMIN},
+	{"OWNER", 'q', CHFL_OWNER},
 	{"QUIET", 'Z', ACCESS_QUIET_FLAG},
 	{"VOICE", 'v', CHFL_VOICE}
 };
@@ -315,7 +315,7 @@ can_write_to_access_list(struct Channel *chptr, struct Client *source_p, unsigne
 		return true;
 
 	const struct membership *msptr = find_channel_membership(chptr, source_p);
-	if (level == CHFL_ADMIN)
+	if (level == CHFL_OWNER)
 		return is_admin(msptr);
 
 	return is_admin(msptr) || is_chanop(msptr);
@@ -439,7 +439,7 @@ handle_access_clear(struct Channel *chptr, struct Client *source_p, const char *
 {
 	unsigned int level_match = ae_level_from_name(level);
 
-	if (!can_write_to_access_list(chptr, source_p, CHFL_ADMIN))
+	if (!can_write_to_access_list(chptr, source_p, CHFL_OWNER))
 	{
 		sendto_one(source_p, form_str(ERR_CHANOPRIVSNEEDED),
 			me.name, source_p->name, chptr->chname);
@@ -779,7 +779,7 @@ handle_access_upsert(struct Channel *chptr, struct Client *source_p, const char 
  * Per IRCX spec, users with sufficient ACCESS levels can override
  * channel join restrictions in a hierarchical manner:
  *
- *   OWNER/ADMIN (CHFL_ADMIN) - overrides: +b, +k, +i, +l, +j, +r
+ *   OWNER/ADMIN (CHFL_OWNER) - overrides: +b, +k, +i, +l, +j, +r
  *   HOST/OP (CHFL_CHANOP)    - overrides: +b, +k, +i, +l, +j
  *   VOICE (CHFL_VOICE)       - overrides: +b
  *   GRANT (invex)            - already handled by core via +I
@@ -808,7 +808,7 @@ h_access_can_join(void *vdata)
 	/*
 	 * Hierarchical override based on access level:
 	 *
-	 * CHFL_ADMIN (OWNER) >= 4: overrides everything
+	 * CHFL_OWNER (OWNER) >= 4: overrides everything
 	 * CHFL_CHANOP (HOST) >= 2: overrides +b, +k, +i, +l, +j
 	 * CHFL_VOICE         >= 1: overrides +b only
 	 */
@@ -848,7 +848,7 @@ h_access_can_join(void *vdata)
 
 	case ERR_NEEDREGGEDNICK:
 		/* OWNER/ADMIN can override +r */
-		if (level >= CHFL_ADMIN)
+		if (level >= CHFL_OWNER)
 			data->approved = 0;
 		break;
 
