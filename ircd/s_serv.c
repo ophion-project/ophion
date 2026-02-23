@@ -1039,10 +1039,15 @@ server_estab(struct Client *client_p)
 	}
 #endif
 
-	/* Activate msgpack framing if both sides advertise the MSGPACK capability.
+	/* Activate msgpack framing if both sides advertise the MSGPACK capability
+	 * and zstd compression is not already active (they are mutually exclusive).
 	 * STARTMSGPACK is sent as the last plain-text line before the switch. */
 	if(IsCapable(client_p, CAP_MSGPACK) &&
-	   !client_p->localClient->msgpack_send_active)
+	   !client_p->localClient->msgpack_send_active
+#ifdef HAVE_LIBZSTD
+	   && !client_p->localClient->zstd_send_active
+#endif
+	   )
 	{
 		sendto_one(client_p, "STARTMSGPACK");
 		msgpack_link_activate_send(client_p);
