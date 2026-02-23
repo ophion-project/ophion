@@ -123,7 +123,8 @@ modules = [
   'm_whois',
   'm_whowas',
   'm_xline',
-  'sno_routing'
+  'sno_routing',
+  'm_hashcheck'
 ]
 
 foreach module : modules
@@ -142,6 +143,18 @@ if wolfssl_dep.found()
     'm_challenge.c',
     c_args: ['-fvisibility=hidden'],
     dependencies: [wolfssl_dep],
+    link_with: [libop_lib, ircd_lib],
+    include_directories: [libop_inc, base_inc],
+    name_prefix: '',
+    install: true,
+    install_dir: autoload_dir)
+endif
+
+if libzstd_dep.found()
+  shared_module('m_startcompress',
+    'm_startcompress.c',
+    c_args: ['-fvisibility=hidden'],
+    dependencies: [libzstd_dep],
     link_with: [libop_lib, ircd_lib],
     include_directories: [libop_inc, base_inc],
     name_prefix: '',

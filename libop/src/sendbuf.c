@@ -187,6 +187,52 @@ sendbuf_advance(op_sendbuf_t *sb, ssize_t consumed)
 	}
 }
 
+/* ---- drain --------------------------------------------------------------- */
+
+/* Copy at most `limit` bytes from the front of the queue into `buf`,
+ * consuming the bytes (advancing rpos, freeing fully-consumed chunks).
+ * Used by zstd compression paths that need raw bytes before writing. */
+size_t
+op_sendbuf_drain_to_buf(op_sendbuf_t *sb, void *buf, size_t limit)
+{
+	char  *out  = buf;
+	size_t done = 0;
+
+	while(done < limit && sb->head != NULL)
+	{
+		op_sendbuf_chunk_t *chunk = sb->head;
+		const char *base;
+		size_t avail;
+
+		if(chunk->type == SENDBUF_CHUNK_LINE)
+		{
+			base  = chunk->line->buf + chunk->rpos;
+			avail = (size_t)chunk->line->len - chunk->rpos;
+		}
+		else
+		{
+			base  = chunk->block->buf + chunk->rpos;
+			avail = (size_t)chunk->block->wpos - chunk->rpos;
+		}
+
+		size_t copy = (limit - done < avail) ? (limit - done) : avail;
+		memcpy(out + done, base, copy);
+		done += copy;
+
+		if(copy == avail)
+		{
+			sendbuf_free_head(sb);
+		}
+		else
+		{
+			chunk->rpos += (uint16_t)copy;
+		}
+	}
+
+	sb->len -= done;
+	return done;
+}
+
 /* ---- flush --------------------------------------------------------------- */
 
 ssize_t

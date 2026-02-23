@@ -52,6 +52,7 @@
 #include "sslproc.h"
 #include "capability.h"
 #include "s_assert.h"
+#include "zstd_link.h"
 
 int MaxConnectionCount = 1;
 int MaxClientCount = 1;
@@ -88,6 +89,10 @@ unsigned int CAP_BAN;
 unsigned int CAP_MLOCK;
 unsigned int CAP_BPROP;
 unsigned int CAP_AUTOSID;
+unsigned int CAP_ZSTD;
+unsigned int CAP_HASHCHECK;
+unsigned int CAP_MSEQ;
+unsigned int CAP_MSGPACK;
 
 unsigned int CLICAP_MULTI_PREFIX;
 unsigned int CLICAP_ACCOUNT_NOTIFY;
@@ -135,6 +140,12 @@ init_builtin_capabs(void)
 	CAP_MLOCK = capability_put(serv_capindex, "MLOCK", NULL);
 	CAP_BPROP = capability_put(serv_capindex, "BPROP", NULL);
 	CAP_AUTOSID = capability_put(serv_capindex, "AUTOSID", NULL);
+#ifdef HAVE_LIBZSTD
+	CAP_ZSTD = capability_put(serv_capindex, "ZSTD", NULL);
+#endif
+	CAP_HASHCHECK = capability_put(serv_capindex, "HASHCHECK", NULL);
+	CAP_MSEQ      = capability_put(serv_capindex, "MSEQ", NULL);
+	CAP_MSGPACK   = capability_put(serv_capindex, "MSGPACK", NULL);
 
 	capability_require(serv_capindex, "QS");
 	capability_require(serv_capindex, "EX");
@@ -711,6 +722,80 @@ burst_channels_TS6(struct Client *client_p, hook_data_channel *hinfo)
 }
 
 /*
+ * burst_channel_one - re-burst a single channel to server client_p.
+ *
+ * Used by RESYNC to re-send full channel state to a server that detected
+ * a desync via HASHCHECK.  Sends SJOIN + ban lists + topic + MLOCK.
+ */
+void
+burst_channel_one(struct Client *client_p, struct Channel *chptr)
+{
+	char  *t;
+	int    tlen, mlen, cur_len;
+	op_dlink_node *uptr;
+	struct membership *msptr;
+	hook_data_channel hinfo;
+
+	cur_len = mlen = snprintf(buf, sizeof(buf),
+			":%s SJOIN %ld %s %s :", me.id,
+			(long)chptr->channelts, chptr->chname,
+			channel_modes(chptr, client_p));
+	t = buf + mlen;
+
+	OP_DLINK_FOREACH(uptr, chptr->members.head)
+	{
+		msptr = uptr->data;
+		tlen = strlen(use_id(msptr->client_p)) + 1;
+		if(is_admin(msptr))  tlen++;
+		if(is_chanop(msptr)) tlen++;
+		if(is_voiced(msptr)) tlen++;
+
+		if(cur_len + tlen >= BUFSIZE - 3)
+		{
+			*(t - 1) = '\0';
+			sendto_one(client_p, "%s", buf);
+			cur_len = mlen;
+			t = buf + mlen;
+		}
+
+		snprintf(t, buf + BUFSIZE - t, "%s%s ",
+			 find_channel_status(msptr, 1),
+			 use_id(msptr->client_p));
+		cur_len += tlen;
+		t += tlen;
+	}
+
+	if(op_dlink_list_length(&chptr->members) > 0)
+		*(t - 1) = '\0';
+	sendto_one(client_p, "%s", buf);
+
+	if(op_dlink_list_length(&chptr->banlist) > 0)
+		burst_modes_TS6(client_p, chptr, &chptr->banlist, 'b');
+	if(IsCapable(client_p, CAP_EX) &&
+	   op_dlink_list_length(&chptr->exceptlist) > 0)
+		burst_modes_TS6(client_p, chptr, &chptr->exceptlist, 'e');
+	if(IsCapable(client_p, CAP_IE) &&
+	   op_dlink_list_length(&chptr->invexlist) > 0)
+		burst_modes_TS6(client_p, chptr, &chptr->invexlist, 'I');
+
+	if(IsCapable(client_p, CAP_TB) && chptr->topic != NULL)
+		sendto_one(client_p, ":%s TB %s %ld %s%s:%s",
+			   me.id, chptr->chname, (long)chptr->topic_time,
+			   ConfigChannel.burst_topicwho ? chptr->topic_info : "",
+			   ConfigChannel.burst_topicwho ? " " : "",
+			   chptr->topic);
+
+	if(IsCapable(client_p, CAP_MLOCK))
+		sendto_one(client_p, ":%s MLOCK %ld %s :%s",
+			   me.id, (long)chptr->channelts, chptr->chname,
+			   EmptyString(chptr->mode_lock) ? "" : chptr->mode_lock);
+
+	hinfo.client = client_p;
+	hinfo.chptr  = chptr;
+	call_hook(h_burst_channel, &hinfo);
+}
+
+/*
  * burst_TS6 - send the full network state (users then channels) to a newly
  * linked server.
  */
@@ -936,6 +1021,21 @@ server_estab(struct Client *client_p)
 
 	if(IsCapable(client_p, CAP_BAN))
 		burst_ban(client_p);
+
+#ifdef HAVE_LIBZSTD
+	/* Activate zstd link compression if both sides support it and the
+	 * connect{} block has compressed = yes.  STARTCOMPRESS is the last
+	 * plaintext line; all subsequent sends are zstd-compressed. */
+	if(IsCapable(client_p, CAP_ZSTD) &&
+	   client_p->localClient->att_sconf != NULL &&
+	   ServerConfCompressed(client_p->localClient->att_sconf))
+	{
+		sendto_one(client_p, "STARTCOMPRESS");
+		zstd_link_activate_send(client_p);
+		ilog(L_SERVER, "zstd compression activated (send) for %s",
+		     client_p->name);
+	}
+#endif
 
 	burst_TS6(client_p);
 

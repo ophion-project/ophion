@@ -103,4 +103,10 @@ int     op_sendbuf_write_linebuf(op_sendbuf_t *sb, buf_head_t *linebuf);
  * Returns bytes written (> 0), 0 on EOF, or -1 with errno set on error. */
 ssize_t op_sendbuf_flush(op_sendbuf_t *sb, op_fde_t *F);
 
+/* Drain at most `limit` bytes from the front of the queue into `buf`,
+ * advancing rpos and freeing fully-consumed chunks.  Used by compression
+ * paths that read raw bytes themselves instead of calling flush.
+ * Returns actual bytes copied (0 if queue is empty). */
+size_t  op_sendbuf_drain_to_buf(op_sendbuf_t *sb, void *buf, size_t limit);
+
 #endif /* OP_SENDBUF_H */

@@ -5,6 +5,10 @@ ircd_version_c = custom_target(
   command: ['sh', '@INPUT@', '@OUTPUT@']
 )
 
+# Conditionally include zstd link-compression source and dependency.
+ircd_zstd_src  = libzstd_dep.found() ? ['zstd_link.c'] : []
+ircd_zstd_deps = libzstd_dep.found() ? [libzstd_dep]   : []
+
 ircd_lib = shared_library('ircd',
   'services_db.c',
   'services_core.c',
@@ -61,9 +65,10 @@ ircd_lib = shared_library('ircd',
   'tgchange.c',
   'whowas.c',
   'wsproc.c',
+  ircd_zstd_src,
   serno_h,
   ircd_version_c,
-  dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep],
+  dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep] + ircd_zstd_deps,
   include_directories: [libop_inc, base_inc],
   install: true,
   link_with: [libop_lib])

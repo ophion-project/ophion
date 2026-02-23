@@ -55,6 +55,7 @@
 #include "s_assert.h"
 #include "propertyset.h"
 #include "chmode.h"
+#include "zstd_link.h"
 
 #define DEBUG_EXITED_CLIENTS
 
@@ -262,6 +263,10 @@ free_local_client(struct Client *client_p)
 	if (IsSSL(client_p))
 		ssld_decrement_clicount(lc->ssl_ctl);
 	op_free(lc->cipher_string);
+
+#ifdef HAVE_LIBZSTD
+	zstd_link_free(client_p);
+#endif
 
 	if (lc->ws_ctl != NULL)
 		wsockd_decrement_clicount(lc->ws_ctl);

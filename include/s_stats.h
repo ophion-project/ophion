@@ -68,6 +68,8 @@ struct ServerStatistics
 	unsigned int is_rl;     /* commands blocked due to ratelimit */
 	unsigned long long is_sendq_eagain; /* sendq flushes that hit EAGAIN         */
 	unsigned long long is_sendq_cap;    /* flushes capped by bytes-per-tick limit */
+	unsigned long long is_zstd_bytes_raw;  /* uncompressed bytes sent via zstd links */
+	unsigned long long is_zstd_bytes_comp; /* compressed bytes written to socket     */
 };
 
 extern struct ServerStatistics ServerStats;

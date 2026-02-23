@@ -70,6 +70,12 @@ if hyperscan_dep.found()
   cdata.set('HAVE_HYPERSCAN', true)
 endif
 
+# zstd — optional; enables CAP_ZSTD server-link compression.
+libzstd_dep = dependency('libzstd', required: false)
+if libzstd_dep.found()
+  cdata.set('HAVE_LIBZSTD', true)
+endif
+
 # branding
 cdata.set_quoted('BRANDING_NAME', meson.project_name())
 cdata.set_quoted('BRANDING_VERSION', meson.project_version())

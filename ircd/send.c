@@ -39,6 +39,7 @@
 #include "monitor.h"
 #include "msgbuf.h"
 #include "s_stats.h"
+#include "zstd_link.h"
 
 /* -------------------------------------------------------------------------
  * Globals
@@ -158,6 +159,34 @@ send_queued(struct Client *to)
 
 	int retlen;
 	size_t flushed = 0;
+
+#ifdef HAVE_LIBZSTD
+	/* zstd-compressed server link: use the compression flush path. */
+	if(to->localClient->zstd_send_active)
+	{
+		while((retlen = (int)zstd_send_queued(to)) > 0) {
+			ClearFlush(to);
+
+			to->localClient->sendB += retlen;
+			me.localClient->sendB  += retlen;
+
+			if(to->localClient->sendB > 1023) {
+				to->localClient->sendK += (to->localClient->sendB >> 10);
+				to->localClient->sendB &= 0x03ff;
+			}
+			if(me.localClient->sendB > 1023) {
+				me.localClient->sendK += (me.localClient->sendB >> 10);
+				me.localClient->sendB &= 0x03ff;
+			}
+
+			flushed += (size_t)retlen;
+			if(flushed >= SEND_MAX_FLUSH_BYTES_PER_TICK)
+				break;
+		}
+		goto flush_done;
+	}
+#endif
+
 	while((retlen = op_sendbuf_flush(&to->localClient->buf_sendq, F)) > 0) {
 		ClearFlush(to);
 
@@ -177,6 +206,9 @@ send_queued(struct Client *to)
 		if(flushed >= SEND_MAX_FLUSH_BYTES_PER_TICK)
 			break;
 	}
+#ifdef HAVE_LIBZSTD
+flush_done:;
+#endif
 
 	/* Cap hit: queue still has data; re-arm POLLOUT for the next tick. */
 	if(retlen > 0 && op_sendbuf_len(&to->localClient->buf_sendq)) {
