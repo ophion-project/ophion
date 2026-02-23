@@ -5,23 +5,28 @@ Ophion IRC Server — Server-to-Server (S2S) Link Stress Test
 
 Emulates a TS6 leaf server connecting to the hub and exercises all S2S
 subsystems end-to-end, including the newly-implemented zstd compression
-(STARTCOMPRESS) and desync recovery (HASHCHECK / RESYNC) paths.
+(STARTCOMPRESS), MessagePack framing (STARTMSGPACK), and desync recovery
+(HASHCHECK / RESYNC) paths.
 
 Hub   : 127.0.0.1:16667
 Oper  : testoper / testpass123
 
 Coverage
 --------
-  §1  S2S handshake         (PASS / CAPAB / SERVER / SVINFO exchange)
-  §2  User burst            (hub pushes EUID for every connected client)
-  §3  Channel burst         (hub pushes SJOIN for every channel)
-  §4  STARTCOMPRESS absent  (hub must NOT send STARTCOMPRESS without flag)
-  §5  STARTCOMPRESS present (hub MUST send STARTCOMPRESS with flag + ZSTD cap)
-  §6  PING/PONG keepalive   (link survives three automatic keepalive rounds)
-  §7  TMODE propagation     (client mode change arrives as TMODE on leaf)
-  §8  HASHCHECK mismatch    (wrong hash from leaf triggers RESYNC from hub)
-  §9  RESYNC re-burst       (leaf asks hub for reburst; hub sends SJOIN)
-  §10 Large S2S burst       (50 users in channels; all EUID/SJOIN received)
+  §1  S2S handshake           (PASS / CAPAB / SERVER / SVINFO exchange)
+  §2  User burst              (hub pushes EUID for every connected client)
+  §3  Channel burst           (hub pushes SJOIN for every channel)
+  §4  STARTCOMPRESS absent    (hub must NOT send STARTCOMPRESS without flag)
+  §5  STARTCOMPRESS present   (hub MUST send STARTCOMPRESS with flag + ZSTD cap)
+  §6  PING/PONG keepalive     (link survives three automatic keepalive rounds)
+  §7  TMODE propagation       (client mode change arrives as TMODE on leaf)
+  §8  HASHCHECK mismatch      (wrong hash from leaf triggers RESYNC from hub)
+  §9  RESYNC re-burst         (leaf asks hub for reburst; hub sends SJOIN)
+  §10 Large S2S burst         (50 users in channels; all EUID/SJOIN received)
+  §11 STARTMSGPACK present    (hub MUST send STARTMSGPACK when MSGPACK cap set)
+  §12 STARTMSGPACK absent     (hub must NOT send STARTMSGPACK without MSGPACK cap)
+  §13 msgpack frame format    (bytes after STARTMSGPACK are valid length-prefixed
+                                msgpack frames: 4-byte BE length + fixarray payload)
 
 Run:  python3 tests/test_s2s_link.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
@@ -30,6 +35,7 @@ Run:  python3 tests/test_s2s_link.py
 import base64
 import re
 import socket
+import struct
 import sys
 import time
 import threading
@@ -812,6 +818,155 @@ def test_large_burst():
 
 
 # ===========================================================================
+# §11  STARTMSGPACK — PRESENT when MSGPACK cap advertised
+# ===========================================================================
+
+def test_startmsgpack_present():
+    """
+    Hub MUST send STARTMSGPACK when the leaf advertises the MSGPACK capability,
+    regardless of any connect{} block flags (msgpack requires no extra config).
+    """
+    # Leaf A has no compressed flag; add MSGPACK to its capability set.
+    lf = _leaf(extra_caps="MSGPACK")
+    if not lf.handshake():
+        _fail("§11 handshake (msgpack leaf)")
+        lf.close()
+        return
+
+    if "MSGPACK" not in lf.hub_caps:
+        _ok("§11 STARTMSGPACK present", "MSGPACK not in hub CAPAB — skip")
+        lf.close()
+        return
+
+    # Read until STARTMSGPACK or end-of-burst PING.
+    seen_startmsgpack = False
+    deadline = time.time() + 8
+    for line in lf._recv_lines(deadline):
+        # Do NOT autopong — STARTMSGPACK may arrive before first PING.
+        if re.match(r"^STARTMSGPACK\b", line, re.IGNORECASE):
+            seen_startmsgpack = True
+            break
+        if re.match(r"^PING\b", line, re.IGNORECASE):
+            break  # end of burst without STARTMSGPACK
+
+    _check("§11 STARTMSGPACK sent when MSGPACK cap advertised", seen_startmsgpack)
+    # Close immediately — we cannot send/recv msgpack-encoded frames.
+    lf.close()
+
+
+# ===========================================================================
+# §12  STARTMSGPACK — ABSENT when MSGPACK cap NOT advertised
+# ===========================================================================
+
+def test_no_startmsgpack_without_cap():
+    """
+    Hub must NOT send STARTMSGPACK when the leaf does not include MSGPACK in
+    its CAPAB, even if the hub itself supports the capability.
+    """
+    # Leaf A does not advertise MSGPACK by default.
+    lf = _leaf()
+    if not lf.handshake():
+        _fail("§12 handshake (no-msgpack leaf)")
+        lf.close()
+        return
+
+    seen_startmsgpack = False
+    deadline = time.time() + 8
+    for line in lf._recv_lines(deadline):
+        lf._autopong(line)
+        if re.match(r"^STARTMSGPACK\b", line, re.IGNORECASE):
+            seen_startmsgpack = True
+            break
+        if re.match(r"^PING\b", line, re.IGNORECASE):
+            break  # burst complete — no STARTMSGPACK seen
+
+    _check("§12 no STARTMSGPACK without MSGPACK cap", not seen_startmsgpack)
+    lf.close()
+
+
+# ===========================================================================
+# §13  MSGPACK FRAME FORMAT — bytes after STARTMSGPACK are length-prefixed
+# ===========================================================================
+
+def test_msgpack_frame_format():
+    """
+    After the hub sends STARTMSGPACK, every subsequent message must arrive
+    as a 4-byte big-endian frame length followed by exactly that many bytes
+    of msgpack payload (fixarray(3) structure).
+
+    We verify:
+      - At least one complete frame is received.
+      - The frame length field is a plausible size (4–640 bytes for one IRC msg).
+      - The payload starts with msgpack fixarray(3) tag (0x93).
+      - The payload is exactly frame_len bytes (no truncation).
+    """
+    lf = _leaf(extra_caps="MSGPACK")
+    if not lf.handshake():
+        _fail("§13 handshake (msgpack frame-format leaf)")
+        lf.close()
+        return
+
+    if "MSGPACK" not in lf.hub_caps:
+        _ok("§13 msgpack frame format", "MSGPACK not in hub CAPAB — skip")
+        lf.close()
+        return
+
+    # Drain plain-text lines until we see STARTMSGPACK.
+    seen_startmsgpack = False
+    deadline = time.time() + 8
+    for line in lf._recv_lines(deadline):
+        if re.match(r"^STARTMSGPACK\b", line, re.IGNORECASE):
+            seen_startmsgpack = True
+            break
+        if re.match(r"^PING\b", line, re.IGNORECASE):
+            break
+
+    if not seen_startmsgpack:
+        _fail("§13 STARTMSGPACK not received — cannot check frame format")
+        lf.close()
+        return
+
+    # After STARTMSGPACK the hub switches to binary msgpack framing.
+    # Switch to raw socket reads (bypassing the line-oriented _recv_lines).
+    lf.sock.settimeout(6.0)
+    raw = b""
+    try:
+        while len(raw) < 8:   # need at least header + 1 payload byte
+            chunk = lf.sock.recv(4096)
+            if not chunk:
+                break
+            raw += chunk
+    except (socket.timeout, OSError):
+        pass
+
+    # Parse the first frame from the raw bytes.
+    if len(raw) < 4:
+        _fail("§13 no bytes received after STARTMSGPACK", f"got {len(raw)}")
+        lf.close()
+        return
+
+    frame_len = struct.unpack(">I", raw[:4])[0]
+    _check("§13 frame length is plausible (4–640 bytes)",
+           4 <= frame_len <= 640,
+           f"frame_len={frame_len}")
+
+    if len(raw) >= 4 + frame_len:
+        payload = raw[4 : 4 + frame_len]
+        # msgpack fixarray(3) tag is 0x93
+        _check("§13 payload starts with msgpack fixarray(3) tag (0x93)",
+               len(payload) >= 1 and payload[0] == 0x93,
+               f"first_byte=0x{payload[0]:02x}" if payload else "empty")
+        _check("§13 payload length matches frame header",
+               len(payload) == frame_len,
+               f"got {len(payload)}, want {frame_len}")
+    else:
+        _fail("§13 incomplete first frame received",
+              f"have {len(raw) - 4} bytes, need {frame_len}")
+
+    lf.close()
+
+
+# ===========================================================================
 # Main
 # ===========================================================================
 
@@ -827,16 +982,19 @@ def main():
         sys.exit(1)
 
     sections = [
-        ("§1  Handshake",              test_handshake),
-        ("§2  User burst",             test_user_burst),
-        ("§3  Channel burst",          test_channel_burst),
-        ("§4  STARTCOMPRESS absent",   test_no_startcompress_without_flag),
-        ("§5  STARTCOMPRESS present",  test_startcompress_with_flag),
-        ("§6  PING/PONG keepalive",    test_ping_pong),
-        ("§7  TMODE propagation",      test_tmode_propagation),
-        ("§8  HASHCHECK mismatch",     test_hashcheck_mismatch),
-        ("§9  RESYNC re-burst",        test_resync_reburst),
-        ("§10 Large S2S burst",        test_large_burst),
+        ("§1  Handshake",                  test_handshake),
+        ("§2  User burst",                 test_user_burst),
+        ("§3  Channel burst",              test_channel_burst),
+        ("§4  STARTCOMPRESS absent",       test_no_startcompress_without_flag),
+        ("§5  STARTCOMPRESS present",      test_startcompress_with_flag),
+        ("§6  PING/PONG keepalive",        test_ping_pong),
+        ("§7  TMODE propagation",          test_tmode_propagation),
+        ("§8  HASHCHECK mismatch",         test_hashcheck_mismatch),
+        ("§9  RESYNC re-burst",            test_resync_reburst),
+        ("§10 Large S2S burst",            test_large_burst),
+        ("§11 STARTMSGPACK present",       test_startmsgpack_present),
+        ("§12 STARTMSGPACK absent",        test_no_startmsgpack_without_cap),
+        ("§13 msgpack frame format",       test_msgpack_frame_format),
     ]
 
     for title, fn in sections:

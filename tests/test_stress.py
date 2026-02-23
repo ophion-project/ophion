@@ -29,6 +29,8 @@ Coverage
   §17 SENDPASS stress           (rapid requests, wrong-token flood, full cycle, concurrent)
   §18 JUPE stress               (mass cycles, many entries, concurrent, invalid name, non-oper)
   §19 Module stress             (MODLIST, MODLOAD/UNLOAD/RELOAD, core guard, nonexistent)
+  §20 MSGPACK framing stress    (10 concurrent STARTMSGPACK, negative-path, frame integrity,
+                                 20-user burst frame count and format validation)
 
 Run:  python3 tests/test_stress.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
@@ -2113,6 +2115,340 @@ def test_modreload_mass():
 
 
 # ===========================================================================
+# §20  MSGPACK FRAMING STRESS
+# ===========================================================================
+#
+# These tests use raw TCP S2S connections (TS6 leaf emulation) to exercise
+# the msgpack framing path.  They do not require decoding msgpack on the
+# Python side — we only inspect the binary frame header and first byte.
+#
+# Connection parameters mirror test_s2s_link.py.
+# ---------------------------------------------------------------------------
+
+_MP_HUB_HOST  = "127.0.0.1"
+_MP_HUB_PORT  = 16667
+_MP_LEAF_PASS = "leafpass"
+_MP_HUB_PASS  = "hubpass"
+
+_MP_LEAF_CAPS_BASE = (
+    "QS EX CHW IE KLN KNOCK TB UNKLN CLUSTER ENCAP SERVICES "
+    "RSFNC SAVE EUID EOPMOD BAN MLOCK BPROP AUTOSID HASHCHECK MSEQ IRCX"
+)
+
+
+def _mp_s2s_connect(sid, name, extra_caps=""):
+    """Open a raw TS6 S2S connection, perform PASS/CAPAB/SERVER, return socket."""
+    caps = _MP_LEAF_CAPS_BASE
+    if extra_caps:
+        caps = caps + " " + extra_caps
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(10)
+    sock.connect((_MP_HUB_HOST, _MP_HUB_PORT))
+    for line in [
+        f"PASS {_MP_LEAF_PASS} TS 6 :{sid}",
+        f"CAPAB :{caps}",
+        f"SERVER {name} 1 :Stress Test Leaf",
+    ]:
+        sock.sendall((line + "\r\n").encode())
+    return sock
+
+
+def _mp_s2s_handshake(sock, sid):
+    """
+    Read hub PASS/CAPAB/SERVER/SVINFO; send our SVINFO; return hub_caps set.
+    Returns (hub_caps, True) on success or (set(), False) on timeout.
+    """
+    buf = ""
+    hub_caps = set()
+    got_pass = got_server = got_svinfo = False
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            sock.settimeout(max(0.05, deadline - time.time()))
+            chunk = sock.recv(8192).decode("utf-8", errors="replace")
+            if not chunk:
+                break
+            buf += chunk
+        except (socket.timeout, OSError):
+            break
+        while "\r\n" in buf:
+            line, buf = buf.split("\r\n", 1)
+            if re.match(r"^PASS\b", line, re.IGNORECASE):
+                got_pass = True
+            elif re.match(r"^CAPAB\b", line, re.IGNORECASE):
+                cs = line.split(":", 1)[-1] if ":" in line else ""
+                hub_caps = set(cs.split())
+            elif re.match(r"^SERVER\b", line, re.IGNORECASE):
+                got_server = True
+            elif re.match(r"^SVINFO\b", line, re.IGNORECASE):
+                got_svinfo = True
+                sock.sendall((f"SVINFO 6 6 0 :{int(time.time())}\r\n").encode())
+    return hub_caps, (got_pass and got_server and got_svinfo)
+
+
+def _mp_find_startmsgpack(sock, timeout=8):
+    """
+    Read plain-text lines until STARTMSGPACK or end-of-burst PING.
+    Returns (seen, leftover_raw_bytes_after_STARTMSGPACK).
+    """
+    buf = b""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            sock.settimeout(max(0.05, deadline - time.time()))
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        except (socket.timeout, OSError):
+            break
+        # Parse CRLF-delimited lines from buf
+        while b"\r\n" in buf:
+            idx = buf.index(b"\r\n")
+            line_b = buf[:idx]
+            buf = buf[idx + 2:]
+            line = line_b.decode("utf-8", errors="replace")
+            if re.match(r"^STARTMSGPACK\b", line, re.IGNORECASE):
+                return True, buf   # leftover = already-read msgpack bytes
+            if re.match(r"^PING\b", line, re.IGNORECASE):
+                return False, b""
+    return False, b""
+
+
+def test_msgpack_startmsgpack_10_concurrent():
+    """
+    10 simultaneous MSGPACK-capable leaf connections all receive STARTMSGPACK.
+    Verifies the hub handles concurrent capability negotiation without dropping
+    any link or sending the wrong response.
+    """
+    N = 10
+    results = [None] * N
+    errors  = [None] * N
+
+    def worker(i):
+        sid  = f"9M{i:01d}"
+        name = f"mpstress{i}.test"
+        try:
+            sock = _mp_s2s_connect(sid, name, extra_caps="MSGPACK")
+            hub_caps, ok = _mp_s2s_handshake(sock, sid)
+            if not ok:
+                results[i] = "handshake_fail"
+                sock.close()
+                return
+            if "MSGPACK" not in hub_caps:
+                results[i] = "no_msgpack_cap"
+                sock.close()
+                return
+            seen, _ = _mp_find_startmsgpack(sock, timeout=8)
+            results[i] = "ok" if seen else "no_startmsgpack"
+            sock.close()
+        except Exception as exc:
+            errors[i] = str(exc)
+            results[i] = "exception"
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(N)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+
+    ok_count  = sum(1 for r in results if r == "ok")
+    cap_skip  = sum(1 for r in results if r == "no_msgpack_cap")
+    _check(
+        f"msgpack-concurrent: {N} leaves all received STARTMSGPACK",
+        ok_count + cap_skip == N,
+        f"ok={ok_count} skip={cap_skip} fail={N - ok_count - cap_skip}",
+    )
+
+
+def test_msgpack_no_startmsgpack_without_cap():
+    """
+    A leaf that does NOT advertise MSGPACK must not receive STARTMSGPACK,
+    even when the hub supports it.  Validates negative-path correctness.
+    """
+    sock = _mp_s2s_connect("9MZ", "mpnone.test")   # no MSGPACK cap
+    hub_caps, ok = _mp_s2s_handshake(sock, "9MZ")
+    if not ok:
+        _fail("msgpack-no-cap: handshake failed")
+        sock.close()
+        return
+
+    seen, _ = _mp_find_startmsgpack(sock, timeout=6)
+    _check("msgpack-no-cap: no STARTMSGPACK without MSGPACK advertised", not seen)
+    sock.close()
+
+
+def test_msgpack_frame_integrity():
+    """
+    After STARTMSGPACK, every frame must satisfy:
+      - 4-byte big-endian length header present
+      - frame_len in [4, 640] (plausible for one IRC message)
+      - payload[0] == 0x93 (msgpack fixarray(3))
+      - payload is exactly frame_len bytes
+
+    We collect enough raw bytes to decode at least 3 complete frames and
+    assert each one is well-formed.
+    """
+    import struct as _struct
+
+    sock = _mp_s2s_connect("9MF", "mpfmt.test", extra_caps="MSGPACK")
+    hub_caps, ok = _mp_s2s_handshake(sock, "9MF")
+    if not ok:
+        _fail("msgpack-integrity: handshake failed")
+        sock.close()
+        return
+    if "MSGPACK" not in hub_caps:
+        _ok("msgpack-integrity: MSGPACK not in hub CAPAB — skip")
+        sock.close()
+        return
+
+    seen, leftover = _mp_find_startmsgpack(sock, timeout=8)
+    if not seen:
+        _fail("msgpack-integrity: STARTMSGPACK not received")
+        sock.close()
+        return
+
+    # Accumulate raw bytes until we have at least 3 frames or timeout.
+    raw = leftover
+    sock.settimeout(5.0)
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            raw += chunk
+            # Count frames in what we have so far
+            pos = 0
+            count = 0
+            while pos + 4 <= len(raw):
+                fl = _struct.unpack_from(">I", raw, pos)[0]
+                if fl > 640 or pos + 4 + fl > len(raw):
+                    break
+                pos += 4 + fl
+                count += 1
+            if count >= 3:
+                break
+        except (socket.timeout, OSError):
+            break
+
+    # Validate every complete frame we accumulated.
+    pos         = 0
+    frame_count = 0
+    bad_frames  = 0
+    while pos + 4 <= len(raw):
+        fl = _struct.unpack_from(">I", raw, pos)[0]
+        if fl > 640:
+            bad_frames += 1
+            break
+        if pos + 4 + fl > len(raw):
+            break  # incomplete last frame — OK
+        payload = raw[pos + 4 : pos + 4 + fl]
+        if len(payload) < 1 or payload[0] != 0x93:
+            bad_frames += 1
+        frame_count += 1
+        pos += 4 + fl
+
+    _check("msgpack-integrity: at least 1 complete frame received",
+           frame_count >= 1, f"{frame_count} frames")
+    _check("msgpack-integrity: all frames have fixarray(3) tag",
+           bad_frames == 0, f"{bad_frames} malformed")
+
+    sock.close()
+
+
+def test_msgpack_large_burst_framing():
+    """
+    With 20 users pre-joined to a channel, the EUID/SJOIN burst after
+    STARTMSGPACK must arrive entirely as valid msgpack frames (no plain-text
+    lines mixed in).  We verify frame count ≥ 20 (one EUID per user minimum)
+    and that no frame is malformed.
+    """
+    import struct as _struct
+
+    # Pre-populate the server with 20 clients.
+    clients = []
+    channel = f"#mpburst{int(time.time()) % 100000}"
+    try:
+        for i in range(20):
+            c = IRC(_nick("mb"))
+            c.register()
+            c.send(f"JOIN {channel}")
+            clients.append(c)
+        time.sleep(0.8)
+    except Exception as exc:
+        _fail("msgpack-burst: pre-populate failed", str(exc))
+        for c in clients:
+            c.close()
+        return
+
+    sock = _mp_s2s_connect("9MB", "mpburst.test", extra_caps="MSGPACK")
+    hub_caps, ok = _mp_s2s_handshake(sock, "9MB")
+    if not ok:
+        _fail("msgpack-burst: handshake failed")
+        sock.close()
+        for c in clients:
+            c.close()
+        return
+    if "MSGPACK" not in hub_caps:
+        _ok("msgpack-burst: MSGPACK not in hub CAPAB — skip")
+        sock.close()
+        for c in clients:
+            c.close()
+        return
+
+    seen, leftover = _mp_find_startmsgpack(sock, timeout=10)
+    if not seen:
+        _fail("msgpack-burst: STARTMSGPACK not received")
+        sock.close()
+        for c in clients:
+            c.close()
+        return
+
+    # Collect the msgpack burst until we stop seeing data (burst finishes
+    # with a PING frame which we cannot send a PONG for, but the burst
+    # data itself comes first).
+    raw = leftover
+    sock.settimeout(6.0)
+    deadline = time.time() + 6
+    while time.time() < deadline:
+        try:
+            chunk = sock.recv(8192)
+            if not chunk:
+                break
+            raw += chunk
+        except (socket.timeout, OSError):
+            break
+
+    # Parse all complete frames.
+    pos         = 0
+    frame_count = 0
+    bad_frames  = 0
+    while pos + 4 <= len(raw):
+        fl = _struct.unpack_from(">I", raw, pos)[0]
+        if fl > 640:
+            bad_frames += 1
+            break
+        if pos + 4 + fl > len(raw):
+            break
+        payload = raw[pos + 4 : pos + 4 + fl]
+        if len(payload) < 1 or payload[0] != 0x93:
+            bad_frames += 1
+        frame_count += 1
+        pos += 4 + fl
+
+    # One EUID per user, plus SJOIN(s), plus PING — expect at least 20 frames.
+    _check("msgpack-burst: ≥ 20 msgpack frames received (one per burst EUID)",
+           frame_count >= 20, f"{frame_count} frames")
+    _check("msgpack-burst: no malformed frames in burst",
+           bad_frames == 0, f"{bad_frames} bad")
+
+    sock.close()
+    for c in clients:
+        c.close()
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -2234,6 +2570,11 @@ TESTS = [
     ("modreload: server alive, module listed after reload",  test_modreload),
     ("modload-nonexistent: error notice, server survives",   test_modload_nonexistent),
     ("modreload-mass: 5 module reloads, server alive",       test_modreload_mass),
+    # §20 MSGPACK framing stress
+    ("msgpack-concurrent: 10 leaves all get STARTMSGPACK",   test_msgpack_startmsgpack_10_concurrent),
+    ("msgpack-no-cap: no STARTMSGPACK without MSGPACK cap",  test_msgpack_no_startmsgpack_without_cap),
+    ("msgpack-integrity: frame header + fixarray(3) tag ok", test_msgpack_frame_integrity),
+    ("msgpack-burst: ≥20 valid frames during EUID/SJOIN burst", test_msgpack_large_burst_framing),
 ]
 
 

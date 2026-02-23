@@ -68,7 +68,11 @@ ms_startmsgpack(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	 * so both ends switch at the same time.
 	 */
 	if(!client_p->localClient->msgpack_send_active &&
-	   IsCapable(client_p, CAP_MSGPACK))
+	   IsCapable(client_p, CAP_MSGPACK)
+#ifdef HAVE_LIBZSTD
+	   && !client_p->localClient->zstd_send_active
+#endif
+	   )
 	{
 		sendto_one(client_p, "STARTMSGPACK");
 		msgpack_link_activate_send(client_p);
