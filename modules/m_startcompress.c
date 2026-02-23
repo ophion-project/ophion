@@ -23,6 +23,7 @@
 #include "s_serv.h"
 #include "s_newconf.h"
 #include "zstd_link.h"
+#include "msgpack_link.h"
 
 static const char startcompress_desc[] =
 	"Handles STARTCOMPRESS for zstd server-link compression negotiation";
@@ -58,6 +59,20 @@ ms_startcompress(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	if(client_p->localClient->zstd_recv_active)
 		return; /* already active — ignore duplicate */
+
+	/* Mutual exclusion: if msgpack framing is already active on this
+	 * link (in either direction), layering zstd on top would make it
+	 * impossible to know how to decode incoming bytes.  Drop the link. */
+	if(client_p->localClient->msgpack_recv_active ||
+	   client_p->localClient->msgpack_send_active)
+	{
+		ilog(L_SERVER,
+		     "STARTCOMPRESS from %s rejected: msgpack framing already active",
+		     client_p->name);
+		exit_client(client_p, client_p, &me,
+		            "Transport conflict: STARTCOMPRESS after STARTMSGPACK");
+		return;
+	}
 
 	/* All subsequent bytes from this server will be zstd-compressed. */
 	zstd_link_activate_recv(client_p);
