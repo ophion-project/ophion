@@ -985,6 +985,10 @@ set_default_conf(void)
 	ConfigFileEntry.mode_flood_time  = 10;
 	ConfigFileEntry.prop_flood_count = 0;
 	ConfigFileEntry.prop_flood_time  = 10;
+
+	/* Server-link backpressure defaults */
+	ConfigFileEntry.server_max_sendq        = 10 * 1024 * 1024; /* 10 MiB */
+	ConfigFileEntry.server_sendq_warn_percent = 75;
 }
 
 /*

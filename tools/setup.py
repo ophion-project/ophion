@@ -3,19 +3,37 @@
 Ophion IRC Server — Interactive Setup & Configuration Manager
 =============================================================
 Quickly configure your server, manage operators, server links, SSL/TLS,
-and keep-alive cron jobs — without editing ircd.conf by hand.
+channel limits, IRCX PROP/ACCESS policies, nick+prop integration, server-link
+backpressure, and keep-alive cron jobs — without editing ircd.conf by hand.
 
 Modes (first-time wizard):
   simple       — minimal required settings to get the server running
-  intermediate — common optional settings (flood limits, logging, etc.)
+  intermediate — common optional settings (flood limits, PROP, logging, etc.)
   advanced     — every configurable option
 
 Also provides menus to:
   • Edit server info, ports, general limits
   • Add / remove / list operator{} blocks with full privset customization
   • Add / remove / list connect{} server link blocks (password or certfp auth)
+  • Configure channel{} limits: max_bans, max_prop, max_access, max_listx
+  • Configure IRCX PROP + nick integration (prop_flood, account prop keys,
+    nick-level PROP enforcement via services)
+  • Configure server-link backpressure (sendq hard cap, warn threshold)
   • Set up SSL/TLS with a self-signed cert or Let's Encrypt
   • Install a crontab entry to keep the server running
+
+IRCX PROP overview
+------------------
+PROP is the IRCX key/value property system.  Properties can be set on:
+  • Channels  — via PROP #channel KEY :value  (limited by max_prop)
+  • Users     — via PROP nick KEY :value       (limited by prop_flood_count)
+  • Accounts  — persisted across sessions via services (m_ircx_prop_entity_account)
+
+Nick + PROP integration means that when nick registration is enabled, each
+registered nick/account automatically gets a persistent property namespace.
+The prop_flood_count / prop_flood_time general{} knobs govern how quickly
+clients may SET properties.  max_prop in channel{} governs channel property
+depth.  Both are configured together in this tool.
 
 Usage:
   python3 setup.py [--config /path/to/ircd.conf] [--mode simple|intermediate|advanced]
@@ -623,6 +641,44 @@ class IrcdConf:
             '', self.text, flags=re.DOTALL | re.IGNORECASE
         )
 
+    # ---- channel ----------------------------------------------------------
+
+    def upsert_channel(self, max_bans=None, max_bans_large=None,
+                       max_chans_per_user=None, max_chans_per_user_large=None,
+                       max_prop=None, max_access=None, max_listx=None,
+                       use_except=None, use_invex=None,
+                       displayed_usercount=None):
+        block = self._get_block("channel")
+        if not block:
+            block = 'channel {\n};\n'
+            self.text += '\n' + block
+        new = block
+        if max_bans is not None:
+            new = self._upsert_key_in_block(new, 'max_bans', str(max_bans))
+        if max_bans_large is not None:
+            new = self._upsert_key_in_block(new, 'max_bans_large', str(max_bans_large))
+        if max_chans_per_user is not None:
+            new = self._upsert_key_in_block(new, 'max_chans_per_user', str(max_chans_per_user))
+        if max_chans_per_user_large is not None:
+            new = self._upsert_key_in_block(new, 'max_chans_per_user_large',
+                                            str(max_chans_per_user_large))
+        if max_prop is not None:
+            new = self._upsert_key_in_block(new, 'max_prop', str(max_prop))
+        if max_access is not None:
+            new = self._upsert_key_in_block(new, 'max_access', str(max_access))
+        if max_listx is not None:
+            new = self._upsert_key_in_block(new, 'max_listx', str(max_listx))
+        if use_except is not None:
+            new = self._upsert_key_in_block(new, 'use_except',
+                                            'yes' if use_except else 'no')
+        if use_invex is not None:
+            new = self._upsert_key_in_block(new, 'use_invex',
+                                            'yes' if use_invex else 'no')
+        if displayed_usercount is not None:
+            new = self._upsert_key_in_block(new, 'displayed_usercount',
+                                            str(displayed_usercount))
+        self.text = self.text.replace(block, new, 1)
+
     # ---- services ---------------------------------------------------------
 
     def upsert_services(self, enabled=None, hub=None, db_path=None,
@@ -734,6 +790,8 @@ def menu_general(conf, mode):
             str(prompt_int("client_flood_burst_rate", default=40, min_val=1)))
 
         subsection("KICK / MODE / PROP Flood Controls")
+        info("PROP is the IRCX key/value property system (channels, users, accounts).")
+        info("prop_flood_count limits how quickly a client may SET properties.")
         info("Set count to 0 to disable.  Opers with oper:god or no_oper_flood are exempt.")
         for op in ("kick", "mode", "prop"):
             count = prompt_int(f"{op}_flood_count (0=off)", default=0, min_val=0)
@@ -749,7 +807,88 @@ def menu_general(conf, mode):
         conf.upsert_general_key("mode_broadcast_params",
             str(prompt_int("mode_broadcast_params (0=grouped)", default=0, min_val=0)))
 
+        subsection("Server-Link Backpressure")
+        info("server_max_sendq: bytes queued before a stuck server link is dropped.")
+        info("  Default 10 MiB (10485760).  Set to 0 to disable (not recommended).")
+        max_sq = prompt_int("server_max_sendq (bytes, 0=unlimited)",
+                            default=10485760, min_val=0)
+        conf.upsert_general_key("server_max_sendq", str(max_sq))
+        if max_sq > 0:
+            warn_pct = prompt_int(
+                "server_sendq_warn_percent (log warning at this %% of limit, 0=off)",
+                default=75, min_val=0, max_val=100)
+            conf.upsert_general_key("server_sendq_warn_percent", str(warn_pct))
+
     ok("General settings saved")
+
+
+# ---------------------------------------------------------------------------
+# Channel limits + IRCX PROP/ACCESS + nick–prop integration menu
+# ---------------------------------------------------------------------------
+
+def menu_channel_prop(conf, mode):
+    section("Channel Limits & IRCX PROP / ACCESS (Nick + Prop)")
+
+    info("IRCX PROP is a key/value property system for channels, users, and accounts.")
+    info("Properties set on a registered nick/account persist across sessions.")
+    info("max_prop limits how many PROP keys a channel (or user) may store.")
+    info("max_access limits the number of IRCX ACCESS list entries per channel.")
+    print()
+
+    # --- Channel structural limits ---
+    subsection("Channel Structural Limits")
+    max_bans = prompt_int(
+        "max_bans (max ban entries per channel)", default=100, min_val=10)
+    max_chans = prompt_int(
+        "max_chans_per_user (channels per user)", default=25, min_val=1)
+    use_except = prompt_yn("Enable ban exceptions (+e mode)?", default="yes")
+    use_invex  = prompt_yn("Enable invite exceptions (+I mode)?", default="yes")
+
+    # --- PROP limits (channel + nick integration) ---
+    subsection("IRCX PROP Limits")
+    info("max_prop applies to channel PROP keys AND user property lists.")
+    info("Registered nicks/accounts automatically get a PROP namespace.")
+    max_prop = prompt_int(
+        "max_prop (PROP keys per channel / user)", default=25, min_val=1, max_val=500)
+    max_access = prompt_int(
+        "max_access (IRCX ACCESS entries per channel)", default=25, min_val=1, max_val=500)
+
+    conf.upsert_channel(
+        max_bans=max_bans,
+        max_chans_per_user=max_chans,
+        max_prop=max_prop,
+        max_access=max_access,
+        use_except=use_except,
+        use_invex=use_invex,
+    )
+
+    if mode == "advanced":
+        subsection("Advanced Channel Limits")
+        max_bans_large = prompt_int(
+            "max_bans_large (extended ban list size)", default=500, min_val=100)
+        max_listx = prompt_int(
+            "max_listx (LISTX result limit)", default=500, min_val=10)
+        displayed_usercount = prompt_int(
+            "displayed_usercount (show member count above N, 0=always)", default=0, min_val=0)
+        conf.upsert_channel(
+            max_bans_large=max_bans_large,
+            max_listx=max_listx,
+            displayed_usercount=displayed_usercount,
+        )
+
+    # --- Nick + PROP flood integration ---
+    subsection("Nick + PROP Flood Controls (general{} integration)")
+    info("prop_flood_count limits how quickly clients may SET properties on any entity.")
+    info("This applies to channel, user, and account PROP operations together.")
+    if prompt_yn("Configure PROP flood limits now?", default="yes"):
+        prop_count = prompt_int("prop_flood_count (0=unlimited)", default=6, min_val=0)
+        conf.upsert_general_key("prop_flood_count", str(prop_count))
+        if prop_count > 0:
+            prop_time = prompt_int("prop_flood_time (seconds)", default=10, min_val=1)
+            conf.upsert_general_key("prop_flood_time", str(prop_time))
+            info(f"PROP rate: max {prop_count} SET operations per {prop_time}s per user.")
+
+    ok("Channel limits and IRCX PROP/nick integration configured")
 
 
 # ---------------------------------------------------------------------------
@@ -1097,6 +1236,13 @@ def menu_services(conf, mode):
         info("Users can register with: REGISTER <password> <email>")
     else:
         info("Registration is closed — accounts must be created by an oper.")
+    print()
+    info("Nick + PROP integration: each registered nick/account automatically")
+    info("  gets a persistent IRCX PROP namespace (m_ircx_prop_entity_account).")
+    info("  Properties on accounts survive disconnect and are restored on identify.")
+    info("  Channel PROP keys (max_prop in channel{}) and user PROP flood limits")
+    info("  (prop_flood_count in general{}) govern the full PROP system.")
+    info("  Configure those limits via option 9 (Channel limits & PROP) in the main menu.")
 
 
 # ---------------------------------------------------------------------------
@@ -1131,11 +1277,12 @@ def menu_main(conf):
         print("  6) SSL / TLS setup (self-signed or Let's Encrypt)")
         print("  7) Install keep-alive crontab")
         print("  8) Configure services (nick/channel registration)")
-        print("  9) Save & exit")
+        print("  9) Channel limits & PROP / ACCESS (nick+prop integration)")
+        print(" 10) Save & exit")
         print("  0) Exit without saving")
 
-        choice = prompt("Choice", default="9",
-                        choices=["0","1","2","3","4","5","6","7","8","9"])
+        choice = prompt("Choice", default="10",
+                        choices=["0","1","2","3","4","5","6","7","8","9","10"])
         if choice == "0":
             if prompt_yn("Exit WITHOUT saving?", default="no"):
                 sys.exit(0)
@@ -1147,7 +1294,8 @@ def menu_main(conf):
         elif choice == "6": menu_tls(conf, "advanced")
         elif choice == "7": menu_keepalive(conf)
         elif choice == "8": menu_services(conf, "advanced")
-        elif choice == "9":
+        elif choice == "9": menu_channel_prop(conf, "advanced")
+        elif choice == "10":
             conf.save()
             break
 
@@ -1167,6 +1315,14 @@ def wizard_new(conf, mode):
     menu_listen(conf, mode)
     menu_classes_auth(conf, mode)
     menu_general(conf, mode)
+
+    if mode != "simple":
+        section("Channel Limits & PROP / ACCESS")
+        if prompt_yn(
+            "Configure channel limits and IRCX PROP/ACCESS (nick+prop integration)?",
+            default="yes"
+        ):
+            menu_channel_prop(conf, mode)
 
     section("Services")
     if prompt_yn("Configure services (nick/channel registration, memos, vhosts)?",

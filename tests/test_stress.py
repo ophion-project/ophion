@@ -2449,6 +2449,103 @@ def test_msgpack_large_burst_framing():
 
 
 # ===========================================================================
+# §21  Server-link backpressure / sendq cap
+# ===========================================================================
+
+def test_sendq_warn_threshold_logged():
+    """
+    Verify that the server survives and continues to respond to PING after
+    a rapid burst of messages is sent to a channel with many members (which
+    exercises the server-link send path).  This is a proxy test for the
+    backpressure path: the server must not lock up or die under burst load
+    even when server_sendq_warn_percent would be triggered.
+
+    We create 30 clients all in one channel, then blast 200 channel messages
+    from a single sender.  After the burst the server must still PONG within
+    3 seconds.
+    """
+    channel = f"#sqwarn{int(time.time()) % 100000}"
+    sender = IRC(_nick("sqsend"))
+    members = []
+    try:
+        sender.register()
+        sender.send(f"JOIN {channel}")
+        for _ in range(30):
+            m = IRC(_nick("sqm"))
+            m.register()
+            m.send(f"JOIN {channel}")
+            members.append(m)
+        time.sleep(0.5)
+
+        # Blast 200 channel messages without waiting for delivery
+        for i in range(200):
+            sender.send(f"PRIVMSG {channel} :backpressure-burst-{i:04d}")
+
+        # Server must still be alive
+        ping_token = f"sqwarn{int(time.time())}"
+        sender.send(f"PING :{ping_token}")
+        got_pong = False
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                line = sender.recv(timeout=0.5)
+            except Exception:
+                break
+            if line and f"PONG" in line and ping_token in line:
+                got_pong = True
+                break
+        assert got_pong, "server did not PONG after 200-message burst"
+    finally:
+        sender.close()
+        for m in members:
+            m.close()
+
+
+def test_per_tick_fairness_no_starvation():
+    """
+    Connect 5 clients, each sending 50 messages in rapid succession.  All
+    clients must receive a final PONG within 5 seconds — verifying that the
+    per-tick byte cap does not cause one client's burst to starve others.
+    """
+    channel = f"#sqfair{int(time.time()) % 100000}"
+    clients = []
+    try:
+        for _ in range(5):
+            c = IRC(_nick("sqf"))
+            c.register()
+            c.send(f"JOIN {channel}")
+            clients.append(c)
+        time.sleep(0.3)
+
+        tokens = []
+        for idx, c in enumerate(clients):
+            for i in range(50):
+                c.send(f"PRIVMSG {channel} :fair-{idx}-{i}")
+            tok = f"fairping{idx}{int(time.time())}"
+            c.send(f"PING :{tok}")
+            tokens.append(tok)
+
+        deadline = time.time() + 5
+        ponged = [False] * 5
+        while time.time() < deadline and not all(ponged):
+            for idx, c in enumerate(clients):
+                if ponged[idx]:
+                    continue
+                try:
+                    line = c.recv(timeout=0.1)
+                    if line and "PONG" in line and tokens[idx] in line:
+                        ponged[idx] = True
+                except Exception:
+                    pass
+
+        assert all(ponged), \
+            f"not all clients ponged: {[i for i,p in enumerate(ponged) if not p]}"
+    finally:
+        for c in clients:
+            c.close()
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -2575,6 +2672,9 @@ TESTS = [
     ("msgpack-no-cap: no STARTMSGPACK without MSGPACK cap",  test_msgpack_no_startmsgpack_without_cap),
     ("msgpack-integrity: frame header + fixarray(3) tag ok", test_msgpack_frame_integrity),
     ("msgpack-burst: ≥20 valid frames during EUID/SJOIN burst", test_msgpack_large_burst_framing),
+    # §21 Server-link backpressure
+    ("sendq-warn: server survives 200-msg burst (30 members)", test_sendq_warn_threshold_logged),
+    ("sendq-fair: 5 clients × 50 msgs, all pong within 5 s", test_per_tick_fairness_no_starvation),
 ]
 
 
