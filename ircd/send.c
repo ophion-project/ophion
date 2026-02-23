@@ -624,36 +624,52 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 
 	current_serial++;
 
-	op_dlink_node *ptr, *next_ptr;
-	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
-		struct membership *msptr = ptr->data;
-		struct Client *target_p = msptr->client_p;
+	/*
+	 * Local ops: iterate the send_ops bucket — only members with
+	 * CHFL_CHANOP or CHFL_OWNER are in it, so no per-member flag check.
+	 */
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, chptr->send_ops.head) {
+		struct membership *msptr    = ptr->data;
+		struct Client     *target_p = msptr->client_p;
 
-		if(!MyClient(source_p) && (IsIOError(target_p->from) || target_p->from == one))
-			continue;
 		if(MyClient(source_p) && target_p == one)
+			continue;
+		if(IsIOError(target_p) || IsDeaf(target_p))
+			continue;
+
+		send_linebuf(target_p,
+			     msgbuf_cache_get(&msgbuf_cache,
+					      client_caps_only(target_p)));
+	}
+
+	/*
+	 * Remote ops: still need to scan chptr->members to reach all
+	 * remote servers; skip locals (already handled above) and non-ops.
+	 */
+	op_dlink_node *next_ptr;
+	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, chptr->members.head) {
+		struct membership *msptr    = ptr->data;
+		struct Client     *target_p = msptr->client_p;
+
+		if(MyClient(target_p))
+			continue;
+		if(!MyClient(source_p) && (IsIOError(target_p->from) || target_p->from == one))
 			continue;
 		if((msptr->flags & CHFL_CHANOP) == 0)
 			continue;
 		if(IsDeaf(target_p))
 			continue;
+		if(NotCapable(target_p->from, CAP_CHW))
+			continue;
 
-		if(!MyClient(target_p)) {
-			if(NotCapable(target_p->from, CAP_CHW))
-				continue;
+		if(target_p->from->serial != current_serial) {
+			if(IsCapable(target_p->from, CAP_EOPMOD))
+				send_linebuf_remote(target_p, source_p, &op_linebuf_new);
+			else
+				send_linebuf_remote(target_p, source_p, &op_linebuf_old);
 
-			if(target_p->from->serial != current_serial) {
-				if(IsCapable(target_p->from, CAP_EOPMOD))
-					send_linebuf_remote(target_p, source_p, &op_linebuf_new);
-				else
-					send_linebuf_remote(target_p, source_p, &op_linebuf_old);
-
-				target_p->from->serial = current_serial;
-			}
-		} else {
-			send_linebuf(target_p,
-				     msgbuf_cache_get(&msgbuf_cache,
-						      client_caps_only(target_p)));
+			target_p->from->serial = current_serial;
 		}
 	}
 
@@ -674,9 +690,21 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
  * Local channel sends
  * ---------------------------------------------------------------------- */
 
-/* Shared implementation for sendto_channel_local and _priv variants.
- * Iterates the flat local_hot array for cache-prefetchable sequential access
- * instead of chasing the locmembers dlink list. */
+/*
+ * _sendto_channel_local - shared implementation for the local channel senders.
+ *
+ * When type == ALL_MEMBERS (0): iterates the flat local_hot[] array for
+ * cache-prefetchable sequential access — same as before, no type check needed
+ * (if(type && ...) with type=0 is always false, so the check is gone).
+ *
+ * When type != 0 (ONLY_CHANOPS or ONLY_CHANOPSVOICED): selects the matching
+ * privilege bucket and iterates ONLY the eligible members — O(K) where K is
+ * the number of matching members, not O(N) over all local members.  Zero
+ * per-member privilege checks in the hot path.
+ *
+ * priv != NULL: rare path (hidden-mode announcements only); the privilege
+ * check is kept for correctness and does not affect the common case.
+ */
 static void
 _sendto_channel_local(struct Client *source_p, int type, const char *priv,
 		      struct Channel *chptr, const char *pattern, va_list *args)
@@ -688,21 +716,54 @@ _sendto_channel_local(struct Client *source_p, int type, const char *priv,
 	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
-	const uint32_t n = chptr->local_count;
-	for(uint32_t i = 0; i < n; i++) {
-		struct Client     *target_p = chptr->local_hot[i].client_p;
-		struct membership *msptr    = chptr->local_hot[i].msptr;
+	if(type == ALL_MEMBERS) {
+		/*
+		 * ALL_MEMBERS: use the flat hot-member array for sequential
+		 * (cache-prefetchable) access.  No type check required — every
+		 * local member is an eligible recipient.
+		 */
+		const uint32_t n = chptr->local_count;
+		for(uint32_t i = 0; i < n; i++) {
+			struct Client *target_p = chptr->local_hot[i].client_p;
 
-		if(IsIOError(target_p))
-			continue;
-		if(type && (msptr->flags & type) == 0)
-			continue;
-		if(priv != NULL && !HasPrivilege(target_p, priv))
-			continue;
+			if(IsIOError(target_p))
+				continue;
+			if(priv != NULL && !HasPrivilege(target_p, priv))
+				continue;
 
-		send_linebuf(target_p,
-			     msgbuf_cache_get(&msgbuf_cache,
-					      client_caps_only(target_p)));
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
+		}
+	} else {
+		/*
+		 * Type-filtered send: select the pre-sorted privilege bucket
+		 * and iterate only the K eligible members.  No per-member type
+		 * check — bucket membership is the authoritative filter.
+		 *
+		 *   ONLY_CHANOPSVOICED (CHFL_CHANOP|CHFL_OWNER|CHFL_VOICE)
+		 *     → send_voice  (ops and voiced members)
+		 *   ONLY_CHANOPS (CHFL_CHANOP|CHFL_OWNER)
+		 *     → send_ops   (ops only)
+		 */
+		op_dlink_list *bucket = (type & CHFL_VOICE)
+			? &chptr->send_voice
+			: &chptr->send_ops;
+
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, bucket->head) {
+			struct membership *msptr   = ptr->data;
+			struct Client     *target_p = msptr->client_p;
+
+			if(IsIOError(target_p))
+				continue;
+			if(priv != NULL && !HasPrivilege(target_p, priv))
+				continue;
+
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
+		}
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
@@ -730,8 +791,16 @@ sendto_channel_local(struct Client *source_p, int type,
 	va_end(args);
 }
 
-/* Shared implementation for the capability-filtered local channel senders.
- * Uses the flat local_hot array for cache-friendly sequential access. */
+/*
+ * _sendto_channel_local_with_capability_butone - cap-filtered local send.
+ *
+ * The capability filter (caps/negcaps) is a per-client IRCv3 negotiation
+ * state that cannot be pre-bucketed, so it must be checked per member.
+ *
+ * The type filter IS pre-bucketed: we select the matching privilege bucket
+ * first, then check caps only on those K members rather than all N locals.
+ * For ALL_MEMBERS this defaults to the flat local_hot[] array.
+ */
 static void
 _sendto_channel_local_with_capability_butone(struct Client *source_p, struct Client *one,
 					     int type, int caps, int negcaps,
@@ -745,23 +814,43 @@ _sendto_channel_local_with_capability_butone(struct Client *source_p, struct Cli
 	struct MsgBuf_cache msgbuf_cache;
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 
-	const uint32_t n = chptr->local_count;
-	for(uint32_t i = 0; i < n; i++) {
-		struct Client     *target_p = chptr->local_hot[i].client_p;
-		struct membership *msptr    = chptr->local_hot[i].msptr;
+	if(type == ALL_MEMBERS) {
+		const uint32_t n = chptr->local_count;
+		for(uint32_t i = 0; i < n; i++) {
+			struct Client *target_p = chptr->local_hot[i].client_p;
 
-		if(target_p == one)
-			continue;
-		if(IsIOError(target_p) ||
-		   !IsCapable(target_p, caps) ||
-		   !NotCapable(target_p, negcaps))
-			continue;
-		if(type && (msptr->flags & type) == 0)
-			continue;
+			if(target_p == one)
+				continue;
+			if(IsIOError(target_p) ||
+			   !IsCapable(target_p, caps) ||
+			   !NotCapable(target_p, negcaps))
+				continue;
 
-		send_linebuf(target_p,
-			     msgbuf_cache_get(&msgbuf_cache,
-					      client_caps_only(target_p)));
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
+		}
+	} else {
+		op_dlink_list *bucket = (type & CHFL_VOICE)
+			? &chptr->send_voice
+			: &chptr->send_ops;
+
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, bucket->head) {
+			struct membership *msptr    = ptr->data;
+			struct Client     *target_p = msptr->client_p;
+
+			if(target_p == one)
+				continue;
+			if(IsIOError(target_p) ||
+			   !IsCapable(target_p, caps) ||
+			   !NotCapable(target_p, negcaps))
+				continue;
+
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
+		}
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);
@@ -798,7 +887,10 @@ sendto_channel_local_with_capability_butone(struct Client *one, int type,
 }
 
 /* Send to all local channel members with `type` flags, skipping `one`.
- * Uses the flat local_hot array for cache-friendly sequential access. */
+ *
+ * ALL_MEMBERS: flat local_hot[] for cache-friendly sequential access.
+ * Type-filtered: iterate the pre-sorted privilege bucket (O(K) not O(N)).
+ */
 void
 sendto_channel_local_butone(struct Client *one, int type,
 			    struct Channel *chptr, const char *pattern, ...)
@@ -814,21 +906,35 @@ sendto_channel_local_butone(struct Client *one, int type,
 	msgbuf_cache_init(&msgbuf_cache, &msgbuf, &strings);
 	va_end(args);
 
-	const uint32_t n = chptr->local_count;
-	for(uint32_t i = 0; i < n; i++) {
-		struct Client     *target_p = chptr->local_hot[i].client_p;
-		struct membership *msptr    = chptr->local_hot[i].msptr;
+	if(type == ALL_MEMBERS) {
+		const uint32_t n = chptr->local_count;
+		for(uint32_t i = 0; i < n; i++) {
+			struct Client *target_p = chptr->local_hot[i].client_p;
 
-		if(target_p == one)
-			continue;
-		if(IsIOError(target_p))
-			continue;
-		if(type && (msptr->flags & type) == 0)
-			continue;
+			if(target_p == one || IsIOError(target_p))
+				continue;
 
-		send_linebuf(target_p,
-			     msgbuf_cache_get(&msgbuf_cache,
-					      client_caps_only(target_p)));
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
+		}
+	} else {
+		op_dlink_list *bucket = (type & CHFL_VOICE)
+			? &chptr->send_voice
+			: &chptr->send_ops;
+
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, bucket->head) {
+			struct membership *msptr    = ptr->data;
+			struct Client     *target_p = msptr->client_p;
+
+			if(target_p == one || IsIOError(target_p))
+				continue;
+
+			send_linebuf(target_p,
+				     msgbuf_cache_get(&msgbuf_cache,
+						      client_caps_only(target_p)));
+		}
 	}
 
 	msgbuf_cache_free(&msgbuf_cache);

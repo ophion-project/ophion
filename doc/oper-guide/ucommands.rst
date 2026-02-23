@@ -399,7 +399,7 @@ on channels and users.
 
 **Channel keys** (via ``m_ircx_prop_ownerkey`` / ``m_ircx_prop_opkey``):
     ``OWNERKEY`` and ``OPKEY`` -- special channel access properties that grant
-    channel-admin (+q) or chanop (+o) on join when the correct key is supplied.
+    channel-owner (+q) or chanop (+o) on join when the correct key is supplied.
 
 Provided by the ``m_ircx_prop`` module and its sub-modules.
 

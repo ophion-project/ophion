@@ -142,7 +142,7 @@ channel_access_match(struct Channel *chptr, struct Client *client_p)
  *
  * Unlike channel_access_match() which returns the first match,
  * this iterates all entries and returns the one with the highest
- * flags value (CHFL_ADMIN > CHFL_CHANOP > CHFL_VOICE).
+ * flags value (CHFL_OWNER > CHFL_CHANOP > CHFL_VOICE).
  */
 struct AccessEntry *
 channel_access_best_match(struct Channel *chptr, struct Client *client_p)

@@ -401,7 +401,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 				continue;
 			}
 
-			flags = CHFL_ADMIN;
+			flags = CHFL_OWNER;
 		}
 
 		if((op_dlink_list_length(&source_p->user->channel) >=
@@ -446,7 +446,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			 * make the user the founder so SJOIN is sent to remote servers.
 			 */
 			if(op_dlink_list_length(&chptr2->members) == 0)
-				flags = CHFL_ADMIN;
+				flags = CHFL_OWNER;
 		}
 
 		chptr = chptr2;
@@ -474,7 +474,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		send_channel_join(chptr, source_p);
 
 		/* its a new channel, set +nt and burst. */
-		if(flags & CHFL_ADMIN)
+		if(flags & CHFL_OWNER)
 		{
 			chptr->channelts = op_current_time();
 			chptr->mode.mode |= ConfigChannel.autochanmodes;
@@ -966,7 +966,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		{
 			if(*s == '.')
 			{
-				fl |= CHFL_ADMIN;
+				fl |= CHFL_OWNER;
 				s++;
 			}
 			else if(*s == '@')
@@ -1001,7 +1001,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 
 		if(keep_new_modes)
 		{
-			if(fl & CHFL_ADMIN)
+			if(fl & CHFL_OWNER)
 			{
 				*ptr_uid++ = '.';
 				len_uid++;
@@ -1033,7 +1033,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 			joins++;
 		}
 
-		if(fl & CHFL_ADMIN)
+		if(fl & CHFL_OWNER)
 			append_membership_mode(&mbuf, modebuf, para, &pargs,
 					       fakesource_p, chptr, 'q', target_p->name);
 		if(fl & CHFL_CHANOP)
@@ -1290,7 +1290,7 @@ static const struct {
 	unsigned int flag;
 	char letter;
 } mode_strip_table[] = {
-	{ CHFL_ADMIN,  'q' },
+	{ CHFL_OWNER,  'q' },
 	{ CHFL_CHANOP, 'o' },
 	{ CHFL_VOICE,  'v' },
 };

@@ -78,7 +78,7 @@ can_write_to_channel_property(struct Client *source_p, struct Channel *chptr,
 	{
 		reg = svc_chanreg_find(chptr->chname);
 		if (reg != NULL && (reg->flags & CHANREG_PROP_LOCKED))
-			required_level = CHFL_ADMIN;
+			required_level = CHFL_OWNER;
 	}
 
 	prop_activity.client = source_p;

@@ -890,7 +890,7 @@ def test_oper_auto_op():
         # The godmode module's sendto_channel_local EXCLUDES the joining oper
         # from the MODE +q broadcast (they are the only member), so the oper
         # won't see their own MODE line.  Instead, check the 353 NAMES reply:
-        # the server uses '.' as the +q (channel-admin) prefix, so the oper
+        # the server uses '.' as the +q (channel-owner) prefix, so the oper
         # should appear as "." + nick in the NAMES list.
         got_admin_prefix = any(
             " 353 " in l and ("." + c.nick in l or "~" + c.nick in l)

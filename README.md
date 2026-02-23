@@ -311,7 +311,7 @@ The PROP command provides a key-value property system for channels and users.
 | `CLIENT` | chanop-only read/write | Arbitrary channel metadata string; hidden from non-operators |
 
 **Channel keys** (m_ircx_prop_ownerkey, m_ircx_prop_opkey):
-`OWNERKEY`, `OPKEY` -- grant channel-admin (+q) or chanop (+o) on join
+`OWNERKEY`, `OPKEY` -- grant channel-owner (+q) or chanop (+o) on join
 
 **Entity properties**: Account, channel, and user entity properties
 via m_ircx_prop_entity_account, m_ircx_prop_entity_channel,

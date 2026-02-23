@@ -28,13 +28,13 @@
  *       oper:auto_op    (without oper:auto_admin)
  *           → auto-join with +o; access ceiling = CHFL_CHANOP.
  *             The oper can only modify +o and below (cannot grant/remove
- *             +q or use admin-level channel operations), even in god mode.
+ *             +q or use owner-level channel operations), even in god mode.
  *
  *       oper:auto_admin (overrides oper:auto_op)
- *           → auto-join with +q (channel-admin); full CHFL_ADMIN access.
+ *           → auto-join with +q (channel-owner); full CHFL_OWNER access.
  *
  *       Neither privilege + global oper_auto_op = yes
- *           → auto-join with +q; full CHFL_ADMIN access (default).
+ *           → auto-join with +q; full CHFL_OWNER access (default).
  *
  *       IRC server admins (IsAdmin) are always unrestricted and always
  *       receive +q; the ceiling does not apply to them.
@@ -124,32 +124,32 @@ h_godmode_umode_changed(void *vdata)
  * oper_channel_ceiling - returns the maximum channel access level for a
  * given operator client based on their privileges and IRC admin status.
  *
- * IRC admins (IsAdmin) always get full access (CHFL_ADMIN) regardless of
+ * IRC admins (IsAdmin) always get full access (CHFL_OWNER) regardless of
  * configured privileges — this function is only meaningful for non-admin
  * IRC operators.
  *
  * For non-admin operators:
  *   - oper:auto_op (without oper:auto_admin) → capped at CHFL_CHANOP
- *   - oper:auto_admin or global oper_auto_op   → full CHFL_ADMIN access
- *   - neither privilege set                    → full CHFL_ADMIN (god mode)
+ *   - oper:auto_admin or global oper_auto_op   → full CHFL_OWNER access
+ *   - neither privilege set                    → full CHFL_OWNER (god mode)
  */
 static int
 oper_channel_ceiling(struct Client *source_p)
 {
 	if (IsAdmin(source_p))
-		return CHFL_ADMIN;
+		return CHFL_OWNER;
 
 	if (HasPrivilege(source_p, "oper:auto_op") &&
 	    !HasPrivilege(source_p, "oper:auto_admin"))
 		return CHFL_CHANOP;
 
-	return CHFL_ADMIN;
+	return CHFL_OWNER;
 }
 
 /*
  * get_channel_access hook: grant elevated channel access to god mode users.
  *
- * IRC admins always receive full CHFL_ADMIN access.
+ * IRC admins always receive full CHFL_OWNER access.
  * Non-admin IRC operators receive access up to their configured ceiling
  * (see oper_channel_ceiling).
  */
@@ -303,7 +303,7 @@ h_godmode_can_send(void *vdata)
  *         above chanop level, even in god mode.
  *
  *   oper:auto_admin  OR  global oper_auto_op = yes  OR  god mode (+G)
- *       → joins with +q (CHFL_ADMIN); full channel-admin access.
+ *       → joins with +q (CHFL_OWNER); full channel-owner access.
  *
  *   IRC admins (IsAdmin) always receive +q and are never capped.
  *
@@ -353,6 +353,7 @@ h_godmode_channel_join(void *vdata)
 			return;
 
 		msptr->flags |= CHFL_CHANOP;
+		channel_recompute_membership(msptr);
 
 		sendto_channel_local(source_p, ALL_MEMBERS, chptr,
 			":%s MODE %s +o %s",
@@ -364,11 +365,12 @@ h_godmode_channel_join(void *vdata)
 	}
 	else
 	{
-		/* Join with +q (channel admin). */
-		if (is_admin(msptr))
+		/* Join with +q (channel owner). */
+		if (is_owner(msptr))
 			return;
 
-		msptr->flags |= CHFL_ADMIN;
+		msptr->flags |= CHFL_OWNER | CHFL_CHANOP;
+		channel_recompute_membership(msptr);
 
 		sendto_channel_local(source_p, ALL_MEMBERS, chptr,
 			":%s MODE %s +q %s",

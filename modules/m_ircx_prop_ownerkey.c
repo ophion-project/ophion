@@ -58,7 +58,7 @@ mapi_hfn_list_av1 ircx_prop_ownerkey_hfnlist[] = {
 
 DECLARE_MODULE_AV2(ircx_prop_ownerkey, NULL, NULL, NULL, NULL, ircx_prop_ownerkey_hfnlist, NULL, NULL, ircx_prop_ownerkey_desc);
 
-/* handle OWNERKEY property on channel join: grants +q (channel-admin) */
+/* handle OWNERKEY property on channel join: grants +q (channel-owner) */
 static void
 h_prop_channel_join(void *vdata)
 {
@@ -94,7 +94,7 @@ h_prop_authorize(void *vdata)
 		return;
 
 	if (!op_strcasecmp(data->key, "OWNERKEY"))
-		data->approved = data->alevel >= CHFL_ADMIN;
+		data->approved = data->alevel >= CHFL_OWNER;
 }
 
 /*
@@ -105,7 +105,7 @@ h_prop_authorize(void *vdata)
  * prop_change notifications for it; broadcasting it to all members would
  * leak the key to regular users via the ophion.dev/prop-notify capability.
  *
- * Set min_broadcast_alevel = CHFL_ADMIN so that cap_prop_notify only
+ * Set min_broadcast_alevel = CHFL_OWNER so that cap_prop_notify only
  * delivers the change notification to members with admin (owner) level.
  */
 static void
@@ -117,5 +117,5 @@ h_prop_change_ownerkey(void *vdata)
 		return;
 
 	if (!op_strcasecmp(data->key, "OWNERKEY"))
-		data->min_broadcast_alevel = CHFL_ADMIN;
+		data->min_broadcast_alevel = CHFL_OWNER;
 }

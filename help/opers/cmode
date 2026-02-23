@@ -56,8 +56,8 @@ WITH PARAMETERS:
               sending or changing nick if they are on it, based on a 
               nick!ident@host match.
               PARAMS: /mode #channel +b nick!user@host
-     +q     - Channel Admin.  Grants channel-admin status (prefix ~) to a
-              user.  Channel admins have full control including granting/
+     +q     - Channel Owner.  Grants channel-owner status (prefix .) to a
+              user.  Channel owners have full control including granting/
               revoking +q and +o on other users.
               PARAMS: /mode #channel +q nick
      +Z     - Quiet/Mute.  Prevents a user from sending to the channel,

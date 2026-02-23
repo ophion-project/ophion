@@ -826,15 +826,15 @@ h_services_post_join(hook_data_channel_activity *hdata)
 			/*
 			 * Map CA_* tiers to IRCX membership flags.
 			 *
-			 * This codebase uses CHFL_ADMIN (mode 'q') for channel
+			 * This codebase uses CHFL_OWNER (mode 'q') for channel
 			 * owner and CHFL_CHANOP (mode 'o') for operator.  There
 			 * is no +a/+h mode; CA_PROTECT collapses to owner and
 			 * CA_HALFOP collapses to op.
 			 *
-			 * CHFL_ADMIN implies CHFL_CHANOP (chm_admin sets both).
+			 * CHFL_OWNER implies CHFL_CHANOP (chm_admin sets both).
 			 */
 			if(ca->flags & (CA_FOUNDER | CA_OWNER | CA_PROTECT))
-				best_mode = CHFL_ADMIN | CHFL_CHANOP;
+				best_mode = CHFL_OWNER | CHFL_CHANOP;
 			else if(ca->flags & (CA_OP | CA_HALFOP))
 				best_mode = CHFL_CHANOP;
 			else if(ca->flags & CA_VOICE)
@@ -846,7 +846,7 @@ h_services_post_join(hook_data_channel_activity *hdata)
 		   && client_p->user != NULL && client_p->user->suser[0] != '\0'
 		   && irccmp(reg->founder, client_p->user->suser) == 0)
 		{
-			best_mode = CHFL_ADMIN | CHFL_CHANOP;
+			best_mode = CHFL_OWNER | CHFL_CHANOP;
 		}
 
 		if(best_mode != 0)
@@ -871,13 +871,13 @@ h_services_post_join(hook_data_channel_activity *hdata)
 
 					/*
 					 * Mode letter:
-					 *   +q = owner (CHFL_ADMIN, sets both
-					 *        CHFL_ADMIN and CHFL_CHANOP)
+					 *   +q = owner (CHFL_OWNER, sets both
+					 *        CHFL_OWNER and CHFL_CHANOP)
 					 *   +o = chanop
 					 *   +v = voice
 					 */
 					const char *modestr =
-					    (best_mode & CHFL_ADMIN)
+					    (best_mode & CHFL_OWNER)
 					    ? "+q" : (best_mode & CHFL_CHANOP)
 					    ? "+o" : "+v";
 					sendto_channel_local(NULL, ALL_MEMBERS,

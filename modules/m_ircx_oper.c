@@ -729,6 +729,7 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		}
 
 		msptr->flags |= CHFL_CHANOP;
+		channel_recompute_membership(msptr);
 		sendto_channel_local(source_p, ALL_MEMBERS, chptr,
 			":%s MODE %s +o %s",
 			me.name, chptr->chname, source_p->name);

@@ -14,7 +14,7 @@ case it will never match. Invalid bans are ones where <data> is missing but
 required or where <data> is otherwise invalid as noted below.
 
 Unless noted below, all types can be used with +b, +Z, +e and +I.
-(Note: in Ophion, +q is the channel-admin status mode; the quiet/mute
+(Note: in Ophion, +q is the channel-owner status mode; the quiet/mute
 list uses +Z instead of the charybdis +q.)
 
 If any extended ban types are loaded, they are listed in 005 (RPL_ISUPPORT)
@@ -151,7 +151,7 @@ EXTBANS IN THE ACCESS COMMAND
 ------------------------------
 
 Extended bans can be used as mask arguments in the IRCX ACCESS command
-for all membership levels (VOICE, HOST/OP, OWNER/ADMIN). This lets
+for all membership levels (VOICE, HOST/OP, OWNER). This lets
 administrators grant channel access based on account name, SSL status,
 group membership, and other extban criteria rather than just
 nick!user@host masks.

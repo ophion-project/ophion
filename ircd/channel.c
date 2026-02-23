@@ -109,6 +109,88 @@ init_channels(void)
 }
 
 /* -------------------------------------------------------------------------
+ * Privilege-bucket management
+ * ---------------------------------------------------------------------- */
+
+/*
+ * channel_remove_from_buckets - unconditionally unlink a membership from
+ * every send_* bucket list it is currently in, then zero sendmask.
+ *
+ * Uses the sendmask bits to decide which op_dlinkDelete calls to make,
+ * avoiding any call on a node that is not actually in a list.
+ *
+ * This is internal to channel.c; callers outside this file use
+ * channel_recompute_membership() instead.
+ */
+static void
+channel_remove_from_buckets(struct membership *m)
+{
+	if(m->sendmask & PMASK_IN_ALL)
+		op_dlinkDelete(&m->bucket_all_node, &m->chptr->send_all);
+	if(m->sendmask & PMASK_IN_OPS)
+		op_dlinkDelete(&m->bucket_ops_node, &m->chptr->send_ops);
+	if(m->sendmask & PMASK_IN_VOICE)
+		op_dlinkDelete(&m->bucket_voice_node, &m->chptr->send_voice);
+	m->sendmask = 0;
+}
+
+/*
+ * channel_recompute_membership - rebuild bucket membership for one record.
+ *
+ * Removes the membership from any buckets it is currently in (using the old
+ * sendmask), then recomputes sendmask from the current flags and re-inserts
+ * into the correct buckets.
+ *
+ * Remote members are never placed in buckets; this function is a no-op for
+ * them and leaves sendmask at 0.
+ *
+ * Call this after ANY change to:
+ *   - msptr->flags   (join, +o/-o, +v/-v, +q/-q)
+ *   - channel mode bits that affect privilege rules (none currently)
+ *   - the member departing (remove_user_from_channel handles this directly)
+ */
+void
+channel_recompute_membership(struct membership *m)
+{
+	/* Remove from current buckets using the old sendmask. */
+	channel_remove_from_buckets(m);
+
+	/* Remote members are never placed in send buckets. */
+	if(!MyClient(m->client_p))
+		return;
+
+	uint32_t mask = 0;
+
+	/*
+	 * Every local member can receive normal channel messages.
+	 * Bucket: send_all.
+	 */
+	mask |= PMASK_IN_ALL;
+	op_dlinkAdd(m, &m->bucket_all_node, &m->chptr->send_all);
+
+	if(m->flags & (CHFL_CHANOP | CHFL_OWNER)) {
+		/*
+		 * Ops and admins receive @#channel status messages and
+		 * op-moderated (=) deliveries.
+		 * Buckets: send_ops (ops only) and send_voice (ops+voiced).
+		 */
+		mask |= PMASK_IN_OPS | PMASK_IN_VOICE;
+		op_dlinkAdd(m, &m->bucket_ops_node,   &m->chptr->send_ops);
+		op_dlinkAdd(m, &m->bucket_voice_node, &m->chptr->send_voice);
+	} else if(m->flags & CHFL_VOICE) {
+		/*
+		 * Voiced-only members receive +#channel status messages but
+		 * are excluded from @#channel (ops-only) sends.
+		 * Bucket: send_voice only.
+		 */
+		mask |= PMASK_IN_VOICE;
+		op_dlinkAdd(m, &m->bucket_voice_node, &m->chptr->send_voice);
+	}
+
+	m->sendmask = mask;
+}
+
+/* -------------------------------------------------------------------------
  * Channel and ban allocation
  * ---------------------------------------------------------------------- */
 
@@ -216,6 +298,12 @@ destroy_channel(struct Channel *chptr)
 	chptr->local_count = 0;
 	chptr->local_cap   = 0;
 
+	/* Privilege bucket lists must be empty: every departing member removes
+	 * itself via channel_remove_from_buckets() before reaching here. */
+	s_assert(chptr->send_all.length   == 0);
+	s_assert(chptr->send_ops.length   == 0);
+	s_assert(chptr->send_voice.length == 0);
+
 	op_dlinkDelete(&chptr->node, &global_channel_list);
 	del_from_channel_hash(chptr->chname, chptr);
 	free_channel(chptr);
@@ -299,6 +387,10 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 		chptr->local_hot[chptr->local_count].msptr    = msptr;
 		chptr->local_count++;
 	}
+
+	/* Insert into the privilege buckets.  msptr->flags are already set
+	 * above; sendmask starts at 0 from op_bh_alloc (which zeroes memory). */
+	channel_recompute_membership(msptr);
 }
 
 /* Remove a client from the channel's flat hot array (swap-with-last). */
@@ -323,6 +415,10 @@ remove_user_from_channel(struct membership *msptr)
 
 	struct Client  *client_p = msptr->client_p;
 	struct Channel *chptr    = msptr->chptr;
+
+	/* Remove from privilege buckets BEFORE freeing the record.  The
+	 * sendmask tells us exactly which bucket lists to unlink from. */
+	channel_remove_from_buckets(msptr);
 
 	op_dlinkDelete(&msptr->usernode, &client_p->user->channel);
 	op_dlinkDelete(&msptr->channode, &chptr->members);
@@ -354,6 +450,9 @@ remove_user_from_channels(struct Client *client_p)
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, client_p->user->channel.head) {
 		struct membership *msptr = ptr->data;
 		struct Channel    *chptr = msptr->chptr;
+
+		/* Remove from privilege buckets before the record is freed. */
+		channel_remove_from_buckets(msptr);
 
 		op_dlinkDelete(&msptr->channode, &chptr->members);
 		op_dlinkDelete(&msptr->hashnode,

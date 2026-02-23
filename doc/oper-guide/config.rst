@@ -737,12 +737,12 @@ oper\_auto\_op
         The oper joins with ``+o`` (channel-operator).  Their access
         ceiling is ``CHFL_CHANOP`` — they can only modify ``+o`` and
         below (voice, regular users) and cannot grant or remove ``+q``,
-        nor perform admin-level channel operations.  This ceiling also
+        nor perform owner-level channel operations.  This ceiling also
         applies in god mode (``+G``).
 
     ``oper:auto_admin``
-        The oper joins with ``+q`` (channel-admin, prefix ``.``).
-        Full ``CHFL_ADMIN`` access; no ceiling.  This privilege
+        The oper joins with ``+q`` (channel-owner, prefix ``.``).
+        Full ``CHFL_OWNER`` access; no ceiling.  This privilege
         overrides ``oper:auto_op`` if both are present.
 
     Neither privilege set (or global ``oper_auto_op = yes`` without
