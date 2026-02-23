@@ -9,6 +9,9 @@ ircd_version_c = custom_target(
 ircd_zstd_src  = libzstd_dep.found() ? ['zstd_link.c'] : []
 ircd_zstd_deps = libzstd_dep.found() ? [libzstd_dep]   : []
 
+# msgpack framing is always compiled (no external dependency).
+ircd_msgpack_src = ['msgpack_link.c']
+
 ircd_lib = shared_library('ircd',
   'services_db.c',
   'services_core.c',
@@ -66,6 +69,7 @@ ircd_lib = shared_library('ircd',
   'whowas.c',
   'wsproc.c',
   ircd_zstd_src,
+  ircd_msgpack_src,
   serno_h,
   ircd_version_c,
   dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep] + ircd_zstd_deps,

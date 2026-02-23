@@ -34,6 +34,7 @@
 #include "s_assert.h"
 #include "s_newconf.h"
 #include "zstd_link.h"
+#include "msgpack_link.h"
 
 /* Single shared read buffer — we are single-threaded. */
 static char readBuf[READBUF_SIZE];
@@ -327,6 +328,15 @@ read_packet(op_fde_t *F, void *data)
 		}
 		else
 #endif
+		if(client_p->localClient->msgpack_recv_active)
+		{
+			if(msgpack_recv_consume(client_p, readBuf, length) < 0)
+			{
+				error_exit_client(client_p, -1);
+				return;
+			}
+		}
+		else
 		op_linebuf_parse(&client_p->localClient->buf_recvq,
 				 readBuf, length, binary);
 

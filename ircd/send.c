@@ -40,6 +40,7 @@
 #include "msgbuf.h"
 #include "s_stats.h"
 #include "zstd_link.h"
+#include "msgpack_link.h"
 
 /* -------------------------------------------------------------------------
  * Globals
@@ -187,6 +188,31 @@ send_queued(struct Client *to)
 	}
 #endif
 
+	/* msgpack-framed server link: encode each IRC line as a msgpack frame. */
+	if(to->localClient->msgpack_send_active)
+	{
+		while((retlen = (int)msgpack_send_queued(to)) > 0) {
+			ClearFlush(to);
+
+			to->localClient->sendB += retlen;
+			me.localClient->sendB  += retlen;
+
+			if(to->localClient->sendB > 1023) {
+				to->localClient->sendK += (to->localClient->sendB >> 10);
+				to->localClient->sendB &= 0x03ff;
+			}
+			if(me.localClient->sendB > 1023) {
+				me.localClient->sendK += (me.localClient->sendB >> 10);
+				me.localClient->sendB &= 0x03ff;
+			}
+
+			flushed += (size_t)retlen;
+			if(flushed >= SEND_MAX_FLUSH_BYTES_PER_TICK)
+				break;
+		}
+		goto flush_done;
+	}
+
 	while((retlen = op_sendbuf_flush(&to->localClient->buf_sendq, F)) > 0) {
 		ClearFlush(to);
 
@@ -206,9 +232,7 @@ send_queued(struct Client *to)
 		if(flushed >= SEND_MAX_FLUSH_BYTES_PER_TICK)
 			break;
 	}
-#ifdef HAVE_LIBZSTD
 flush_done:;
-#endif
 
 	/* Cap hit: queue still has data; re-arm POLLOUT for the next tick. */
 	if(retlen > 0 && op_sendbuf_len(&to->localClient->buf_sendq)) {

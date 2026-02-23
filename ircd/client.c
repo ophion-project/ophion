@@ -56,6 +56,7 @@
 #include "propertyset.h"
 #include "chmode.h"
 #include "zstd_link.h"
+#include "msgpack_link.h"
 
 #define DEBUG_EXITED_CLIENTS
 
@@ -267,6 +268,7 @@ free_local_client(struct Client *client_p)
 #ifdef HAVE_LIBZSTD
 	zstd_link_free(client_p);
 #endif
+	msgpack_link_free(client_p);
 
 	if (lc->ws_ctl != NULL)
 		wsockd_decrement_clicount(lc->ws_ctl);
