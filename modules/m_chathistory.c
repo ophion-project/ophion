@@ -887,6 +887,9 @@ hook_privmsg_channel(void *data)
 	struct Client *source_p = hdata->source_p;
 	struct Channel *chptr = hdata->chptr;
 
+	if (chptr->chname == NULL)
+		return;
+
 	/* Build the channel key */
 	char lowkey[LOC_CHANNELLEN + 1];
 	op_strlcpy(lowkey, chptr->chname, sizeof(lowkey));
