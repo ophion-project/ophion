@@ -45,6 +45,41 @@ typedef enum
 
 static SSL_CTX *ssl_ctx = NULL;
 
+/* -------------------------------------------------------------------------
+ * SNI context table: maps hostnames to per-hostname SSL_CTX objects.
+ * The default ssl_ctx is used when no SNI hostname matches.
+ * ------------------------------------------------------------------------- */
+#define SNI_CTX_MAX 16
+
+typedef struct
+{
+	char    *hostname;
+	SSL_CTX *ctx;
+} sni_entry_t;
+
+static sni_entry_t sni_table[SNI_CTX_MAX];
+static int sni_count = 0;
+
+#ifdef TLSEXT_NAMETYPE_host_name
+static int
+sni_servername_cb(SSL *ssl, int *al __attribute__((unused)), void *arg __attribute__((unused)))
+{
+	const char *name = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+	if(name == NULL)
+		return SSL_TLSEXT_ERR_OK;
+
+	for(int i = 0; i < sni_count; i++)
+	{
+		if(strcasecmp(sni_table[i].hostname, name) == 0)
+		{
+			SSL_set_SSL_CTX(ssl, sni_table[i].ctx);
+			return SSL_TLSEXT_ERR_OK;
+		}
+	}
+	return SSL_TLSEXT_ERR_OK; /* no match — use default */
+}
+#endif /* TLSEXT_NAMETYPE_host_name */
+
 struct ssl_connect
 {
 	CNCB *callback;
@@ -356,15 +391,17 @@ op_init_ssl(void)
 	return 1;
 }
 
-int
-op_setup_ssl_server(const char *const certfile, const char *keyfile,
-                    const char *const dhfile, const char *cipherlist,
-		    bool verify)
+/* Build and return a new SSL_CTX loaded with certfile/keyfile/dhfile/cipherlist.
+ * Returns NULL on failure.  Common implementation for both the default context
+ * and per-hostname SNI contexts. */
+static SSL_CTX *
+build_ssl_ctx(const char *certfile, const char *keyfile,
+              const char *dhfile, const char *cipherlist, bool verify)
 {
 	if(certfile == NULL)
 	{
 		op_lib_log("%s: no certificate file specified", __func__);
-		return 0;
+		return NULL;
 	}
 
 	if(keyfile == NULL)
@@ -373,46 +410,42 @@ op_setup_ssl_server(const char *const certfile, const char *keyfile,
 	if(cipherlist == NULL)
 		cipherlist = op_default_ciphers;
 
-
 	(void) op_ssl_last_err();
 
 	#ifdef LOP_HAVE_TLS_METHOD_API
-	SSL_CTX *const ssl_ctx_new = SSL_CTX_new(TLS_method());
+	SSL_CTX *const ctx = SSL_CTX_new(TLS_method());
 	#else
-	SSL_CTX *const ssl_ctx_new = SSL_CTX_new(SSLv23_method());
+	SSL_CTX *const ctx = SSL_CTX_new(SSLv23_method());
 	#endif
 
-	if(ssl_ctx_new == NULL)
+	if(ctx == NULL)
 	{
 		op_lib_log("%s: SSL_CTX_new: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
-		return 0;
+		return NULL;
 	}
 
-	if(SSL_CTX_use_certificate_chain_file(ssl_ctx_new, certfile) != 1)
+	if(SSL_CTX_use_certificate_chain_file(ctx, certfile) != 1)
 	{
 		op_lib_log("%s: SSL_CTX_use_certificate_chain_file ('%s'): %s", __func__, certfile,
 		           op_ssl_strerror(op_ssl_last_err()));
-
-		SSL_CTX_free(ssl_ctx_new);
-		return 0;
+		SSL_CTX_free(ctx);
+		return NULL;
 	}
 
-	if(SSL_CTX_use_PrivateKey_file(ssl_ctx_new, keyfile, SSL_FILETYPE_PEM) != 1)
+	if(SSL_CTX_use_PrivateKey_file(ctx, keyfile, SSL_FILETYPE_PEM) != 1)
 	{
 		op_lib_log("%s: SSL_CTX_use_PrivateKey_file ('%s'): %s", __func__, keyfile,
 		           op_ssl_strerror(op_ssl_last_err()));
-
-		SSL_CTX_free(ssl_ctx_new);
-		return 0;
+		SSL_CTX_free(ctx);
+		return NULL;
 	}
 
-	if(SSL_CTX_check_private_key(ssl_ctx_new) != 1)
+	if(SSL_CTX_check_private_key(ctx) != 1)
 	{
 		op_lib_log("%s: SSL_CTX_check_private_key: certificate/key mismatch: %s", __func__,
 		           op_ssl_strerror(op_ssl_last_err()));
-
-		SSL_CTX_free(ssl_ctx_new);
-		return 0;
+		SSL_CTX_free(ctx);
+		return NULL;
 	}
 
 	if(dhfile == NULL)
@@ -436,64 +469,64 @@ op_setup_ssl_server(const char *const certfile, const char *keyfile,
 		}
 		else
 		{
-			SSL_CTX_set_tmp_dh(ssl_ctx_new, dhp);
+			SSL_CTX_set_tmp_dh(ctx, dhp);
 			DH_free(dhp);
 			fclose(dhf);
 		}
 	}
 
-	if(SSL_CTX_set_cipher_list(ssl_ctx_new, cipherlist) != 1)
+	if(SSL_CTX_set_cipher_list(ctx, cipherlist) != 1)
 	{
 		op_lib_log("%s: SSL_CTX_set_cipher_list: could not configure any ciphers", __func__);
-		SSL_CTX_free(ssl_ctx_new);
-		return 0;
+		SSL_CTX_free(ctx);
+		return NULL;
 	}
 
-	SSL_CTX_set_session_cache_mode(ssl_ctx_new, SSL_SESS_CACHE_OFF);
+	SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
 
-	if (verify)
-		SSL_CTX_set_verify(ssl_ctx_new, SSL_VERIFY_PEER | SSL_VERIFY_CLIENT_ONCE, verify_accept_all_cb);
+	if(verify)
+		SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_CLIENT_ONCE, verify_accept_all_cb);
 
 	#ifdef SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS
-	(void) SSL_CTX_clear_options(ssl_ctx_new, SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS);
+	(void) SSL_CTX_clear_options(ctx, SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS);
 	#endif
 
 	#ifndef LOP_HAVE_TLS_METHOD_API
-	(void) SSL_CTX_set_options(ssl_ctx_new, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
+	(void) SSL_CTX_set_options(ctx, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
 	#endif
 
 	#ifdef SSL_OP_NO_TLSv1
-	(void) SSL_CTX_set_options(ssl_ctx_new, SSL_OP_NO_TLSv1);
+	(void) SSL_CTX_set_options(ctx, SSL_OP_NO_TLSv1);
 	#endif
 
 	#ifdef SSL_OP_NO_TICKET
-	(void) SSL_CTX_set_options(ssl_ctx_new, SSL_OP_NO_TICKET);
+	(void) SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
 	#endif
 
 	#ifdef SSL_OP_CIPHER_SERVER_PREFERENCE
-	(void) SSL_CTX_set_options(ssl_ctx_new, SSL_OP_CIPHER_SERVER_PREFERENCE);
+	(void) SSL_CTX_set_options(ctx, SSL_OP_CIPHER_SERVER_PREFERENCE);
 	#endif
 
 	#ifdef SSL_OP_SINGLE_DH_USE
-	(void) SSL_CTX_set_options(ssl_ctx_new, SSL_OP_SINGLE_DH_USE);
+	(void) SSL_CTX_set_options(ctx, SSL_OP_SINGLE_DH_USE);
 	#endif
 
 	#ifdef SSL_OP_SINGLE_ECDH_USE
-	(void) SSL_CTX_set_options(ssl_ctx_new, SSL_OP_SINGLE_ECDH_USE);
+	(void) SSL_CTX_set_options(ctx, SSL_OP_SINGLE_ECDH_USE);
 	#endif
 
 	#ifdef LOP_HAVE_TLS_ECDH_AUTO
-	(void) SSL_CTX_set_ecdh_auto(ssl_ctx_new, 1);
+	(void) SSL_CTX_set_ecdh_auto(ctx, 1);
 	#endif
 
 	#ifdef LOP_HAVE_TLS_SET_CURVES
-	(void) SSL_CTX_set1_curves_list(ssl_ctx_new, op_default_curves);
+	(void) SSL_CTX_set1_curves_list(ctx, op_default_curves);
 	#else
 	#  if (OPENSSL_VERSION_NUMBER >= 0x10000000L) && !defined(OPENSSL_NO_ECDH) && defined(NID_secp384r1)
 	EC_KEY *const ec_key = EC_KEY_new_by_curve_name(NID_secp384r1);
 	if(ec_key != NULL)
 	{
-		SSL_CTX_set_tmp_ecdh(ssl_ctx_new, ec_key);
+		SSL_CTX_set_tmp_ecdh(ctx, ec_key);
 		EC_KEY_free(ec_key);
 	}
 	else
@@ -503,15 +536,89 @@ op_setup_ssl_server(const char *const certfile, const char *keyfile,
 	#  endif
 	#endif
 
+	return ctx;
+}
+
+int
+op_setup_ssl_server(const char *const certfile, const char *keyfile,
+                    const char *const dhfile, const char *cipherlist,
+		    bool verify)
+{
+	SSL_CTX *const ctx = build_ssl_ctx(certfile, keyfile, dhfile, cipherlist, verify);
+	if(ctx == NULL)
+		return 0;
+
+	/* Register the SNI callback so per-hostname contexts can be selected
+	 * during the handshake for any SSL object derived from this context. */
+	#ifdef TLSEXT_NAMETYPE_host_name
+	SSL_CTX_set_tlsext_servername_callback(ctx, sni_servername_cb);
+	SSL_CTX_set_tlsext_servername_arg(ctx, NULL);
+	#endif
 
 	if(ssl_ctx)
 		SSL_CTX_free(ssl_ctx);
 
-	ssl_ctx = ssl_ctx_new;
-
+	ssl_ctx = ctx;
 
 	op_lib_log("%s: TLS configuration successful", __func__);
 	return 1;
+}
+
+int
+op_setup_ssl_server_sni(const char *const hostname,
+                        const char *const certfile, const char *keyfile,
+                        const char *const dhfile, const char *cipherlist,
+                        bool verify)
+{
+	#ifndef TLSEXT_NAMETYPE_host_name
+	op_lib_log("%s: SNI not supported by this OpenSSL build; ignoring hostname '%s'",
+	           __func__, hostname ? hostname : "");
+	return 0;
+	#else
+	if(hostname == NULL || *hostname == '\0')
+	{
+		op_lib_log("%s: empty hostname; use op_setup_ssl_server for the default certificate",
+		           __func__);
+		return 0;
+	}
+
+	SSL_CTX *const ctx = build_ssl_ctx(certfile, keyfile, dhfile, cipherlist, verify);
+	if(ctx == NULL)
+		return 0;
+
+	/* Replace existing entry for this hostname if present. */
+	for(int i = 0; i < sni_count; i++)
+	{
+		if(strcasecmp(sni_table[i].hostname, hostname) == 0)
+		{
+			SSL_CTX_free(sni_table[i].ctx);
+			sni_table[i].ctx = ctx;
+			op_lib_log("%s: updated SNI certificate for '%s'", __func__, hostname);
+			return 1;
+		}
+	}
+
+	if(sni_count >= SNI_CTX_MAX)
+	{
+		op_lib_log("%s: SNI table full (max %d entries); cannot add '%s'",
+		           __func__, SNI_CTX_MAX, hostname);
+		SSL_CTX_free(ctx);
+		return 0;
+	}
+
+	sni_table[sni_count].hostname = strdup(hostname);
+	if(sni_table[sni_count].hostname == NULL)
+	{
+		op_lib_log("%s: strdup: %s", __func__, strerror(errno));
+		SSL_CTX_free(ctx);
+		return 0;
+	}
+	sni_table[sni_count].ctx = ctx;
+	sni_count++;
+
+	op_lib_log("%s: registered SNI certificate for '%s'", __func__, hostname);
+	return 1;
+	#endif /* TLSEXT_NAMETYPE_host_name */
 }
 
 int

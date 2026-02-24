@@ -781,18 +781,34 @@ process_stats(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 static void
 ssl_new_keys(mod_ctl_t *ctl, mod_ctl_buf_t *ctl_buf)
 {
-	char *buf        = (char *)&ctl_buf->buf[2];
+	/* Layout: 'K' <reserved> cert\0 key\0 dhparam\0 cipherlist\0 verify_char [hostname\0]
+	 * The hostname field is optional — old ircd code omits it (default cert).
+	 * When present and non-empty, the cert is registered as an SNI entry. */
+
+	const char *const buf_end = (const char *)ctl_buf->buf + ctl_buf->buflen;
+	char *buf = (char *)&ctl_buf->buf[2];
+
 	char *cert       = buf; buf += strlen(cert) + 1;
 	char *key        = buf; buf += strlen(key)  + 1;
 	char *dhparam    = buf; buf += strlen(dhparam) + 1;
 	char *cipher_list= buf; buf += strlen(cipher_list) + 1;
 	bool  verify     = (*buf == '1');
+	buf++;
+
+	/* Optional hostname for SNI: present only when ircd appends it. */
+	const char *hostname = (buf < buf_end && *buf) ? buf : NULL;
 
 	if(!*key)         key         = cert;
 	if(!*dhparam)     dhparam     = NULL;
 	if(!*cipher_list) cipher_list = NULL;
 
-	if(!op_setup_ssl_server(cert, key, dhparam, cipher_list, verify))
+	int ok;
+	if(hostname != NULL)
+		ok = op_setup_ssl_server_sni(hostname, cert, key, dhparam, cipher_list, verify);
+	else
+		ok = op_setup_ssl_server(cert, key, dhparam, cipher_list, verify);
+
+	if(!ok)
 	{
 		static const char invalid = 'I';
 		mod_cmd_write_queue(ctl, &invalid, 1);

@@ -297,7 +297,7 @@ Key additions in Ophion beyond Charybdis:
 - Microsoft Comic Chat character metadata support via PROP system
 - Oper event subscription system (EVENT command)
 - New IRCv3 capabilities: draft/read-marker, draft/multiline,
-  ophion.dev/prop-notify, draft/account-registration
+  ophion/prop-notify, draft/account-registration
 
 The Ophion development team, 2024-2026:
 See the project repository for a full list of contributors.

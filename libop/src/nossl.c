@@ -99,6 +99,18 @@ op_setup_ssl_server(const char *cert       __attribute__((unused)),
 }
 
 int
+op_setup_ssl_server_sni(const char *hostname   __attribute__((unused)),
+                        const char *cert       __attribute__((unused)),
+                        const char *keyfile    __attribute__((unused)),
+                        const char *dhfile     __attribute__((unused)),
+                        const char *cipher_list __attribute__((unused)),
+                        bool verify            __attribute__((unused)))
+{
+	errno = ENOSYS;
+	return 0;
+}
+
+int
 op_ssl_listen(op_fde_t *F        __attribute__((unused)),
               int backlog        __attribute__((unused)),
               int defer_accept   __attribute__((unused)))

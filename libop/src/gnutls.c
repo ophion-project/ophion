@@ -632,6 +632,71 @@ op_setup_ssl_server(const char *const certfile, const char *keyfile,
 }
 
 int
+op_setup_ssl_server_sni(const char *const hostname,
+                        const char *const certfile, const char *keyfile,
+                        const char *const dhfile __attribute__((unused)),
+                        const char *cipherlist __attribute__((unused)),
+                        bool verify __attribute__((unused)))
+{
+	/* GnuTLS automatically selects among multiple cert/key pairs in the same
+	 * credentials object based on the SNI hostname matching the certificate's
+	 * CN/SAN fields.  We simply add the additional pair to server_cert_key.
+	 * The hostname parameter is informational — GnuTLS infers the match from
+	 * the certificate itself. */
+
+	if(server_cert_key == NULL)
+	{
+		op_lib_log("%s: no base TLS configuration; call op_setup_ssl_server first", __func__);
+		return 0;
+	}
+
+	if(certfile == NULL)
+	{
+		op_lib_log("%s: no certificate file specified for SNI hostname '%s'",
+		           __func__, hostname ? hostname : "");
+		return 0;
+	}
+
+	if(keyfile == NULL)
+		keyfile = certfile;
+
+	gnutls_datum_t *const d_cert = op_load_file_into_datum_t(certfile);
+	if(d_cert == NULL)
+	{
+		op_lib_log("%s: error loading certificate '%s': %s",
+		           __func__, certfile, strerror(errno));
+		return 0;
+	}
+
+	gnutls_datum_t *const d_key = op_load_file_into_datum_t(keyfile);
+	if(d_key == NULL)
+	{
+		op_lib_log("%s: error loading key '%s': %s",
+		           __func__, keyfile, strerror(errno));
+		op_free_datum_t(d_cert);
+		return 0;
+	}
+
+	int ret;
+
+	if((ret = gnutls_certificate_set_x509_key_mem(server_cert_key, d_cert, d_key,
+	                                              GNUTLS_X509_FMT_PEM)) != GNUTLS_E_SUCCESS)
+	{
+		op_lib_log("%s: gnutls_certificate_set_x509_key_mem for '%s': %s",
+		           __func__, hostname ? hostname : "", op_ssl_strerror(ret));
+		op_free_datum_t(d_cert);
+		op_free_datum_t(d_key);
+		return 0;
+	}
+
+	op_free_datum_t(d_cert);
+	op_free_datum_t(d_key);
+
+	op_lib_log("%s: registered SNI certificate for '%s'", __func__, hostname ? hostname : "");
+	return 1;
+}
+
+int
 op_init_prng(const char *const path, prng_seed_t seed_type)
 {
 #if (GNUTLS_VERSION_MAJOR < 3)

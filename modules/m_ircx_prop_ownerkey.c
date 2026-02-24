@@ -103,7 +103,7 @@ h_prop_authorize(void *vdata)
  * OWNERKEY is a sensitive property (it is effectively a channel password
  * granting owner status).  Only channel owners/admins should receive
  * prop_change notifications for it; broadcasting it to all members would
- * leak the key to regular users via the ophion.dev/prop-notify capability.
+ * leak the key to regular users via the ophion/prop-notify capability.
  *
  * Set min_broadcast_alevel = CHFL_OWNER so that cap_prop_notify only
  * delivers the change notification to members with admin (owner) level.

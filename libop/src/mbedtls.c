@@ -69,6 +69,45 @@ static mbedtls_entropy_context entropy_ctx;
 static mbedtls_x509_crt dummy_ca_ctx;
 static op_mbedtls_cfg_context *op_mbedtls_cfg = NULL;
 
+/* -------------------------------------------------------------------------
+ * SNI context table for mbedTLS
+ * ------------------------------------------------------------------------- */
+#define MBEDTLS_SNI_MAX 16
+
+typedef struct
+{
+	char                    *hostname;
+	op_mbedtls_cfg_context  *cfg;
+} mbedtls_sni_entry_t;
+
+static mbedtls_sni_entry_t mbedtls_sni_table[MBEDTLS_SNI_MAX];
+static int mbedtls_sni_count = 0;
+
+static int
+mbedtls_sni_cb(void *p_info, mbedtls_ssl_context *ssl,
+               const unsigned char *name, size_t name_len)
+{
+	(void) p_info;
+
+	for(int i = 0; i < mbedtls_sni_count; i++)
+	{
+		if(strlen(mbedtls_sni_table[i].hostname) == name_len &&
+		   strncasecmp(mbedtls_sni_table[i].hostname, (const char *)name, name_len) == 0)
+		{
+			op_mbedtls_cfg_context *const cfg = mbedtls_sni_table[i].cfg;
+			return mbedtls_ssl_set_hs_own_cert(ssl, &cfg->crt, &cfg->key);
+		}
+	}
+	return 0; /* no match — use default */
+}
+
+static void
+mbedtls_register_sni_cb(op_mbedtls_cfg_context *cfg)
+{
+	if(mbedtls_sni_count > 0)
+		mbedtls_ssl_conf_sni(&cfg->server_cfg, mbedtls_sni_cb, NULL);
+}
+
 
 
 struct ssl_connect
@@ -599,7 +638,118 @@ op_setup_ssl_server(const char *const certfile, const char *keyfile,
 	op_mbedtls_cfg_decref(op_mbedtls_cfg);
 	op_mbedtls_cfg = newcfg;
 
+	/* Re-register the SNI callback on the new default config if there are
+	 * any per-hostname entries in the table. */
+	mbedtls_register_sni_cb(op_mbedtls_cfg);
+
 	op_lib_log("%s: TLS configuration successful", __func__);
+	return 1;
+}
+
+int
+op_setup_ssl_server_sni(const char *const hostname,
+                        const char *const certfile, const char *keyfile,
+                        const char *const dhfile,
+                        const char *const cipherlist __attribute__((unused)),
+                        bool verify __attribute__((unused)))
+{
+	if(hostname == NULL || *hostname == '\0')
+	{
+		op_lib_log("%s: empty hostname; use op_setup_ssl_server for the default certificate",
+		           __func__);
+		return 0;
+	}
+
+	if(certfile == NULL)
+	{
+		op_lib_log("%s: no certificate file specified for SNI hostname '%s'",
+		           __func__, hostname);
+		return 0;
+	}
+
+	if(keyfile == NULL)
+		keyfile = certfile;
+
+	/* Build a minimal cfg_context for this hostname — we only need the
+	 * cert and key (used in the SNI callback via mbedtls_ssl_set_hs_own_cert). */
+	op_mbedtls_cfg_context *const cfg = op_malloc(sizeof *cfg);
+	if(cfg == NULL)
+	{
+		op_lib_log("%s: op_malloc: allocation failure", __func__);
+		return 0;
+	}
+
+	mbedtls_x509_crt_init(&cfg->crt);
+	mbedtls_pk_init(&cfg->key);
+	mbedtls_dhm_init(&cfg->dhp);
+	mbedtls_ssl_config_init(&cfg->server_cfg);
+	mbedtls_ssl_config_init(&cfg->client_cfg);
+	(void) memset(cfg->suites, 0x00, sizeof cfg->suites);
+	cfg->refcount = 1;
+
+	int ret;
+
+	if((ret = mbedtls_x509_crt_parse_file(&cfg->crt, certfile)) != 0)
+	{
+		op_lib_log("%s: x509_crt_parse_file ('%s'): %s", __func__, certfile, op_ssl_strerror(ret));
+		op_mbedtls_cfg_decref(cfg);
+		return 0;
+	}
+	if((ret = mbedtls_pk_parse_keyfile(&cfg->key, keyfile, NULL)) != 0)
+	{
+		op_lib_log("%s: pk_parse_keyfile ('%s'): %s", __func__, keyfile, op_ssl_strerror(ret));
+		op_mbedtls_cfg_decref(cfg);
+		return 0;
+	}
+	if((ret = mbedtls_pk_check_pair(&cfg->crt.pk, &cfg->key)) != 0)
+	{
+		op_lib_log("%s: pk_check_pair: public/private key mismatch for '%s'", __func__, hostname);
+		op_mbedtls_cfg_decref(cfg);
+		return 0;
+	}
+
+	if(dhfile != NULL)
+	{
+		if((ret = mbedtls_dhm_parse_dhmfile(&cfg->dhp, dhfile)) != 0)
+			op_lib_log("%s: dhm_parse_dhmfile ('%s'): %s", __func__, dhfile, op_ssl_strerror(ret));
+	}
+
+	/* Replace existing entry for this hostname if present. */
+	for(int i = 0; i < mbedtls_sni_count; i++)
+	{
+		if(strcasecmp(mbedtls_sni_table[i].hostname, hostname) == 0)
+		{
+			op_mbedtls_cfg_decref(mbedtls_sni_table[i].cfg);
+			mbedtls_sni_table[i].cfg = cfg;
+			if(op_mbedtls_cfg != NULL)
+				mbedtls_register_sni_cb(op_mbedtls_cfg);
+			op_lib_log("%s: updated SNI certificate for '%s'", __func__, hostname);
+			return 1;
+		}
+	}
+
+	if(mbedtls_sni_count >= MBEDTLS_SNI_MAX)
+	{
+		op_lib_log("%s: SNI table full (max %d entries); cannot add '%s'",
+		           __func__, MBEDTLS_SNI_MAX, hostname);
+		op_mbedtls_cfg_decref(cfg);
+		return 0;
+	}
+
+	mbedtls_sni_table[mbedtls_sni_count].hostname = strdup(hostname);
+	if(mbedtls_sni_table[mbedtls_sni_count].hostname == NULL)
+	{
+		op_lib_log("%s: strdup: %s", __func__, strerror(errno));
+		op_mbedtls_cfg_decref(cfg);
+		return 0;
+	}
+	mbedtls_sni_table[mbedtls_sni_count].cfg = cfg;
+	mbedtls_sni_count++;
+
+	if(op_mbedtls_cfg != NULL)
+		mbedtls_register_sni_cb(op_mbedtls_cfg);
+
+	op_lib_log("%s: registered SNI certificate for '%s'", __func__, hostname);
 	return 1;
 }
 

@@ -148,6 +148,7 @@ ssize_t op_read(op_fde_t *, void *buf, int count);
 int op_pipe(op_fde_t **, op_fde_t **, const char *desc);
 
 int op_setup_ssl_server(const char *cert, const char *keyfile, const char *dhfile, const char *cipher_list, bool verify);
+int op_setup_ssl_server_sni(const char *hostname, const char *cert, const char *keyfile, const char *dhfile, const char *cipher_list, bool verify);
 int op_ssl_listen(op_fde_t *, int backlog, int defer_accept);
 int op_listen(op_fde_t *, int backlog, int defer_accept);
 

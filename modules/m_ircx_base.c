@@ -84,7 +84,7 @@ ircx_base_init(void)
 
 	/* cache the client capability bits that IRCX auto-enables */
 	ircx_client_caps = 0;
-	ircx_client_caps |= capability_get(cli_capindex, "ophion.dev/prop-notify", NULL);
+	ircx_client_caps |= capability_get(cli_capindex, "ophion/prop-notify", NULL);
 
 	/* enable %# (registered/persistent) channel prefix per IRCX spec */
 	extern unsigned int CharAttrs[];

@@ -591,45 +591,227 @@ listen {} block
 ::
 
    listen {
-    	host = "text";
-    	port = number;
-    	sslport = number;
-    	wsock = boolean;
-    	defer_accept = boolean;
+        host = "text";
+        port = number;
+        sslport = number;
+        wsock = boolean;
+        defer_accept = boolean;
+        ssl_cert = "path";
+        ssl_key = "path";
+        sni_name = "text";
    };
 
-A listen block specifies what ports a server should listen on.
+A listen block specifies what ports a server should listen on.  Multiple
+``listen {}`` blocks may be defined; each is processed independently.
+Within a single block, ``host``, ``ssl_cert``, ``ssl_key``, and
+``sni_name`` are "sticky" state: they apply to every ``port`` and
+``sslport`` line that follows them in the same block.
+
+Basic TLS (using the global ``serverinfo {}`` certificate) requires only
+``ssl_cert`` in ``serverinfo {}`` and one or more ``sslport`` lines.  For
+per-listener certificates driven by TLS SNI — serving different hostnames
+with different certificates on the same IP — set ``ssl_cert``,
+``ssl_key``, and ``sni_name`` inside the listener block as well.
 
 **listen {} variables**
 
 host
-    An optional host to bind to. Otherwise, the ircd will listen on all
-    available hosts. Applies only to the immediately following port/sslport
-    lines.
+    An optional IP address or hostname to bind the following ``port`` and
+    ``sslport`` listeners to.  If omitted, the ircd listens on all
+    available interfaces (both IPv4 ``0.0.0.0`` and IPv6 ``::``).
+
+    Applies to every ``port`` and ``sslport`` line that appears after it
+    in the same ``listen {}`` block, up to the next ``host`` line.
+
+    You may specify multiple ``host`` / ``port`` pairs inside one block::
+
+        listen {
+            host = "192.0.2.1";
+            port = 6667;
+            sslport = 6697;
+
+            host = "2001:db8::1";
+            port = 6667;
+            sslport = 6697;
+        };
 
 port
-    A plain-text IRC port to listen on. You can specify multiple ports via
-    commas, and define a range by separating the start and end ports with
-    two dots (``..``). Example: ``port = 6665 .. 6669, 6697;``
+    A plain-text (unencrypted) IRC port to listen on.  Clients that
+    connect here receive no TLS wrapping; they may optionally upgrade to
+    TLS with STARTTLS (via the ``m_starttls`` extension module) if it is
+    loaded.
+
+    Multiple ports may be listed as a comma-separated list.  A contiguous
+    range may be written with ``..``::
+
+        port = 6665 .. 6669, 6697;
+
+    Standard IRC client port: ``6667`` (plaintext).
 
 sslport
-    A TLS-wrapped IRC port. Requires ``ssl_cert`` (and optionally
-    ``ssl_private_key``) to be set in ``serverinfo {}``. Clients connect
-    directly over TLS; no STARTTLS negotiation is needed. Standard port is
-    6697.
+    A TLS-wrapped IRC port.  Clients connect directly over TLS; no
+    STARTTLS negotiation step is required or performed.  The TLS handshake
+    happens immediately, before any IRC protocol data is exchanged.
+
+    Requires at minimum ``ssl_cert`` (and optionally ``ssl_private_key``)
+    to be configured in the global ``serverinfo {}`` block.  When
+    per-listener ``ssl_cert`` / ``ssl_key`` / ``sni_name`` are also set
+    (see below), those override the global certificate for connections that
+    match the corresponding SNI hostname.
+
+    Standard IRC+TLS client port: ``6697``.
 
 wsock
-    A boolean (yes/no). When enabled, the listener accepts WebSocket
-    connections instead of plain IRC connections. WebSocket clients must
-    use the ``IRC`` subprotocol. Both plain (``ws://``) and TLS
-    (``wss://`` via ``sslport``) WebSocket listeners are supported.
-    Default: no.
+    A boolean (yes/no).  When ``yes``, the listener accepts WebSocket
+    connections instead of raw IRC connections.  WebSocket clients must
+    negotiate the ``IRC`` subprotocol (i.e., send
+    ``Sec-WebSocket-Protocol: IRC`` in the HTTP upgrade request).
+
+    Both plaintext WebSocket (``ws://``, via ``port``) and TLS WebSocket
+    (``wss://``, via ``sslport``) are supported.  A single listener block
+    may contain both ``port`` and ``sslport`` lines alongside ``wsock = yes``
+    to provide both variants simultaneously.
+
+    WebSocket listeners and standard IRC listeners cannot be mixed in the
+    same block — define separate blocks for each.
+
+    Default: ``no``.
 
 defer\_accept
-    A boolean (yes/no). When enabled, the server waits for the client to
-    send the first data before completing the TCP accept. This reduces load
-    from scanners. Disable if you use software that expects the server to
-    speak first (e.g. BOPM). Default: yes.
+    A boolean (yes/no).  When enabled, the kernel defers completing the
+    TCP three-way handshake until the client sends the first byte of data.
+    This prevents scanners and port-knocers from consuming accept()
+    resources before sending anything.
+
+    Disable this if you run software that expects the server to speak
+    first after connection, such as BOPM (open-proxy monitor), because
+    the server will not send a banner until data arrives.  BOPM's HTTP
+    CONNECT scanner is unaffected; only its raw-connect checks matter.
+
+    When TLS is in use (``sslport``), ``defer_accept`` is automatically
+    enabled regardless of this setting because the TLS handshake always
+    requires the client to speak first.
+
+    Default: ``yes``.
+
+ssl\_cert
+    Path to a PEM-encoded TLS certificate (or certificate chain) to use
+    for this specific listener.  When set together with ``sni_name``,
+    this certificate is served to TLS clients that send a matching SNI
+    hostname in their ``ClientHello`` message.
+
+    This overrides the global ``serverinfo { ssl_cert = ...; }`` for the
+    affected listener.  The ``serverinfo`` certificate still serves as
+    the fallback for clients that send no SNI or a non-matching SNI.
+
+    The file should contain the server's leaf certificate first, followed
+    by any intermediate CA certificates needed to build a complete trust
+    chain.  PEM format only; DER is not supported.
+
+    .. note::
+        This directive has no effect on plain ``port`` listeners — TLS is
+        only active on ``sslport`` listeners.  Setting ``ssl_cert`` without
+        also setting ``sni_name`` is valid but has no additional effect
+        over the ``serverinfo`` global certificate.
+
+ssl\_key
+    Path to the PEM-encoded private key corresponding to ``ssl_cert``.
+    May be omitted if the private key is embedded in the same file as the
+    certificate (i.e., the ``ssl_cert`` file already contains both the
+    certificate and the ``-----BEGIN PRIVATE KEY-----`` / ``-----BEGIN RSA
+    PRIVATE KEY-----`` section).
+
+    When omitted, Ophion falls back to ``ssl_cert`` for the key material.
+
+    Keep this file readable only by the user that runs the ircd process::
+
+        chmod 600 /etc/ircd/example.key
+
+sni\_name
+    The DNS hostname that activates this certificate.  When a TLS client
+    sends a Server Name Indication (SNI) extension whose value matches
+    this string exactly, the ssld helper selects the ``ssl_cert``/
+    ``ssl_key`` pair from this listener block rather than the global
+    ``serverinfo`` certificate.
+
+    SNI matching is **case-insensitive** and **exact** — wildcards are not
+    supported in this field.  To serve multiple hostnames (e.g.
+    ``irc.example.com`` and ``irc.example.org``) with separate certificates,
+    define separate ``listen {}`` blocks that bind to the same port with
+    different ``sni_name`` values.
+
+    Clients that send no SNI (older IRC clients, raw ``openssl s_client``
+    without ``-servername``) continue to receive the global
+    ``serverinfo { ssl_cert }`` certificate.
+
+    This directive requires both ``ssl_cert`` to also be set in the same
+    listen block.  Setting ``sni_name`` without ``ssl_cert`` is silently
+    ignored.
+
+**Per-listener SNI certificate example**
+
+The following demonstrates a complete dual-hostname TLS setup using SNI.
+Both hostnames share the same port (6697); the appropriate certificate is
+selected based on the SNI value the connecting client provides::
+
+   /* Global fallback certificate — used for clients that send no SNI */
+   serverinfo {
+       ssl_cert = "etc/fallback.pem";
+       ssl_private_key = "etc/fallback.key";
+   };
+
+   /* irc.example.com — plain ports on all interfaces */
+   listen {
+       defer_accept = yes;
+       port = 6665 .. 6669;
+       sslport = 6697;
+   };
+
+   /* irc.example.com — SNI-specific certificate for this hostname */
+   listen {
+       host = "192.0.2.1";
+       sslport = 6697;
+       ssl_cert = "etc/example-com.pem";
+       ssl_key  = "etc/example-com.key";
+       sni_name = "irc.example.com";
+   };
+
+   /* irc.example.org — different certificate, same port */
+   listen {
+       host = "192.0.2.1";
+       sslport = 6697;
+       ssl_cert = "etc/example-org.pem";
+       ssl_key  = "etc/example-org.key";
+       sni_name = "irc.example.org";
+   };
+
+In this configuration:
+
+* A client connecting and sending ``SNI=irc.example.com`` receives the
+  ``example-com.pem`` certificate.
+* A client connecting and sending ``SNI=irc.example.org`` receives the
+  ``example-org.pem`` certificate.
+* A client sending no SNI (or an unknown hostname) receives the global
+  ``fallback.pem`` certificate.
+
+**How SNI certificate selection works internally**
+
+Ophion delegates all TLS work to the ``ssld`` helper process.  During
+startup and on every ``REHASH``, the ircd sends each ssld instance a
+configuration message for the global certificate, followed by one message
+per ``listen {}`` block that has ``sni_name`` set.  These messages
+register named SSL contexts inside ssld.
+
+When a new TLS connection arrives, the OpenSSL/GnuTLS/mbedTLS SNI
+callback fires during the handshake.  It looks up the incoming hostname
+in the registered context table.  On a hit, it switches the connection to
+the matching context (certificate + key + cipher preferences) before the
+handshake completes.  On a miss, the default context (global
+``serverinfo`` certificate) is used.
+
+Up to 16 per-listener SNI certificates are supported simultaneously.
+Attempting to register a 17th will log a warning and fall back to the
+global certificate for that listener.
 
 modules {} block
 ----------------
