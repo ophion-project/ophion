@@ -47,7 +47,7 @@
 #include "privilege.h"
 #include "sslproc.h"
 #include "wsproc.h"
-#include "bandbi.h"
+#include "bans_db.h"
 #include "operhash.h"
 #include "chmode.h"
 #include "hook.h"
@@ -810,7 +810,7 @@ rehash(bool sig)
 void
 rehash_bans(void)
 {
-	bandb_rehash_bans();
+	bans_db_apply_all();
 }
 
 /*

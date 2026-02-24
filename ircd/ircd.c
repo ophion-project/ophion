@@ -63,7 +63,7 @@
 #include "wsproc.h"
 #include "chmode.h"
 #include "privilege.h"
-#include "bandbi.h"
+#include "bans_db.h"
 #include "authproc.h"
 #include "operhash.h"
 #include "discordproc.h"
@@ -211,7 +211,7 @@ const char *ircd_pathnames[IRCD_PATH_COUNT] = {
 	[IRCD_PATH_IRCD_LOG] = "ircd.log",
 	[IRCD_PATH_IRCD_PID] = "ircd.pid",
 	[IRCD_PATH_IRCD_OMOTD] = "oper motd",
-	[IRCD_PATH_BANDB] = "bandb",
+	[IRCD_PATH_BANDB] = "ban database",
 	[IRCD_PATH_BIN] = "binary dir",
 	[IRCD_PATH_LIBEXEC] = "libexec dir",
 };
@@ -865,7 +865,11 @@ charybdis_main(int argc, char * const argv[])
 
 	init_isupport();
 
-	init_bandb();
+	if(!bans_db_init())
+	{
+		ilog(L_MAIN, "Failed to open ban database — aborting");
+		exit(1);
+	}
 	init_ssld();
 	init_wsockd();
 	init_discordproc();	/* Initialise Discord bridge subsystem. */

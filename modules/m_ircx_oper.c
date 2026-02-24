@@ -20,7 +20,7 @@
  */
 
 #include "stdinc.h"
-#include "bandbi.h"
+#include "bans_db.h"
 #include "client.h"
 #include "channel.h"
 #include "hash.h"
@@ -59,17 +59,12 @@ static void hook_gag_privmsg_user(void *vdata);
 static void hook_gag_umode_changed(void *vdata);
 static void hook_gag_new_local_user(void *vdata);
 static void hook_gag_burst_finished(void *vdata);
-static void hook_gag_bandb_restore(void *vdata);
-static void hook_gag_bandb_restore_done(void *vdata);
-
 mapi_hfn_list_av1 ircx_oper_hfnlist[] = {
 	{ "privmsg_channel", (hookfn) hook_gag_privmsg_channel, HOOK_HIGHEST },
 	{ "privmsg_user", (hookfn) hook_gag_privmsg_user, HOOK_HIGHEST },
 	{ "umode_changed", (hookfn) hook_gag_umode_changed },
 	{ "new_local_user", (hookfn) hook_gag_new_local_user },
 	{ "burst_finished", (hookfn) hook_gag_burst_finished },
-	{ "bandb_gag_restore", (hookfn) hook_gag_bandb_restore },
-	{ "bandb_gag_restore_done", (hookfn) hook_gag_bandb_restore_done },
 	{ NULL, NULL }
 };
 
@@ -113,13 +108,9 @@ find_gag_match(struct Client *client_p)
 /*
  * add_gag_entry - add a gag to the in-memory list and optionally persist it.
  *
- * When persist is true, the entry is written to bandb so it survives a
- * full network restart.  Pass persist=false when restoring from bandb to
- * avoid writing the entry back unnecessarily.
- *
- * The setter name is stored in the bandb "reason" field; the hold timestamp
- * is appended after '|' (oper_reason) so it survives the round-trip through
- * the helper's list response.
+ * When persist is true, the entry is written to bans_db so it survives a
+ * full server restart.  Pass persist=false when restoring from the database
+ * to avoid writing the entry back unnecessarily.
  */
 static void
 add_gag_entry(struct Client *source_p, const char *mask, const char *setter,
@@ -136,16 +127,9 @@ add_gag_entry(struct Client *source_p, const char *mask, const char *setter,
 
 	if(persist)
 	{
-		char hold_str[32];
-		if(hold > 0)
-			snprintf(hold_str, sizeof(hold_str), "%ld", (long)hold);
-		/*
-		 * mask1 = user@host, reason = setter name,
-		 * oper_reason = hold timestamp (NULL for permanent).
-		 * The "oper" column is populated by get_oper_name(source_p).
-		 */
-		bandb_add(BANDB_GAG, source_p, mask, NULL,
-		          setter, hold > 0 ? hold_str : NULL, 0);
+		bans_db_add(BAN_GAG, mask, NULL,
+		            source_p ? get_oper_name(source_p) : setter,
+		            setter, hold == 0, hold);
 	}
 }
 
@@ -160,7 +144,7 @@ remove_gag_entry(const char *mask)
 
 		if (!irccmp(ge->mask, mask))
 		{
-			bandb_del(BANDB_GAG, ge->mask, NULL);
+			bans_db_del(BAN_GAG, ge->mask, NULL);
 			op_dlinkDelete(&ge->node, &gag_list);
 			op_free(ge->mask);
 			op_free(ge->setter);
@@ -181,7 +165,7 @@ expire_gag_entries(void *unused)
 
 		if (ge->hold && ge->hold <= op_current_time())
 		{
-			bandb_del(BANDB_GAG, ge->mask, NULL);
+			bans_db_del(BAN_GAG, ge->mask, NULL);
 			op_dlinkDelete(&ge->node, &gag_list);
 			op_free(ge->mask);
 			op_free(ge->setter);
@@ -347,7 +331,7 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 		OP_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
 		{
 			struct gag_entry *ge = ptr->data;
-			bandb_del(BANDB_GAG, ge->mask, NULL);
+			bans_db_del(BAN_GAG, ge->mask, NULL);
 			op_dlinkDelete(&ge->node, &gag_list);
 			op_free(ge->mask);
 			op_free(ge->setter);
@@ -492,11 +476,11 @@ me_gag_clear(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *so
 {
 	op_dlink_node *ptr, *next;
 
-	/* clear the persistent list, removing each entry from bandb */
+	/* clear the persistent list, removing each entry from bans_db */
 	OP_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
-		bandb_del(BANDB_GAG, ge->mask, NULL);
+		bans_db_del(BAN_GAG, ge->mask, NULL);
 		op_dlinkDelete(&ge->node, &gag_list);
 		op_free(ge->mask);
 		op_free(ge->setter);
@@ -560,63 +544,28 @@ me_gag_del(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 }
 
 /*
- * hook_gag_bandb_restore - fired once per GAG entry when bandb sends its list
- * in response to the W (bandb_rehash_gags) command.
+ * restore_gag_from_db — bans_db_gag_fn callback used during module init.
  *
- * Adds the entry to gag_list without writing it back to bandb (persist=false).
- * Skips entries that have already expired.
+ * Called once per GAG row by bans_db_load_gags().  Adds each entry to the
+ * in-memory gag_list without writing it back to the database (persist=false),
+ * skipping duplicates.  Expired entries are handled inside bans_db_load_gags
+ * before this callback is ever reached.
  */
 static void
-hook_gag_bandb_restore(void *vdata)
+restore_gag_from_db(const char *mask, const char *setter,
+                    const char *reason, time_t expire_at)
 {
-	hook_data_bandb_gag *data = vdata;
-
-	/* skip expired entries */
-	if (data->hold > 0 && data->hold <= op_current_time())
-	{
-		/* clean it out of bandb while we're here */
-		bandb_del(BANDB_GAG, data->mask, NULL);
-		return;
-	}
-
-	/* skip duplicates (e.g. if bandb_rehash_gags called more than once) */
 	op_dlink_node *ptr;
+
+	/* Skip duplicates — can happen if the module is reloaded. */
 	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
-		if (!irccmp(ge->mask, data->mask))
+		if (!irccmp(ge->mask, mask))
 			return;
 	}
 
-	add_gag_entry(NULL, data->mask, data->setter, data->hold, false);
-}
-
-/*
- * hook_gag_bandb_restore_done - fired after the last GAG entry has been
- * restored from bandb.  At this point gag_list is fully populated from the
- * database, so re-apply GAG flags to any clients that are already connected
- * (relevant for runtime module loads; a no-op during server startup because
- * no clients exist yet).
- */
-static void
-hook_gag_bandb_restore_done(void *unused)
-{
-	op_dlink_node *ptr;
-
-	OP_DLINK_FOREACH(ptr, lclient_list.head)
-	{
-		struct Client *cp = ptr->data;
-
-		if (!MyClient(cp) || IsGagged(cp))
-			continue;
-
-		if (find_gag_match(cp) != NULL)
-		{
-			SetGagged(cp);
-			if (user_modes['z'])
-				cp->umodes |= user_modes['z'];
-		}
-	}
+	add_gag_entry(NULL, mask, setter, expire_at, false);
 }
 
 /*
@@ -934,12 +883,28 @@ ircx_oper_init(void)
 	expire_gag_ev = op_event_add("expire_gag_entries", expire_gag_entries, NULL, 60);
 
 	/*
-	 * Request the bandb helper to resend all stored GAG entries.
-	 * The helper responds with individual "G" lines (firing bandb_gag_restore
-	 * for each) followed by "w" (firing bandb_gag_restore_done).
-	 * This is a targeted load that does not disturb kline/dline/xline/resv state.
+	 * Load all stored GAG entries from the database directly.  For each row,
+	 * restore_gag_from_db() adds it to gag_list.  After the load, re-apply
+	 * GAG flags to any clients that are already connected (relevant for
+	 * runtime module loads; a no-op at startup when no clients exist yet).
 	 */
-	bandb_rehash_gags();
+	bans_db_load_gags(restore_gag_from_db);
+
+	{
+		op_dlink_node *ptr;
+		OP_DLINK_FOREACH(ptr, lclient_list.head)
+		{
+			struct Client *cp = ptr->data;
+			if (!MyClient(cp) || IsGagged(cp))
+				continue;
+			if (find_gag_match(cp) != NULL)
+			{
+				SetGagged(cp);
+				if (user_modes['z'])
+					cp->umodes |= user_modes['z'];
+			}
+		}
+	}
 
 	return 0;
 }

@@ -40,7 +40,7 @@
 #include "parse.h"
 #include "modules.h"
 #include "reject.h"
-#include "bandbi.h"
+#include "bans_db.h"
 #include "operhash.h"
 
 static const char kline_desc[] = "Provides the KLINE facility to ban users via hostmask";
@@ -503,8 +503,8 @@ apply_kline(struct Client *source_p, struct ConfItem *aconf,
 	    const char *reason, const char *oper_reason)
 {
 	add_conf_by_address(aconf->host, CONF_KILL, aconf->user, NULL, aconf);
-	bandb_add(BANDB_KLINE, source_p, aconf->user, aconf->host,
-		  reason, EmptyString(oper_reason) ? NULL : oper_reason, 0);
+	bans_db_add(BAN_KLINE, aconf->user, aconf->host,
+		    get_oper_name(source_p), reason, true, 0);
 
 	/* no oper reason.. */
 	if(EmptyString(oper_reason))
@@ -764,7 +764,7 @@ remove_permkline_match(struct Client *source_p, struct ConfItem *aconf)
 	ilog(L_KLINE, "UK %s %s %s", get_oper_name(source_p), aconf->user, aconf->host);
 
 	remove_reject_mask(aconf->user, aconf->host);
-	bandb_del(BANDB_KLINE, aconf->user, aconf->host);
+	bans_db_del(BAN_KLINE, aconf->user, aconf->host);
 	delete_one_address_conf(aconf->host, aconf);
 }
 

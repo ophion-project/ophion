@@ -61,7 +61,7 @@ add_project_arguments('-include', 'wolfssl/options.h', language: 'c')
 
 libssl_dep = wolfssl_dep
 
-# sqlite3 — required by ircd (services DB) and bandb.
+# sqlite3 — required by ircd (services_db.c and bans_db.c).
 sqlite3_dep = dependency('sqlite3', required: true)
 
 # hyperscan — optional; enables the compiled-pattern filter extension.
@@ -208,6 +208,7 @@ subdir('ircd')
 subdir('modules')
 subdir('extensions')
 subdir('ssld')
+# bandb subdir kept for sqlite3 amalgamation sources; no targets built there.
 subdir('bandb')
 subdir('wsockd')
 subdir('authd')

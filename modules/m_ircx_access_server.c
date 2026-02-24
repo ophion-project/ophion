@@ -56,7 +56,7 @@
 #include "s_serv.h"
 #include "s_user.h"
 #include "send.h"
-#include "bandbi.h"
+#include "bans_db.h"
 #include "reject.h"
 #include "operhash.h"
 #include "logger.h"
@@ -388,7 +388,8 @@ handle_add_deny(struct Client *source_p, const char *mask, int parc, const char 
 	else
 	{
 		add_conf_by_address(host, CONF_KILL, user, NULL, aconf);
-		bandb_add(BANDB_KLINE, source_p, user, host, reason, NULL, 0);
+		bans_db_add(BAN_KLINE, user, host,
+			    get_oper_name(source_p), reason, true, 0);
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 			"%s added ACCESS * DENY for [%s@%s] [%s]",
 			get_oper_name(source_p), user, host, reason);
@@ -637,7 +638,7 @@ handle_delete(struct Client *source_p, const char *level_or_mask, const char *ma
 				remove_reject_mask(aconf->user, aconf->host);
 
 			delete_one_address_conf(host, aconf);
-			bandb_del(BANDB_KLINE, user, host);
+			bans_db_del(BAN_KLINE, user, host);
 
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				"%s removed ACCESS * DENY for [%s@%s]",
