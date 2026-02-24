@@ -457,6 +457,330 @@ def _add_crontab_line(line, tag):
 
 
 # ---------------------------------------------------------------------------
+# Platform detection and dependency management
+# ---------------------------------------------------------------------------
+
+def _detect_platform():
+    """Return (os_type, distro, pkg_manager, sudo_cmd)."""
+    import platform
+    system = platform.system().lower()
+
+    sudo_cmd = _find_sudo()
+
+    if system == "darwin":
+        return "macos", "macos", "brew", sudo_cmd
+    if system == "freebsd":
+        return "freebsd", "freebsd", "pkg", sudo_cmd
+    if system == "openbsd":
+        return "openbsd", "openbsd", "pkg_add", sudo_cmd
+
+    # Linux — detect distro via /etc/os-release
+    try:
+        with open("/etc/os-release") as _f:
+            _rel = {}
+            for _ln in _f:
+                if "=" in _ln:
+                    _k, _v = _ln.strip().split("=", 1)
+                    _rel[_k] = _v.strip('"')
+        id_     = _rel.get("ID",      "").lower()
+        id_like = _rel.get("ID_LIKE", "").lower()
+    except OSError:
+        id_ = id_like = ""
+
+    if id_ in ("arch", "manjaro") or "arch" in id_like:
+        return "linux", "arch", "pacman", sudo_cmd
+    if id_ == "alpine":
+        return "linux", "alpine", "apk", sudo_cmd
+    if id_ in ("fedora", "rhel", "centos", "rocky", "almalinux") or \
+            any(x in id_like for x in ("fedora", "rhel")):
+        mgr = "dnf" if shutil.which("dnf") else "yum"
+        return "linux", id_, mgr, sudo_cmd
+    if id_ in ("debian", "ubuntu", "linuxmint", "pop") or "debian" in id_like:
+        return "linux", id_, "apt", sudo_cmd
+
+    # Generic Linux — pick whatever package manager is available
+    for mgr in ("apt", "dnf", "yum", "pacman", "apk", "zypper"):
+        if shutil.which(mgr):
+            return "linux", "unknown", mgr, sudo_cmd
+
+    return "linux", "unknown", None, sudo_cmd
+
+
+def _find_sudo():
+    """Return the best available privilege-escalation tool, or None."""
+    for cmd in ("sudo", "doas", "pfexec"):
+        if shutil.which(cmd):
+            return cmd
+    return None
+
+
+def _run_elevated(cmd_list, sudo_cmd=None):
+    """
+    Run *cmd_list* with privilege escalation if needed.
+    Uses sudo_cmd when we are not already root.  Returns the CompletedProcess
+    or None if no escalation path is available.
+    """
+    if os.geteuid() == 0:
+        return subprocess.run(cmd_list)
+    if sudo_cmd:
+        return subprocess.run([sudo_cmd] + cmd_list)
+    err("Root privileges required but no sudo/doas/pfexec found.")
+    err("Run the following command manually as root:")
+    err("  " + " ".join(cmd_list))
+    return None
+
+
+# Dependency table:
+#   name → (apt, dnf/yum, pacman, apk, brew, freebsd-pkg, openbsd-pkg_add, description, probe)
+# probe is a zero-argument callable that returns True if the dep is already present.
+_OPHION_DEPS = {
+    "meson": (
+        "meson", "meson", "meson", "meson", "meson", "meson", "meson",
+        "Meson build system",
+        lambda: bool(shutil.which("meson")),
+    ),
+    "ninja": (
+        "ninja-build", "ninja-build", "ninja", "ninja-build",
+        "ninja", "ninja", "ninja",
+        "Ninja build executor",
+        lambda: bool(shutil.which("ninja") or shutil.which("ninja-build")),
+    ),
+    "gcc": (
+        "gcc", "gcc", "gcc", "gcc", None, "gcc", "gcc",
+        "C compiler (gcc or clang)",
+        lambda: bool(shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")),
+    ),
+    "pkg-config": (
+        "pkg-config", "pkgconf", "pkgconf", "pkgconf",
+        "pkg-config", "pkgconf", "pkgconf",
+        "pkg-config / pkgconf",
+        lambda: bool(shutil.which("pkg-config") or shutil.which("pkgconf")),
+    ),
+    "wolfssl": (
+        "libwolfssl-dev", "wolfssl-devel", "wolfssl", "wolfssl-dev",
+        "wolfssl", "wolfssl", "wolfssl",
+        "WolfSSL TLS library",
+        lambda: _pkg_config_ok("wolfssl"),
+    ),
+    "sqlite3": (
+        "libsqlite3-dev", "sqlite-devel", "sqlite", "sqlite-dev",
+        "sqlite3", "sqlite3", "sqlite3",
+        "SQLite3 library",
+        lambda: _pkg_config_ok("sqlite3"),
+    ),
+    "python3": (
+        "python3", "python3", "python", "python3",
+        "python3", "python3", "python3",
+        "Python 3 interpreter",
+        lambda: bool(shutil.which("python3") or shutil.which("python")),
+    ),
+}
+
+_DEP_IDX = {"apt": 0, "dnf": 1, "yum": 1, "pacman": 2, "apk": 3,
+            "brew": 4, "pkg": 5, "pkg_add": 6}
+
+
+def _pkg_config_ok(name):
+    """Return True if pkg-config reports *name* as available."""
+    pc = shutil.which("pkg-config") or shutil.which("pkgconf")
+    if not pc:
+        return False
+    return subprocess.run([pc, "--exists", name],
+                          capture_output=True).returncode == 0
+
+
+def _dep_pkg_name(dep_name, pkg_manager):
+    """Return the package name for *dep_name* on *pkg_manager*."""
+    idx = _DEP_IDX.get(pkg_manager, 0)
+    row = _OPHION_DEPS.get(dep_name)
+    if row is None:
+        return dep_name
+    pkg = row[idx]
+    return pkg or dep_name
+
+
+def check_deps():
+    """
+    Check all build dependencies.
+    Returns (all_ok: bool, missing: set[str]).
+    """
+    missing = set()
+    for name, row in _OPHION_DEPS.items():
+        probe = row[8]
+        try:
+            installed = bool(probe())
+        except Exception:
+            installed = False
+        if not installed:
+            missing.add(name)
+    return (not missing), missing
+
+
+def show_dep_status():
+    """Print a dependency status table. Returns (all_ok, missing_set)."""
+    section("Dependency Check")
+    all_ok = True
+    missing = set()
+    for name, row in _OPHION_DEPS.items():
+        desc  = row[7]
+        probe = row[8]
+        try:
+            installed = bool(probe())
+        except Exception:
+            installed = False
+        mark   = _green("✓") if installed else _red("✗")
+        status = _green("OK      ") if installed else _red("MISSING ")
+        print(f"  [{mark}]  {name:<20} {status}  {desc}")
+        if not installed:
+            all_ok = False
+            missing.add(name)
+    print()
+    return all_ok, missing
+
+
+def install_missing_deps(missing, pkg_manager, sudo_cmd):
+    """
+    Offer to install *missing* build dependencies using *pkg_manager*.
+    Returns True if the user accepted and the install appeared to succeed.
+    """
+    if not missing:
+        return True
+    if not pkg_manager:
+        warn("Cannot determine a package manager.  Install the missing packages manually.")
+        return False
+
+    # Build list of package names (deduplicated)
+    pkgs = list(dict.fromkeys(
+        _dep_pkg_name(n, pkg_manager) for n in missing
+        if _dep_pkg_name(n, pkg_manager)
+    ))
+
+    info(f"Missing dependencies: {', '.join(sorted(missing))}")
+    info(f"Package manager     : {pkg_manager}")
+    info(f"Packages to install : {' '.join(pkgs)}")
+    print()
+    info("You can exit now to install these packages manually, or let the")
+    info("wizard install them for you (requires root / sudo).")
+    print()
+    print("  1) Install now (using " + pkg_manager + ")")
+    print("  2) Show install command and exit so I can run it manually")
+    print("  0) Skip and continue anyway (build may fail)")
+    choice = prompt("Choice", default="1", choices=["0", "1", "2"])
+
+    if choice == "2":
+        # Print the manual command and exit so the user can copy/paste
+        if pkg_manager == "apt":
+            print()
+            ok("Run these commands, then re-run ophion-setup:")
+            print(f"  sudo apt-get update")
+            print(f"  sudo apt-get install -y {' '.join(pkgs)}")
+        elif pkg_manager in ("dnf", "yum"):
+            print()
+            ok("Run this command, then re-run ophion-setup:")
+            print(f"  sudo {pkg_manager} install -y {' '.join(pkgs)}")
+        elif pkg_manager == "pacman":
+            print()
+            ok("Run this command, then re-run ophion-setup:")
+            print(f"  sudo pacman -S --noconfirm {' '.join(pkgs)}")
+        elif pkg_manager == "apk":
+            print()
+            ok("Run this command, then re-run ophion-setup:")
+            print(f"  sudo apk add --no-cache {' '.join(pkgs)}")
+        elif pkg_manager == "brew":
+            print()
+            ok("Run this command, then re-run ophion-setup:")
+            print(f"  brew install {' '.join(pkgs)}")
+        elif pkg_manager == "pkg":
+            print()
+            ok("Run this command, then re-run ophion-setup:")
+            print(f"  sudo pkg install -y {' '.join(pkgs)}")
+        elif pkg_manager == "pkg_add":
+            print()
+            ok("Run this command, then re-run ophion-setup:")
+            print(f"  doas pkg_add {' '.join(pkgs)}")
+        else:
+            info(f"Install: {' '.join(pkgs)}")
+        sys.exit(0)
+
+    if choice == "0":
+        warn("Skipping dependency installation.  Build may fail.")
+        return False
+
+    # choice == "1" — install now
+    if pkg_manager == "apt":
+        _run_elevated(["apt-get", "update", "-qq"], sudo_cmd)
+        r = _run_elevated(["apt-get", "install", "-y"] + pkgs, sudo_cmd)
+    elif pkg_manager in ("dnf", "yum"):
+        r = _run_elevated([pkg_manager, "install", "-y"] + pkgs, sudo_cmd)
+    elif pkg_manager == "pacman":
+        r = _run_elevated(["pacman", "-S", "--noconfirm"] + pkgs, sudo_cmd)
+    elif pkg_manager == "apk":
+        r = _run_elevated(["apk", "add", "--no-cache"] + pkgs, sudo_cmd)
+    elif pkg_manager == "brew":
+        r = subprocess.run(["brew", "install"] + pkgs)
+    elif pkg_manager == "pkg":
+        r = _run_elevated(["pkg", "install", "-y"] + pkgs, sudo_cmd)
+    elif pkg_manager == "pkg_add":
+        r = _run_elevated(["pkg_add"] + pkgs, sudo_cmd)
+    else:
+        warn(f"Unsupported package manager: {pkg_manager}")
+        return False
+
+    if r is not None and r.returncode == 0:
+        ok("Dependencies installed successfully.")
+        return True
+    else:
+        err("Some packages may have failed — check the output above.")
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Source-tree / install-directory detection
+# ---------------------------------------------------------------------------
+
+def _detect_source_root():
+    """
+    Return the Ophion source-tree root if we can locate it, otherwise None.
+
+    Detection strategy (in order):
+      1. If meson.build exists in the directory above tools/, we are running
+         from the source tree (e.g. python3 tools/setup.py).
+      2. If meson.build exists in the current working directory, the user
+         ran the script as 'python3 setup.py' from inside tools/ but cwd
+         is the source root.
+      3. Otherwise we're likely running from an installed location and there
+         is no source tree.
+    """
+    this_dir = os.path.dirname(os.path.abspath(__file__))
+
+    # Case 1: tools/ directory inside source root
+    candidate = os.path.dirname(this_dir)
+    if os.path.exists(os.path.join(candidate, "meson.build")):
+        return candidate
+
+    # Case 2: script copied / symlinked somewhere, cwd is source root
+    cwd = os.getcwd()
+    if os.path.exists(os.path.join(cwd, "meson.build")):
+        return cwd
+
+    return None
+
+
+def _detect_install_root():
+    """
+    Return the installation prefix if we appear to be running from an
+    installed location (e.g. /usr/local/bin/ophion-setup), otherwise None.
+    """
+    this_dir = os.path.dirname(os.path.abspath(__file__))
+    # Installed layout: <prefix>/bin/ophion-setup, <prefix>/etc/ircd.conf
+    candidate = os.path.dirname(this_dir)   # one level up from bin/
+    if (os.path.isdir(os.path.join(candidate, "bin")) and
+            os.path.isdir(os.path.join(candidate, "etc"))):
+        return candidate
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Config parser
 # ---------------------------------------------------------------------------
 
@@ -518,11 +842,36 @@ class IrcdConf:
 
     # ---- listen -----------------------------------------------------------
 
-    def upsert_listen(self, port, tls=False):
-        if re.search(rf'port\s*=\s*{port}\s*;', self.text):
+    def upsert_listen(self, port, tls=False, proxy=False, wsock=False,
+                      ssl_cert=None, ssl_key=None, sni_name=None):
+        # Avoid duplicating a matching block (match on port + proxy flag)
+        if proxy:
+            already = re.search(
+                rf'port\s*=\s*{port}\s*;[^}}]*proxy\s*=\s*yes',
+                self.text, re.DOTALL | re.IGNORECASE)
+        else:
+            already = re.search(rf'port\s*=\s*{port}\s*;', self.text)
+        if already:
             return
-        tls_line = '\n\tssl = yes;' if tls else ''
-        self.text += f'\nlisten {{\n\tport = {port};{tls_line}\n}};\n'
+        lines = [f'\tport = {port};']
+        if tls:      lines.append('\tssl = yes;')
+        if proxy:    lines.append('\tproxy = yes;')
+        if wsock:    lines.append('\twsock = yes;')
+        if ssl_cert: lines.append(f'\tssl_cert = "{ssl_cert}";')
+        if ssl_key:  lines.append(f'\tssl_key = "{ssl_key}";')
+        if sni_name: lines.append(f'\tsni_name = "{sni_name}";')
+        body = '\n'.join(lines)
+        self.text += f'\nlisten {{\n{body}\n}};\n'
+
+    def upsert_proxy_trusted(self, cidrs):
+        """Replace or add the proxy_trusted {} block with *cidrs*."""
+        self.text = re.sub(
+            r'proxy_trusted\s*\{[^}]*\};?\s*', '',
+            self.text, flags=re.DOTALL | re.IGNORECASE
+        )
+        if cidrs:
+            ip_lines = ''.join(f'\n\tip = "{c}";' for c in cidrs)
+            self.text += f'\nproxy_trusted {{{ip_lines}\n}};\n'
 
     # ---- classes + auth ---------------------------------------------------
 
@@ -1295,6 +1644,440 @@ def menu_keepalive(conf):
 
 
 # ---------------------------------------------------------------------------
+# Build & install wizard
+# ---------------------------------------------------------------------------
+
+def menu_build_install():
+    """
+    Compile Ophion from source and install it.
+
+    Covers:
+      • Platform detection and privilege escalation (sudo / doas / pfexec)
+      • Dependency check — show what is missing, offer to install it
+        (or print the install command and exit so the user can run it
+        manually)
+      • Install location: home directory (~/.local) or system-wide
+      • meson setup → ninja → ninja install
+    """
+    section("Build & Install Ophion")
+
+    os_type, distro, pkg_manager, sudo_cmd = _detect_platform()
+    info(f"Platform  : {os_type} / {distro}")
+    info(f"Pkg mgr   : {pkg_manager or 'unknown'}")
+    if sudo_cmd:
+        info(f"Escalation: {sudo_cmd}")
+    elif os.geteuid() == 0:
+        info("Running as root — no privilege escalation needed.")
+    else:
+        warn("No sudo/doas/pfexec found.  Some steps may require manual root access.")
+    print()
+
+    # ---- Dependency check --------------------------------------------------
+    all_ok, missing = show_dep_status()
+    if not all_ok:
+        install_missing_deps(missing, pkg_manager, sudo_cmd)
+        # Re-check after attempted install
+        all_ok2, still_missing = check_deps()
+        if still_missing:
+            warn(f"Still missing: {', '.join(sorted(still_missing))}")
+            if not prompt_yn("Continue anyway (build may fail)?", default="no"):
+                return
+
+    # ---- Source tree -------------------------------------------------------
+    src_root = _detect_source_root()
+    if not src_root:
+        err("Ophion source tree not found.")
+        err("Run this script from inside the source directory:")
+        err("  cd /path/to/ophion  &&  python3 tools/setup.py --build")
+        return
+    ok(f"Source root: {src_root}")
+
+    # ---- Install prefix ----------------------------------------------------
+    print()
+    info("Choose an installation prefix:")
+    info("  Home (~/.local)  — no root needed; only for the current user.")
+    info("  System (/usr/local) — needs root/sudo; accessible to all users.")
+    print()
+    print("  1) Home directory  ~/.local")
+    print("  2) System-wide     /usr/local   (recommended for servers)")
+    print("  3) Custom prefix")
+    pchoice = prompt("Install location", default="2", choices=["1", "2", "3"])
+    if pchoice == "1":
+        prefix = os.path.expanduser("~/.local")
+    elif pchoice == "2":
+        prefix = "/usr/local"
+    else:
+        prefix = prompt("Prefix path", default="/opt/ophion")
+    ok(f"Prefix: {prefix}")
+
+    # ---- meson setup -------------------------------------------------------
+    build_dir = os.path.join(src_root, "build")
+    meson = shutil.which("meson")
+    if not meson:
+        err("meson not found — cannot configure.")
+        return
+
+    print()
+    info("Configuring with Meson…")
+    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}"]
+    if os.path.exists(build_dir):
+        meson_cmd.append("--wipe")
+    info("Running: " + " ".join(meson_cmd))
+    r = subprocess.run(meson_cmd, cwd=src_root)
+    if r.returncode != 0:
+        err("Meson configure failed.  Fix the errors above and try again.")
+        return
+    ok("Meson configuration complete.")
+
+    # ---- ninja build -------------------------------------------------------
+    print()
+    info("Compiling (this may take a few minutes)…")
+    ninja = shutil.which("ninja") or shutil.which("ninja-build")
+    if not ninja:
+        err("ninja not found — cannot build.")
+        return
+
+    jobs = str(max(1, (os.cpu_count() or 2)))
+    r = subprocess.run([ninja, "-C", build_dir, "-j", jobs])
+    if r.returncode != 0:
+        err("Build failed.  Check the output above.")
+        return
+    ok("Build successful!")
+
+    # ---- ninja install -----------------------------------------------------
+    print()
+    if not prompt_yn("Install Ophion to " + prefix + " now?", default="yes"):
+        ok(f"Build complete.  Install manually with:  ninja -C {build_dir} install")
+        return
+
+    needs_root = not prefix.startswith(os.path.expanduser("~"))
+    if needs_root and os.geteuid() != 0:
+        if not sudo_cmd:
+            warn(f"Need root to install to {prefix} but no sudo/doas found.")
+            warn(f"Install manually:  sudo ninja -C {build_dir} install")
+            return
+        r = _run_elevated([ninja, "-C", build_dir, "install"], sudo_cmd)
+    else:
+        r = subprocess.run([ninja, "-C", build_dir, "install"])
+
+    if r is None or r.returncode != 0:
+        err("Install failed.  Check the output above.")
+        return
+
+    ok(f"Ophion installed to {prefix}")
+    ok(f"  Binary  : {prefix}/bin/ophion")
+    ok(f"  Config  : {prefix}/etc/ircd.conf")
+    ok(f"  Modules : {prefix}/lib/ophion/modules/")
+    print()
+    info(f"Start the server:")
+    info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf -foreground")
+
+
+# ---------------------------------------------------------------------------
+# Load balancer / PROXY protocol v2 wizard
+# ---------------------------------------------------------------------------
+
+def menu_loadbalancer(conf):
+    """
+    Step-by-step wizard for deploying Ophion behind a load balancer
+    using the PROXY protocol v2.
+    """
+    section("Load Balancer / PROXY Protocol v2 Setup")
+
+    info("PROXY protocol v2 lets a load balancer forward the real client IP")
+    info("to Ophion.  All D-line, throttle, WHOIS, auth, and UID propagation")
+    info("checks then use the real client address rather than the LB's IP.")
+    print()
+
+    print("  Choose your load balancer platform:")
+    print("  1) AWS Network Load Balancer (NLB)   — native PROXY v2 per target group")
+    print("  2) HAProxy                           — send-proxy-v2 directive")
+    print("  3) Azure Application Gateway + HAProxy — HAProxy intermediary")
+    print("  4) Other / manual                    — enter trusted IPs yourself")
+    print("  0) Back")
+
+    plat = prompt("Platform", default="1", choices=["0", "1", "2", "3", "4"])
+    if plat == "0":
+        return
+
+    # ---- Step 1: ports -----------------------------------------------------
+    print()
+    subsection("Step 1: Proxy Listener Port(s)")
+    info("Which port(s) will receive forwarded connections from the load balancer?")
+    info("Configure one port per listener block.  Common choices:")
+    info("  6667 — plain IRC (TLS terminated at the LB, or no TLS)")
+    info("  6697 — TLS IRC  (TLS pass-through with AWS NLB / HAProxy)")
+    info("  8080 — WebSocket (ws:// or wss:// clients)")
+    print()
+
+    ports = []
+    while True:
+        p = prompt_int("Port (0 to stop adding ports)", default=0,
+                       min_val=0, max_val=65535)
+        if p == 0:
+            if not ports:
+                warn("At least one port is required.")
+                continue
+            break
+        tls   = prompt_yn(f"  TLS/SSL on port {p}?",    default="no")
+        wsock = prompt_yn(f"  WebSocket on port {p}?",  default="no")
+        ports.append((p, tls, wsock))
+        ok(f"Added port {p}" + (" [TLS]" if tls else "") + (" [wsock]" if wsock else ""))
+        if not prompt_yn("Add another port?", default="no"):
+            break
+
+    # ---- Step 2: trusted proxy IPs ----------------------------------------
+    print()
+    subsection("Step 2: Trusted Proxy IP Addresses")
+
+    if plat == "1":
+        info("AWS NLB: find your NLB's private subnet CIDRs in the AWS Console.")
+        info("  EC2 → Load Balancers → <your NLB> → Network mapping")
+        info("  Each availability zone uses its own subnet (e.g. 10.0.1.0/24).")
+        info("  Add every subnet CIDR that the NLB forwards traffic from.")
+    elif plat == "2":
+        info("HAProxy: enter the IP or CIDR of your HAProxy server(s).")
+        info("  Single host:  192.168.1.5/32")
+        info("  Subnet:       192.168.1.0/24")
+    elif plat == "3":
+        info("Azure + HAProxy: enter the private IP(s) of your HAProxy VMs.")
+        info("  Typically within your Azure VNet CIDR, e.g. 10.1.0.10/32.")
+    else:
+        info("Enter the IP address(es) or CIDR range(s) of your load balancer(s).")
+        info("  Examples:  10.0.0.0/8   172.16.0.5/32   192.168.1.0/24")
+
+    print()
+    trusted_cidrs = []
+    while True:
+        cidr = prompt(
+            "CIDR or IP (blank to finish)",
+            default=""
+        )
+        if not cidr:
+            break
+        if not re.match(r'^[\d:a-fA-F./]+$', cidr):
+            warn(f"'{cidr}' does not look like a valid IP/CIDR — skipping.")
+            continue
+        trusted_cidrs.append(cidr)
+        ok(f"Added: {cidr}")
+
+    if not trusted_cidrs:
+        warn("No trusted IPs added.  Connections to the proxy listener(s) will")
+        warn("be rejected until you add entries to proxy_trusted {} in ircd.conf.")
+        if not prompt_yn("Continue configuring the listener(s) anyway?", default="no"):
+            return
+
+    # ---- Step 3: apply to config ------------------------------------------
+    print()
+    subsection("Step 3: Writing Configuration")
+
+    for port, tls, wsock in ports:
+        conf.upsert_listen(port, tls=tls, proxy=True, wsock=wsock)
+        ok(f"proxy listener port {port}" +
+           (" [ssl]" if tls else "") + (" [wsock]" if wsock else ""))
+
+    conf.upsert_proxy_trusted(trusted_cidrs)
+    if trusted_cidrs:
+        ok(f"proxy_trusted block: {len(trusted_cidrs)} CIDR(s) added")
+
+    # ---- Step 4: platform-specific instructions ---------------------------
+    print()
+    subsection("Step 4: Platform Instructions")
+
+    if plat == "1":
+        print()
+        print("  AWS Network Load Balancer setup steps:")
+        print("  ──────────────────────────────────────")
+        print("  1. EC2 Console → Load Balancers → Create load balancer")
+        print("     Choose: Network Load Balancer (not ALB)")
+        print("  2. Add a TCP listener for each IRC port (6667, 6697, etc.)")
+        print("  3. Create a target group:")
+        print("     Protocol = TCP   Port = <your IRC port>")
+        print("  4. Target group → Attributes → Enable PROXY Protocol v2")
+        print("  5. Register your Ophion instance as a target")
+        print("  6. Security group / NACL: allow NLB subnet CIDRs → IRC port")
+        print("  7. REHASH Ophion (or restart) — the proxy listener is now active")
+        print()
+        print("  TLS note: for TLS pass-through (certfp auth works) use TCP mode")
+        print("  and configure ssl=yes on the Ophion listener.  For TLS termination")
+        print("  at the LB (no certfp), use TLS on the NLB listener only.")
+
+    elif plat == "2":
+        print()
+        print("  HAProxy configuration snippet (haproxy.cfg):")
+        print("  ─────────────────────────────────────────────")
+        for port, tls, wsock in ports:
+            label = f"irc_{port}"
+            print(f"  frontend {label}")
+            print(f"      bind *:{port}" + (" ssl crt /etc/ssl/ophion.pem" if tls else ""))
+            print(f"      default_backend {label}_backend")
+            print()
+            print(f"  backend {label}_backend")
+            print(f"      server ophion1 <OPHION_HOST>:{port} send-proxy-v2" +
+                  (" ssl verify none" if tls else ""))
+            print()
+        print("  Replace <OPHION_HOST> with your Ophion server's IP or hostname.")
+        print("  Restart HAProxy after editing: systemctl restart haproxy")
+
+    elif plat == "3":
+        print()
+        print("  Azure Application Gateway + HAProxy architecture:")
+        print("  ─────────────────────────────────────────────────")
+        print("  Internet → Azure App Gateway (TCP/TLS listener)")
+        print("           → HAProxy VM (send-proxy-v2)")
+        print("           → Ophion (proxy=yes listener)")
+        print()
+        print("  Azure App Gateway:")
+        print("  1. Create a Backend Pool pointing to your HAProxy VM(s).")
+        print("  2. Create a TCP Listener on port 6697 (or your TLS port).")
+        print("  3. Create a Routing Rule: listener → backend pool.")
+        print()
+        print("  HAProxy VM (same config as option 2 above).")
+        print("  Add the HAProxy VM private IP(s) to proxy_trusted {} in ircd.conf.")
+
+    else:
+        print()
+        info("Generic: configure your proxy to send PROXY v2 headers to Ophion.")
+        info("Only connections from the IPs you entered will be accepted.")
+
+    print()
+    info("Save the configuration (option 10 in the main menu) and then:")
+    info("  REHASH (if Ophion is running) or restart the server.")
+    info("Verify: check ircd.log for 'PROXY v2' entries on new connections.")
+
+
+# ---------------------------------------------------------------------------
+# Listen block editor
+# ---------------------------------------------------------------------------
+
+def menu_edit_listeners(conf):
+    """
+    Show all current listen{} blocks and offer to add, remove, or edit them.
+    Also manages the proxy_trusted{} block.
+    """
+    while True:
+        section("Listen Block Editor")
+
+        # Parse existing listen blocks (simple regex — good enough for display)
+        blocks = re.findall(
+            r'listen\s*\{([^}]*)\}', conf.text, re.DOTALL | re.IGNORECASE
+        )
+        print(f"  {len(blocks)} listener(s) currently defined:\n")
+        for i, b in enumerate(blocks, 1):
+            port_m = re.search(r'port\s*=\s*(\d+)', b, re.IGNORECASE)
+            port   = port_m.group(1) if port_m else "?"
+            flags  = []
+            if re.search(r'ssl\s*=\s*yes', b, re.IGNORECASE):    flags.append("TLS")
+            if re.search(r'wsock\s*=\s*yes', b, re.IGNORECASE):  flags.append("wsock")
+            if re.search(r'proxy\s*=\s*yes', b, re.IGNORECASE):  flags.append("proxy")
+            if re.search(r'defer_accept', b, re.IGNORECASE):      flags.append("defer_accept")
+            flag_str = "  [" + " ".join(flags) + "]" if flags else ""
+            print(f"    {i}) port {port}{flag_str}")
+
+        # proxy_trusted
+        pt = re.search(r'proxy_trusted\s*\{([^}]*)\}', conf.text,
+                       re.DOTALL | re.IGNORECASE)
+        if pt:
+            cidrs = re.findall(r'ip\s*=\s*"([^"]+)"', pt.group(1))
+            print(f"\n  proxy_trusted block: {', '.join(cidrs) or 'empty'}")
+        else:
+            print("\n  proxy_trusted block: not defined")
+
+        print()
+        print("  1) Add a new listener")
+        print("  2) Remove a listener")
+        print("  3) Edit proxy_trusted IPs")
+        print("  0) Back")
+
+        choice = prompt("Choice", default="0", choices=["0", "1", "2", "3"])
+
+        if choice == "0":
+            break
+
+        elif choice == "1":
+            subsection("Add Listener")
+            port  = prompt_int("Port", min_val=1, max_val=65535)
+            tls   = prompt_yn("Enable TLS (ssl=yes)?",    default="no")
+            proxy = prompt_yn("Enable PROXY protocol v2?", default="no")
+            wsock = prompt_yn("Enable WebSocket (wsock=yes)?", default="no")
+            ssl_cert = ssl_key = sni_name = None
+            if tls:
+                if prompt_yn("Set per-listener TLS certificate (SNI)?", default="no"):
+                    ssl_cert = prompt("Path to certificate file (PEM)")
+                    ssl_key  = prompt("Path to private key file (PEM)")
+                    sni_name = prompt("SNI hostname (e.g. irc.example.com)",
+                                      default="")
+                    sni_name = sni_name or None
+            conf.upsert_listen(port, tls=tls, proxy=proxy, wsock=wsock,
+                               ssl_cert=ssl_cert, ssl_key=ssl_key, sni_name=sni_name)
+            ok(f"Listener on port {port} added.")
+            if proxy:
+                info("Remember to add the load balancer IP(s) to proxy_trusted {}.")
+                info("Use option 3 in this menu, or run the load balancer wizard.")
+
+        elif choice == "2":
+            if not blocks:
+                info("No listeners defined.")
+                continue
+            # Re-parse to find port numbers for the prompt
+            ports_list = []
+            for b in blocks:
+                m = re.search(r'port\s*=\s*(\d+)', b, re.IGNORECASE)
+                ports_list.append(m.group(1) if m else "?")
+            port_str = prompt("Port to remove",
+                              choices=list(dict.fromkeys(ports_list)))
+            confirm = prompt_yn(f"Remove listen block for port {port_str}?",
+                                default="no")
+            if confirm:
+                conf.text = re.sub(
+                    rf'listen\s*\{{[^}}]*port\s*=\s*{re.escape(port_str)}\s*;[^}}]*\}};?\s*',
+                    '', conf.text, flags=re.DOTALL | re.IGNORECASE
+                )
+                ok(f"Listen block for port {port_str} removed.")
+
+        elif choice == "3":
+            subsection("Edit proxy_trusted IPs")
+            pt2 = re.search(r'proxy_trusted\s*\{([^}]*)\}', conf.text,
+                            re.DOTALL | re.IGNORECASE)
+            existing_cidrs = []
+            if pt2:
+                existing_cidrs = re.findall(r'ip\s*=\s*"([^"]+)"', pt2.group(1))
+            if existing_cidrs:
+                print("  Current entries:")
+                for c in existing_cidrs:
+                    print(f"    • {c}")
+                print()
+
+            print("  1) Add a CIDR")
+            print("  2) Remove all and re-enter")
+            print("  0) Back")
+            sub = prompt("Choice", default="0", choices=["0", "1", "2"])
+
+            if sub == "1":
+                new_cidr = prompt("IP or CIDR to add (e.g. 10.0.1.0/24)")
+                if re.match(r'^[\d:a-fA-F./]+$', new_cidr):
+                    existing_cidrs.append(new_cidr)
+                    conf.upsert_proxy_trusted(existing_cidrs)
+                    ok(f"Added {new_cidr}")
+                else:
+                    warn("Invalid CIDR format — not added.")
+            elif sub == "2":
+                new_list = []
+                info("Enter new CIDRs one per line.  Blank line to finish.")
+                while True:
+                    c = prompt("CIDR (blank to finish)", default="")
+                    if not c:
+                        break
+                    if re.match(r'^[\d:a-fA-F./]+$', c):
+                        new_list.append(c)
+                        ok(f"  added {c}")
+                    else:
+                        warn(f"Invalid: {c}")
+                conf.upsert_proxy_trusted(new_list)
+                ok(f"proxy_trusted updated with {len(new_list)} CIDR(s).")
+
+
+# ---------------------------------------------------------------------------
 # Top-level management menu (existing config)
 # ---------------------------------------------------------------------------
 
@@ -1304,36 +2087,51 @@ def menu_main(conf):
         print(f"  Config: {_bold(conf.path)}")
         ops     = conf.list_operators()
         servers = conf.list_servers()
-        print(f"  Operators: {len(ops)} ({', '.join(ops) or 'none'})")
-        print(f"  Servers:   {len(servers)} ({', '.join(servers) or 'none'})")
+        print(f"  Operators : {len(ops)} ({', '.join(ops) or 'none'})")
+        print(f"  Servers   : {len(servers)} ({', '.join(servers) or 'none'})")
         print()
-        print("  1) Edit server info (name, description, network)")
-        print("  2) Edit listen ports")
-        print("  3) Edit flood & general limits")
-        print("  4) Manage operators / admins")
-        print("  5) Manage server links")
-        print("  6) SSL / TLS setup (self-signed or Let's Encrypt)")
-        print("  7) Install keep-alive crontab")
-        print("  8) Configure services (nick/channel registration)")
-        print("  9) Channel limits & PROP / ACCESS (nick+prop integration)")
-        print(" 10) Save & exit")
-        print("  0) Exit without saving")
+        print("  ── Configuration ──────────────────────────────────────")
+        print("   1) Server info         (name, description, network)")
+        print("   2) Listen ports        (add/remove/edit ports, TLS, PROXY, SNI)")
+        print("   3) Flood & general limits")
+        print("   4) Operators / admins")
+        print("   5) Server links        (connect blocks)")
+        print("   6) SSL / TLS           (self-signed or Let's Encrypt)")
+        print("   7) Services            (nick/channel registration, memos)")
+        print("   8) Channel limits & IRCX PROP / ACCESS")
+        print("   9) Keep-alive crontab")
+        print()
+        print("  ── Load Balancer ───────────────────────────────────────")
+        print("  10) Load balancer / PROXY protocol v2 wizard")
+        print("      (AWS NLB, HAProxy, Azure — step-by-step)")
+        print()
+        print("  ── Build & Install ─────────────────────────────────────")
+        print("  11) Build & install Ophion from source")
+        print("      (detects dependencies, compiles, installs to home or /usr/local)")
+        print()
+        print("  ── File ────────────────────────────────────────────────")
+        print("  12) Save configuration & exit")
+        print("   0) Exit without saving")
+        print()
 
-        choice = prompt("Choice", default="10",
-                        choices=["0","1","2","3","4","5","6","7","8","9","10"])
+        choice = prompt("Choice", default="12",
+                        choices=["0","1","2","3","4","5","6","7","8","9",
+                                 "10","11","12"])
         if choice == "0":
             if prompt_yn("Exit WITHOUT saving?", default="no"):
                 sys.exit(0)
-        elif choice == "1": menu_serverinfo(conf, "advanced")
-        elif choice == "2": menu_listen(conf, "advanced")
-        elif choice == "3": menu_general(conf, "advanced")
-        elif choice == "4": menu_operators(conf)
-        elif choice == "5": menu_servers(conf)
-        elif choice == "6": menu_tls(conf, "advanced")
-        elif choice == "7": menu_keepalive(conf)
-        elif choice == "8": menu_services(conf, "advanced")
-        elif choice == "9": menu_channel_prop(conf, "advanced")
-        elif choice == "10":
+        elif choice == "1":  menu_serverinfo(conf, "advanced")
+        elif choice == "2":  menu_edit_listeners(conf)
+        elif choice == "3":  menu_general(conf, "advanced")
+        elif choice == "4":  menu_operators(conf)
+        elif choice == "5":  menu_servers(conf)
+        elif choice == "6":  menu_tls(conf, "advanced")
+        elif choice == "7":  menu_services(conf, "advanced")
+        elif choice == "8":  menu_channel_prop(conf, "advanced")
+        elif choice == "9":  menu_keepalive(conf)
+        elif choice == "10": menu_loadbalancer(conf)
+        elif choice == "11": menu_build_install()
+        elif choice == "12":
             conf.save()
             break
 
@@ -1381,6 +2179,13 @@ def wizard_new(conf, mode):
         if prompt_yn("Add a server link (connect block)?", default="no"):
             menu_servers(conf)
 
+    if mode != "simple":
+        section("Load Balancer / PROXY Protocol v2")
+        info("Are you running Ophion behind a load balancer (AWS NLB, HAProxy, Azure)?")
+        info("PROXY protocol v2 lets the load balancer pass the real client IP to Ophion.")
+        if prompt_yn("Set up load balancer (PROXY v2) support?", default="no"):
+            menu_loadbalancer(conf)
+
     section("Keep-Alive")
     if prompt_yn("Install a crontab to auto-restart the server if it stops?",
                  default="no"):
@@ -1391,7 +2196,27 @@ def wizard_new(conf, mode):
 
     print()
     print(_bold("Setup complete!"))
-    print(f"  Start the server:  ophion -configfile {conf.path}")
+    print()
+
+    # Detect whether we have an installed binary or need to build first
+    ophion_bin = shutil.which("ophion")
+    if ophion_bin:
+        print(f"  Ophion binary : {ophion_bin}")
+        print(f"  Start server  : ophion -configfile {conf.path}")
+    else:
+        warn("The 'ophion' binary was not found in PATH.")
+        info("You need to build and install Ophion first.")
+        info("Run the setup wizard again and choose option 11 (Build & Install),")
+        info("or run from the source tree:")
+        info("  meson setup build && ninja -C build && sudo ninja -C build install")
+        print()
+        if prompt_yn("Build and install Ophion now?", default="yes"):
+            menu_build_install()
+            ophion_bin = shutil.which("ophion")
+            if ophion_bin:
+                print()
+                ok(f"Ophion installed: {ophion_bin}")
+                print(f"  Start server: ophion -configfile {conf.path}")
     print()
 
 
@@ -1401,33 +2226,91 @@ def wizard_new(conf, mode):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Ophion IRC server setup / configuration manager"
+        description="Ophion IRC server — setup, configuration, and build manager"
     )
-    parser.add_argument("--config", "-c", default=DEFAULT_CONF,
-                        help=f"Path to ircd.conf (default: {DEFAULT_CONF})")
+    parser.add_argument("--config", "-c", default=None,
+                        help="Path to ircd.conf  (auto-detected if omitted)")
     parser.add_argument("--mode", "-m",
                         choices=["simple", "intermediate", "advanced"], default=None,
-                        help="Wizard mode")
+                        help="Wizard depth  (simple | intermediate | advanced)")
     parser.add_argument("--manage", action="store_true",
-                        help="Open management menu for an existing config")
+                        help="Open the management menu for an existing config")
+    parser.add_argument("--build", action="store_true",
+                        help="Go straight to the build & install wizard")
+    parser.add_argument("--check-deps", action="store_true",
+                        help="Check build dependencies and exit")
     args = parser.parse_args()
 
-    conf = IrcdConf(args.config)
+    # ---- Dependency-check-only mode ----------------------------------------
+    if args.check_deps:
+        all_ok, missing = show_dep_status()
+        if all_ok:
+            ok("All build dependencies are present.")
+        else:
+            err(f"Missing: {', '.join(sorted(missing))}")
+            _, _, pkg_manager, _ = _detect_platform()
+            info(f"Package manager detected: {pkg_manager or 'unknown'}")
+        sys.exit(0 if all_ok else 1)
 
-    if args.manage or (os.path.exists(args.config) and not args.mode):
+    # ---- Build-only mode ---------------------------------------------------
+    if args.build:
+        menu_build_install()
+        return
+
+    # ---- Auto-detect config path -------------------------------------------
+    conf_path = args.config
+    if conf_path is None:
+        # If running from an install tree, use the installed etc/ directory
+        install_root = _detect_install_root()
+        if install_root:
+            conf_path = os.path.join(install_root, "etc", "ircd.conf")
+        else:
+            # Fall back to the meson-substituted default (may contain @…@)
+            conf_path = DEFAULT_CONF
+            if "@" in conf_path:
+                # Not been through meson configure_file — use a sensible default
+                conf_path = os.path.expanduser("~/.local/etc/ircd.conf")
+
+    conf = IrcdConf(conf_path)
+
+    # ---- Management menu (existing config) ---------------------------------
+    if args.manage or (os.path.exists(conf_path) and not args.mode):
         menu_main(conf)
         return
+
+    # ---- First-time wizard -------------------------------------------------
+    print()
+    print(_bold("╔══════════════════════════════════════════════════════════╗"))
+    print(_bold("║       Ophion IRC Server — First-Time Setup Wizard        ║"))
+    print(_bold("╚══════════════════════════════════════════════════════════╝"))
+    print()
+    info("This wizard will create a working ircd.conf for you.")
+    info("You can re-run it at any time with:  ophion-setup --manage")
+    print()
+
+    # Quick dependency check on first run so the user knows before they start
+    ophion_bin = shutil.which("ophion")
+    if not ophion_bin:
+        _all_ok, _missing = check_deps()
+        if not _all_ok:
+            warn("Some build dependencies are missing:")
+            for _m in sorted(_missing):
+                print(f"    • {_m}  —  {_OPHION_DEPS[_m][7]}")
+            print()
+            info("You can install them via option 11 (Build & Install) in the main")
+            info("menu, or run:  ophion-setup --build")
+            info("Continuing to configuration setup regardless...")
+            print()
 
     if args.mode:
         mode = args.mode
     else:
+        print("  Wizard depth:")
+        print("    simple       — just the essentials to get the server running")
+        print("    intermediate — TLS, flood limits, services, PROXY v2")
+        print("    advanced     — every option including PROP, server links, MSEQ")
         print()
-        print(_bold("No existing configuration found.  Running first-time setup wizard."))
-        print()
-        print("  simple       — just the essentials to get the server running")
-        print("  intermediate — common settings (flood controls, TLS, etc.)")
-        print("  advanced     — full control over every option")
-        mode = prompt("Setup mode", default="simple",
+        mode = prompt("Depth", default="simple",
                       choices=["simple", "intermediate", "advanced"])
 
     wizard_new(conf, mode)
