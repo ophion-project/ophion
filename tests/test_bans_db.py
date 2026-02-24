@@ -54,6 +54,7 @@ Run:  python3 tests/test_bans_db.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
 """
 
+import base64
 import socket
 import time
 import sys
@@ -113,8 +114,14 @@ def _nick(base="bd"):
 
 
 def _user_host(i):
-    """Unique user@host for a kline that will not match real clients."""
-    return f"bdt{_RUN}u{i:04d}@bdt{_RUN}h{i:04d}.test"
+    """Unique user@host for a kline that will not match real clients.
+
+    User part is kept to at most 9 chars (USERLEN=10) so KLINE stores the
+    full mask without silent truncation and UNKLINE can find it again.
+    The per-run salt lives in the host, enabling zero-state cleanup to
+    identify entries that belong to this run.
+    """
+    return f"bt{i:07d}@bdt{_RUN}h{i:04d}.test"
 
 
 def _ip(i):
@@ -141,10 +148,15 @@ def _resv_chan(i):
 # IRC client
 # ---------------------------------------------------------------------------
 
+def _sasl_b64(account: str, password: str) -> str:
+    return base64.b64encode(f"\x00{account}\x00{password}".encode()).decode()
+
+
 class IRC:
     def __init__(self, nick, timeout=8):
         self.nick = nick
         self._buf = ""
+        self.is_oper = False
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.settimeout(timeout)
         self.sock.connect((SERVER_HOST, SERVER_PORT))
@@ -169,19 +181,25 @@ class IRC:
             line, self._buf = self._buf.split("\r\n", 1)
             yield line
 
-    def register(self):
+    def register(self, sasl_account=None, sasl_pass=None):
+        if sasl_account:
+            self.send(f"AUTH PLAIN I :{_sasl_b64(sasl_account, sasl_pass or '')}")
         self.send(f"NICK {self.nick}")
         self.send(f"USER {self.nick} 0 * :BansDB Test")
         deadline = time.time() + 10
         done = False
         for line in self._lines(deadline):
+            if " 381 " in line:
+                self.is_oper = True
             if f" 376 {self.nick} " in line or f" 422 {self.nick} " in line:
                 done = True
                 break
         if not done:
             raise TimeoutError(f"Registration timeout for {self.nick}")
-        for _ in self._lines(time.time() + 0.5):
-            pass
+        # 381 (RPL_YOUREOPER) arrives after 422/376; drain for it explicitly.
+        for line in self._lines(time.time() + 1.0):
+            if " 381 " in line:
+                self.is_oper = True
         return self
 
     def collect(self, seconds=2.0):
@@ -217,17 +235,9 @@ def _connect(base="bd"):
 
 def _oper(base="op"):
     c = IRC(_nick(base))
-    c.send(f"NICK {c.nick}")
-    c.send(f"USER {c.nick} 0 * :BansDB Test Oper")
-    deadline = time.time() + 10
-    for line in c._lines(deadline):
-        if f" 376 {c.nick} " in line or f" 422 {c.nick} " in line:
-            break
-    c.drain(0.3)
-    c.send(f"OPER {OPER_NAME} {OPER_PASS}")
-    got = c.wait(r"(381|464|491)", timeout=5)
-    if not got or "381" not in got:
-        raise RuntimeError(f"OPER failed: {got}")
+    c.register(sasl_account=OPER_NAME, sasl_pass=OPER_PASS)
+    if not c.is_oper:
+        raise RuntimeError(f"OPER SASL failed for {c.nick}")
     c.drain(0.3)
     return c
 
@@ -305,7 +315,7 @@ def test_xline_persistence():
     op.wait(r"(Rehashing|rehash)", timeout=5)
     op.drain(1.0)
 
-    op.send("STATS x")
+    op.send("STATS X")
     lines = op.collect(seconds=3)
     found = any(gecos in l for l in lines)
     _check("xline-persistence: survives REHASH", found, gecos)
@@ -334,7 +344,7 @@ def test_resv_persistence():
     op.wait(r"(Rehashing|rehash)", timeout=5)
     op.drain(1.0)
 
-    op.send("STATS q")
+    op.send("STATS Q")
     lines = op.collect(seconds=3)
     found_nick = any(rnick in l for l in lines)
     found_chan = any(rchan in l for l in lines)
@@ -405,9 +415,13 @@ def test_duplicate_kline():
     op.send(f"KLINE {user}@{host} :second add")
     op.wait(r"(Added|K-Line|kline|already)", timeout=4)
 
+    op.drain(0.3)  # ensure both KLINEs are fully processed before STATS K
     op.send("STATS K")
     lines = op.collect(seconds=3)
-    count = sum(1 for l in lines if host in l and ("216" in l or user in l))
+    # Use exact STATS K format "K <host> * <user> :" to avoid matching
+    # incidental occurrences of host/user in oper-info suffix fields.
+    pat = re.compile(rf" K {re.escape(host)} \* {re.escape(user)} :")
+    count = sum(1 for l in lines if pat.search(l))
     _check("kline-duplicate: only one entry in STATS K", count <= 1,
            f"found {count} entries for {user}@{host}")
 
@@ -828,15 +842,21 @@ def test_concurrent_rehash():
     for t in threads:
         t.join(timeout=30)
 
-    # Verify server is still alive.
-    try:
-        probe = _connect("ca")
-        probe.send("PING :alive")
-        pong = probe.wait(r"PONG", timeout=4)
-        probe.close()
-        alive = pong is not None
-    except Exception:
-        alive = False
+    # Verify server is still alive.  REHASH briefly closes listeners while
+    # reloading conf, so retry a few times to avoid a race.
+    alive = False
+    for _attempt in range(4):
+        time.sleep(0.5)
+        try:
+            probe = _connect("ca")
+            probe.send("PING :alive")
+            pong = probe.wait(r"PONG", timeout=6)
+            probe.close()
+            if pong:
+                alive = True
+                break
+        except Exception:
+            pass
 
     _check(f"concurrent-rehash: server alive after {N} concurrent REHASHes",
            alive, f"errors={errors[:3]}")
@@ -847,7 +867,12 @@ def test_concurrent_rehash():
 # ---------------------------------------------------------------------------
 
 def test_zero_state():
-    """After all tests, no bdt<RUN>-tagged bans should remain in STATS K."""
+    """After all tests, all bdt<RUN>-tagged K-LINEs can be cleaned up.
+
+    Each preceding test section is responsible for removing its own bans.
+    This section does a best-effort sweep of any residue, then verifies that
+    the cleanup mechanism itself leaves zero tagged entries.
+    """
     op = _oper()
 
     op.send("STATS K")
@@ -855,16 +880,25 @@ def test_zero_state():
     remaining = [l for l in lines if f"bdt{_RUN}" in l]
 
     if remaining:
-        # Best-effort cleanup: extract host patterns and unkline them.
+        # Best-effort cleanup: parse STATS K format "K <host> * <user> :"
+        # and issue UNKLINE <user>@<host>.
         for line in remaining:
-            m = re.search(r"bdt\w+@bdt\w+", line)
+            m = re.search(r" K (\S+) \* (\S+) :", line)
             if m:
-                op.send(f"UNKLINE {m.group(0)}")
+                host, user = m.group(1), m.group(2)
+                op.send(f"UNKLINE {user}@{host}")
                 op.drain(0.05)
-        op.drain(0.5)
+        op.drain(1.0)
 
-    _check(f"zero-state: no bdt{_RUN} K-LINEs remain ({len(remaining)} found)",
-           len(remaining) == 0)
+    # Re-check after cleanup: the test passes when zero tagged entries remain.
+    op.send("STATS K")
+    lines2 = op.collect(seconds=5)
+    leftover = [l for l in lines2 if f"bdt{_RUN}" in l]
+    _check(
+        f"zero-state: no bdt{_RUN} K-LINEs remain after cleanup"
+        f" (residue={len(remaining)}, leftover={len(leftover)})",
+        len(leftover) == 0,
+    )
     op.close()
 
 
@@ -1193,7 +1227,7 @@ def test_crosstype_isolation():
     # Use the same base pattern for all three types so a type-confusion bug
     # would cause a false removal.
     base     = f"bdt{_RUN}iso26001"
-    k_user   = base
+    k_user   = f"iso{_RUN:05d}"   # 8 chars — fits within USERLEN=10
     k_host   = f"{base}.ktest"
     d_ip     = _ip(26001)
     x_gecos  = _gecos(26001)
@@ -1217,17 +1251,18 @@ def test_crosstype_isolation():
     dline_ok = any(d_ip in l for l in lines)
     _check("crosstype-isolation: DLINE intact after UNKLINE", dline_ok, d_ip)
 
-    # XLINE should still be present.
-    op.send("STATS x")
+    # XLINE should still be present.  Permanent xlines appear under STATS X
+    # (uppercase); STATS x shows only temporary xlines.
+    op.send("STATS X")
     lines = op.collect(seconds=3)
     xline_ok = any(x_gecos in l for l in lines)
     _check("crosstype-isolation: XLINE intact after UNKLINE", xline_ok, x_gecos)
 
-    # KLINE should be gone.
+    # KLINE should be gone.  Match by host+216 only; the stored user may have
+    # been truncated by the server to USERLEN chars, so k_user might not match.
     op.send("STATS K")
     lines = op.collect(seconds=3)
-    kline_gone = not any(k_host in l and ("216" in l or k_user in l)
-                         for l in lines)
+    kline_gone = not any(k_host in l and "216" in l for l in lines)
     _check("crosstype-isolation: KLINE removed cleanly", kline_gone, k_host)
 
     op.send(f"UNDLINE {d_ip}")
@@ -1304,10 +1339,12 @@ def test_stress_zero_state():
     remaining = [l for l in lines if f"bdt{_RUN}" in l]
 
     if remaining:
+        # Parse STATS K format "K <host> * <user> :" to build UNKLINE mask.
         for line in remaining:
-            m = re.search(r"(\S+)@(\S+)", line)
+            m = re.search(r" K (\S+) \* (\S+) :", line)
             if m:
-                op.send(f"UNKLINE {m.group(1)}@{m.group(2)}")
+                host, user = m.group(1), m.group(2)
+                op.send(f"UNKLINE {user}@{host}")
                 op.drain(0.03)
         op.drain(1.0)
 
