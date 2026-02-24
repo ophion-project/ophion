@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Ophion development team.  BSD 3-Clause.
 """
 Ophion IRC Server — bans_db stress test
 ========================================

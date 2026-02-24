@@ -526,6 +526,89 @@ python3 tools/setup.py --config /usr/local/etc/ircd.conf --manage
  * **CertFP fingerprint** — computes the SHA-512 fingerprint of a PEM
    certificate file for use in `operator{}` or `connect{}` blocks.
 
+## Ban Persistence
+
+Ophion stores K-lines, D-lines, X-lines, RESVs, and GAGs in a local SQLite
+database (`etc/ban.db`) so they survive server restarts and are reloaded
+automatically on startup — no manual flatfile editing required.
+
+### Architecture
+
+The implementation lives entirely in `ircd/bans_db.c` and is opened as a
+direct SQLite3 connection *inside* the ircd process, matching the approach
+already used by the services database (`ircd/services_db.c`).  This replaces
+the old `bandb` helper subprocess that communicated with the ircd over a
+Unix socket pair using a letter-coded IPC protocol.
+
+| Old (charybdis) | New (Ophion) |
+|-----------------|--------------|
+| Separate `bandb` process | In-process SQLite connection |
+| Letter-coded IPC (`A`, `D`, `L`, …) | Direct `sqlite3_*` API calls |
+| Pending-write list for crash safety | WAL-mode journal (SQLite built-in) |
+| Deferred consistency guarantees | Synchronous, always consistent |
+| fork/exec on every ircd start | Opened once at startup |
+
+### Database layout
+
+Five tables share an identical column schema:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `mask1` | TEXT | Primary mask: user (KLINE), IP/CIDR (DLINE), gecos (XLINE), nick/chan (RESV), user@host (GAG) |
+| `mask2` | TEXT | Secondary mask: host (KLINE only); empty for all other types |
+| `oper` | TEXT | Oper account that set the ban |
+| `reason` | TEXT | Ban reason shown to users |
+| `set_at` | INTEGER | Unix timestamp when the ban was set |
+| `perm` | INTEGER | 1 = permanent (survives automatic expiry scans) |
+| `expire_at` | INTEGER | Absolute expiry unix timestamp; 0 = no auto-expiry |
+
+Duplicate `(mask1, mask2)` pairs are replaced atomically via `INSERT OR
+REPLACE`, so setting the same ban twice is always safe and idempotent.
+
+### Lifecycle
+
+1. **Startup** — `bans_db_init()` opens or creates `ban.db` in WAL mode and
+   pre-compiles 15 prepared statements (one INSERT, one DELETE, one SELECT
+   per ban type).  `rehash_bans()` is called immediately after, which runs
+   `bans_db_apply_all()` to load all stored bans into memory.
+
+2. **Adding a ban** — `bans_db_add()` executes the pre-compiled INSERT
+   statement synchronously before returning to the oper.
+
+3. **Removing a ban** — `bans_db_del()` executes the DELETE statement.
+
+4. **REHASH / restart** — `bans_db_apply_all()` clears the in-memory ban
+   lists (`clear_out_address_conf_bans()`, `clear_s_newconf_bans()`) then
+   replays every non-GAG row from the database.  GAG entries are loaded
+   separately via `bans_db_load_gags()`.
+
+### The `bandb/` directory
+
+The `bandb/` source directory no longer builds any binaries.  It is kept as
+the canonical container for the `sqlite3.c` / `sqlite3.h` amalgamation, which
+is compiled into the ircd shared library by `ircd/meson.build`.  The old
+`bandb` and `bantool` executables, the `rsdb` helper library, and the `bandbi`
+IPC code have been removed from the build.
+
+### ircd.conf settings
+
+```
+general {
+    /* Required for single-server deployments.
+     * Without this, KLINE/XLINE reject permanent bans with
+     * "Cannot set a permanent global ban". */
+    use_propagated_bans = no;
+};
+
+privset "admin" {
+    /* oper:resv must be present to allow RESV bans. */
+    privs = oper:kline, oper:unkline, oper:xline, oper:resv, ...;
+};
+```
+
+Multi-server networks that propagate bans via the `BAN` server command should
+leave `use_propagated_bans` at its default (`yes`).
+
 ## Building
 
 ### Prerequisites

@@ -35,6 +35,58 @@ See LICENSE for licensing details (GPL v2).
   incremented on every mode change.  Groundwork for future `CAP_MSEQ`
   ordered-mode protocol.
 
+#### ban persistence (2026)
+
+- **In-process SQLite ban storage** (`ircd/bans_db.c`, `include/bans_db.h`):
+  the legacy `bandb` helper subprocess and its letter-coded IPC protocol
+  (`bandbi`) have been replaced by a direct SQLite3 connection opened inside
+  the ircd process itself, matching the approach already used by
+  `ircd/services_db.c` for nick/channel registration.
+
+  The old architecture ran a separate `bandb` process that communicated with
+  the ircd over a Unix socket pair using single-letter commands (`A`dd,
+  `D`elete, `L`oad).  Race conditions during network bursts, the cost of
+  fork/exec on every start, and the complexity of keeping the pending-write
+  list consistent across crashes were the main pain points.
+
+  The new layer (`bans_db_*`) is synchronous and in-process:
+  - Five SQLite tables (`kline`, `dline`, `xline`, `resv`, `gag`) with an
+    identical column layout: `mask1`, `mask2`, `oper`, `reason`, `set_at`,
+    `perm`, `expire_at`.
+  - Duplicate `(mask1, mask2)` pairs are replaced atomically via
+    `INSERT OR REPLACE`, so callers never need to check for prior existence.
+  - The database is opened in WAL mode (write-ahead logging) so concurrent
+    reads during a write are non-blocking.
+  - One prepared statement per operation per ban type (15 total) is
+    pre-compiled at startup and reused, avoiding repeated SQL parsing.
+  - `bans_db_apply_all()` — called by `rehash_bans()` on `REHASH BANS` or
+    `SIGUSR2` — clears the in-memory ban lists then replays every row from
+    the database, ensuring the live state is always consistent with the DB.
+
+- **`bandb/` directory retained as amalgamation container**: the `bandb/`
+  source tree no longer builds any binaries.  The directory exists solely to
+  hold the canonical `sqlite3.c` / `sqlite3.h` amalgamation that is compiled
+  into the ircd shared library via `ircd/meson.build`.  The old `bandb` and
+  `bantool` executables, the `rsdb` helper library, and `bandbi.c` IPC code
+  have been removed from the build; only the SQLite amalgamation itself
+  remains.  See `bandb/meson.build` for the explanation comment.
+
+- **Stress-tested**: `tests/test_bans_db.py` provides a 42-section suite
+  covering all five ban types, persistence through REHASH, duplicate
+  suppression, concurrent writes from multiple opers, 500-entry large-DB
+  REHASH, writes-concurrent-with-REHASH, cross-type isolation, and wildcard
+  mask storms.  All 42 sections pass.
+
+- **ircd.conf** changes required for the new layer:
+  - `use_propagated_bans = no;` in `general{}` (or omit the `BAN` server
+    capability) when running a single server — without this the KLINE and
+    XLINE commands reject permanent bans with "Cannot set a permanent global
+    ban".  Multi-server networks that propagate bans via the `BAN` command
+    should leave this at its default (`yes`).
+  - The `oper:resv` privilege must be present in any privset that should be
+    allowed to set RESV bans.  It is included in the example `admin` and
+    `god` privsets in `doc/reference.conf`.
+
 #### stability and backpressure (2026)
 - **Transport mode state machine** (`ircd/zstd_link.c`, `ircd/msgpack_link.c`):
   all four link-transport activation functions now enforce mutual exclusion at
