@@ -263,6 +263,7 @@ struct svc_vhost_offer {
 
 struct services_state {
 	bool enabled;                        /* services {} enabled = yes/no; */
+	bool paused;                         /* runtime enforcement pause     */
 
 	svcs_mode_t mode;
 	bool is_hub;

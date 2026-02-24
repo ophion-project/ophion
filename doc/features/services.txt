@@ -222,6 +222,25 @@ SETACCOUNT <nick> <account|->
     Force-identify an online client to a specific account (or log them
     out with -).
 
+SVCPAUSE [GLOBAL]
+    Suspend services enforcement immediately without disabling services
+    in ircd.conf.  While paused the server behaves as if services are
+    not running: channel AKICK and +a (AUTHONLY) access control are not
+    enforced, auto-mode grants (+o/+v on join) are not applied, and
+    MODELOCK is not re-applied.  Account lookups, IDENTIFY, REGISTER,
+    and database writes continue to work normally.
+
+    Without an argument the pause is local to this server only.  With
+    the GLOBAL argument an SVCSPAUSE on message is propagated to every
+    server in the network, pausing enforcement everywhere.
+
+    The pause survives REHASH (it is a runtime flag, not a config
+    option) and must be explicitly cleared with SVCRESUME.
+
+SVCRESUME [GLOBAL]
+    Re-enable services enforcement that was previously paused with
+    SVCPAUSE.  With GLOBAL, sends SVCSPAUSE off to all servers.
+
 
 Server Jupes
 ============

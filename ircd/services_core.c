@@ -638,7 +638,7 @@ match_entity(struct Client *client_p, const char *entity)
 static void
 h_services_can_join(hook_data_channel *hdata)
 {
-	if(!services.enabled)
+	if(!services.enabled || services.paused)
 		return;
 
 	if(hdata == NULL || hdata->client == NULL || hdata->chptr == NULL)
@@ -789,7 +789,7 @@ h_services_can_join(hook_data_channel *hdata)
 static void
 h_services_post_join(hook_data_channel_activity *hdata)
 {
-	if(!services.enabled)
+	if(!services.enabled || services.paused)
 		return;
 
 	if(hdata == NULL || hdata->client == NULL || hdata->chptr == NULL)

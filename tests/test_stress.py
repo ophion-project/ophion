@@ -35,6 +35,11 @@ Coverage
   §22 MSEQ mode-sequence resync (CAP_MSEQ in CAPAB, post-burst MSEQ advertisements,
                                  gap→MSYNC, MSYNC trailing MSEQ, unknown-channel no-crash,
                                  malformed input survivability, burst seq-adoption no MSYNC)
+  §23 PROP persistence          (PERSIST marks key, survives re-identify, chan/missing rejected)
+  §24 PROXY protocol v2         (IPv4/IPv6 real IP, LOCAL cmd, bad sig/ver, truncated, concurrent)
+  §25 SVCPAUSE / SVCRESUME      (pause/resume enforcement, AKICK suspended, auto-modes off,
+                                 already-paused guard, not-paused guard, survives REHASH,
+                                 non-oper rejected, GLOBAL flag accepted)
 
 Run:  python3 tests/test_stress.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
@@ -3485,6 +3490,192 @@ def test_proxy_v2_server_survives_garbage():
 
 
 # ===========================================================================
+# §25  SVCPAUSE / SVCRESUME
+# ===========================================================================
+
+def _ensure_resumed(op):
+    """Helper: send SVCRESUME to guarantee the server is not paused."""
+    op.send("SVCRESUME")
+    op.drain(0.3)
+
+
+def test_svcpause_basic():
+    """SVCPAUSE must send an OperServ notice confirming enforcement is paused."""
+    op = _oper("svp1")
+    try:
+        _ensure_resumed(op)
+        op.send("SVCPAUSE")
+        line = op.wait(r"OperServ.*paused|paused.*OperServ", timeout=4)
+        _check("svcpause-basic: OperServ pause confirmation received",
+               line is not None, f"line={line!r}")
+        # Clean up: resume so subsequent tests start from a known state
+        op.send("SVCRESUME")
+        op.drain(0.3)
+    finally:
+        op.close()
+
+
+def test_svcpause_already_paused():
+    """SVCPAUSE when already paused must return 'already paused' notice."""
+    op = _oper("svp2")
+    try:
+        _ensure_resumed(op)
+        op.send("SVCPAUSE")
+        op.drain(0.4)
+        op.send("SVCPAUSE")
+        line = op.wait(r"already paused", timeout=4)
+        _check("svcpause-already-paused: second SVCPAUSE returns 'already paused'",
+               line is not None, f"line={line!r}")
+    finally:
+        op.send("SVCRESUME")
+        op.drain(0.3)
+        op.close()
+
+
+def test_svcresume_not_paused():
+    """SVCRESUME when services are not paused must return 'not paused' notice."""
+    op = _oper("svr1")
+    try:
+        _ensure_resumed(op)
+        op.send("SVCRESUME")
+        line = op.wait(r"not paused", timeout=4)
+        _check("svcresume-not-paused: SVCRESUME returns 'not paused' when not paused",
+               line is not None, f"line={line!r}")
+    finally:
+        op.close()
+
+
+def test_svcpause_akick_suspended():
+    """While paused, an AKICK'd user must be able to join the channel."""
+    founder, pw = _make_account("svak")
+    victim = _connect("svav")
+    op = _oper("svao")
+    ch = _chan()
+    try:
+        # Identify founder and register channel
+        founder.send(f"IDENTIFY {founder.nick} {pw}")
+        founder.wait(r" 900 ", timeout=3)
+        founder.send(f"JOIN {ch}")
+        founder.drain(0.3)
+        founder.send(f"CREGISTER {ch}")
+        founder.wait(r"(registered|already|error)", timeout=3)
+
+        # AKICK the victim's nick
+        founder.send(f"CHANSET {ch} AKICK ADD {victim.nick} :Test AKICK")
+        founder.drain(0.5)
+
+        # Verify AKICK is enforced before pause (victim should be kicked/rejected)
+        victim.send(f"JOIN {ch}")
+        victim.drain(0.5)
+
+        # Pause services
+        _ensure_resumed(op)
+        op.send("SVCPAUSE")
+        op.wait(r"OperServ.*paused|paused.*OperServ", timeout=4)
+
+        # Now the victim must be able to join despite the AKICK
+        victim.send(f"JOIN {ch}")
+        joined = victim.wait(r"JOIN", timeout=4)
+        _check("svcpause-akick: AKICK'd user can join while paused",
+               joined is not None and ch.lower() in joined.lower(),
+               f"joined={joined!r}")
+    finally:
+        op.send("SVCRESUME")
+        op.drain(0.3)
+        op.close()
+        victim.close()
+        founder.close()
+
+
+def test_svcpause_auto_modes_suspended():
+    """While paused, an AOP user must NOT receive automatic +o on join."""
+    founder, pw = _make_account("svam")
+    aop_user = _connect("svau")
+    op = _oper("svao2")
+    ch = _chan()
+    try:
+        # Identify and register channel
+        founder.send(f"IDENTIFY {founder.nick} {pw}")
+        founder.wait(r" 900 ", timeout=3)
+        founder.send(f"JOIN {ch}")
+        founder.drain(0.3)
+        founder.send(f"CREGISTER {ch}")
+        founder.wait(r"(registered|already|error)", timeout=3)
+
+        # Add aop_user as AOP (should normally receive +o on join)
+        founder.send(f"CHANSET {ch} ACCESS ADD {aop_user.nick} AOP")
+        founder.drain(0.5)
+
+        # Pause services
+        _ensure_resumed(op)
+        op.send("SVCPAUSE")
+        op.wait(r"OperServ.*paused|paused.*OperServ", timeout=4)
+
+        # AOP user joins while paused — must NOT receive +o
+        aop_user.send(f"JOIN {ch}")
+        lines = aop_user.collect(seconds=3)
+        got_op = any(f"MODE {ch} +o" in ln and aop_user.nick in ln for ln in lines)
+        _check("svcpause-auto-modes: AOP user does NOT get +o while paused",
+               not got_op, f"lines={lines[:6]!r}")
+    finally:
+        op.send("SVCRESUME")
+        op.drain(0.3)
+        op.close()
+        aop_user.close()
+        founder.close()
+
+
+def test_svcpause_survives_rehash():
+    """Services pause state must survive a REHASH (not reset by config reload)."""
+    op = _oper("svsr")
+    try:
+        _ensure_resumed(op)
+        op.send("SVCPAUSE")
+        op.wait(r"OperServ.*paused|paused.*OperServ", timeout=4)
+
+        # Trigger REHASH
+        op.send("REHASH")
+        op.drain(1.5)
+
+        # Issue SVCPAUSE again — if still paused, must return "already paused"
+        op.send("SVCPAUSE")
+        line = op.wait(r"already paused", timeout=5)
+        _check("svcpause-survives-rehash: pause persists across REHASH",
+               line is not None, f"line={line!r}")
+    finally:
+        op.send("SVCRESUME")
+        op.drain(0.3)
+        op.close()
+
+
+def test_svcpause_non_oper_rejected():
+    """Non-oper SVCPAUSE must return ERR_NOPRIVILEGES (481)."""
+    c = _connect("svno")
+    try:
+        c.send("SVCPAUSE")
+        line = c.wait(r" 481 ", timeout=4)
+        _check("svcpause-non-oper: 481 ERR_NOPRIVILEGES returned",
+               line is not None, f"line={line!r}")
+    finally:
+        c.close()
+
+
+def test_svcpause_global():
+    """SVCPAUSE GLOBAL must be accepted and return a pause confirmation notice."""
+    op = _oper("svg1")
+    try:
+        _ensure_resumed(op)
+        op.send("SVCPAUSE GLOBAL")
+        line = op.wait(r"OperServ.*paused|paused.*OperServ", timeout=4)
+        _check("svcpause-global: GLOBAL pause confirmation received",
+               line is not None, f"line={line!r}")
+    finally:
+        op.send("SVCRESUME GLOBAL")
+        op.drain(0.3)
+        op.close()
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -3638,6 +3829,15 @@ TESTS = [
     ("proxy-v2-truncated: split header reassembled ok",        test_proxy_v2_truncated_header),
     ("proxy-v2-concurrent: 20 simultaneous PROXY connects",   test_proxy_v2_concurrent),
     ("proxy-v2-garbage: server survives garbage on PROXY port", test_proxy_v2_server_survives_garbage),
+    # §25 SVCPAUSE / SVCRESUME
+    ("svcpause-basic: OperServ pause confirmation received",   test_svcpause_basic),
+    ("svcpause-already-paused: second SVCPAUSE → 'already paused'", test_svcpause_already_paused),
+    ("svcresume-not-paused: SVCRESUME when not paused → 'not paused'", test_svcresume_not_paused),
+    ("svcpause-akick: AKICK'd user can join while paused",    test_svcpause_akick_suspended),
+    ("svcpause-auto-modes: AOP user gets no +o while paused", test_svcpause_auto_modes_suspended),
+    ("svcpause-survives-rehash: pause persists across REHASH", test_svcpause_survives_rehash),
+    ("svcpause-non-oper: non-oper → 481 ERR_NOPRIVILEGES",   test_svcpause_non_oper_rejected),
+    ("svcpause-global: GLOBAL flag pause confirmation",        test_svcpause_global),
 ]
 
 

@@ -31,7 +31,8 @@
 
 static const char accountoper_desc[] =
 	"Provides oper-only account management commands: "
-	"ACCOUNTOPER SETACCOUNT SUSPEND UNSUSPEND FORBID UNFORBID NOEXPIRE CHANNOEXPIRE";
+	"ACCOUNTOPER SETACCOUNT SUSPEND UNSUSPEND FORBID UNFORBID NOEXPIRE CHANNOEXPIRE "
+	"SVCPAUSE SVCRESUME";
 
 static void mo_accountoper  (struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void mo_setaccount   (struct MsgBuf *, struct Client *, struct Client *, int, const char **);
@@ -41,6 +42,9 @@ static void mo_forbid       (struct MsgBuf *, struct Client *, struct Client *, 
 static void mo_unforbid     (struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void mo_noexpire     (struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void mo_channoexpire (struct MsgBuf *, struct Client *, struct Client *, int, const char **);
+static void mo_svcpause     (struct MsgBuf *, struct Client *, struct Client *, int, const char **);
+static void mo_svcresume    (struct MsgBuf *, struct Client *, struct Client *, int, const char **);
+static void ms_svcspause    (struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
 struct Message accountoper_msgtab = {
 	"ACCOUNTOPER", 0, 0, 0, 0,
@@ -82,6 +86,22 @@ struct Message channoexpire_msgtab = {
 	{mg_unreg, {mo_channoexpire, 3}, mg_ignore, mg_ignore, mg_ignore, {mo_channoexpire, 3}}
 };
 
+struct Message svcpause_msgtab = {
+	"SVCPAUSE", 0, 0, 0, 0,
+	{mg_unreg, {mo_svcpause, 0}, mg_ignore, mg_ignore, mg_ignore, {mo_svcpause, 0}}
+};
+
+struct Message svcresume_msgtab = {
+	"SVCRESUME", 0, 0, 0, 0,
+	{mg_unreg, {mo_svcresume, 0}, mg_ignore, mg_ignore, mg_ignore, {mo_svcresume, 0}}
+};
+
+/* SVCSPAUSE on|off — server-to-server propagation of a global pause/resume */
+struct Message svcspause_msgtab = {
+	"SVCSPAUSE", 0, 0, 0, 0,
+	{mg_ignore, mg_ignore, mg_ignore, {ms_svcspause, 2}, mg_ignore, mg_ignore}
+};
+
 mapi_clist_av1 accountoper_clist[] = {
 	&accountoper_msgtab,
 	&setaccount_msgtab,
@@ -91,6 +111,9 @@ mapi_clist_av1 accountoper_clist[] = {
 	&unforbid_msgtab,
 	&noexpire_msgtab,
 	&channoexpire_msgtab,
+	&svcpause_msgtab,
+	&svcresume_msgtab,
+	&svcspause_msgtab,
 	NULL
 };
 
@@ -671,4 +694,142 @@ mo_channoexpire(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client 
 	svc_notice(source_p, "OperServ",
 		"NOEXPIRE for channel \2%s\2 is now \2%s\2.",
 		chname, onoff ? "ON" : "OFF");
+}
+
+/* -------------------------------------------------------------------------
+ * SVCPAUSE [GLOBAL]
+ *   Pause services enforcement on this server (or network-wide with GLOBAL).
+ *   While paused the server behaves as if services are not running:
+ *     - Channel AKICK / access control and +a (AUTHONLY) are not enforced.
+ *     - Auto-mode grants (+o/+v on join) and MODELOCK are not applied.
+ *   Account lookups, IDENTIFY, REGISTER, and DB writes continue to work
+ *   normally; only live enforcement hooks are suppressed.
+ *   With GLOBAL the pause is propagated to every server via SVCSPAUSE.
+ * ------------------------------------------------------------------------- */
+static void
+mo_svcpause(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
+{
+	bool is_global = parc > 1 && irccmp(parv[1], "GLOBAL") == 0;
+
+	if (!IsOper(source_p))
+	{
+		sendto_one_numeric(source_p, ERR_NOPRIVILEGES, form_str(ERR_NOPRIVILEGES));
+		return;
+	}
+
+	if (!services.enabled)
+	{
+		sendto_one(source_p, form_str(ERR_UNKNOWNCOMMAND),
+			me.name, source_p->name, "SVCPAUSE");
+		return;
+	}
+
+	if (services.paused)
+	{
+		svc_notice(source_p, "OperServ",
+			"Services enforcement is already paused. Use SVCRESUME to re-enable.");
+		return;
+	}
+
+	services.paused = true;
+
+	sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
+		"Services enforcement PAUSED%s by %s!%s@%s — "
+		"nick/channel enforcement suspended.",
+		is_global ? " (GLOBAL)" : " (local)",
+		source_p->name, source_p->username, source_p->host);
+
+	if (is_global)
+		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
+			":%s SVCSPAUSE on", use_id(source_p));
+
+	svc_notice(source_p, "OperServ",
+		"Services enforcement paused%s. "
+		"Registered nick/channel enforcement is now suspended. "
+		"Use SVCRESUME%s to re-enable.",
+		is_global ? " network-wide" : " on this server",
+		is_global ? " GLOBAL" : "");
+}
+
+/* -------------------------------------------------------------------------
+ * SVCRESUME [GLOBAL]
+ *   Resume services enforcement previously paused with SVCPAUSE.
+ * ------------------------------------------------------------------------- */
+static void
+mo_svcresume(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
+{
+	bool is_global = parc > 1 && irccmp(parv[1], "GLOBAL") == 0;
+
+	if (!IsOper(source_p))
+	{
+		sendto_one_numeric(source_p, ERR_NOPRIVILEGES, form_str(ERR_NOPRIVILEGES));
+		return;
+	}
+
+	if (!services.enabled)
+	{
+		sendto_one(source_p, form_str(ERR_UNKNOWNCOMMAND),
+			me.name, source_p->name, "SVCRESUME");
+		return;
+	}
+
+	if (!services.paused)
+	{
+		svc_notice(source_p, "OperServ",
+			"Services enforcement is not paused.");
+		return;
+	}
+
+	services.paused = false;
+
+	sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
+		"Services enforcement RESUMED%s by %s!%s@%s.",
+		is_global ? " (GLOBAL)" : " (local)",
+		source_p->name, source_p->username, source_p->host);
+
+	if (is_global)
+		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
+			":%s SVCSPAUSE off", use_id(source_p));
+
+	svc_notice(source_p, "OperServ",
+		"Services enforcement resumed%s.",
+		is_global ? " network-wide" : " on this server");
+}
+
+/* -------------------------------------------------------------------------
+ * SVCSPAUSE on|off  — server-to-server propagation.
+ *   Sent by a remote server when an oper issues SVCPAUSE GLOBAL or
+ *   SVCRESUME GLOBAL.  Applies the pause/resume locally and forwards to
+ *   every server except the one the message arrived from.
+ * ------------------------------------------------------------------------- */
+static void
+ms_svcspause(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
+{
+	bool pause_on;
+
+	if (irccmp(parv[1], "on") == 0)
+		pause_on = true;
+	else if (irccmp(parv[1], "off") == 0)
+		pause_on = false;
+	else
+		return;
+
+	if (services.paused == pause_on)
+		return;		/* already in the requested state — avoid loops */
+
+	services.paused = pause_on;
+
+	ilog(L_MAIN, "services: enforcement %s by remote server %s",
+		pause_on ? "PAUSED" : "RESUMED", source_p->name);
+
+	sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
+		"Services enforcement %s by remote %s.",
+		pause_on ? "PAUSED" : "RESUMED", source_p->name);
+
+	/* Forward to remaining servers */
+	sendto_server(client_p, NULL, CAP_TS6, NOCAPS,
+		":%s SVCSPAUSE %s", use_id(source_p), parv[1]);
 }
