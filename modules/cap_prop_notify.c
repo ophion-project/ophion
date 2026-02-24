@@ -44,7 +44,7 @@
 #include "propertyset.h"
 
 static const char cap_prop_notify_desc[] =
-	"Provides the ophion.dev/prop-notify client capability";
+	"Provides the ophion/prop-notify client capability";
 
 static void cap_prop_notify_change(hook_data_prop_activity *);
 unsigned int CLICAP_PROP_NOTIFY = 0;
@@ -55,7 +55,7 @@ mapi_hfn_list_av1 cap_prop_notify_hfnlist[] = {
 };
 
 mapi_cap_list_av2 cap_prop_notify_cap_list[] = {
-	{ MAPI_CAP_CLIENT, "ophion.dev/prop-notify", NULL, &CLICAP_PROP_NOTIFY },
+	{ MAPI_CAP_CLIENT, "ophion/prop-notify", NULL, &CLICAP_PROP_NOTIFY },
 	{ 0, NULL, NULL, NULL },
 };
 
