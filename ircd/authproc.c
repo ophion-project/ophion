@@ -423,6 +423,21 @@ generate_cid(void)
 	return cid;
 }
 
+static inline void
+authd_read_client(struct Client *client_p)
+{
+	/*
+	 * When a client has auth'ed, we want to start reading what it sends
+	 * us. This is what read_packet() does.
+	 *     -- adrian
+	 *
+	 * Above comment was originally in s_auth.c, but moved here with below code.
+	 * --Elizafox
+	 */
+	op_dlinkAddTail(client_p, &client_p->node, &global_client_list);
+	read_packet(client_p->localClient->F, client_p);
+}
+
 /* Basically when this is called we begin handing off the client to authd for
  * processing. authd "owns" the client until processing is finished, or we
  * timeout from authd. authd will make a decision whether or not to accept the
@@ -436,6 +451,11 @@ generate_cid(void)
  * it's possible for the client to immediately send data before authd completes
  * and before the status of the connection is communicated via ssld. This data
  * could then be processed too early by read_packet().
+ *
+ * When disable_auth = yes the entire authd round-trip is skipped: the client
+ * is accepted immediately.  This is the correct behaviour for PROXY v2
+ * listeners in the test suite where the spoofed client IP may not be
+ * reachable for ident/rdns/DNSBL checks.
  */
 void
 authd_initiate_client(struct Client *client_p, bool defer)
@@ -447,6 +467,27 @@ authd_initiate_client(struct Client *client_p, bool defer)
 
 	if(client_p->preClient == NULL || client_p->preClient->auth.cid != 0)
 		return;
+
+	/*
+	 * disable_auth bypass: mark the client as accepted immediately without
+	 * sending a "C" request to authd.  auth.cid is intentionally left at
+	 * zero so that s_user.c's "waiting on authd" guard does not block
+	 * registration.  The deferred flag is still honoured so that SSL
+	 * connections wait for the ssld handshake before reading data.
+	 */
+	if(ConfigFileEntry.disable_auth)
+	{
+		if(defer)
+			client_p->preClient->auth.flags |= AUTHC_F_DEFERRED;
+
+		client_p->preClient->auth.accepted = true;
+		client_p->preClient->auth.flags |= AUTHC_F_COMPLETE;
+
+		if((client_p->preClient->auth.flags & AUTHC_F_DEFERRED) == 0)
+			authd_read_client(client_p);
+
+		return;
+	}
 
 	authd_cid = client_p->preClient->auth.cid = generate_cid();
 
@@ -473,21 +514,6 @@ authd_initiate_client(struct Client *client_p, bool defer)
 #else
 		IPPROTO_TCP);
 #endif
-}
-
-static inline void
-authd_read_client(struct Client *client_p)
-{
-	/*
-	 * When a client has auth'ed, we want to start reading what it sends
-	 * us. This is what read_packet() does.
-	 *     -- adrian
-	 *
-	 * Above comment was originally in s_auth.c, but moved here with below code.
-	 * --Elizafox
-	 */
-	op_dlinkAddTail(client_p, &client_p->node, &global_client_list);
-	read_packet(client_p->localClient->F, client_p);
 }
 
 /* When this is called we have a decision on client acceptance.
