@@ -766,6 +766,158 @@ def _detect_source_root():
     return None
 
 
+def _get_local_ips():
+    """
+    Return a list of (interface, address, family) tuples for all usable
+    local IP addresses.  Tries several methods in order:
+
+      1. ``netifaces`` third-party library (most accurate)
+      2. ``ip addr show`` (Linux)
+      3. ``ifconfig -a``  (BSD / macOS)
+      4. ``socket.gethostbyname_ex`` fallback (always works, less detail)
+    """
+    results = []
+
+    # --- Method 1: netifaces ------------------------------------------------
+    try:
+        import netifaces  # type: ignore
+        for iface in netifaces.interfaces():
+            addrs = netifaces.ifaddresses(iface)
+            for fam, fam_addrs in addrs.items():
+                for a in fam_addrs:
+                    addr = a.get("addr", "")
+                    if not addr or addr.startswith("fe80"):  # skip link-local
+                        continue
+                    if fam == netifaces.AF_INET:
+                        results.append((iface, addr, "IPv4"))
+                    elif fam == netifaces.AF_INET6:
+                        # strip scope id (%eth0)
+                        addr = addr.split("%")[0]
+                        results.append((iface, addr, "IPv6"))
+        if results:
+            return results
+    except ImportError:
+        pass
+    except Exception:
+        pass
+
+    # --- Method 2: ip addr show (Linux) ------------------------------------
+    ip_bin = shutil.which("ip")
+    if ip_bin:
+        try:
+            r = subprocess.run([ip_bin, "addr", "show"],
+                               capture_output=True, text=True)
+            iface = "?"
+            for line in r.stdout.splitlines():
+                m_iface = re.match(r'^\d+:\s+(\S+):', line)
+                if m_iface:
+                    iface = m_iface.group(1).rstrip(":")
+                m4 = re.search(r'inet\s+([\d.]+)/', line)
+                if m4:
+                    addr = m4.group(1)
+                    results.append((iface, addr, "IPv4"))
+                m6 = re.search(r'inet6\s+([0-9a-f:]+)/', line)
+                if m6:
+                    addr = m6.group(1)
+                    if not addr.startswith("fe80"):
+                        results.append((iface, addr, "IPv6"))
+            if results:
+                return results
+        except Exception:
+            pass
+
+    # --- Method 3: ifconfig -a (BSD / macOS) --------------------------------
+    ifc_bin = shutil.which("ifconfig")
+    if ifc_bin:
+        try:
+            r = subprocess.run([ifc_bin, "-a"], capture_output=True, text=True)
+            iface = "?"
+            for line in r.stdout.splitlines():
+                m_iface = re.match(r'^(\S+):', line)
+                if m_iface:
+                    iface = m_iface.group(1)
+                m4 = re.search(r'inet\s+([\d.]+)', line)
+                if m4:
+                    results.append((iface, m4.group(1), "IPv4"))
+                m6 = re.search(r'inet6\s+([0-9a-f:]+)', line)
+                if m6:
+                    addr = m6.group(1).split("%")[0]
+                    if not addr.startswith("fe80"):
+                        results.append((iface, addr, "IPv6"))
+            if results:
+                return results
+        except Exception:
+            pass
+
+    # --- Method 4: socket fallback ------------------------------------------
+    try:
+        import socket as _socket
+        hostname = _socket.gethostname()
+        for ai in _socket.getaddrinfo(hostname, None):
+            fam  = ai[0]
+            addr = ai[4][0]
+            if fam == _socket.AF_INET:
+                results.append(("host", addr, "IPv4"))
+            elif fam == _socket.AF_INET6 and not addr.startswith("fe80"):
+                results.append(("host", addr.split("%")[0], "IPv6"))
+    except Exception:
+        pass
+
+    # Deduplicate while preserving order
+    seen = set()
+    deduped = []
+    for item in results:
+        key = item[1]
+        if key not in seen:
+            seen.add(key)
+            deduped.append(item)
+    return deduped
+
+
+def _prompt_bind_address(prompt_label="Bind to IP address"):
+    """
+    Detect local IPs and ask the user which one to bind a listener to.
+
+    Returns:
+        str   — an IPv4/IPv6 address to bind to, or
+        None  — meaning "all interfaces" (no host = line in ircd.conf)
+    """
+    ips = _get_local_ips()
+
+    print()
+    info("Select which IP address to bind this listener to:")
+    print(f"  {'#':<4}  {'Interface':<14}  {'Address':<42}  Family")
+    print(f"  {'─'*4}  {'─'*14}  {'─'*42}  {'─'*6}")
+    print(f"  {'0':<4}  {'(all)':<14}  {'0.0.0.0 / ::':<42}  any   — listen on every interface")
+
+    choices = ["0"]
+    for i, (iface, addr, fam) in enumerate(ips, 1):
+        label = f"  {i:<4}  {iface:<14}  {addr:<42}  {fam}"
+        # Highlight non-loopback addresses
+        if addr not in ("127.0.0.1", "::1"):
+            label = _green(label)
+        print(label)
+        choices.append(str(i))
+
+    # Always allow manual entry
+    manual_idx = len(ips) + 1
+    print(f"  {manual_idx:<4}  {'(manual)':<14}  {'enter an IP address':<42}")
+    choices.append(str(manual_idx))
+    print()
+
+    sel = prompt(prompt_label, default="0", choices=choices)
+
+    if sel == "0":
+        return None   # all interfaces
+    if sel == str(manual_idx):
+        return prompt("IP address")
+    try:
+        _, addr, _ = ips[int(sel) - 1]
+        return addr
+    except (IndexError, ValueError):
+        return None
+
+
 def _detect_install_root():
     """
     Return the installation prefix if we appear to be running from an
@@ -842,9 +994,15 @@ class IrcdConf:
 
     # ---- listen -----------------------------------------------------------
 
-    def upsert_listen(self, port, tls=False, proxy=False, wsock=False,
-                      ssl_cert=None, ssl_key=None, sni_name=None):
-        # Avoid duplicating a matching block (match on port + proxy flag)
+    def upsert_listen(self, port, host=None, tls=False, proxy=False,
+                      wsock=False, ssl_cert=None, ssl_key=None, sni_name=None):
+        """
+        Add a listen{} block for *port* if one does not already exist.
+
+        *host* — if set, a ``host = "<addr>";`` line is added so the
+        listener binds to that specific IP only.  None means all interfaces.
+        """
+        # Avoid duplicating a matching block (match on port ± proxy flag)
         if proxy:
             already = re.search(
                 rf'port\s*=\s*{port}\s*;[^}}]*proxy\s*=\s*yes',
@@ -854,6 +1012,7 @@ class IrcdConf:
         if already:
             return
         lines = [f'\tport = {port};']
+        if host:     lines.append(f'\thost = "{host}";')
         if tls:      lines.append('\tssl = yes;')
         if proxy:    lines.append('\tproxy = yes;')
         if wsock:    lines.append('\twsock = yes;')
@@ -1110,13 +1269,32 @@ def menu_serverinfo(conf, mode):
 
 def menu_listen(conf, mode):
     section("Listen Port(s)")
+    info("This is the IRC port clients connect to.  Standard ports are:")
+    info("  6667 — plain IRC (no encryption)")
+    info("  6697 — TLS/SSL IRC (encrypted, recommended)")
+    info("  8080 — WebSocket (for web-based IRC clients)")
+    print()
+
+    # Bind address
+    host = _prompt_bind_address("Bind address")
+    if host:
+        ok(f"Listeners will bind to {host}")
+    else:
+        ok("Listeners will accept connections on all network interfaces")
+
     port = prompt_int("Plain IRC port", default=6667, min_val=1, max_val=65535)
-    conf.upsert_listen(port, tls=False)
+    conf.upsert_listen(port, host=host, tls=False)
     ok(f"Plain port {port} added")
     if mode != "simple":
         if prompt_yn("Add a TLS/SSL port?", default="no"):
             tls_port = prompt_int("TLS port", default=6697, min_val=1, max_val=65535)
-            conf.upsert_listen(tls_port, tls=True)
+            tls_host = host  # reuse the same bind address by default
+            if prompt_yn(f"Bind TLS port to the same address ({host or 'all interfaces'})?",
+                         default="yes"):
+                pass  # keep tls_host = host
+            else:
+                tls_host = _prompt_bind_address("Bind address for TLS port")
+            conf.upsert_listen(tls_port, host=tls_host, tls=True)
             ok(f"TLS port {tls_port} added")
 
 
@@ -1810,6 +1988,9 @@ def menu_loadbalancer(conf):
     info("  8080 — WebSocket (ws:// or wss:// clients)")
     print()
 
+    # Detect IPs once up-front so the list is shown consistently
+    _lb_ips = _get_local_ips()
+
     ports = []
     while True:
         p = prompt_int("Port (0 to stop adding ports)", default=0,
@@ -1819,10 +2000,18 @@ def menu_loadbalancer(conf):
                 warn("At least one port is required.")
                 continue
             break
+        # Bind address for this port
+        print()
+        info("Which IP address should this port listen on?")
+        info("  Choose 'all interfaces' unless you need to isolate traffic to")
+        info("  a specific NIC (e.g. a private LAN interface facing the LB).")
+        host  = _prompt_bind_address(f"Bind address for port {p}")
         tls   = prompt_yn(f"  TLS/SSL on port {p}?",    default="no")
         wsock = prompt_yn(f"  WebSocket on port {p}?",  default="no")
-        ports.append((p, tls, wsock))
-        ok(f"Added port {p}" + (" [TLS]" if tls else "") + (" [wsock]" if wsock else ""))
+        ports.append((p, host, tls, wsock))
+        bind_desc = f" on {host}" if host else " (all interfaces)"
+        ok(f"Added port {p}{bind_desc}" +
+           (" [TLS]" if tls else "") + (" [wsock]" if wsock else ""))
         if not prompt_yn("Add another port?", default="no"):
             break
 
@@ -1871,9 +2060,10 @@ def menu_loadbalancer(conf):
     print()
     subsection("Step 3: Writing Configuration")
 
-    for port, tls, wsock in ports:
-        conf.upsert_listen(port, tls=tls, proxy=True, wsock=wsock)
-        ok(f"proxy listener port {port}" +
+    for port, host, tls, wsock in ports:
+        conf.upsert_listen(port, host=host, tls=tls, proxy=True, wsock=wsock)
+        bind_desc = f" on {host}" if host else ""
+        ok(f"proxy listener port {port}{bind_desc}" +
            (" [ssl]" if tls else "") + (" [wsock]" if wsock else ""))
 
     conf.upsert_proxy_trusted(trusted_cidrs)
@@ -1906,10 +2096,11 @@ def menu_loadbalancer(conf):
         print()
         print("  HAProxy configuration snippet (haproxy.cfg):")
         print("  ─────────────────────────────────────────────")
-        for port, tls, wsock in ports:
+        for port, host, tls, wsock in ports:
+            bind_addr = host if host else "*"
             label = f"irc_{port}"
             print(f"  frontend {label}")
-            print(f"      bind *:{port}" + (" ssl crt /etc/ssl/ophion.pem" if tls else ""))
+            print(f"      bind {bind_addr}:{port}" + (" ssl crt /etc/ssl/ophion.pem" if tls else ""))
             print(f"      default_backend {label}_backend")
             print()
             print(f"  backend {label}_backend")
@@ -1932,7 +2123,12 @@ def menu_loadbalancer(conf):
         print("  2. Create a TCP Listener on port 6697 (or your TLS port).")
         print("  3. Create a Routing Rule: listener → backend pool.")
         print()
-        print("  HAProxy VM (same config as option 2 above).")
+        print("  HAProxy VM snippet:")
+        for port, host, tls, wsock in ports:
+            bind_addr = host if host else "*"
+            print(f"      bind {bind_addr}:{port}")
+            print(f"      server ophion1 <OPHION_PRIVATE_IP>:{port} send-proxy-v2")
+        print()
         print("  Add the HAProxy VM private IP(s) to proxy_trusted {} in ircd.conf.")
 
     else:
@@ -1965,14 +2161,18 @@ def menu_edit_listeners(conf):
         print(f"  {len(blocks)} listener(s) currently defined:\n")
         for i, b in enumerate(blocks, 1):
             port_m = re.search(r'port\s*=\s*(\d+)', b, re.IGNORECASE)
+            host_m = re.search(r'host\s*=\s*"([^"]+)"', b, re.IGNORECASE)
             port   = port_m.group(1) if port_m else "?"
+            host   = host_m.group(1) if host_m else "*"
             flags  = []
             if re.search(r'ssl\s*=\s*yes', b, re.IGNORECASE):    flags.append("TLS")
             if re.search(r'wsock\s*=\s*yes', b, re.IGNORECASE):  flags.append("wsock")
             if re.search(r'proxy\s*=\s*yes', b, re.IGNORECASE):  flags.append("proxy")
             if re.search(r'defer_accept', b, re.IGNORECASE):      flags.append("defer_accept")
             flag_str = "  [" + " ".join(flags) + "]" if flags else ""
-            print(f"    {i}) port {port}{flag_str}")
+            sni_m = re.search(r'sni_name\s*=\s*"([^"]+)"', b, re.IGNORECASE)
+            sni_str = f"  SNI:{sni_m.group(1)}" if sni_m else ""
+            print(f"    {i}) {host}:{port}{flag_str}{sni_str}")
 
         # proxy_trusted
         pt = re.search(r'proxy_trusted\s*\{([^}]*)\}', conf.text,
@@ -1997,20 +2197,30 @@ def menu_edit_listeners(conf):
         elif choice == "1":
             subsection("Add Listener")
             port  = prompt_int("Port", min_val=1, max_val=65535)
-            tls   = prompt_yn("Enable TLS (ssl=yes)?",    default="no")
-            proxy = prompt_yn("Enable PROXY protocol v2?", default="no")
+
+            # --- Bind address -----------------------------------------------
+            host = _prompt_bind_address("Bind address for this port")
+            if host:
+                ok(f"Will bind port {port} to {host} only.")
+            else:
+                ok(f"Will bind port {port} to all interfaces.")
+
+            # --- Flags ------------------------------------------------------
+            tls   = prompt_yn("Enable TLS (ssl=yes)?",         default="no")
+            proxy = prompt_yn("Enable PROXY protocol v2?",     default="no")
             wsock = prompt_yn("Enable WebSocket (wsock=yes)?", default="no")
+
             ssl_cert = ssl_key = sni_name = None
-            if tls:
-                if prompt_yn("Set per-listener TLS certificate (SNI)?", default="no"):
-                    ssl_cert = prompt("Path to certificate file (PEM)")
-                    ssl_key  = prompt("Path to private key file (PEM)")
-                    sni_name = prompt("SNI hostname (e.g. irc.example.com)",
-                                      default="")
-                    sni_name = sni_name or None
-            conf.upsert_listen(port, tls=tls, proxy=proxy, wsock=wsock,
+            if tls and prompt_yn("Per-listener TLS certificate (SNI)?", default="no"):
+                ssl_cert = prompt("Path to certificate file (PEM)")
+                ssl_key  = prompt("Path to private key file (PEM)")
+                sni_name = prompt("SNI hostname (e.g. irc.example.com)",
+                                  default="") or None
+
+            conf.upsert_listen(port, host=host, tls=tls, proxy=proxy, wsock=wsock,
                                ssl_cert=ssl_cert, ssl_key=ssl_key, sni_name=sni_name)
-            ok(f"Listener on port {port} added.")
+            bind_desc = f" bound to {host}" if host else " (all interfaces)"
+            ok(f"Listener on port {port}{bind_desc} added.")
             if proxy:
                 info("Remember to add the load balancer IP(s) to proxy_trusted {}.")
                 info("Use option 3 in this menu, or run the load balancer wizard.")
