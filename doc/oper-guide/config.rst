@@ -599,6 +599,7 @@ listen {} block
         ssl_cert = "path";
         ssl_key = "path";
         sni_name = "text";
+        proxy = boolean;
    };
 
 A listen block specifies what ports a server should listen on.  Multiple
@@ -812,6 +813,137 @@ handshake completes.  On a miss, the default context (global
 Up to 16 per-listener SNI certificates are supported simultaneously.
 Attempting to register a 17th will log a warning and fall back to the
 global certificate for that listener.
+
+proxy
+    A boolean (yes/no).  When ``yes``, every new TCP connection accepted on
+    this listener **must** begin with a PROXY protocol version 2 binary
+    header.  This header is sent automatically by compliant load balancers
+    (HAProxy ``send-proxy-v2``, AWS Network Load Balancer with
+    "Proxy Protocol v2" enabled on the target group, nginx
+    ``proxy_protocol on;`` in a ``stream {}`` block, etc.) and encodes the
+    original client's IP address and port in a compact binary format that
+    Ophion reads before any IRC protocol parsing.
+
+    After a successful parse, Ophion replaces the connecting address (the
+    load balancer's IP) with the real client IP for all downstream logic:
+
+    * D-line and K-line checks
+    * Per-IP throttle and reconnect-rate limiting
+    * authd DNS resolution and DNSBL lookups
+    * Ban matching, cloaking, ``/whois``, and server notices
+    * ``STATS P`` port listing (shows the real IP in snotices)
+
+    **Security gating:** Only connections whose source IP is listed in the
+    global ``proxy_trusted {}`` block are accepted on a ``proxy = yes``
+    listener.  Connections from any other address are dropped silently.
+    This prevents external clients from bypassing IP bans by sending
+    hand-crafted PROXY headers directly to the IRC port.
+
+    .. warning::
+        Never set ``proxy = yes`` on a listener that is reachable directly
+        from the public Internet without also restricting it at the firewall
+        level to only your load balancer's IPs.  Firewall rules and
+        ``proxy_trusted {}`` are complementary; both layers are recommended.
+
+    For TLS (``sslport``) listeners the PROXY header arrives **before** the
+    TLS ``ClientHello``, so the header is consumed from the raw TCP stream
+    before the socket is handed to ssld.  The TLS handshake then proceeds
+    normally.  This means ``certfp`` (TLS client certificate fingerprints)
+    and SNI both continue to work correctly through the load balancer.
+
+    For health-check connections sent by the load balancer itself, the LB
+    typically sends a PROXY ``LOCAL`` command (command byte ``0x00``).
+    Ophion accepts the connection without replacing the IP, then lets it
+    time out normally during the IRC registration phase.  Most LBs close
+    health-check connections after a brief TCP handshake, so this is benign.
+
+    Default: ``no``.
+
+**PROXY protocol v2 setup example**
+
+A complete configuration placing Ophion behind an AWS NLB with end-to-end
+TLS (the NLB passes TCP through; TLS is terminated by Ophion)::
+
+   /* NLB sends PROXY v2 headers; trust only the LB subnet */
+   proxy_trusted {
+       ip = "10.0.1.0/24";   /* NLB's private subnet in your VPC */
+   };
+
+   /* Public TLS port — expects PROXY v2 from the NLB */
+   listen {
+       host = "0.0.0.0";
+       sslport = 6697;
+       proxy = yes;
+   };
+
+   /* Direct plaintext port for internal/monitoring access (no PROXY) */
+   listen {
+       host = "127.0.0.1";
+       port = 6667;
+   };
+
+**proxy_trusted {} block**
+
+::
+
+   proxy_trusted {
+        ip = "cidr";
+   };
+
+The ``proxy_trusted {}`` block defines the IP addresses and CIDR ranges of
+load balancers that are allowed to present PROXY protocol v2 headers on any
+``proxy = yes`` listener.
+
+This block is **global** — it applies to every proxy-enabled listener on the
+server.  It is rebuilt completely on every ``REHASH``; no restart is needed
+after adding or removing entries.
+
+Each ``ip =`` line accepts a single IPv4 or IPv6 host address or CIDR
+prefix::
+
+   proxy_trusted {
+       ip = "10.0.0.0/8";          /* all RFC-1918 10.x addresses   */
+       ip = "172.16.0.0/12";       /* RFC-1918 172.16-31.x          */
+       ip = "192.168.0.0/16";      /* RFC-1918 192.168.x.x          */
+       ip = "203.0.113.5";         /* a single specific LB host     */
+       ip = "2001:db8:1::/48";     /* an IPv6 prefix                */
+   };
+
+If the ``proxy_trusted {}`` block is absent or empty while ``proxy = yes``
+is set on a listener, every connection on that listener will be rejected
+(because no source is trusted).  This is a safe default — connections will
+fail visibly rather than silently passing through with wrong IPs.
+
+**How PROXY v2 parsing works internally**
+
+When a connection is accepted on a ``proxy = yes`` listener:
+
+1. ``accept_precallback()`` checks whether the connecting IP is in the
+   trusted proxy list.  If not, the socket is closed immediately.  If yes,
+   the normal D-line / throttle / reject-cache checks are skipped for now
+   (they apply to the load balancer's IP, not the client's).
+
+2. ``add_connection()`` creates the client structure with the LB IP as a
+   placeholder and registers ``proxy_v2_read_cb()`` as a read-ready
+   callback.  SSL/wsock proxy setup and authd notification are deferred.
+
+3. ``proxy_v2_read_cb()`` peeks at the socket with ``MSG_PEEK`` until the
+   full PROXY v2 header is buffered (minimum 16 bytes for the fixed header,
+   up to 52 bytes for a TCP/IPv6 header).  It then:
+
+   a. Validates the 12-byte signature and version nibble.
+   b. Parses the address family and extracts ``src_addr`` and ``src_port``.
+   c. Consumes exactly the header bytes from the socket buffer; any
+      remaining data (e.g. TLS ``ClientHello``) is untouched.
+   d. Replaces ``client->localClient->ip`` and ``client->sockhost`` with
+      the real source IP and port.
+   e. Re-runs D-line, reject-cache, and throttle checks against the real IP.
+   f. Calls ``complete_connection()`` which sets up SSL/wsock helpers and
+      notifies authd.
+
+4. If the PROXY header has command ``LOCAL`` (value ``0x00``), used for LB
+   health checks, address replacement is skipped and the connection proceeds
+   with the LB's IP.  The client will time out during IRC registration.
 
 modules {} block
 ----------------

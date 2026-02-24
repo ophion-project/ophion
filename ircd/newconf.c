@@ -859,6 +859,7 @@ static char *listener_address[2];
 static char *yy_listener_ssl_cert = NULL;
 static char *yy_listener_ssl_key = NULL;
 static char *yy_listener_sni_name = NULL;
+static int   yy_proxy = 0;
 
 static int
 conf_begin_listen(struct TopConf *tc)
@@ -869,6 +870,7 @@ conf_begin_listen(struct TopConf *tc)
 	}
 	yy_wsock = 0;
 	yy_defer_accept = 0;
+	yy_proxy = 0;
 	op_free(yy_listener_ssl_cert);  yy_listener_ssl_cert = NULL;
 	op_free(yy_listener_ssl_key);   yy_listener_ssl_key  = NULL;
 	op_free(yy_listener_sni_name);  yy_listener_sni_name = NULL;
@@ -884,6 +886,7 @@ conf_end_listen(struct TopConf *tc)
 	}
 	yy_wsock = 0;
 	yy_defer_accept = 0;
+	yy_proxy = 0;
 	op_free(yy_listener_ssl_cert);  yy_listener_ssl_cert = NULL;
 	op_free(yy_listener_ssl_key);   yy_listener_ssl_key  = NULL;
 	op_free(yy_listener_sni_name);  yy_listener_sni_name = NULL;
@@ -900,6 +903,12 @@ static void
 conf_set_listen_wsock(void *data)
 {
 	yy_wsock = *(unsigned int *) data;
+}
+
+static void
+conf_set_listen_proxy(void *data)
+{
+	yy_proxy = *(unsigned int *) data;
 }
 
 static void
@@ -923,17 +932,29 @@ conf_set_listen_sni_name(void *data)
 	yy_listener_sni_name = op_strdup(data);
 }
 
+/* Apply all per-listener config options (SNI cert fields + proxy flag) to a
+ * freshly created listener.  Called once per port/sslport line. */
 static void
-conf_set_listener_sni_fields(struct Listener *listener)
+conf_apply_listener_config(struct Listener *listener)
 {
-	if(listener == NULL || yy_listener_sni_name == NULL)
+	if(listener == NULL)
 		return;
-	op_free(listener->ssl_cert);
-	op_free(listener->ssl_key);
-	op_free(listener->ssl_sni_name);
-	listener->ssl_cert    = yy_listener_ssl_cert ? op_strdup(yy_listener_ssl_cert) : NULL;
-	listener->ssl_key     = yy_listener_ssl_key  ? op_strdup(yy_listener_ssl_key)  : NULL;
-	listener->ssl_sni_name = op_strdup(yy_listener_sni_name);
+
+	/* SNI certificate fields */
+	if(yy_listener_sni_name != NULL)
+	{
+		op_free(listener->ssl_cert);
+		op_free(listener->ssl_key);
+		op_free(listener->ssl_sni_name);
+		listener->ssl_cert     = yy_listener_ssl_cert
+		                         ? op_strdup(yy_listener_ssl_cert) : NULL;
+		listener->ssl_key      = yy_listener_ssl_key
+		                         ? op_strdup(yy_listener_ssl_key)  : NULL;
+		listener->ssl_sni_name = op_strdup(yy_listener_sni_name);
+	}
+
+	/* PROXY protocol v2 */
+	listener->proxy = yy_proxy;
 }
 
 static void
@@ -952,8 +973,8 @@ conf_set_listen_port_both(void *data, int ssl, int sctp)
 			if (sctp) {
 				conf_report_error("listener::sctp_port has no addresses -- ignoring.");
 			} else {
-				conf_set_listener_sni_fields(add_tcp_listener(args->v.number, NULL, AF_INET, ssl, ssl || yy_defer_accept, yy_wsock));
-				conf_set_listener_sni_fields(add_tcp_listener(args->v.number, NULL, AF_INET6, ssl, ssl || yy_defer_accept, yy_wsock));
+				conf_apply_listener_config(add_tcp_listener(args->v.number, NULL, AF_INET, ssl, ssl || yy_defer_accept, yy_wsock));
+				conf_apply_listener_config(add_tcp_listener(args->v.number, NULL, AF_INET6, ssl, ssl || yy_defer_accept, yy_wsock));
 			}
                 }
 		else
@@ -966,12 +987,12 @@ conf_set_listen_port_both(void *data, int ssl, int sctp)
 
 			if (sctp) {
 #ifdef HAVE_LIBSCTP
-				conf_set_listener_sni_fields(add_sctp_listener(args->v.number, listener_address[0], listener_address[1], ssl, yy_wsock));
+				conf_apply_listener_config(add_sctp_listener(args->v.number, listener_address[0], listener_address[1], ssl, yy_wsock));
 #else
 				conf_report_error("Warning -- ignoring listener::sctp_port -- SCTP support not available.");
 #endif
 			} else {
-				conf_set_listener_sni_fields(add_tcp_listener(args->v.number, listener_address[0], family, ssl, ssl || yy_defer_accept, yy_wsock));
+				conf_apply_listener_config(add_tcp_listener(args->v.number, listener_address[0], family, ssl, ssl || yy_defer_accept, yy_wsock));
 			}
                 }
 	}
@@ -1584,6 +1605,29 @@ conf_set_exempt_ip(void *data)
 	yy_tmp->host = op_strdup(data);
 	yy_tmp->status = CONF_EXEMPTDLINE;
 	add_conf_by_address(yy_tmp->host, CONF_EXEMPTDLINE, NULL, NULL, yy_tmp);
+}
+
+/* proxy_trusted {} block — populate the trusted proxy CIDR list.
+ * The list is rebuilt from scratch on every REHASH. */
+static int
+conf_begin_proxy_trusted(struct TopConf *tc)
+{
+	clear_trusted_proxies();
+	return 0;
+}
+
+static void
+conf_set_proxy_trusted_ip(void *data)
+{
+	int masktype = parse_netmask_strict(data, NULL, NULL);
+
+	if(masktype != HM_IPV4 && masktype != HM_IPV6)
+	{
+		conf_report_error("proxy_trusted::ip '%s' is not a valid IP/CIDR — ignoring.", (char *)data);
+		return;
+	}
+
+	add_trusted_proxy(data);
 }
 
 static int
@@ -3117,6 +3161,7 @@ newconf_init()
 	add_conf_item("listen", "ssl_cert", CF_QSTRING, conf_set_listen_ssl_cert);
 	add_conf_item("listen", "ssl_key", CF_QSTRING, conf_set_listen_ssl_key);
 	add_conf_item("listen", "sni_name", CF_QSTRING, conf_set_listen_sni_name);
+	add_conf_item("listen", "proxy", CF_YESNO, conf_set_listen_proxy);
 
 	add_top_conf("auth", conf_begin_auth, conf_end_auth, conf_auth_table);
 
@@ -3128,6 +3173,9 @@ newconf_init()
 
 	add_top_conf("exempt", NULL, NULL, NULL);
 	add_conf_item("exempt", "ip", CF_QSTRING, conf_set_exempt_ip);
+
+	add_top_conf("proxy_trusted", conf_begin_proxy_trusted, NULL, NULL);
+	add_conf_item("proxy_trusted", "ip", CF_QSTRING, conf_set_proxy_trusted_ip);
 
 	add_top_conf("cluster", conf_cleanup_cluster, conf_cleanup_cluster, NULL);
 	add_conf_item("cluster", "name", CF_QSTRING, conf_set_cluster_name);

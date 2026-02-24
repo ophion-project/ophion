@@ -50,6 +50,13 @@ struct Listener
 	char *ssl_cert;      /* path to PEM certificate file */
 	char *ssl_key;       /* path to PEM private key file  */
 	char *ssl_sni_name;  /* hostname to match in SNI      */
+
+	/* PROXY protocol v2 support.  When non-zero, the first bytes of every
+	 * new connection on this listener must be a PROXY v2 header.  The real
+	 * client IP is extracted from that header before any IRC processing.
+	 * Only connections from addresses in the global proxy_trusted{} list
+	 * are allowed to send PROXY headers; all others are rejected. */
+	int proxy;
 };
 
 extern op_dlink_list listener_list;
@@ -61,5 +68,9 @@ extern void close_listeners(void);
 extern const char *get_listener_name(const struct Listener *listener);
 extern void show_ports(struct Client *client);
 extern void free_listener(struct Listener *);
+
+/* Trusted proxy management (called from newconf.c) */
+extern void add_trusted_proxy(const char *cidr);
+extern void clear_trusted_proxies(void);
 
 #endif /* INCLUDED_listener_h */

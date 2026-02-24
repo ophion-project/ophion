@@ -49,10 +49,153 @@
 
 op_dlink_list listener_list = {};
 
+/* ---------- PROXY protocol v2 ------------------------------------------ */
+
+/*
+ * Wire format of a PROXY v2 header (RFC-like, from the HAProxy specification):
+ *
+ *   Bytes  0-11   Fixed 12-byte signature (PROXY_V2_SIG)
+ *   Byte  12      version (high nibble, must be 0x2) | command (low nibble)
+ *                   0x0 = LOCAL  (health check; ignore addresses)
+ *                   0x1 = PROXY  (real connection; parse addresses)
+ *   Byte  13      address family (high nibble) | transport protocol (low nibble)
+ *                   0x11 = AF_INET  / STREAM  (TCP/IPv4)
+ *                   0x21 = AF_INET6 / STREAM  (TCP/IPv6)
+ *                   0x31 = AF_UNIX  / STREAM  (not useful for IRC; keep LB IP)
+ *                   0x00 = UNSPEC             (keep LB IP)
+ *   Bytes 14-15   uint16_t (big-endian): length of the address section
+ *   Bytes 16+     address section (variable, depends on family/protocol)
+ *
+ * Address sections we care about:
+ *   TCP/IPv4 (family 0x11, len >= 12):  src_addr(4) dst_addr(4) src_port(2) dst_port(2)
+ *   TCP/IPv6 (family 0x21, len >= 36):  src_addr(16) dst_addr(16) src_port(2) dst_port(2)
+ */
+
+#define PROXY_V2_SIG      "\x0D\x0A\x0D\x0A\x00\x0D\x0A\x51\x55\x49\x54\x0A"
+#define PROXY_V2_SIG_LEN  12
+#define PROXY_V2_HDR_LEN  16   /* fixed header: sig + ver_cmd + fam + len */
+#define PROXY_V2_MAX_LEN  232  /* HDR + largest possible addr block (216 for Unix) */
+
+struct proxy_v2_hdr {
+	uint8_t  sig[12];
+	uint8_t  ver_cmd;
+	uint8_t  fam;
+	uint16_t len;        /* big-endian, byte count of address section */
+} __attribute__((packed));
+
+struct proxy_v2_addr_v4 {
+	uint32_t src_addr, dst_addr;
+	uint16_t src_port, dst_port;
+} __attribute__((packed));
+
+struct proxy_v2_addr_v6 {
+	uint8_t  src_addr[16], dst_addr[16];
+	uint16_t src_port, dst_port;
+} __attribute__((packed));
+
+/* ---------- trusted proxy list ------------------------------------------ */
+
+struct TrustedProxy {
+	op_dlink_node              node;
+	struct op_sockaddr_storage net;   /* network address (already masked) */
+	int                        bits;  /* CIDR prefix length               */
+};
+
+static op_dlink_list trusted_proxy_list = {};
+
+void
+clear_trusted_proxies(void)
+{
+	op_dlink_node *n, *tn;
+	OP_DLINK_FOREACH_SAFE(n, tn, trusted_proxy_list.head)
+	{
+		struct TrustedProxy *tp = n->data;
+		op_dlinkDelete(n, &trusted_proxy_list);
+		op_free(tp);
+	}
+}
+
+void
+add_trusted_proxy(const char *cidr)
+{
+	struct op_sockaddr_storage net;
+	int bits;
+	int type = parse_netmask_strict(cidr, &net, &bits);
+
+	if(type != HM_IPV4 && type != HM_IPV6)
+	{
+		ilog(L_MAIN, "proxy_trusted: ignoring invalid CIDR '%s'", cidr);
+		return;
+	}
+
+	struct TrustedProxy *tp = op_malloc(sizeof(*tp));
+	tp->net  = net;
+	tp->bits = bits;
+	op_dlinkAdd(tp, &tp->node, &trusted_proxy_list);
+}
+
+/* Returns true if addr is covered by any trusted proxy CIDR. */
+static bool
+find_trusted_proxy(const struct sockaddr *addr)
+{
+	op_dlink_node *n;
+
+	OP_DLINK_FOREACH(n, trusted_proxy_list.head)
+	{
+		struct TrustedProxy *tp = n->data;
+		int family = GET_SS_FAMILY(&tp->net);
+
+		if(addr->sa_family != family)
+			continue;
+
+		if(family == AF_INET)
+		{
+			const struct sockaddr_in *a = (const struct sockaddr_in *)addr;
+			const struct sockaddr_in *net4 = (const struct sockaddr_in *)&tp->net;
+			int bits = tp->bits;
+
+			if(bits == 0)
+				return true;
+
+			uint32_t mask = bits >= 32 ? 0xFFFFFFFFu
+			                           : htonl(~((1u << (32 - bits)) - 1u));
+			if((a->sin_addr.s_addr & mask) == (net4->sin_addr.s_addr & mask))
+				return true;
+		}
+		else if(family == AF_INET6)
+		{
+			const struct sockaddr_in6 *a = (const struct sockaddr_in6 *)addr;
+			const struct sockaddr_in6 *net6 = (const struct sockaddr_in6 *)&tp->net;
+			int bits = tp->bits;
+			int full = bits / 8;
+			int rem  = bits % 8;
+
+			if(bits == 0)
+				return true;
+
+			if(memcmp(a->sin6_addr.s6_addr,
+			          net6->sin6_addr.s6_addr, full) != 0)
+				continue;
+
+			if(rem == 0)
+				return true;
+
+			uint8_t mask8 = (uint8_t)(0xFF << (8 - rem));
+			if((a->sin6_addr.s6_addr[full] & mask8) ==
+			   (net6->sin6_addr.s6_addr[full] & mask8))
+				return true;
+		}
+	}
+
+	return false;
+}
+
 /* ---------- forward declarations ---------------------------------------- */
 
-static int accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, void *data);
+static int  accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, void *data);
 static void accept_callback(op_fde_t *F, int status, struct sockaddr *addr, op_socklen_t addrlen, void *data);
+static void complete_connection(struct Client *new_client, op_fde_t *F, struct Listener *listener);
+static void proxy_v2_read_cb(op_fde_t *F, void *data);
 static SSL_OPEN_CB accept_sslcallback;
 
 /* ---------- listener management ----------------------------------------- */
@@ -116,14 +259,20 @@ show_ports(struct Client *source_p)
 	OP_DLINK_FOREACH(n, listener_list.head)
 	{
 		struct Listener *listener = n->data;
+		char flags[48] = "";
+
+		op_strlcat(flags, listener->sctp ? " sctp" : " tcp", sizeof(flags));
+		if(listener->ssl)   op_strlcat(flags, " ssl",   sizeof(flags));
+		if(listener->wsock) op_strlcat(flags, " wsock", sizeof(flags));
+		if(listener->proxy) op_strlcat(flags, " proxy", sizeof(flags));
 
 		sendto_one_numeric(source_p, RPL_STATSPLINE,
 			form_str(RPL_STATSPLINE), 'P',
 			get_listener_port(listener),
 			IsOperAdmin(source_p) ? listener->name : me.name,
-			listener->ref_count, (listener->active) ? "active" : "disabled",
-			listener->sctp ? " sctp" : " tcp",
-			listener->ssl ? " ssl" : "");
+			listener->ref_count,
+			(listener->active) ? "active" : "disabled",
+			flags);
 	}
 }
 
@@ -520,31 +669,22 @@ close_listeners(void)
 
 /* ---------- connection handling ----------------------------------------- */
 
+static const char *toofast = "ERROR :Reconnecting too fast, throttled.\r\n";
+
 /*
- * add_connection - creates a client that has just connected to us on
- * the given fd.  The client is sent to the auth module for verification.
+ * complete_connection - finish setting up a new client after the PROXY header
+ * (if any) has been consumed and the real client IP is already stored in
+ * new_client->localClient->ip.  Sets up SSL/WebSocket proxy processes and
+ * hands the client off to authd.
+ *
+ * F must be the raw TCP/Unix-socket fd at the point this is called.  For SSL
+ * connections it is handed to ssld; localClient->F is updated to the local
+ * end of the ssld socket pair.  Same pattern for wsock.
  */
 static void
-add_connection(struct Listener *listener, op_fde_t *F, struct sockaddr *sai, struct sockaddr *lai)
+complete_connection(struct Client *new_client, op_fde_t *F, struct Listener *listener)
 {
-	s_assert(NULL != listener);
-
-	struct Client *new_client = make_client(NULL);
 	bool defer = false;
-
-	new_client->localClient->F = F;
-
-	memcpy(&new_client->localClient->ip, sai, sizeof(struct op_sockaddr_storage));
-	memcpy(&new_client->preClient->lip, lai, sizeof(struct op_sockaddr_storage));
-
-	/* Copy address to sockhost so we have something valid for error messages */
-	op_inet_ntop_sock((struct sockaddr *)&new_client->localClient->ip,
-		new_client->sockhost, sizeof(new_client->sockhost));
-
-	op_strlcpy(new_client->host, new_client->sockhost, sizeof(new_client->host));
-
-	if(listener->sctp)
-		SetSCTP(new_client);
 
 	if(listener->ssl)
 	{
@@ -601,11 +741,241 @@ add_connection(struct Listener *listener, op_fde_t *F, struct sockaddr *sai, str
 		new_client->localClient->F = F;
 	}
 
-	new_client->localClient->listener = listener;
+	authd_initiate_client(new_client, defer);
+}
 
+/*
+ * proxy_v2_read_cb - called when data arrives on a PROXY-protocol listener
+ * before any IRC parsing.  Peeks at the socket, waits until a full PROXY v2
+ * header is available, consumes it, updates the client's stored IP address to
+ * the real (proxied) source, re-runs D-line/throttle checks against that real
+ * IP, then hands off to complete_connection().
+ *
+ * If the header cannot be validated (wrong signature, version, or oversized),
+ * the connection is dropped.
+ */
+static void
+proxy_v2_read_cb(op_fde_t *F, void *data)
+{
+	struct Client *client_p = data;
+	unsigned char buf[PROXY_V2_MAX_LEN];
+	ssize_t n;
+
+	n = recv(op_get_fd(F), buf, sizeof(buf), MSG_PEEK);
+
+	if(n < 0)
+	{
+		if(op_ignore_errno(errno))
+		{
+			op_setselect(F, OP_SELECT_READ, proxy_v2_read_cb, client_p);
+			return;
+		}
+		exit_client(client_p, client_p, &me, "PROXY header read error");
+		return;
+	}
+
+	if(n == 0)
+	{
+		/* Remote side closed before sending the PROXY header. */
+		exit_client(client_p, client_p, &me, "Connection closed");
+		return;
+	}
+
+	/* Need at least the fixed 16-byte header before we can proceed. */
+	if(n < PROXY_V2_HDR_LEN)
+	{
+		op_setselect(F, OP_SELECT_READ, proxy_v2_read_cb, client_p);
+		return;
+	}
+
+	const struct proxy_v2_hdr *hdr = (const struct proxy_v2_hdr *)buf;
+
+	if(memcmp(hdr->sig, PROXY_V2_SIG, PROXY_V2_SIG_LEN) != 0)
+	{
+		ilog(L_MAIN, "PROXY v2: invalid signature from %s — dropping",
+		     client_p->sockhost);
+		exit_client(client_p, client_p, &me, "Invalid PROXY protocol v2 header");
+		return;
+	}
+
+	if((hdr->ver_cmd & 0xF0) != 0x20)
+	{
+		ilog(L_MAIN, "PROXY v2: unsupported version 0x%02x from %s — dropping",
+		     (hdr->ver_cmd & 0xF0) >> 4, client_p->sockhost);
+		exit_client(client_p, client_p, &me, "Unsupported PROXY protocol version");
+		return;
+	}
+
+	uint16_t addrlen = ntohs(hdr->len);
+	size_t   total   = (size_t)PROXY_V2_HDR_LEN + addrlen;
+
+	if(total > PROXY_V2_MAX_LEN)
+	{
+		ilog(L_MAIN, "PROXY v2: oversized header (%zu bytes) from %s — dropping",
+		     total, client_p->sockhost);
+		exit_client(client_p, client_p, &me, "PROXY protocol header too long");
+		return;
+	}
+
+	/* Wait until the full header (including address section) has arrived. */
+	if((size_t)n < total)
+	{
+		op_setselect(F, OP_SELECT_READ, proxy_v2_read_cb, client_p);
+		return;
+	}
+
+	/* Consume exactly `total` bytes from the socket. */
+	recv(op_get_fd(F), buf, total, 0);
+
+	uint8_t cmd = hdr->ver_cmd & 0x0F;
+	uint8_t fam = hdr->fam;
+
+	if(cmd == 0x01) /* PROXY command — replace stored IP with real client IP */
+	{
+		const void *addr_data = buf + PROXY_V2_HDR_LEN;
+
+		if(fam == 0x11 &&
+		   addrlen >= (uint16_t)sizeof(struct proxy_v2_addr_v4))
+		{
+			/* TCP over IPv4 */
+			const struct proxy_v2_addr_v4 *a = addr_data;
+			struct sockaddr_in sa;
+			memset(&sa, 0, sizeof(sa));
+			sa.sin_family      = AF_INET;
+			sa.sin_addr.s_addr = a->src_addr; /* already in network byte order */
+			sa.sin_port        = a->src_port;
+			SET_SS_FAMILY(&client_p->localClient->ip, AF_INET);
+			SET_SS_LEN(&client_p->localClient->ip, sizeof(sa));
+			memcpy(&client_p->localClient->ip, &sa, sizeof(sa));
+		}
+		else if(fam == 0x21 &&
+		        addrlen >= (uint16_t)sizeof(struct proxy_v2_addr_v6))
+		{
+			/* TCP over IPv6 */
+			const struct proxy_v2_addr_v6 *a = addr_data;
+			struct sockaddr_in6 sa6;
+			memset(&sa6, 0, sizeof(sa6));
+			sa6.sin6_family = AF_INET6;
+			memcpy(&sa6.sin6_addr, a->src_addr, 16);
+			sa6.sin6_port = a->src_port;
+			SET_SS_FAMILY(&client_p->localClient->ip, AF_INET6);
+			SET_SS_LEN(&client_p->localClient->ip, sizeof(sa6));
+			memcpy(&client_p->localClient->ip, &sa6, sizeof(sa6));
+		}
+		/*
+		 * For UNSPEC (0x00) or Unix (0x31) families we have no routable
+		 * address to extract.  Keep the LB IP that was stored at accept()
+		 * time and fall through to complete_connection.
+		 */
+
+		/* Update string representations with the real IP. */
+		op_inet_ntop_sock((struct sockaddr *)&client_p->localClient->ip,
+			client_p->sockhost, sizeof(client_p->sockhost));
+		op_strlcpy(client_p->host, client_p->sockhost, sizeof(client_p->host));
+
+		/*
+		 * Re-run the connection filters that were skipped at accept() time
+		 * (because the LB IP is trusted, not the real client IP).
+		 */
+		struct sockaddr *real_addr =
+			(struct sockaddr *)&client_p->localClient->ip;
+		int real_family = GET_SS_FAMILY(&client_p->localClient->ip);
+
+		struct ConfItem *aconf = find_dline(real_addr, real_family);
+
+		if(aconf != NULL && (aconf->status & CONF_EXEMPTDLINE))
+			goto accepted;
+
+		if(aconf != NULL)
+		{
+			++ServerStats.is_ref;
+			char errbuf[BUFSIZE];
+
+			if(ConfigFileEntry.dline_with_reason)
+			{
+				int len = snprintf(errbuf, sizeof(errbuf),
+					"ERROR :*** Banned: %s\r\n",
+					get_user_ban_reason(aconf));
+				if(len >= (int)(sizeof(errbuf) - 1))
+				{
+					errbuf[sizeof(errbuf) - 3] = '\r';
+					errbuf[sizeof(errbuf) - 2] = '\n';
+					errbuf[sizeof(errbuf) - 1] = '\0';
+				}
+			}
+			else
+				strcpy(errbuf, "ERROR :You have been D-lined.\r\n");
+
+			op_write(F, errbuf, strlen(errbuf));
+			exit_client(client_p, client_p, &me, "D-lined");
+			return;
+		}
+
+		if(check_reject(F, real_addr))
+		{
+			exit_client(client_p, client_p, &me, "Rejected");
+			return;
+		}
+
+		if(throttle_add(real_addr))
+		{
+			op_write(F, toofast, strlen(toofast));
+			exit_client(client_p, client_p, &me, "Throttled");
+			return;
+		}
+	}
+	/*
+	 * cmd == 0x00 LOCAL: health-check or loopback connection from the LB
+	 * itself.  No address replacement; all checks are skipped.
+	 */
+
+accepted:
+	complete_connection(client_p, F, client_p->localClient->listener);
+}
+
+/*
+ * add_connection - creates a client structure for a freshly accepted socket.
+ *
+ * For plain listeners this immediately sets up SSL/wsock helpers and hands
+ * off to authd.  For PROXY-protocol listeners the PROXY v2 header is read
+ * first (proxy_v2_read_cb), then complete_connection() continues the flow.
+ */
+static void
+add_connection(struct Listener *listener, op_fde_t *F, struct sockaddr *sai, struct sockaddr *lai)
+{
+	s_assert(NULL != listener);
+
+	struct Client *new_client = make_client(NULL);
+
+	new_client->localClient->F = F;
+
+	memcpy(&new_client->localClient->ip, sai, sizeof(struct op_sockaddr_storage));
+	memcpy(&new_client->preClient->lip, lai, sizeof(struct op_sockaddr_storage));
+
+	/* Copy address to sockhost so we have something valid for error messages */
+	op_inet_ntop_sock((struct sockaddr *)&new_client->localClient->ip,
+		new_client->sockhost, sizeof(new_client->sockhost));
+	op_strlcpy(new_client->host, new_client->sockhost, sizeof(new_client->host));
+
+	if(listener->sctp)
+		SetSCTP(new_client);
+
+	new_client->localClient->listener = listener;
 	++listener->ref_count;
 
-	authd_initiate_client(new_client, defer);
+	if(listener->proxy)
+	{
+		/*
+		 * Read the PROXY v2 header before touching SSL or authd.
+		 * For SSL listeners this is essential: the PROXY header arrives
+		 * before the TLS ClientHello, so ssld must not see the raw socket
+		 * until the PROXY bytes have been consumed.
+		 */
+		op_setselect(F, OP_SELECT_READ, proxy_v2_read_cb, new_client);
+		return;
+	}
+
+	complete_connection(new_client, F, listener);
 }
 
 static int
@@ -614,8 +984,6 @@ accept_sslcallback(struct Client *client_p, int status)
 	authd_deferred_client(client_p);
 	return 0; /* use default handler if status != OP_OK */
 }
-
-static const char *toofast = "ERROR :Reconnecting too fast, throttled.\r\n";
 
 static int
 accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, void *data)
@@ -643,6 +1011,32 @@ accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, voi
 		}
 
 		op_write(F, "ERROR :All connections in use\r\n", 31);
+		op_close(F);
+		return 0;
+	}
+
+	/*
+	 * PROXY protocol v2 listeners: the connecting address is the load
+	 * balancer's IP, not the real client's IP.  We only trust the PROXY
+	 * header if the LB IP is in the proxy_trusted{} list.  D-line,
+	 * reject-cache, and throttle checks against the *real* client IP happen
+	 * later in proxy_v2_read_cb() after we have parsed the header.
+	 */
+	if(listener->proxy)
+	{
+		if(find_trusted_proxy(addr))
+			return 1; /* trusted LB — let it through unconditionally */
+
+		/*
+		 * Connection claims to be from a PROXY listener but the source
+		 * IP is not in proxy_trusted{}.  Drop it silently.  We don't
+		 * send an ERROR banner because it may not be an IRC client at all.
+		 */
+		char addrbuf[HOSTIPLEN + 1];
+		op_inet_ntop_sock(addr, addrbuf, sizeof(addrbuf));
+		ilog(L_MAIN,
+		     "PROXY: connection from untrusted source %s on proxy listener %s -- rejected",
+		     addrbuf, get_listener_name(listener));
 		op_close(F);
 		return 0;
 	}
