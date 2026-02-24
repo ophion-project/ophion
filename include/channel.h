@@ -178,6 +178,13 @@ struct Channel {
 	op_dlink_list  mode_log;       /* ring of struct ModeLogEntry */
 	size_t         mode_log_len;   /* entries currently in mode_log */
 
+	/* MSYNC rate-limiting (CAP_MSEQ).
+	 * A rogue peer could spam MSYNC to trigger repeated log-replay or full
+	 * SJOIN bursts.  We allow at most MSEQ_MSYNC_MAX_RATE responses per
+	 * channel per second.  msync_burst resets to 0 each second. */
+	time_t         last_msync_sec; /* second of the last MSYNC reply     */
+	uint8_t        msync_burst;    /* replies sent in that second         */
+
 	/* Cache for the last can_send / access check. */
 	struct Client *last_checked_client;
 	time_t         last_checked_ts;

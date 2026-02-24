@@ -63,6 +63,12 @@
 static const char mseq_desc[] =
 	"CAP_MSEQ mode-sequence incremental resync (MSEQ/MSYNC/MRESYNC)";
 
+/* Maximum MSYNC replies per channel per second.
+ * A peer that exceeds this is either in a tight resync loop or is
+ * deliberately probing us; either way, silence it for the rest of the
+ * current second rather than doing repeated log-replays or full bursts. */
+#define MSEQ_MSYNC_MAX_RATE  5
+
 /* Forward declarations */
 static void ms_mseq(struct MsgBuf *, struct Client *, struct Client *,
                     int, const char **);
@@ -206,6 +212,34 @@ ms_resync(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		 * The requesting server will clean up on its own.
 		 */
 		return;
+	}
+
+	/*
+	 * Rate-limit MSYNC responses per channel per second.
+	 *
+	 * Each MSYNC reply costs either a log-replay (O(MSEQ_LOG_MAX)) or a
+	 * full SJOIN burst.  A rogue or looping peer could trigger many of
+	 * these per second on a large number of channels, constituting a DoS.
+	 * We allow at most MSEQ_MSYNC_MAX_RATE replies per channel per wall-
+	 * clock second; excess requests are silently dropped.
+	 */
+	{
+		time_t now = op_current_time();
+		if (chptr->last_msync_sec != now)
+		{
+			chptr->last_msync_sec = now;
+			chptr->msync_burst    = 0;
+		}
+		if (chptr->msync_burst >= MSEQ_MSYNC_MAX_RATE)
+		{
+			ilog(L_SERVER,
+			     "MSEQ MSYNC rate-limited for %s from %s "
+			     "(%d+ requests this second)",
+			     chname, source_p->name,
+			     (int)MSEQ_MSYNC_MAX_RATE);
+			return;
+		}
+		chptr->msync_burst++;
 	}
 
 	/*
