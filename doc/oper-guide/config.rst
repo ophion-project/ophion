@@ -599,6 +599,7 @@ listen {} block
         ssl_cert = "path";
         ssl_key = "path";
         sni_name = "text";
+        proxy = boolean;
    };
 
 A listen block specifies what ports a server should listen on.  Multiple
@@ -812,6 +813,489 @@ handshake completes.  On a miss, the default context (global
 Up to 16 per-listener SNI certificates are supported simultaneously.
 Attempting to register a 17th will log a warning and fall back to the
 global certificate for that listener.
+
+proxy
+    A boolean (yes/no).  When ``yes``, every new TCP connection accepted on
+    this listener **must** begin with a PROXY protocol version 2 binary
+    header sent by the upstream load balancer before any IRC data.  The
+    header encodes the original client's IP address and TCP port in a compact
+    binary format; Ophion reads and validates it before any IRC protocol
+    parsing begins.
+
+    After a successful parse, Ophion replaces the connecting address (the
+    load balancer's IP) with the real client IP everywhere that matters:
+
+    * D-line and K-line checks
+    * Per-IP throttle and reconnect-rate limiting
+    * authd DNS reverse-lookup and DNSBL checks
+    * Ban and exempt matching
+    * Host cloaking
+    * ``/whois``, operator snotices, and server-to-server metadata
+    * ``STATS P`` port listing
+
+    **Security gating:** Only connections whose TCP source IP is listed in
+    the global ``proxy_trusted {}`` block (see below) are accepted on a
+    ``proxy = yes`` listener.  Any connection from an untrusted source is
+    closed silently and logged.  This prevents clients from spoofing their
+    IP by sending a fake PROXY header directly to the IRC port.
+
+    .. warning::
+        **Always** combine ``proxy = yes`` with a firewall rule that allows
+        port 6697 only from your load balancer's IPs.  ``proxy_trusted {}``
+        enforces this at the application layer; the firewall enforces it at
+        the network layer.  Both layers are required for a secure deployment.
+
+    For TLS (``sslport``) listeners the PROXY v2 header arrives **before**
+    the TLS ``ClientHello`` on the raw TCP stream.  Ophion consumes the
+    header bytes first, then hands the remainder of the stream to ssld for
+    TLS negotiation.  As a result:
+
+    * TLS is terminated by Ophion (end-to-end encryption — the LB never
+      sees decrypted IRC traffic).
+    * TLS client certificate fingerprints (``certfp``) work correctly.
+    * SNI-based certificate selection works correctly.
+
+    Health-check connections from the load balancer send a PROXY ``LOCAL``
+    command (command byte ``0x00``) with no address payload.  Ophion accepts
+    these without modifying the stored IP; the connection times out during
+    IRC registration.  AWS NLB and most other LBs close health-check
+    connections after a successful TCP handshake, so the time-out is benign.
+
+    Default: ``no``.
+
+**PROXY protocol v2 setup example**
+
+::
+
+   /* Trust only the LB private subnet */
+   proxy_trusted {
+       ip = "10.0.1.0/24";
+   };
+
+   /* Public TLS port via the load balancer */
+   listen {
+       host = "0.0.0.0";
+       sslport = 6697;
+       proxy = yes;
+   };
+
+   /* Direct plaintext port for local/monitoring access — no PROXY */
+   listen {
+       host = "127.0.0.1";
+       port = 6667;
+   };
+
+**proxy_trusted {} block**
+
+::
+
+   proxy_trusted {
+        ip = "cidr";
+   };
+
+The ``proxy_trusted {}`` block lists the IP addresses and CIDR ranges of
+load balancers that are permitted to present PROXY v2 headers on any
+``proxy = yes`` listener.  This block is global — it applies to every
+proxy-enabled listener on the server.  It is rebuilt in full on every
+``REHASH``; no restart is needed to add or remove entries.
+
+Each ``ip =`` line accepts a single IPv4 or IPv6 address or CIDR prefix.
+Any number of entries may be listed::
+
+   proxy_trusted {
+       ip = "10.0.1.0/24";         /* VPC subnet containing the LB nodes   */
+       ip = "203.0.113.5";         /* a single specific LB IP               */
+       ip = "2001:db8:1::/48";     /* an IPv6 LB prefix                     */
+   };
+
+If the block is absent or empty while ``proxy = yes`` is set on a listener,
+every connection on that listener is rejected.  This is a safe default —
+connections fail visibly rather than silently passing through with the wrong
+IP.
+
+**How PROXY v2 parsing works internally**
+
+When a connection arrives on a ``proxy = yes`` listener:
+
+1. ``accept_precallback()`` checks whether the TCP source IP is in the
+   trusted proxy list.  If not, the socket is closed immediately.  If yes,
+   the normal D-line, throttle, and reject-cache checks are skipped (they
+   apply to the load balancer's IP, which is irrelevant).
+
+2. ``add_connection()`` allocates the client structure, stores the LB IP
+   as a placeholder, and schedules ``proxy_v2_read_cb()`` via
+   ``op_setselect()``.  SSL/wsock proxy setup and authd notification are
+   both deferred.
+
+3. ``proxy_v2_read_cb()`` uses ``MSG_PEEK`` in a loop until the full header
+   is buffered.  The minimum is 16 bytes (fixed header); the maximum is 52
+   bytes (TCP/IPv6 header).  Once available it:
+
+   a. Validates the 12-byte HAProxy magic signature.
+   b. Checks the version nibble (must be ``0x2``).
+   c. Reads the 2-byte address-section length and waits for it to arrive.
+   d. Consumes exactly ``16 + addrlen`` bytes from the socket; remaining
+      bytes (e.g. the TLS ``ClientHello``) are untouched.
+   e. For command ``PROXY`` (``0x01``): extracts ``src_addr`` / ``src_port``
+      from the address section and overwrites ``localClient->ip``,
+      ``sockhost``, and ``host``.
+   f. Re-runs D-line, reject-cache, and throttle checks against the real IP.
+   g. Calls ``complete_connection()`` which sets up SSL/wsock helpers and
+      notifies authd.
+
+4. For command ``LOCAL`` (``0x00``): no address replacement.  The
+   connection proceeds with the LB's IP and times out during IRC
+   registration.
+
+**Deploying behind a load balancer**
+
+This section covers the two major cloud platforms — AWS and Azure — and
+explains exactly which load balancer products work with Ophion's PROXY v2
+support, how to configure them, and what the limitations are.
+
+AWS — Network Load Balancer (recommended for IRC TLS)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An AWS Network Load Balancer (NLB) operates at Layer 4 (TCP/UDP).  It
+passes TCP streams through unchanged, which means:
+
+* Ophion terminates TLS, not the load balancer.
+* TLS client certificate fingerprints (``certfp``) are visible to Ophion.
+* SNI-based certificate selection works correctly.
+* The NLB natively supports PROXY protocol v2 — enabled per target group
+  with a single checkbox, no additional software required.
+
+**Architecture**::
+
+   IRC clients
+      │
+      ▼  TCP 6697 (TLS pass-through)
+   AWS NLB  ──── Proxy Protocol v2 header prepended ────►
+      │
+      ▼  TCP 6697
+   EC2 instance / ECS task running Ophion
+      │
+      ▼  ssld reads TLS, Ophion reads IRC
+
+**Step-by-step AWS NLB setup**
+
+1. Create the NLB:
+
+   * Type: ``Network`` (not Application).
+   * Scheme: ``Internet-facing`` (for public IRC access).
+   * Listener: ``TCP``, port ``6697``.
+   * Availability Zones: select your subnets.
+
+2. Create a Target Group:
+
+   * Target type: ``Instances`` or ``IP``.
+   * Protocol: ``TCP``.
+   * Port: ``6697``.
+   * Health check: ``TCP`` (the NLB opens a TCP connection; Ophion sends
+     the IRC banner after receiving the PROXY LOCAL header or lets it time
+     out — either way the TCP handshake succeeds and the health check passes).
+   * **Enable Proxy Protocol v2**: under *Attributes*, toggle
+     ``Proxy protocol v2 → Enabled``.
+
+3. Register your EC2 instance(s) / IP addresses as targets.
+
+4. Attach the target group to the NLB listener.
+
+5. Security Groups / NACLs:
+
+   * Allow inbound TCP 6697 from ``0.0.0.0/0`` (or your client ranges) on
+     the **NLB** — NLBs do not have security groups; use NACLs or rely on
+     the instance security group.
+   * Allow inbound TCP 6697 **only from the NLB's private subnet CIDRs** on
+     the **instance security group**.  This ensures clients cannot bypass the
+     NLB and connect directly.
+
+6. Find the NLB's private source IPs:
+
+   In the EC2 console go to *Network Interfaces* and filter by the NLB's
+   name.  Each availability zone has its own private IP.  Note all of them.
+   Alternatively, trust the entire LB subnet CIDR, which is stable even
+   as node IPs change during NLB scaling events.
+
+**Ophion configuration for AWS NLB**::
+
+   /* Replace with your NLB's private subnet(s) from step 6 above.
+    * Using the whole subnet is safer than individual IPs because NLBs
+    * can change their private IPs when they scale across AZs. */
+   proxy_trusted {
+       ip = "10.0.1.0/24";   /* NLB private subnet, AZ-a */
+       ip = "10.0.2.0/24";   /* NLB private subnet, AZ-b */
+   };
+
+   listen {
+       host = "0.0.0.0";     /* bind all IPv4 interfaces */
+       sslport = 6697;
+       proxy = yes;
+   };
+
+   /* Optional: also accept IPv6 if your VPC has IPv6 */
+   listen {
+       host = "::";
+       sslport = 6697;
+       proxy = yes;
+   };
+
+   /* Internal plaintext port — reachable only from localhost, no PROXY */
+   listen {
+       host = "127.0.0.1";
+       port = 6667;
+   };
+
+**What works through AWS NLB**
+
++-------------------------------+--------+
+| Feature                       | Works? |
++===============================+========+
+| Real client IP                | Yes    |
++-------------------------------+--------+
+| D-lines / K-lines             | Yes    |
++-------------------------------+--------+
+| Per-IP throttle               | Yes    |
++-------------------------------+--------+
+| DNSBL / authd checks          | Yes    |
++-------------------------------+--------+
+| TLS client cert fingerprint   | Yes    |
++-------------------------------+--------+
+| SNI certificate selection     | Yes    |
++-------------------------------+--------+
+| End-to-end TLS encryption     | Yes    |
++-------------------------------+--------+
+| WebSocket (wss://)            | Yes    |
++-------------------------------+--------+
+| IPv6 clients                  | Yes    |
++-------------------------------+--------+
+
+AWS — Application Load Balancer (WebSocket only)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An AWS Application Load Balancer (ALB) operates at Layer 7 (HTTP/HTTPS).
+It **terminates TLS** and speaks HTTP to the backend.  This makes it
+**unsuitable for raw IRC connections** (TLS pass-through is not possible)
+but it works for WebSocket (``wss://``) clients connecting through a web
+IRC client like The Lounge or KiwiIRC.
+
+**Limitations when using an ALB:**
+
+* The ALB terminates TLS — Ophion never sees the client's TLS session.
+  ``certfp`` (client certificate fingerprints) **does not work**.
+* The ALB does **not** send PROXY protocol v2 headers to backends (this
+  is an NLB feature only).  Client IP information is transmitted via the
+  HTTP ``X-Forwarded-For`` header inside the HTTP upgrade request.
+  Ophion's PROXY v2 implementation does not read ``X-Forwarded-For``;
+  the client IP will appear as the ALB's private IP.
+
+**Use the ALB for wss:// only if you accept the above limitations.**  The
+real client IP will not be available to Ophion, meaning IP-based bans and
+throttle will apply to the ALB's IP rather than the client.
+
+If you need correct client IPs for WebSocket clients, use an NLB with TCP
+pass-through instead (``wsock = yes; sslport = 8443; proxy = yes;``).
+
+**ALB configuration for WebSocket**
+
+1. Create an ALB with an HTTPS listener on port ``443`` or ``8443``.
+2. Create a Target Group: ``HTTP``, port ``8080`` (or whichever plain
+   wsock port Ophion listens on internally).
+3. Health check: HTTP GET on ``/`` — the wsock listener will return
+   a non-WS response; the ALB health check will likely get a 400 but
+   mark the target healthy after the TCP handshake succeeds.  Configure
+   the health check to accept HTTP 400 as healthy.
+4. Install your TLS certificate on the ALB (ACM certificate works).
+
+**Ophion configuration for ALB WebSocket**::
+
+   /* No proxy = yes here — the ALB does not send PROXY v2 headers.
+    * Client IPs will appear as the ALB's private IP in Ophion. */
+   listen {
+       host = "0.0.0.0";
+       port = 8080;    /* plain wsock port for ALB backend */
+       wsock = yes;
+   };
+
+Azure — native load balancer options
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Azure has several load balancing products.  Their PROXY protocol support
+differs significantly from AWS.
+
+**Azure Load Balancer (Standard SKU)**
+
+Azure's native Layer 4 load balancer is a pure NAT device.  It does
+**not** support PROXY protocol in any version.  When Ophion receives a
+connection through an Azure Load Balancer the source IP will always be the
+Azure LB's private IP — you cannot recover the real client IP this way.
+
+This product is **not suitable** as a front-end for Ophion if correct
+client IP handling is required.
+
+**Azure Application Gateway**
+
+Azure Application Gateway is a Layer 7 HTTP/HTTPS reverse proxy.  Starting
+in 2021 it can insert a PROXY protocol v2 header toward backends when the
+backend setting "Connection Draining → Enable Proxy Protocol" is turned on.
+However, like the AWS ALB, the Application Gateway **terminates TLS**.
+This means:
+
+* ``certfp`` does not work.
+* SNI-based cert selection is handled by the Application Gateway, not Ophion.
+* It only speaks HTTP/HTTPS to backends — suitable for ``wsock`` connections
+  but not for raw IRC TLS.
+
+If you use Application Gateway in front of a WebSocket (``wsock = yes``)
+Ophion listener with ``proxy = yes``, the real client IP **will** be
+delivered correctly (the App GW sends PROXY v2 with the client IP).  Bans
+and throttle will apply to the real IP.  TLS certfp will not work.
+
+**Azure Front Door / Azure CDN**
+
+These products are Layer 7 only and terminate TLS.  They are not suitable
+for raw IRC.  They do not support PROXY protocol v2 to backends.
+
+**Recommended Azure architecture: HAProxy intermediary**
+
+The cleanest approach on Azure is to run HAProxy VMs in front of Ophion.
+HAProxy is a mature load balancer that fully supports PROXY protocol v2.
+Azure Load Balancer (Standard) distributes TCP across HAProxy VMs, and
+each HAProxy instance adds the PROXY v2 header before forwarding to Ophion.
+
+::
+
+   IRC clients
+      │
+      ▼  TCP 6697 (TLS pass-through)
+   Azure Load Balancer (Standard)
+      │  (no PROXY header — Azure LB is pure NAT)
+      ▼  TCP 6697
+   HAProxy VMs (2 or more for HA)
+      │  (adds PROXY v2 header with real client IP)
+      ▼  TCP 6697
+   Azure VM running Ophion
+
+**HAProxy configuration** (``/etc/haproxy/haproxy.cfg``)::
+
+   global
+       log /dev/log local0
+       maxconn 50000
+
+   defaults
+       mode    tcp
+       log     global
+       option  dontlognull
+       timeout connect 5s
+       timeout client  5m
+       timeout server  5m
+
+   frontend irc_tls
+       bind *:6697
+       default_backend ophion_tls
+
+   backend ophion_tls
+       option  tcp-check
+       server  ophion1 10.0.3.4:6697 check send-proxy-v2
+       # If you have multiple Ophion instances:
+       # server  ophion2 10.0.3.5:6697 check send-proxy-v2
+
+The ``send-proxy-v2`` directive instructs HAProxy to prepend a PROXY v2
+binary header to each proxied connection.  HAProxy fills in the original
+client's IP and port from its ``accept()`` call.
+
+**Ophion configuration for Azure + HAProxy**::
+
+   /* Trust only the HAProxy VMs.  Use the exact IPs or their subnet. */
+   proxy_trusted {
+       ip = "10.0.2.4";   /* haproxy-vm-1 private IP */
+       ip = "10.0.2.5";   /* haproxy-vm-2 private IP */
+   };
+
+   listen {
+       host = "0.0.0.0";
+       sslport = 6697;
+       proxy = yes;
+   };
+
+**Azure firewall rules**
+
+On the Ophion VM's Network Security Group:
+
+* Allow TCP 6697 inbound **from the HAProxy subnet only** (e.g. ``10.0.2.0/24``).
+* Deny TCP 6697 from all other sources.
+* Allow TCP 6667 inbound from ``127.0.0.0/8`` only (or remove entirely).
+
+This prevents clients from bypassing HAProxy and connecting directly to
+Ophion, which would let them present an arbitrary PROXY header.
+
+**What works through Azure + HAProxy**
+
++-------------------------------+--------+
+| Feature                       | Works? |
++===============================+========+
+| Real client IP                | Yes    |
++-------------------------------+--------+
+| D-lines / K-lines             | Yes    |
++-------------------------------+--------+
+| Per-IP throttle               | Yes    |
++-------------------------------+--------+
+| DNSBL / authd checks          | Yes    |
++-------------------------------+--------+
+| TLS client cert fingerprint   | Yes    |
++-------------------------------+--------+
+| SNI certificate selection     | Yes    |
++-------------------------------+--------+
+| End-to-end TLS encryption     | Yes    |
++-------------------------------+--------+
+| WebSocket (wss://)            | Yes    |
++-------------------------------+--------+
+| IPv6 clients                  | Yes *  |
++-------------------------------+--------+
+
+\* Requires HAProxy to bind a dual-stack or IPv6 frontend and Azure Load
+Balancer to have IPv6 enabled.  The PROXY v2 header carries the original
+IPv6 source regardless of the transport between HAProxy and Ophion.
+
+**Load balancer comparison**
+
++-----------------------------+-------------------+-----------+-----------+
+| Product                     | PROXY v2 support  | IRC TLS   | WebSocket |
++=============================+===================+===========+===========+
+| AWS NLB (TCP)               | Native            | Yes       | Yes       |
++-----------------------------+-------------------+-----------+-----------+
+| AWS ALB (HTTP/S)            | No                | No        | No IP *   |
++-----------------------------+-------------------+-----------+-----------+
+| Azure Load Balancer Std     | No                | No        | No        |
++-----------------------------+-------------------+-----------+-----------+
+| Azure Application Gateway   | Yes (HTTP only)   | No        | IP only * |
++-----------------------------+-------------------+-----------+-----------+
+| Azure Front Door            | No                | No        | No        |
++-----------------------------+-------------------+-----------+-----------+
+| HAProxy (self-managed)      | Native            | Yes       | Yes       |
++-----------------------------+-------------------+-----------+-----------+
+| nginx (stream mode)         | Native            | Yes       | Yes       |
++-----------------------------+-------------------+-----------+-----------+
+
+\* Client IP is visible to Ophion through PROXY v2, but TLS is terminated
+by the load balancer so ``certfp`` does not work.
+
+**Security checklist**
+
+Before going live with any load-balancer deployment:
+
+* ``proxy_trusted {}`` lists **only** your load balancer's source IPs or
+  subnets — not ``0.0.0.0/0`` or any address reachable by the public.
+* A firewall rule blocks direct connections to the IRC port from the public
+  Internet; only the LB is allowed to reach it.
+* The LB health check uses TCP (not HTTP) so it succeeds without sending a
+  PROXY header (NLB) or sends a PROXY LOCAL header (HAProxy).
+* You have verified ``/whois`` and snotices show the real client IP, not the
+  LB IP, after a test connection through the LB.
+* You have verified that a D-lined client IP is rejected even when connecting
+  through the LB.
+* You have verified that ``/stats p`` shows the listener with the ``proxy``
+  flag set.
 
 modules {} block
 ----------------
