@@ -47,7 +47,7 @@
 #include "s_conf.h"
 #include "s_newconf.h"
 #include "reject.h"
-#include "bandbi.h"
+#include "bans_db.h"
 #include "operhash.h"
 
 static const char xline_desc[] =
@@ -321,7 +321,8 @@ apply_xline(struct Client *source_p, const char *name, const char *reason, int t
 		sendto_one_notice(source_p, ":Added X-Line for [%s] [%s]",
 				  aconf->host, aconf->passwd);
 
-		bandb_add(BANDB_XLINE, source_p, aconf->host, NULL, aconf->passwd, NULL, 0);
+		bans_db_add(BAN_XLINE, aconf->host, NULL,
+			    get_oper_name(source_p), aconf->passwd, true, 0);
 		ilog(L_KLINE, "X %s 0 %s %s", get_oper_name(source_p), name, aconf->passwd);
 	}
 
@@ -504,7 +505,7 @@ remove_xline(struct Client *source_p, const char *name, bool propagated)
 				cluster_generic(source_p, "UNXLINE", SHARED_UNXLINE, CAP_CLUSTER, "%s", name);
 			if(!aconf->hold)
 			{
-				bandb_del(BANDB_XLINE, aconf->host, NULL);
+				bans_db_del(BAN_XLINE, aconf->host, NULL);
 
 				sendto_one_notice(source_p, ":X-Line for [%s] is removed", aconf->host);
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,

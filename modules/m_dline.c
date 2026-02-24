@@ -39,7 +39,7 @@
 #include "msg.h"
 #include "parse.h"
 #include "modules.h"
-#include "bandbi.h"
+#include "bans_db.h"
 #include "operhash.h"
 
 static const char dline_desc[] = "Provides the DLINE facility to ban users via IP address";
@@ -333,8 +333,8 @@ apply_dline(struct Client *source_p, const char *dlhost, int tdline_time, char *
 	{
 		add_conf_by_address(aconf->host, CONF_DLINE, NULL, NULL, aconf);
 
-		bandb_add(BANDB_DLINE, source_p, aconf->host, NULL,
-			  reason, EmptyString(aconf->spasswd) ? NULL : aconf->spasswd, 0);
+		bans_db_add(BAN_DLINE, aconf->host, NULL,
+			    get_oper_name(source_p), reason, true, 0);
 
 		if(EmptyString(oper_reason))
 		{
@@ -390,7 +390,7 @@ apply_undline(struct Client *source_p, const char *cidr)
 		return;
 	}
 
-	bandb_del(BANDB_DLINE, aconf->host, NULL);
+	bans_db_del(BAN_DLINE, aconf->host, NULL);
 
 	sendto_one(source_p, ":%s NOTICE %s :D-Line for [%s] is removed", me.name, source_p->name,
 		   aconf->host);

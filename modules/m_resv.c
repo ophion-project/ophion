@@ -35,7 +35,7 @@
 #include "s_newconf.h"
 #include "hash.h"
 #include "logger.h"
-#include "bandbi.h"
+#include "bans_db.h"
 #include "operhash.h"
 
 static const char resv_desc[] =
@@ -268,7 +268,8 @@ parse_resv(struct Client *source_p, const char *name, const char *reason, int te
 			     get_oper_name(source_p), name, reason);
 			sendto_one_notice(source_p, ":Added RESV [%s]", name);
 
-			bandb_add(BANDB_RESV, source_p, aconf->host, NULL, aconf->passwd, NULL, 0);
+			bans_db_add(BAN_RESV, aconf->host, NULL,
+				    get_oper_name(source_p), aconf->passwd, true, 0);
 		}
 
 		add_to_resv_hash(aconf->host, aconf);
@@ -352,7 +353,8 @@ parse_resv(struct Client *source_p, const char *name, const char *reason, int te
 			     get_oper_name(source_p), name, reason);
 			sendto_one_notice(source_p, ":Added RESV [%s]", name);
 
-			bandb_add(BANDB_RESV, source_p, aconf->host, NULL, aconf->passwd, NULL, 0);
+			bans_db_add(BAN_RESV, aconf->host, NULL,
+				    get_oper_name(source_p), aconf->passwd, true, 0);
 		}
 
 		op_dlinkAddAlloc(aconf, &resv_conf_list);
@@ -555,7 +557,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 		ilog(L_KLINE, "UR %s %s", get_oper_name(source_p), name);
 		if(!aconf->hold)
 		{
-			bandb_del(BANDB_RESV, aconf->host, NULL);
+			bans_db_del(BAN_RESV, aconf->host, NULL);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					       "%s has removed the RESV for: [%s]",
 					       get_oper_name(source_p), name);
@@ -628,7 +630,7 @@ remove_resv(struct Client *source_p, const char *name, int propagated)
 		ilog(L_KLINE, "UR %s %s", get_oper_name(source_p), name);
 		if(!aconf->hold)
 		{
-			bandb_del(BANDB_RESV, aconf->host, NULL);
+			bans_db_del(BAN_RESV, aconf->host, NULL);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					       "%s has removed the RESV for: [%s]",
 					       get_oper_name(source_p), name);
