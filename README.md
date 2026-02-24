@@ -683,8 +683,11 @@ proxy_trusted {
 2. Ophion's `proxy_v2_read_cb` reads and validates the header (signature,
    version, length), then extracts the real client IP and port.
 3. The client's stored IP, `sockhost`, and `host` fields are all updated to
-   the real IP before `authd` is contacted, ensuring correct DNS lookups,
-   DNSBL checks, and ident queries.
+   the real IP.  Unless `disable_auth = yes` is set in `general{}`, `authd`
+   is then contacted with the real IP for DNS reverse lookup, DNSBL checks,
+   and ident queries.  When `disable_auth = yes`, authd is bypassed entirely
+   and the client is accepted immediately — useful for test environments or
+   closed deployments where the spoofed IP may not be ident/rDNS reachable.
 4. D-line, reject-cache, and throttle checks are re-run against the real IP
    after the header is consumed.
 5. For `ssl = yes` listeners, the PROXY header is consumed from the raw TCP

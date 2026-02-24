@@ -207,6 +207,24 @@ See LICENSE for licensing details (GPL v2).
 - `+x` NOEXTERN — stricter no-external-messages than `+n`.
 - `+P` PERMANENT — channel persists with no members (replaces charybdis +P semantics).
 
+#### authd / auth
+- **`disable_auth` bypass now honoured** (`ircd/authproc.c`): the
+  `disable_auth = yes` general{} directive was previously parsed and stored
+  but never acted upon — authd was still consulted for every connection
+  regardless of the setting.  `authd_initiate_client()` now checks the flag
+  before sending a `C` request to authd.  When set, the client is immediately
+  marked as accepted (`auth.accepted = true`, `AUTHC_F_COMPLETE`) without any
+  ident, rDNS, or DNSBL round-trip.  `auth.cid` is left at zero so the
+  "waiting on authd" guard in `s_user.c` does not stall registration.  The
+  `AUTHC_F_DEFERRED` flag is still honoured, so TLS connections continue to
+  wait for the ssld handshake before reading data.
+
+  This matters most for **PROXY protocol v2 listeners** (§24 stress tests):
+  the PROXY header carries a spoofed client IP (e.g. `203.0.113.42`) that
+  cannot be reached for ident or resolved via rDNS.  Before this fix the
+  §24 tests would hang until authd's DNS timeout fired; they now complete
+  in milliseconds.
+
 #### conf
 - `client_flood_burst_max`, `client_flood_burst_rate`, `client_flood_message_time`,
   `client_flood_message_num`: fine-grained flood control knobs.
