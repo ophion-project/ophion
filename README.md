@@ -849,7 +849,7 @@ services {
 ### Directories
 
 ```
-authd/            DNS resolver and ident child process (spawned by ircd)
+authd/            DNS resolver and ident helper daemon
 bandb/            SQLite3 amalgamation only (sqlite3.c / sqlite3.h)
                     Compiled into libircd.so and shared by bans_db.c and
                     services_db.c.  No binaries are built here — the old
@@ -895,7 +895,7 @@ modules/          Loadable modules (~127 modules)
   m_ircx_*.c        IRCX protocol modules (PROP, ACCESS, AUTH, CREATE, …)
   … (all other command and feature modules)
 scripts/          Installation and upgrade helper scripts
-ssld/             TLS offload child process (spawned by ircd)
+ssld/             TLS offload helper daemon
 tests/            Test suites
   test_bans_db.py   42-section stress test for in-process ban persistence
   test_services.py  Services layer integration tests
