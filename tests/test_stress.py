@@ -3170,6 +3170,321 @@ def test_prop_persist_survives_reidentify():
 
 
 # ===========================================================================
+# §24  PROXY protocol v2 listener
+# ===========================================================================
+
+import struct as _struct
+
+PROXY_PORT = 16668
+_PROXY_SIG = b"\x0D\x0A\x0D\x0A\x00\x0D\x0A\x51\x55\x49\x54\x0A"
+
+
+def _proxy_hdr_v4(src_ip, dst_ip="127.0.0.1", src_port=9999, dst_port=PROXY_PORT):
+    """Return a PROXY v2 TCP/IPv4 binary header (28 bytes total)."""
+    import socket as _socket
+    src  = _socket.inet_aton(src_ip)
+    dst  = _socket.inet_aton(dst_ip)
+    addr = _struct.pack("!4s4sHH", src, dst, src_port, dst_port)
+    hdr  = _PROXY_SIG + _struct.pack("!BBH", 0x21, 0x11, len(addr))
+    return hdr + addr
+
+
+def _proxy_hdr_v6(src_ip, dst_ip="::1", src_port=9999, dst_port=PROXY_PORT):
+    """Return a PROXY v2 TCP/IPv6 binary header (52 bytes total)."""
+    import socket as _socket
+    src  = _socket.inet_pton(_socket.AF_INET6, src_ip)
+    dst  = _socket.inet_pton(_socket.AF_INET6, dst_ip)
+    addr = _struct.pack("!16s16sHH", src, dst, src_port, dst_port)
+    hdr  = _PROXY_SIG + _struct.pack("!BBH", 0x21, 0x21, len(addr))
+    return hdr + addr
+
+
+def _proxy_hdr_local():
+    """Return a PROXY v2 LOCAL command header (16 bytes — health-check)."""
+    return _PROXY_SIG + _struct.pack("!BBH", 0x20, 0x00, 0)
+
+
+class _ProxyIRC:
+    """Raw IRC client that sends a PROXY v2 header before IRC registration."""
+
+    def __init__(self, nick, proxy_header=b"", port=PROXY_PORT, timeout=8):
+        self.nick  = nick
+        self._buf  = ""
+        self.sock  = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.settimeout(timeout)
+        self.sock.connect((SERVER_HOST, port))
+        if proxy_header:
+            self.sock.sendall(proxy_header)
+
+    def send(self, line):
+        self.sock.sendall((line + "\r\n").encode())
+
+    def _lines(self, deadline):
+        while time.time() < deadline:
+            while "\r\n" in self._buf:
+                line, self._buf = self._buf.split("\r\n", 1)
+                yield line
+            try:
+                self.sock.settimeout(max(0.05, deadline - time.time()))
+                chunk = self.sock.recv(4096).decode("utf-8", errors="replace")
+                if not chunk:
+                    break
+                self._buf += chunk
+            except (socket.timeout, OSError):
+                break
+        while "\r\n" in self._buf:
+            line, self._buf = self._buf.split("\r\n", 1)
+            yield line
+
+    def register(self):
+        self.send(f"NICK {self.nick}")
+        self.send(f"USER {self.nick} 0 * :Proxy Stress Test")
+        deadline = time.time() + 10
+        done = False
+        for line in self._lines(deadline):
+            if f" 376 {self.nick} " in line or f" 422 {self.nick} " in line:
+                done = True
+                break
+        if not done:
+            raise TimeoutError(f"_ProxyIRC registration timeout ({self.nick})")
+        for _ in self._lines(time.time() + 0.5):
+            pass
+        return self
+
+    def wait(self, pattern, timeout=4.0):
+        deadline = time.time() + timeout
+        for line in self._lines(deadline):
+            if re.search(pattern, line):
+                return line
+        return None
+
+    def collect(self, seconds=1.5):
+        lines = []
+        for line in self._lines(time.time() + seconds):
+            lines.append(line)
+        return lines
+
+    def close(self):
+        try:
+            self.send("QUIT :done")
+            self.sock.close()
+        except Exception:
+            pass
+
+
+def test_proxy_v2_ipv4_real_ip():
+    """PROXY v2 TCP/IPv4: claimed IP 203.0.113.42 must appear in oper WHOIS 338."""
+    fake_ip = "203.0.113.42"
+    nick = _nick("pv4")
+    c = _ProxyIRC(nick, proxy_header=_proxy_hdr_v4(fake_ip))
+    op = None
+    try:
+        c.register()
+        op = _oper("opx")
+        op.send(f"WHOIS {nick}")
+        lines = op.collect(seconds=3)
+        got_338 = any("338" in ln and fake_ip in ln for ln in lines)
+        _check("proxy-v2-ipv4: 338 shows claimed IP", got_338,
+               f"ip={fake_ip} lines={lines[:6]}")
+    finally:
+        c.close()
+        if op:
+            op.close()
+
+
+def test_proxy_v2_ipv6_real_ip():
+    """PROXY v2 TCP/IPv6: claimed IPv6 address must appear in oper WHOIS 338."""
+    fake_ip = "2001:db8::cafe:1"
+    nick = _nick("pv6")
+    c = _ProxyIRC(nick, proxy_header=_proxy_hdr_v6(fake_ip))
+    op = None
+    try:
+        c.register()
+        op = _oper("opx")
+        op.send(f"WHOIS {nick}")
+        lines = op.collect(seconds=3)
+        # IPv6 is display-normalised; match on a unique hex segment present in
+        # the address regardless of normalisation
+        got_338 = any("338" in ln and "db8" in ln for ln in lines)
+        _check("proxy-v2-ipv6: 338 contains IPv6 segment", got_338,
+               f"ip={fake_ip} lines={lines[:6]}")
+    finally:
+        c.close()
+        if op:
+            op.close()
+
+
+def test_proxy_v2_local_health_check():
+    """PROXY v2 LOCAL command (health check): connection keeps LB IP and registers."""
+    nick = _nick("plc")
+    c = _ProxyIRC(nick, proxy_header=_proxy_hdr_local())
+    try:
+        c.register()
+        _ok("proxy-v2-local: LOCAL command, registration completes")
+    except TimeoutError as e:
+        _fail("proxy-v2-local: LOCAL command, registration completes", str(e))
+    finally:
+        c.close()
+
+
+def test_proxy_v2_bad_signature():
+    """PROXY v2: invalid signature bytes cause the connection to be dropped."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(4)
+    dropped = False
+    try:
+        s.connect((SERVER_HOST, PROXY_PORT))
+        # Signature with first byte corrupted
+        bad_hdr = b"\xFF" + _PROXY_SIG[1:] + _struct.pack("!BBH", 0x21, 0x11, 12)
+        bad_hdr += b"\x00" * 12  # fake IPv4 address section
+        s.sendall(bad_hdr)
+        s.sendall(b"NICK badsig\r\nUSER badsig 0 * :x\r\n")
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            try:
+                chunk = s.recv(256)
+                if not chunk:
+                    dropped = True
+                    break
+            except socket.timeout:
+                break
+    except (ConnectionRefusedError, OSError):
+        dropped = True
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+    _check("proxy-v2-bad-sig: connection dropped on invalid signature", dropped)
+
+
+def test_proxy_v2_bad_version():
+    """PROXY v2: version nibble 0x1 (not 0x2) causes the connection to be dropped."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(4)
+    dropped = False
+    try:
+        s.connect((SERVER_HOST, PROXY_PORT))
+        # Version nibble = 0x1, command = PROXY (0x1) → 0x11 overall
+        bad_hdr = _PROXY_SIG + _struct.pack("!BBH", 0x11, 0x11, 12) + b"\x00" * 12
+        s.sendall(bad_hdr)
+        s.sendall(b"NICK badver\r\nUSER badver 0 * :x\r\n")
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            try:
+                chunk = s.recv(256)
+                if not chunk:
+                    dropped = True
+                    break
+            except socket.timeout:
+                break
+    except (ConnectionRefusedError, OSError):
+        dropped = True
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+    _check("proxy-v2-bad-version: connection dropped on wrong version", dropped)
+
+
+def test_proxy_v2_truncated_header():
+    """PROXY v2: header arriving in two TCP segments must be reassembled correctly."""
+    fake_ip = "198.51.100.77"
+    nick = _nick("ptr")
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(8)
+    success = False
+    try:
+        s.connect((SERVER_HOST, PROXY_PORT))
+        full_hdr = _proxy_hdr_v4(fake_ip)
+        # Deliver the first 8 bytes then pause before the remainder
+        s.sendall(full_hdr[:8])
+        time.sleep(0.05)
+        s.sendall(full_hdr[8:])
+        s.sendall(f"NICK {nick}\r\nUSER {nick} 0 * :Trunc Test\r\n".encode())
+        buf = ""
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            try:
+                s.settimeout(max(0.1, deadline - time.time()))
+                chunk = s.recv(4096).decode("utf-8", errors="replace")
+                if not chunk:
+                    break
+                buf += chunk
+                if f" 376 {nick} " in buf or f" 422 {nick} " in buf:
+                    success = True
+                    break
+            except socket.timeout:
+                break
+    except OSError:
+        pass
+    finally:
+        try:
+            s.sendall(b"QUIT :done\r\n")
+            s.close()
+        except Exception:
+            pass
+    _check("proxy-v2-truncated: split header reassembled, registration ok", success,
+           f"nick={nick}")
+
+
+def test_proxy_v2_concurrent():
+    """20 concurrent PROXY v2 connections must all register successfully."""
+    N = 20
+    successes = []
+    failures  = []
+    lock = threading.Lock()
+
+    def worker():
+        nick = _nick("pcx")
+        try:
+            ip = f"203.0.113.{random.randint(1, 254)}"
+            c = _ProxyIRC(nick, proxy_header=_proxy_hdr_v4(ip))
+            c.register()
+            with lock:
+                successes.append(nick)
+            c.close()
+        except Exception as e:
+            with lock:
+                failures.append(f"{nick}: {e}")
+
+    threads = [threading.Thread(target=worker) for _ in range(N)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+
+    _check(f"proxy-v2-concurrent: {N} simultaneous PROXY connections",
+           len(successes) == N and not failures,
+           f"ok={len(successes)} err={len(failures)}")
+
+
+def test_proxy_v2_server_survives_garbage():
+    """Garbage data sent to PROXY port must not crash the server."""
+    for _ in range(10):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(2)
+        try:
+            s.connect((SERVER_HOST, PROXY_PORT))
+            s.sendall(bytes(random.randint(0, 255) for _ in range(64)))
+        except OSError:
+            pass
+        finally:
+            try:
+                s.close()
+            except Exception:
+                pass
+    # Verify server still responds on the regular IRC port
+    try:
+        c = _connect("pgb")
+        c.close()
+        _ok("proxy-v2-garbage: server alive after garbage on PROXY port")
+    except Exception as e:
+        _fail("proxy-v2-garbage: server alive after garbage on PROXY port", str(e))
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -3314,6 +3629,15 @@ TESTS = [
     ("prop-persist-miss: PERSIST missing key → error",        test_prop_persist_missing_key_rejected),
     ("prop-persist-off: PERSIST off disables persistence",    test_prop_persist_disable),
     ("prop-persist-reidentify: prop survives re-identify",    test_prop_persist_survives_reidentify),
+    # §24 PROXY protocol v2
+    ("proxy-v2-ipv4: claimed IP shows in oper WHOIS 338",     test_proxy_v2_ipv4_real_ip),
+    ("proxy-v2-ipv6: claimed IPv6 shows in oper WHOIS 338",   test_proxy_v2_ipv6_real_ip),
+    ("proxy-v2-local: LOCAL command, registration completes", test_proxy_v2_local_health_check),
+    ("proxy-v2-bad-sig: invalid signature drops connection",   test_proxy_v2_bad_signature),
+    ("proxy-v2-bad-version: wrong version drops connection",   test_proxy_v2_bad_version),
+    ("proxy-v2-truncated: split header reassembled ok",        test_proxy_v2_truncated_header),
+    ("proxy-v2-concurrent: 20 simultaneous PROXY connects",   test_proxy_v2_concurrent),
+    ("proxy-v2-garbage: server survives garbage on PROXY port", test_proxy_v2_server_survives_garbage),
 ]
 
 
