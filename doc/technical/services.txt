@@ -13,8 +13,10 @@ Ophion's services run in-process: they share the same event loop, memory
 allocator, and hook system as the IRC engine.
 
 Services data is persisted to a dedicated SQLite 3 database (services.db,
-separate from the ban database).  The in-process SQLite amalgamation from
-bandb/ is reused — no helper process or socket is involved.
+separate from the ban database ban.db).  Both databases use the same SQLite
+amalgamation (bandb/sqlite3.c compiled into libircd.so); no helper process
+or IPC socket is involved for either.  Ban persistence is implemented in
+ircd/bans_db.c; see doc/technical/bans-db.md for its full reference.
 
 Key files:
 
