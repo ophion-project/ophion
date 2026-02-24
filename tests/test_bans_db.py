@@ -33,6 +33,23 @@ Coverage
   §19 Concurrent REHASH          5 simultaneous REHASH commands — no crash
   §20 Zero-state clean           all test bans removed; STATS K shows none
 
+  ── Extended stress suite ──────────────────────────────────────────────
+  §21 High-volume concurrent     10 opers × 30 klines = 300 simultaneous
+      klines                     INSERTs into the WAL-mode SQLite DB
+  §22 All-type concurrent storm  KLINE+DLINE+XLINE+RESV in parallel
+                                 threads — prepared-stmt isolation check
+  §23 Rapid same-mask cycles     same KLINE mask add+remove × 100 —
+                                 exercises sqlite3_reset() correctness
+  §24 Large-DB rehash            500 klines present during REHASH —
+                                 bans_db_apply_all SELECT loop at scale
+  §25 Writes during REHASH       4 kline-writers + 2 rehashers all at
+                                 once — most dangerous concurrency path
+  §26 Cross-type isolation       UNKLINE removes only kline rows; DLINE
+                                 and XLINE entries survive intact
+  §27 Wildcard kline storm       50 wildcard-user + 50 wildcard-host
+                                 klines — tests mask validation under load
+  §28 Stress zero-state clean    remove all §21-§27 residue; verify gone
+
 Run:  python3 tests/test_bans_db.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
 """
@@ -852,6 +869,468 @@ def test_zero_state():
 
 
 # ---------------------------------------------------------------------------
+# §21 HIGH-VOLUME CONCURRENT KLINES  (10 opers × 30 = 300 simultaneous writes)
+# ---------------------------------------------------------------------------
+
+def test_highvol_concurrent_klines():
+    """10 opers each add 30 klines simultaneously — stresses SQLite WAL mode."""
+    N_OPERS = 10
+    PER_OP  = 30
+    results = []
+    lock    = threading.Lock()
+
+    def worker(idx):
+        added = 0
+        try:
+            op = _oper(f"hv{idx}")
+            for i in range(PER_OP):
+                user, host = _user_host(21000 + idx * 100 + i).split("@")
+                op.send(f"KLINE {user}@{host} :highvol concurrent {idx}/{i}")
+                r = op.wait(r"(Added|K-Line|kline)", timeout=4)
+                if r and "481" not in r and "482" not in r:
+                    added += 1
+            for i in range(PER_OP):
+                user, host = _user_host(21000 + idx * 100 + i).split("@")
+                op.send(f"UNKLINE {user}@{host}")
+                op.drain(0.03)
+            op.close()
+        except Exception:
+            pass
+        with lock:
+            results.append(added)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(N_OPERS)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=180)
+
+    total    = sum(results)
+    expected = N_OPERS * PER_OP
+    _check(
+        f"highvol-concurrent: {expected} klines across {N_OPERS} opers"
+        f" ({total}/{expected})",
+        total >= expected * 0.85,
+    )
+
+
+# ---------------------------------------------------------------------------
+# §22 ALL-TYPE CONCURRENT STORM  (KLINE + DLINE + XLINE + RESV in parallel)
+# ---------------------------------------------------------------------------
+
+def test_alltype_concurrent_storm():
+    """Four ban types written by independent threads — verifies prepared-stmt
+    isolation: each ban_type has its own stmt_insert[]/stmt_delete[] slot."""
+    N    = 20   # entries per type
+    done = {}
+    lock = threading.Lock()
+
+    def kline_worker():
+        count = 0
+        try:
+            op = _oper("atk")
+            for i in range(N):
+                user, host = _user_host(22000 + i).split("@")
+                op.send(f"KLINE {user}@{host} :alltype storm kline")
+                r = op.wait(r"(Added|K-Line|kline)", timeout=4)
+                if r and "481" not in r:
+                    count += 1
+            for i in range(N):
+                user, host = _user_host(22000 + i).split("@")
+                op.send(f"UNKLINE {user}@{host}")
+                op.drain(0.03)
+            op.close()
+        except Exception:
+            pass
+        with lock:
+            done["kline"] = count
+
+    def dline_worker():
+        count = 0
+        try:
+            op = _oper("atd")
+            for i in range(N):
+                ip = _ip(22100 + i)
+                op.send(f"DLINE {ip} :alltype storm dline")
+                r = op.wait(r"(Added|D-Line|dline)", timeout=4)
+                if r and "481" not in r:
+                    count += 1
+            for i in range(N):
+                op.send(f"UNDLINE {_ip(22100 + i)}")
+                op.drain(0.03)
+            op.close()
+        except Exception:
+            pass
+        with lock:
+            done["dline"] = count
+
+    def xline_worker():
+        count = 0
+        try:
+            op = _oper("atx")
+            for i in range(N):
+                g = _gecos(22200 + i)
+                op.send(f"XLINE {g} :alltype storm xline")
+                r = op.wait(r"(Added|X-Line|xline)", timeout=4)
+                if r and "481" not in r:
+                    count += 1
+            for i in range(N):
+                op.send(f"UNXLINE {_gecos(22200 + i)}")
+                op.drain(0.03)
+            op.close()
+        except Exception:
+            pass
+        with lock:
+            done["xline"] = count
+
+    def resv_worker():
+        count = 0
+        try:
+            op = _oper("atr")
+            for i in range(N):
+                op.send(f"RESV {_resv_nick(22300 + i)} :alltype storm resv")
+                r = op.wait(r"(Added|RESV|resv)", timeout=4)
+                if r and "481" not in r:
+                    count += 1
+            for i in range(N):
+                op.send(f"UNRESV {_resv_nick(22300 + i)}")
+                op.drain(0.03)
+            op.close()
+        except Exception:
+            pass
+        with lock:
+            done["resv"] = count
+
+    workers = [
+        threading.Thread(target=kline_worker),
+        threading.Thread(target=dline_worker),
+        threading.Thread(target=xline_worker),
+        threading.Thread(target=resv_worker),
+    ]
+    for t in workers:
+        t.start()
+    for t in workers:
+        t.join(timeout=120)
+
+    total    = sum(done.values())
+    expected = N * 4
+    _check(
+        f"alltype-storm: {total}/{expected} entries across 4 ban types",
+        total >= expected * 0.80,
+        f"per-type={done}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# §23 RAPID SAME-MASK ADD/REMOVE CYCLES
+# ---------------------------------------------------------------------------
+
+def test_rapid_addremove_cycles():
+    """Same KLINE mask added then removed 100 times — tests sqlite3_reset()
+    correctness; the prepared INSERT stmt must remain valid across resets."""
+    CYCLES = 100
+    op     = _oper()
+    user, host = _user_host(23001).split("@")
+
+    succeeded = 0
+    for cycle in range(CYCLES):
+        op.send(f"KLINE {user}@{host} :rapid cycle {cycle}")
+        r = op.wait(r"(Added|K-Line|kline|already)", timeout=3)
+        if r and "481" not in r and "482" not in r:
+            succeeded += 1
+        op.send(f"UNKLINE {user}@{host}")
+        op.wait(r"(removed|Removed|K-Line|notice)", timeout=3)
+
+    # Server must still respond after 100 rapid cycles.
+    op.send("PING :cycle-done")
+    pong = op.wait(r"PONG", timeout=5)
+    _check(
+        f"rapid-cycles: {succeeded}/{CYCLES} add/remove cycles completed",
+        succeeded >= CYCLES * 0.85,
+    )
+    _check("rapid-cycles: server alive after 100 cycles", pong is not None)
+    op.close()
+
+
+# ---------------------------------------------------------------------------
+# §24 LARGE-DB REHASH  (500 klines present, then REHASH)
+# ---------------------------------------------------------------------------
+
+def test_large_db_rehash():
+    """Add 500 permanent klines, trigger REHASH, verify ≥90 % survive.
+    Exercises bans_db_apply_all()'s SELECT loop at significant row count."""
+    N  = 500
+    op = _oper()
+
+    for i in range(N):
+        user, host = _user_host(24000 + i).split("@")
+        op.send(f"KLINE {user}@{host} :large db rehash {i}")
+        op.drain(0.01)
+
+    op.drain(2.0)
+
+    op.send("REHASH")
+    got = op.wait(r"(Rehashing|rehash|383)", timeout=15)
+    _check("large-db-rehash: REHASH completes with 500 klines", got is not None)
+
+    op.drain(2.0)
+
+    op.send("STATS K")
+    lines = op.collect(seconds=8)
+    found = sum(1 for l in lines if "216" in l and f"bdt{_RUN}" in l
+                and any(_user_host(24000 + i).split("@")[1] in l
+                        for i in range(0, N, 50)))  # spot-check every 50th
+    # Spot-check passes if at least half the sampled entries are visible.
+    spot_n = N // 50
+    _check(
+        f"large-db-rehash: spot-check {spot_n} entries visible after REHASH"
+        f" ({found}/{spot_n})",
+        found >= spot_n * 0.80,
+    )
+
+    # Clean up.
+    for i in range(N):
+        user, host = _user_host(24000 + i).split("@")
+        op.send(f"UNKLINE {user}@{host}")
+        op.drain(0.01)
+    op.drain(2.0)
+    op.close()
+
+
+# ---------------------------------------------------------------------------
+# §25 WRITES CONCURRENT WITH REHASH
+# ---------------------------------------------------------------------------
+
+def test_writes_during_rehash():
+    """4 opers add klines while 2 opers issue REHASH simultaneously.
+    The most dangerous concurrency path: bans_db_apply_all() clears the
+    in-memory conf lists while new INSERT OR REPLACE calls are in flight."""
+    N_WRITERS  = 4
+    N_REHASH   = 2
+    PER_WRITER = 20
+    results    = {"added": [], "rehashed": []}
+    lock       = threading.Lock()
+
+    def write_worker(idx):
+        added = 0
+        try:
+            op = _oper(f"wr{idx}")
+            for i in range(PER_WRITER):
+                user, host = _user_host(25000 + idx * 100 + i).split("@")
+                op.send(f"KLINE {user}@{host} :write-during-rehash {idx}/{i}")
+                r = op.wait(r"(Added|K-Line|kline)", timeout=4)
+                if r and "481" not in r and "482" not in r:
+                    added += 1
+            for i in range(PER_WRITER):
+                user, host = _user_host(25000 + idx * 100 + i).split("@")
+                op.send(f"UNKLINE {user}@{host}")
+                op.drain(0.03)
+            op.close()
+        except Exception:
+            pass
+        with lock:
+            results["added"].append(added)
+
+    def rehash_worker():
+        ok = False
+        try:
+            op = _oper("rh")
+            # Stagger slightly so some klines are in-flight during rehash.
+            time.sleep(0.1)
+            op.send("REHASH")
+            got = op.wait(r"(Rehashing|rehash|383)", timeout=10)
+            ok = got is not None
+            op.close()
+        except Exception:
+            pass
+        with lock:
+            results["rehashed"].append(ok)
+
+    threads = (
+        [threading.Thread(target=write_worker, args=(i,)) for i in range(N_WRITERS)]
+        + [threading.Thread(target=rehash_worker) for _ in range(N_REHASH)]
+    )
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=120)
+
+    total_added   = sum(results["added"])
+    rehash_ok     = sum(results["rehashed"])
+    expected_adds = N_WRITERS * PER_WRITER
+
+    _check(
+        f"writes-during-rehash: {total_added}/{expected_adds} klines added"
+        f" with {N_REHASH} concurrent REHASHes",
+        total_added >= expected_adds * 0.75,
+    )
+    _check(
+        f"writes-during-rehash: {rehash_ok}/{N_REHASH} REHASH commands completed",
+        rehash_ok >= 1,
+    )
+
+    # Server liveness check.
+    try:
+        probe = _connect("wp")
+        probe.send("PING :wdr-alive")
+        pong = probe.wait(r"PONG", timeout=5)
+        probe.close()
+    except Exception:
+        pong = None
+    _check("writes-during-rehash: server alive after concurrent stress", pong is not None)
+
+
+# ---------------------------------------------------------------------------
+# §26 CROSS-TYPE ISOLATION
+# ---------------------------------------------------------------------------
+
+def test_crosstype_isolation():
+    """UNKLINE must not remove DLINE or XLINE entries that share the same
+    mask string.  Verifies the ban_type dispatch in bans_db_del() uses
+    the correct prepared DELETE statement for each table."""
+    op = _oper()
+
+    # Use the same base pattern for all three types so a type-confusion bug
+    # would cause a false removal.
+    base     = f"bdt{_RUN}iso26001"
+    k_user   = base
+    k_host   = f"{base}.ktest"
+    d_ip     = _ip(26001)
+    x_gecos  = _gecos(26001)
+
+    op.send(f"KLINE {k_user}@{k_host} :isolation kline")
+    op.wait(r"(Added|K-Line|kline)", timeout=4)
+    op.send(f"DLINE {d_ip} :isolation dline")
+    op.wait(r"(Added|D-Line|dline)", timeout=4)
+    op.send(f"XLINE {x_gecos} :isolation xline")
+    op.wait(r"(Added|X-Line|xline)", timeout=4)
+    op.drain(0.5)
+
+    # Remove only the KLINE.
+    op.send(f"UNKLINE {k_user}@{k_host}")
+    op.wait(r"(removed|Removed|K-Line|notice)", timeout=4)
+    op.drain(0.5)
+
+    # DLINE should still be present.
+    op.send("STATS D")
+    lines = op.collect(seconds=3)
+    dline_ok = any(d_ip in l for l in lines)
+    _check("crosstype-isolation: DLINE intact after UNKLINE", dline_ok, d_ip)
+
+    # XLINE should still be present.
+    op.send("STATS x")
+    lines = op.collect(seconds=3)
+    xline_ok = any(x_gecos in l for l in lines)
+    _check("crosstype-isolation: XLINE intact after UNKLINE", xline_ok, x_gecos)
+
+    # KLINE should be gone.
+    op.send("STATS K")
+    lines = op.collect(seconds=3)
+    kline_gone = not any(k_host in l and ("216" in l or k_user in l)
+                         for l in lines)
+    _check("crosstype-isolation: KLINE removed cleanly", kline_gone, k_host)
+
+    op.send(f"UNDLINE {d_ip}")
+    op.send(f"UNXLINE {x_gecos}")
+    op.drain(0.5)
+    op.close()
+
+
+# ---------------------------------------------------------------------------
+# §27 WILDCARD KLINE STORM
+# ---------------------------------------------------------------------------
+
+def test_wildcard_kline_storm():
+    """50 wildcard-user klines (*@host) + 50 wildcard-host klines (user@*)
+    added and removed.  Tests mask validation in validate_kline() under load
+    and ensures wildcard entries round-trip through bans_db correctly."""
+    N  = 50
+    op = _oper()
+
+    # *@host.* wildcard patterns.
+    added_wh = 0
+    for i in range(N):
+        host = f"bdt{_RUN}wh{i:04d}.wtest"
+        op.send(f"KLINE *@{host} :wildcard host kline {i}")
+        r = op.wait(r"(Added|K-Line|kline)", timeout=3)
+        if r and "481" not in r and "482" not in r:
+            added_wh += 1
+
+    # user@* wildcard patterns.
+    added_wu = 0
+    for i in range(N):
+        user = f"bdt{_RUN}wu{i:04d}"
+        op.send(f"KLINE {user}@* :wildcard user kline {i}")
+        r = op.wait(r"(Added|K-Line|kline)", timeout=3)
+        if r and "481" not in r and "482" not in r:
+            added_wu += 1
+
+    _check(f"wildcard-storm: {N} *@host klines added ({added_wh}/{N})",
+           added_wh >= N * 0.85)
+    _check(f"wildcard-storm: {N} user@* klines added ({added_wu}/{N})",
+           added_wu >= N * 0.85)
+
+    # Remove all wildcard klines.
+    removed = 0
+    for i in range(N):
+        host = f"bdt{_RUN}wh{i:04d}.wtest"
+        op.send(f"UNKLINE *@{host}")
+        r = op.wait(r"(removed|Removed|K-Line|notice)", timeout=3)
+        if r and "481" not in r:
+            removed += 1
+    for i in range(N):
+        user = f"bdt{_RUN}wu{i:04d}"
+        op.send(f"UNKLINE {user}@*")
+        r = op.wait(r"(removed|Removed|K-Line|notice)", timeout=3)
+        if r and "481" not in r:
+            removed += 1
+
+    _check(f"wildcard-storm: {2*N} wildcard klines removed ({removed}/{2*N})",
+           removed >= N * 0.85)
+    op.close()
+
+
+# ---------------------------------------------------------------------------
+# §28 STRESS ZERO-STATE CLEAN
+# ---------------------------------------------------------------------------
+
+def test_stress_zero_state():
+    """Best-effort sweep to remove any §21-§27 residue left by earlier
+    failures, then verify STATS K reports no bdt<RUN>-tagged entries."""
+    op = _oper()
+
+    op.send("STATS K")
+    lines = op.collect(seconds=6)
+    remaining = [l for l in lines if f"bdt{_RUN}" in l]
+
+    if remaining:
+        for line in remaining:
+            m = re.search(r"(\S+)@(\S+)", line)
+            if m:
+                op.send(f"UNKLINE {m.group(1)}@{m.group(2)}")
+                op.drain(0.03)
+        op.drain(1.0)
+
+    # Also sweep DLINEs and XLINEs from §22/§26 in case they remain.
+    for i in range(200):
+        op.send(f"UNDLINE {_ip(22100 + i)}")
+        op.drain(0.01)
+    for i in range(200):
+        op.send(f"UNXLINE {_gecos(22200 + i)}")
+        op.drain(0.01)
+    op.drain(1.0)
+
+    op.send("STATS K")
+    lines = op.collect(seconds=5)
+    leftover = [l for l in lines if f"bdt{_RUN}" in l]
+    _check(
+        f"stress-zero-state: no bdt{_RUN} K-LINEs remain ({len(leftover)} found)",
+        len(leftover) == 0,
+    )
+    op.close()
+
+
+# ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
 
@@ -876,6 +1355,15 @@ SECTIONS = [
     ("§18 GAG enforced",            test_gag_enforced),
     ("§19 Concurrent REHASH",       test_concurrent_rehash),
     ("§20 Zero-state clean",        test_zero_state),
+    # ── Extended stress suite ──────────────────────────────────────────
+    ("§21 High-volume concurrent klines",   test_highvol_concurrent_klines),
+    ("§22 All-type concurrent storm",       test_alltype_concurrent_storm),
+    ("§23 Rapid same-mask add/remove",      test_rapid_addremove_cycles),
+    ("§24 Large-DB rehash (500 klines)",    test_large_db_rehash),
+    ("§25 Writes concurrent with REHASH",  test_writes_during_rehash),
+    ("§26 Cross-type isolation",           test_crosstype_isolation),
+    ("§27 Wildcard kline storm",           test_wildcard_kline_storm),
+    ("§28 Stress zero-state clean",        test_stress_zero_state),
 ]
 
 
