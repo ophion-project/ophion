@@ -2171,7 +2171,9 @@ def _mp_s2s_connect(sid, name, extra_caps=""):
 def _mp_s2s_handshake(sock, sid):
     """
     Read hub PASS/CAPAB/SERVER/SVINFO; send our SVINFO; return hub_caps set.
-    Returns (hub_caps, True) on success or (set(), False) on timeout.
+    Returns (hub_caps, True, leftover_str) on success or (set(), False, "")
+    on timeout.  leftover_str contains any bytes read past SVINFO (e.g.
+    STARTMSGPACK or early burst lines) so callers don't discard them.
     """
     buf = ""
     hub_caps = set()
@@ -2198,26 +2200,24 @@ def _mp_s2s_handshake(sock, sid):
             elif re.match(r"^SVINFO\b", line, re.IGNORECASE):
                 got_svinfo = True
                 sock.sendall((f"SVINFO 6 6 0 :{int(time.time())}\r\n").encode())
-    return hub_caps, (got_pass and got_server and got_svinfo)
+                # Return immediately: everything still in buf (STARTMSGPACK,
+                # burst lines, …) is the caller's responsibility.
+                return hub_caps, True, buf
+    return hub_caps, (got_pass and got_server and got_svinfo), ""
 
 
-def _mp_find_startmsgpack(sock, timeout=8):
+def _mp_find_startmsgpack(sock, timeout=8, initial_buf=""):
     """
     Read plain-text lines until STARTMSGPACK or end-of-burst PING.
+    initial_buf is a str of lines already read by _mp_s2s_handshake that
+    must be scanned before calling recv().
     Returns (seen, leftover_raw_bytes_after_STARTMSGPACK).
     """
-    buf = b""
+    # Seed byte buffer from any leftover plain-text lines the handshake read.
+    buf = initial_buf.encode("utf-8", errors="replace") if initial_buf else b""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
-            sock.settimeout(max(0.05, deadline - time.time()))
-            chunk = sock.recv(4096)
-            if not chunk:
-                break
-            buf += chunk
-        except (socket.timeout, OSError):
-            break
-        # Parse CRLF-delimited lines from buf
+        # Drain already-buffered lines before blocking on recv().
         while b"\r\n" in buf:
             idx = buf.index(b"\r\n")
             line_b = buf[:idx]
@@ -2227,6 +2227,24 @@ def _mp_find_startmsgpack(sock, timeout=8):
                 return True, buf   # leftover = already-read msgpack bytes
             if re.match(r"^PING\b", line, re.IGNORECASE):
                 return False, b""
+        try:
+            sock.settimeout(max(0.05, deadline - time.time()))
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        except (socket.timeout, OSError):
+            break
+    # Drain remaining buffer after timeout.
+    while b"\r\n" in buf:
+        idx = buf.index(b"\r\n")
+        line_b = buf[:idx]
+        buf = buf[idx + 2:]
+        line = line_b.decode("utf-8", errors="replace")
+        if re.match(r"^STARTMSGPACK\b", line, re.IGNORECASE):
+            return True, buf
+        if re.match(r"^PING\b", line, re.IGNORECASE):
+            return False, b""
     return False, b""
 
 
@@ -2245,7 +2263,7 @@ def test_msgpack_startmsgpack_10_concurrent():
         name = f"mpstress{i}.test"
         try:
             sock = _mp_s2s_connect(sid, name, extra_caps="MSGPACK")
-            hub_caps, ok = _mp_s2s_handshake(sock, sid)
+            hub_caps, ok, leftover = _mp_s2s_handshake(sock, sid)
             if not ok:
                 results[i] = "handshake_fail"
                 sock.close()
@@ -2254,7 +2272,7 @@ def test_msgpack_startmsgpack_10_concurrent():
                 results[i] = "no_msgpack_cap"
                 sock.close()
                 return
-            seen, _ = _mp_find_startmsgpack(sock, timeout=8)
+            seen, _ = _mp_find_startmsgpack(sock, timeout=8, initial_buf=leftover)
             results[i] = "ok" if seen else "no_startmsgpack"
             sock.close()
         except Exception as exc:
@@ -2282,13 +2300,13 @@ def test_msgpack_no_startmsgpack_without_cap():
     even when the hub supports it.  Validates negative-path correctness.
     """
     sock = _mp_s2s_connect("9MZ", "mpnone.test")   # no MSGPACK cap
-    hub_caps, ok = _mp_s2s_handshake(sock, "9MZ")
+    hub_caps, ok, leftover = _mp_s2s_handshake(sock, "9MZ")
     if not ok:
         _fail("msgpack-no-cap: handshake failed")
         sock.close()
         return
 
-    seen, _ = _mp_find_startmsgpack(sock, timeout=6)
+    seen, _ = _mp_find_startmsgpack(sock, timeout=6, initial_buf=leftover)
     _check("msgpack-no-cap: no STARTMSGPACK without MSGPACK advertised", not seen)
     sock.close()
 
@@ -2307,7 +2325,7 @@ def test_msgpack_frame_integrity():
     import struct as _struct
 
     sock = _mp_s2s_connect("9MF", "mpfmt.test", extra_caps="MSGPACK")
-    hub_caps, ok = _mp_s2s_handshake(sock, "9MF")
+    hub_caps, ok, hs_leftover = _mp_s2s_handshake(sock, "9MF")
     if not ok:
         _fail("msgpack-integrity: handshake failed")
         sock.close()
@@ -2317,7 +2335,7 @@ def test_msgpack_frame_integrity():
         sock.close()
         return
 
-    seen, leftover = _mp_find_startmsgpack(sock, timeout=8)
+    seen, leftover = _mp_find_startmsgpack(sock, timeout=8, initial_buf=hs_leftover)
     if not seen:
         _fail("msgpack-integrity: STARTMSGPACK not received")
         sock.close()
@@ -2398,7 +2416,7 @@ def test_msgpack_large_burst_framing():
         return
 
     sock = _mp_s2s_connect("9MB", "mpburst.test", extra_caps="MSGPACK")
-    hub_caps, ok = _mp_s2s_handshake(sock, "9MB")
+    hub_caps, ok, hs_leftover = _mp_s2s_handshake(sock, "9MB")
     if not ok:
         _fail("msgpack-burst: handshake failed")
         sock.close()
@@ -2412,7 +2430,7 @@ def test_msgpack_large_burst_framing():
             c.close()
         return
 
-    seen, leftover = _mp_find_startmsgpack(sock, timeout=10)
+    seen, leftover = _mp_find_startmsgpack(sock, timeout=10, initial_buf=hs_leftover)
     if not seen:
         _fail("msgpack-burst: STARTMSGPACK not received")
         sock.close()
@@ -2999,6 +3017,159 @@ def test_mseq_seq_adoption_no_msync():
 
 
 # ===========================================================================
+# §23  PROP persistence (account properties survive re-identify)
+# ===========================================================================
+#
+# The PROP PERSIST verb (m_ircx_prop.c + services_db.c) allows individual
+# account:{name} property keys to be written to the SQLite services database
+# so they survive server restarts.  These tests verify:
+#   • A property can be marked persistent and the confirmation notice arrives
+#   • After the key is marked persistent it is still retrievable
+#   • PROP PERSIST on a non-account target (channel) is rejected
+#   • PROP PERSIST on a missing key returns ERR_PROP_MISSING
+#   • Persistence can be disabled ("off"); key becomes ephemeral again
+#   • A persistent property is visible after re-identifying to the account
+# ---------------------------------------------------------------------------
+
+def test_prop_persist_set_and_confirm():
+    """
+    Register an account, set a PROP key, then mark it persistent.
+    The server must send a NOTICE confirming the key is now persistent.
+    """
+    c, pw = _make_account("pp1")
+    try:
+        c.send(f"PROP account:{c.nick} SET pkey :pval1")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} PERSIST pkey")
+        lines = c.collect(seconds=3)
+        got = any("persistent" in l.lower() for l in lines)
+        _check("prop-persist-set: NOTICE confirms key is persistent", got,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_key_still_readable():
+    """
+    After PROP PERSIST, the key must still be readable via PROP GET.
+    """
+    c, pw = _make_account("pp2")
+    try:
+        c.send(f"PROP account:{c.nick} SET skey :sval2")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} PERSIST skey")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} GET skey")
+        lines = c.collect(seconds=3)
+        got = any("sval2" in l for l in lines)
+        _check("prop-persist-read: persistent key readable after PERSIST", got,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_channel_target_rejected():
+    """
+    PROP PERSIST on a channel target must return ERR_PROPDENIED (channel
+    properties cannot be made persistent).
+    """
+    c = _connect("pp3")
+    ch = _chan()
+    try:
+        c.send(f"JOIN {ch}")
+        c.drain(0.3)
+        c.send(f"PROP {ch} SET ckey :cval")
+        c.drain(0.3)
+        c.send(f"PROP {ch} PERSIST ckey")
+        lines = c.collect(seconds=3)
+        # ERR_PROPDENIED is numeric 918
+        denied = any(" 918 " in l for l in lines)
+        _check("prop-persist-chan: channel PERSIST rejected (ERR_PROPDENIED)", denied,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_missing_key_rejected():
+    """
+    PROP PERSIST on a key that has not been SET yet must return
+    ERR_PROP_MISSING (the property must exist before it can be persisted).
+    """
+    c, pw = _make_account("pp4")
+    try:
+        c.send(f"PROP account:{c.nick} PERSIST nosuchkey")
+        lines = c.collect(seconds=3)
+        # ERR_PROP_MISSING is numeric 919
+        missing = any(" 919 " in l or "nosuchkey" in l for l in lines)
+        _check("prop-persist-miss: PERSIST on missing key → ERR_PROP_MISSING", missing,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_disable():
+    """
+    After marking a key persistent, PROP PERSIST key off must send a
+    confirmation notice that persistence has been disabled.
+    """
+    c, pw = _make_account("pp5")
+    try:
+        c.send(f"PROP account:{c.nick} SET dkey :dval")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} PERSIST dkey")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} PERSIST dkey off")
+        lines = c.collect(seconds=3)
+        disabled = any("ephemeral" in l.lower() or "disabled" in l.lower() for l in lines)
+        _check("prop-persist-off: PERSIST off sends ephemeral/disabled notice", disabled,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_survives_reidentify():
+    """
+    A persistent property must still be readable after the user logs out
+    and re-identifies to the same account (simulating a reconnect).
+    This exercises the svc_db_account_props_load_into() path triggered by
+    the h_ircx_account_login hook.
+    """
+    c, pw = _make_account("pp6")
+    accname = c.nick
+    try:
+        c.send(f"PROP account:{accname} SET rkey :rval_persist")
+        c.drain(0.4)
+        c.send(f"PROP account:{accname} PERSIST rkey")
+        c.drain(0.4)
+    finally:
+        c.close()
+
+    # Reconnect as a new IRC client and identify to the same account
+    c2 = IRC(_nick("pp6b"))
+    try:
+        c2.send(f"NICK {c2.nick}")
+        c2.send(f"USER {c2.nick} 0 * :Reident test")
+        deadline = time.time() + 10
+        for line in c2._lines(deadline):
+            if f" 376 {c2.nick} " in line or f" 422 {c2.nick} " in line:
+                break
+        c2.drain(0.3)
+
+        # Re-identify to the account
+        c2.send(f"IDENTIFY {accname} {pw}")
+        c2.drain(1.0)
+
+        # Read the persistent property
+        c2.send(f"PROP account:{accname} GET rkey")
+        lines = c2.collect(seconds=4)
+        got = any("rval_persist" in l for l in lines)
+        _check("prop-persist-reidentify: persistent prop readable after re-identify", got,
+               f"lines: {lines[:8]}")
+    finally:
+        c2.close()
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -3136,6 +3307,13 @@ TESTS = [
     ("mseq-unk: MSYNC unknown channel, server survives",      test_mseq_unknown_channel_msync_no_crash),
     ("mseq-malformed: server survives bad MSEQ/MSYNC msgs",   test_mseq_malformed_server_survives),
     ("mseq-adopt: burst-seq adoption, no MSYNC storm",        test_mseq_seq_adoption_no_msync),
+    # §23 PROP persistence
+    ("prop-persist-set: PERSIST marks key persistent",        test_prop_persist_set_and_confirm),
+    ("prop-persist-read: persistent key readable after PERSIST", test_prop_persist_key_still_readable),
+    ("prop-persist-chan: channel PERSIST → ERR_PROPDENIED",   test_prop_persist_channel_target_rejected),
+    ("prop-persist-miss: PERSIST missing key → error",        test_prop_persist_missing_key_rejected),
+    ("prop-persist-off: PERSIST off disables persistence",    test_prop_persist_disable),
+    ("prop-persist-reidentify: prop survives re-identify",    test_prop_persist_survives_reidentify),
 ]
 
 
