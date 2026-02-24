@@ -1,2 +1,33 @@
+# Build trees
 build/
+build_*/logs/
+build_*/run/
+build_*/etc/*.db
+build_*/etc/*.db-shm
+build_*/etc/*.db-wal
+
+# Python
 __pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Editor and OS
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# C build artifacts (outside the meson build tree)
+*.o
+*.a
+core
+core.*
+
+# Logs and runtime files
+logs/
+*.log
+ircd.pid

@@ -666,16 +666,18 @@ After installation the following layout is created under the prefix:
 
 ```
 bin/
-  ophion           — the ircd binary
-  ophion-setup     — interactive setup and configuration tool
-  mkpasswd         — password hash helper (SHA-512 crypt)
+  ophion             — ircd binary
+  ophion-setup       — interactive setup and configuration tool
+  mkpasswd           — password hash helper (SHA-512 crypt)
 etc/
-  ircd.conf        — main server configuration
-  tls/             — default TLS certificate directory
+  ircd.conf          — main server configuration
+  ban.db             — persistent ban storage (K/D/X-lines, RESVs, GAGs)
+  services.db        — built-in services database (NickServ/ChanServ/…)
+  tls/               — default TLS certificate directory
 lib/
-  ophion/modules/  — core modules (.so)
-  ophion/extensions/ — optional extensions (.so)
-logs/              — default log directory
+  ophion/modules/    — loadable modules (.so)
+  ophion/extensions/ — optional extension modules (.so)
+logs/                — default log directory
 ```
 
 ### Build Options
@@ -827,9 +829,93 @@ services {
 
 ---
 
+## Source Tree
+
+### Root-level files
+
+| File | Description |
+|------|-------------|
+| `meson.build` | Top-level Meson build definition |
+| `meson_options.txt` | User-configurable build options (`-Doption=value`) |
+| `configure` | Compatibility shim — prints Meson instructions for users expecting `./configure` |
+| `README.md` | This file |
+| `NEWS.md` | Changelog and release notes |
+| `LICENSE` | BSD 3-Clause license |
+| `CREDITS` | Author and contributor credits |
+| `CODE_OF_CONDUCT.md` | Community conduct guidelines |
+| `.gitignore` | Ignored files (build trees, editor temps, logs, runtime files) |
+| `.mailmap` | Git author name/email normalization |
+
+### Directories
+
+```
+authd/            DNS resolver and ident helper daemon
+bandb/            SQLite3 amalgamation only (sqlite3.c / sqlite3.h)
+                    Compiled into libircd.so and shared by bans_db.c and
+                    services_db.c.  No binaries are built here — the old
+                    bandb subprocess and bantool have been removed.
+build_test/       Test server configuration (tracked)
+  etc/ircd.conf     Minimal ircd.conf used by tests/test_bans_db.py
+discordd/         Discord bridge helper daemon
+doc/              Documentation
+  features/         IRCv3 and IRCX feature references
+  oper-guide/       Sphinx/RST operator guide (build with: make html)
+  technical/        Architecture and protocol internals
+    bans-db.md        In-process ban persistence (bans_db.c) full reference
+    services.txt      Built-in services layer architecture and API
+    ts6-protocol.txt  TS6 server-to-server protocol
+    msgpack-framing.txt  MessagePack binary framing
+    … (see doc/technical/index.txt for the full list)
+  index.txt         Top-level doc directory index
+  reference.conf    Complete ircd.conf directive reference
+  modes.txt         User, channel, and snomask mode reference
+extensions/       Optional loadable extension modules
+help/             Online help text served by the HELP command
+  opers/            Oper-specific topics
+  users/            User-visible topics
+include/          Public C headers for the ircd core
+  bans_db.h         In-process ban persistence API
+  services.h        Built-in services public structs and radixtree exports
+  services_db.h     Services SQLite persistence API
+  … (all other ircd headers)
+ircd/             ircd core C sources (~80 files)
+  bans_db.c         In-process SQLite ban storage (replaces bandb subprocess)
+  services_db.c     In-process SQLite services storage
+  services_core.c   NickServ/ChanServ/MemoServ/HostServ in-memory engine
+  ircd.c            Main entry point, startup, path setup
+  client.c          IRC client state machine
+  channel.c         Channel management
+  conf_parser.c     ircd.conf parser
+  … (all other source files)
+libop/            Shared utility library
+                    Event loop, I/O multiplexing, hash tables, radixtrees,
+                    memory allocator, crypto primitives
+modules/          Loadable modules (~127 modules)
+  core/             Mandatory modules (JOIN, KICK, NICK, MODE, BAN, …)
+  m_ircx_*.c        IRCX protocol modules (PROP, ACCESS, AUTH, CREATE, …)
+  … (all other command and feature modules)
+scripts/          Installation and upgrade helper scripts
+ssld/             TLS offload helper daemon
+tests/            Test suites
+  test_bans_db.py   42-section stress test for in-process ban persistence
+  test_services.py  Services layer integration tests
+  test_s2s_link.py  Server-to-server link tests
+  test_ircx.py      IRCX protocol tests
+  test_stress.py    General server stress tests
+  … (other integration and unit tests)
+tools/            Developer and admin tools
+  setup.py          Interactive setup and configuration wizard (ophion-setup)
+  mkpasswd.c        SHA-512 crypt password hash utility
+  genssl.in         TLS certificate generation helper
+wsockd/           WebSocket upgrade helper daemon
+```
+
+---
+
 ## Documentation
 
 Detailed operator and user documentation is available in `doc/oper-guide/`.
 
 See `doc/modes.txt` for a quick reference of all modes including IRCX modes.
 See `doc/reference.conf` for a comprehensive configuration reference.
+See `doc/technical/bans-db.md` for the ban persistence architecture reference.
