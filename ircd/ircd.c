@@ -259,11 +259,20 @@ ircd_shutdown(const char *reason)
 static void
 init_sys(void)
 {
-#if !defined(_WIN32) && defined(RLIMIT_NOFILE) && defined(HAVE_SYS_RESOURCE_H)
+#if !defined(_WIN32) && defined(RLIMIT_NOFILE) && defined(HAVE_GETRUSAGE)
 	struct rlimit limit;
 
 	if(!getrlimit(RLIMIT_NOFILE, &limit))
 	{
+		/* Try to raise the soft limit to the hard limit so we can
+		 * serve as many connections as the OS allows. */
+		if(limit.rlim_cur < limit.rlim_max)
+		{
+			limit.rlim_cur = limit.rlim_max;
+			setrlimit(RLIMIT_NOFILE, &limit);
+			/* Re-read after the attempt; it may have been clamped. */
+			getrlimit(RLIMIT_NOFILE, &limit);
+		}
 		maxconnections = limit.rlim_cur;
 		if(maxconnections <= MAX_BUFFER)
 		{

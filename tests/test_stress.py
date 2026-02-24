@@ -3017,6 +3017,159 @@ def test_mseq_seq_adoption_no_msync():
 
 
 # ===========================================================================
+# §23  PROP persistence (account properties survive re-identify)
+# ===========================================================================
+#
+# The PROP PERSIST verb (m_ircx_prop.c + services_db.c) allows individual
+# account:{name} property keys to be written to the SQLite services database
+# so they survive server restarts.  These tests verify:
+#   • A property can be marked persistent and the confirmation notice arrives
+#   • After the key is marked persistent it is still retrievable
+#   • PROP PERSIST on a non-account target (channel) is rejected
+#   • PROP PERSIST on a missing key returns ERR_PROP_MISSING
+#   • Persistence can be disabled ("off"); key becomes ephemeral again
+#   • A persistent property is visible after re-identifying to the account
+# ---------------------------------------------------------------------------
+
+def test_prop_persist_set_and_confirm():
+    """
+    Register an account, set a PROP key, then mark it persistent.
+    The server must send a NOTICE confirming the key is now persistent.
+    """
+    c, pw = _make_account("pp1")
+    try:
+        c.send(f"PROP account:{c.nick} SET pkey :pval1")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} PERSIST pkey")
+        lines = c.collect(seconds=3)
+        got = any("persistent" in l.lower() for l in lines)
+        _check("prop-persist-set: NOTICE confirms key is persistent", got,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_key_still_readable():
+    """
+    After PROP PERSIST, the key must still be readable via PROP GET.
+    """
+    c, pw = _make_account("pp2")
+    try:
+        c.send(f"PROP account:{c.nick} SET skey :sval2")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} PERSIST skey")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} GET skey")
+        lines = c.collect(seconds=3)
+        got = any("sval2" in l for l in lines)
+        _check("prop-persist-read: persistent key readable after PERSIST", got,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_channel_target_rejected():
+    """
+    PROP PERSIST on a channel target must return ERR_PROPDENIED (channel
+    properties cannot be made persistent).
+    """
+    c = _connect("pp3")
+    ch = _chan()
+    try:
+        c.send(f"JOIN {ch}")
+        c.drain(0.3)
+        c.send(f"PROP {ch} SET ckey :cval")
+        c.drain(0.3)
+        c.send(f"PROP {ch} PERSIST ckey")
+        lines = c.collect(seconds=3)
+        # ERR_PROPDENIED is numeric 918
+        denied = any(" 918 " in l for l in lines)
+        _check("prop-persist-chan: channel PERSIST rejected (ERR_PROPDENIED)", denied,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_missing_key_rejected():
+    """
+    PROP PERSIST on a key that has not been SET yet must return
+    ERR_PROP_MISSING (the property must exist before it can be persisted).
+    """
+    c, pw = _make_account("pp4")
+    try:
+        c.send(f"PROP account:{c.nick} PERSIST nosuchkey")
+        lines = c.collect(seconds=3)
+        # ERR_PROP_MISSING is numeric 919
+        missing = any(" 919 " in l or "nosuchkey" in l for l in lines)
+        _check("prop-persist-miss: PERSIST on missing key → ERR_PROP_MISSING", missing,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_disable():
+    """
+    After marking a key persistent, PROP PERSIST key off must send a
+    confirmation notice that persistence has been disabled.
+    """
+    c, pw = _make_account("pp5")
+    try:
+        c.send(f"PROP account:{c.nick} SET dkey :dval")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} PERSIST dkey")
+        c.drain(0.4)
+        c.send(f"PROP account:{c.nick} PERSIST dkey off")
+        lines = c.collect(seconds=3)
+        disabled = any("ephemeral" in l.lower() or "disabled" in l.lower() for l in lines)
+        _check("prop-persist-off: PERSIST off sends ephemeral/disabled notice", disabled,
+               f"lines: {lines[:5]}")
+    finally:
+        c.close()
+
+
+def test_prop_persist_survives_reidentify():
+    """
+    A persistent property must still be readable after the user logs out
+    and re-identifies to the same account (simulating a reconnect).
+    This exercises the svc_db_account_props_load_into() path triggered by
+    the h_ircx_account_login hook.
+    """
+    c, pw = _make_account("pp6")
+    accname = c.nick
+    try:
+        c.send(f"PROP account:{accname} SET rkey :rval_persist")
+        c.drain(0.4)
+        c.send(f"PROP account:{accname} PERSIST rkey")
+        c.drain(0.4)
+    finally:
+        c.close()
+
+    # Reconnect as a new IRC client and identify to the same account
+    c2 = IRC(_nick("pp6b"))
+    try:
+        c2.send(f"NICK {c2.nick}")
+        c2.send(f"USER {c2.nick} 0 * :Reident test")
+        deadline = time.time() + 10
+        for line in c2._lines(deadline):
+            if f" 376 {c2.nick} " in line or f" 422 {c2.nick} " in line:
+                break
+        c2.drain(0.3)
+
+        # Re-identify to the account
+        c2.send(f"IDENTIFY {accname} {pw}")
+        c2.drain(1.0)
+
+        # Read the persistent property
+        c2.send(f"PROP account:{accname} GET rkey")
+        lines = c2.collect(seconds=4)
+        got = any("rval_persist" in l for l in lines)
+        _check("prop-persist-reidentify: persistent prop readable after re-identify", got,
+               f"lines: {lines[:8]}")
+    finally:
+        c2.close()
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -3154,6 +3307,13 @@ TESTS = [
     ("mseq-unk: MSYNC unknown channel, server survives",      test_mseq_unknown_channel_msync_no_crash),
     ("mseq-malformed: server survives bad MSEQ/MSYNC msgs",   test_mseq_malformed_server_survives),
     ("mseq-adopt: burst-seq adoption, no MSYNC storm",        test_mseq_seq_adoption_no_msync),
+    # §23 PROP persistence
+    ("prop-persist-set: PERSIST marks key persistent",        test_prop_persist_set_and_confirm),
+    ("prop-persist-read: persistent key readable after PERSIST", test_prop_persist_key_still_readable),
+    ("prop-persist-chan: channel PERSIST → ERR_PROPDENIED",   test_prop_persist_channel_target_rejected),
+    ("prop-persist-miss: PERSIST missing key → error",        test_prop_persist_missing_key_rejected),
+    ("prop-persist-off: PERSIST off disables persistence",    test_prop_persist_disable),
+    ("prop-persist-reidentify: prop survives re-identify",    test_prop_persist_survives_reidentify),
 ]
 
 
