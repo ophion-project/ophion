@@ -738,10 +738,74 @@ send_certfp_method(ssl_ctl_t *ctl)
 }
 
 static void
+send_listener_sni_certs_one(ssl_ctl_t *ctl)
+{
+	op_dlink_node *ptr;
+
+	OP_DLINK_FOREACH(ptr, listener_list.head)
+	{
+		struct Listener *listener = ptr->data;
+
+		if(listener->ssl_sni_name == NULL || listener->ssl_cert == NULL)
+			continue;
+
+		const char *cert       = listener->ssl_cert;
+		const char *key        = listener->ssl_key ? listener->ssl_key : cert;
+		const char *dhparam    = ServerInfo.ssl_dh_params    ? ServerInfo.ssl_dh_params    : "";
+		const char *cipherlist = ServerInfo.ssl_cipher_list  ? ServerInfo.ssl_cipher_list  : "";
+		const char *hostname   = listener->ssl_sni_name;
+
+		size_t len = 2                   /* 'K' + reserved nul */
+		           + strlen(cert)    + 1
+		           + strlen(key)     + 1
+		           + strlen(dhparam) + 1
+		           + strlen(cipherlist) + 1
+		           + 1                   /* verify byte */
+		           + strlen(hostname) + 1;
+
+		if(len > sizeof(tmpbuf))
+		{
+			sendto_realops_snomask(SNO_GENERAL, L_ALL,
+			    "SNI cert parameters for %s too long (%zu bytes), skipping",
+			    hostname, len);
+			continue;
+		}
+
+		int ret = snprintf(tmpbuf, sizeof(tmpbuf), "K%c%s%c%s%c%s%c%s%c%d%c%s",
+		                   nul,
+		                   cert,       nul,
+		                   key,        nul,
+		                   dhparam,    nul,
+		                   cipherlist, nul,
+		                   ServerInfo.ssl_client_cert,
+		                   nul,
+		                   hostname);
+		/* snprintf stops at the first nul in the format — build by hand */
+		(void)ret;
+
+		char *p = tmpbuf;
+		size_t off = 0;
+		*p++ = 'K'; off++;
+		*p++ = '\0'; off++;  /* reserved byte */
+#define APPEND_STR(s) do { size_t n = strlen(s)+1; memcpy(p,s,n); p+=n; off+=n; } while(0)
+		APPEND_STR(cert);
+		APPEND_STR(key);
+		APPEND_STR(dhparam);
+		APPEND_STR(cipherlist);
+		*p++ = ServerInfo.ssl_client_cert ? '1' : '0'; off++;
+		APPEND_STR(hostname);
+#undef APPEND_STR
+
+		ssl_cmd_write_queue(ctl, NULL, 0, tmpbuf, off);
+	}
+}
+
+static void
 ssld_update_config_one(ssl_ctl_t *ctl)
 {
 	send_certfp_method(ctl);
 	send_new_ssl_certs_one(ctl);
+	send_listener_sni_certs_one(ctl);
 }
 
 void

@@ -856,6 +856,9 @@ conf_set_class_sendq(void *data)
 }
 
 static char *listener_address[2];
+static char *yy_listener_ssl_cert = NULL;
+static char *yy_listener_ssl_key = NULL;
+static char *yy_listener_sni_name = NULL;
 
 static int
 conf_begin_listen(struct TopConf *tc)
@@ -866,6 +869,9 @@ conf_begin_listen(struct TopConf *tc)
 	}
 	yy_wsock = 0;
 	yy_defer_accept = 0;
+	op_free(yy_listener_ssl_cert);  yy_listener_ssl_cert = NULL;
+	op_free(yy_listener_ssl_key);   yy_listener_ssl_key  = NULL;
+	op_free(yy_listener_sni_name);  yy_listener_sni_name = NULL;
 	return 0;
 }
 
@@ -878,6 +884,9 @@ conf_end_listen(struct TopConf *tc)
 	}
 	yy_wsock = 0;
 	yy_defer_accept = 0;
+	op_free(yy_listener_ssl_cert);  yy_listener_ssl_cert = NULL;
+	op_free(yy_listener_ssl_key);   yy_listener_ssl_key  = NULL;
+	op_free(yy_listener_sni_name);  yy_listener_sni_name = NULL;
 	return 0;
 }
 
@@ -891,6 +900,40 @@ static void
 conf_set_listen_wsock(void *data)
 {
 	yy_wsock = *(unsigned int *) data;
+}
+
+static void
+conf_set_listen_ssl_cert(void *data)
+{
+	op_free(yy_listener_ssl_cert);
+	yy_listener_ssl_cert = op_strdup(data);
+}
+
+static void
+conf_set_listen_ssl_key(void *data)
+{
+	op_free(yy_listener_ssl_key);
+	yy_listener_ssl_key = op_strdup(data);
+}
+
+static void
+conf_set_listen_sni_name(void *data)
+{
+	op_free(yy_listener_sni_name);
+	yy_listener_sni_name = op_strdup(data);
+}
+
+static void
+conf_set_listener_sni_fields(struct Listener *listener)
+{
+	if(listener == NULL || yy_listener_sni_name == NULL)
+		return;
+	op_free(listener->ssl_cert);
+	op_free(listener->ssl_key);
+	op_free(listener->ssl_sni_name);
+	listener->ssl_cert    = yy_listener_ssl_cert ? op_strdup(yy_listener_ssl_cert) : NULL;
+	listener->ssl_key     = yy_listener_ssl_key  ? op_strdup(yy_listener_ssl_key)  : NULL;
+	listener->ssl_sni_name = op_strdup(yy_listener_sni_name);
 }
 
 static void
@@ -909,8 +952,8 @@ conf_set_listen_port_both(void *data, int ssl, int sctp)
 			if (sctp) {
 				conf_report_error("listener::sctp_port has no addresses -- ignoring.");
 			} else {
-				add_tcp_listener(args->v.number, NULL, AF_INET, ssl, ssl || yy_defer_accept, yy_wsock);
-				add_tcp_listener(args->v.number, NULL, AF_INET6, ssl, ssl || yy_defer_accept, yy_wsock);
+				conf_set_listener_sni_fields(add_tcp_listener(args->v.number, NULL, AF_INET, ssl, ssl || yy_defer_accept, yy_wsock));
+				conf_set_listener_sni_fields(add_tcp_listener(args->v.number, NULL, AF_INET6, ssl, ssl || yy_defer_accept, yy_wsock));
 			}
                 }
 		else
@@ -923,12 +966,12 @@ conf_set_listen_port_both(void *data, int ssl, int sctp)
 
 			if (sctp) {
 #ifdef HAVE_LIBSCTP
-				add_sctp_listener(args->v.number, listener_address[0], listener_address[1], ssl, yy_wsock);
+				conf_set_listener_sni_fields(add_sctp_listener(args->v.number, listener_address[0], listener_address[1], ssl, yy_wsock));
 #else
 				conf_report_error("Warning -- ignoring listener::sctp_port -- SCTP support not available.");
 #endif
 			} else {
-				add_tcp_listener(args->v.number, listener_address[0], family, ssl, ssl || yy_defer_accept, yy_wsock);
+				conf_set_listener_sni_fields(add_tcp_listener(args->v.number, listener_address[0], family, ssl, ssl || yy_defer_accept, yy_wsock));
 			}
                 }
 	}
@@ -3071,6 +3114,9 @@ newconf_init()
 	add_conf_item("listen", "sctp_sslport", CF_INT | CF_FLIST, conf_set_listen_sctp_sslport);
 	add_conf_item("listen", "ip", CF_QSTRING, conf_set_listen_address);
 	add_conf_item("listen", "host", CF_QSTRING, conf_set_listen_address);
+	add_conf_item("listen", "ssl_cert", CF_QSTRING, conf_set_listen_ssl_cert);
+	add_conf_item("listen", "ssl_key", CF_QSTRING, conf_set_listen_ssl_key);
+	add_conf_item("listen", "sni_name", CF_QSTRING, conf_set_listen_sni_name);
 
 	add_top_conf("auth", conf_begin_auth, conf_end_auth, conf_auth_table);
 

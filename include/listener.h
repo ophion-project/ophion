@@ -42,10 +42,20 @@ struct Listener
 	int wsock;		/* wsock listener */
 	struct op_sockaddr_storage addr[2];
 	char vhost[(HOSTLEN * 2) + 1];	/* virtual name of listener */
+
+	/* Per-listener SNI certificate (optional).  When set, ssld is sent an
+	 * additional 'K' command associating this cert with ssl_sni_name so
+	 * that clients sending that hostname in the TLS SNI extension receive
+	 * this certificate instead of the global default. */
+	char *ssl_cert;      /* path to PEM certificate file */
+	char *ssl_key;       /* path to PEM private key file  */
+	char *ssl_sni_name;  /* hostname to match in SNI      */
 };
 
-extern void add_tcp_listener(int port, const char *vaddr_ip, int family, int ssl, int defer_accept, int wsock);
-extern void add_sctp_listener(int port, const char *vaddr_ip1, const char *vaddr_ip2, int ssl, int wsock);
+extern op_dlink_list listener_list;
+
+extern struct Listener *add_tcp_listener(int port, const char *vaddr_ip, int family, int ssl, int defer_accept, int wsock);
+extern struct Listener *add_sctp_listener(int port, const char *vaddr_ip1, const char *vaddr_ip2, int ssl, int wsock);
 extern void close_listener(struct Listener *listener);
 extern void close_listeners(void);
 extern const char *get_listener_name(const struct Listener *listener);

@@ -47,7 +47,7 @@
 
 /* ---------- state ------------------------------------------------------- */
 
-static op_dlink_list listener_list = {};
+op_dlink_list listener_list = {};
 
 /* ---------- forward declarations ---------------------------------------- */
 
@@ -76,6 +76,9 @@ free_listener(struct Listener *listener)
 	if(listener == NULL)
 		return;
 
+	op_free(listener->ssl_cert);
+	op_free(listener->ssl_key);
+	op_free(listener->ssl_sni_name);
 	op_dlinkDelete(&listener->lnode, &listener_list);
 	op_free(listener);
 }
@@ -307,14 +310,14 @@ next:
  * port      - the port number to listen on
  * vhost_ip  - if non-null, must be a valid IP address string
  */
-void
+struct Listener *
 add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_accept, int wsock)
 {
 	struct Listener *listener;
 	struct op_sockaddr_storage vaddr[ARRAY_SIZE(listener->addr)];
 
 	if(port == 0)
-		return;
+		return NULL;
 
 	memset(&vaddr, 0, sizeof(vaddr));
 	SET_SS_FAMILY(&vaddr[0], AF_UNSPEC);
@@ -328,13 +331,13 @@ add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_
 		{
 			if(op_inet_pton(family, vhost_ip,
 				&((struct sockaddr_in *)&vaddr[0])->sin_addr) <= 0)
-				return;
+				return NULL;
 		}
 		else
 		{
 			if(op_inet_pton(family, vhost_ip,
 				&((struct sockaddr_in6 *)&vaddr[0])->sin6_addr) <= 0)
-				return;
+				return NULL;
 		}
 	}
 	else
@@ -349,7 +352,7 @@ add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_
 				&in6addr_any, sizeof(struct in6_addr));
 			break;
 		default:
-			return;
+			return NULL;
 		}
 	}
 
@@ -372,7 +375,7 @@ add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_
 	if((listener = find_listener(vaddr, 0)))
 	{
 		if(listener->F != NULL)
-			return;
+			return listener;
 	}
 	else
 	{
@@ -390,6 +393,8 @@ add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_
 		listener->active = 1;
 	else
 		close_listener(listener);
+
+	return listener;
 }
 
 /*
@@ -397,26 +402,26 @@ add_tcp_listener(int port, const char *vhost_ip, int family, int ssl, int defer_
  * port         - the port number to listen on
  * vhost_ip1/2  - if non-null, must be valid IP address strings
  */
-void
+struct Listener *
 add_sctp_listener(int port, const char *vhost_ip1, const char *vhost_ip2, int ssl, int wsock)
 {
 	struct Listener *listener;
 	struct op_sockaddr_storage vaddr[ARRAY_SIZE(listener->addr)];
 
 	if(port == 0)
-		return;
+		return NULL;
 
 	memset(&vaddr, 0, sizeof(vaddr));
 
 	if(vhost_ip1 != NULL)
 	{
 		if(op_inet_pton_sock(vhost_ip1, &vaddr[0]) <= 0)
-			return;
+			return NULL;
 
 		if(vhost_ip2 != NULL)
 		{
 			if(op_inet_pton_sock(vhost_ip2, &vaddr[1]) <= 0)
-				return;
+				return NULL;
 		}
 		else
 		{
@@ -449,7 +454,7 @@ add_sctp_listener(int port, const char *vhost_ip1, const char *vhost_ip2, int ss
 	if((listener = find_listener(vaddr, 1)))
 	{
 		if(listener->F != NULL)
-			return;
+			return listener;
 	}
 	else
 	{
@@ -467,6 +472,8 @@ add_sctp_listener(int port, const char *vhost_ip1, const char *vhost_ip2, int ss
 		listener->active = 1;
 	else
 		close_listener(listener);
+
+	return listener;
 }
 
 /*
