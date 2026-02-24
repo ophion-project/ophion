@@ -25,6 +25,11 @@ ts6-protocol.txt        - TS6 server-to-server protocol command reference,
                           including STARTCOMPRESS and STARTMSGPACK
 msgpack-framing.txt     - MessagePack binary framing: wire format, send/recv
                           paths, per-client state, and public API reference
+bans-db.md              - In-process ban persistence (bans_db.c): why the old
+                          bandb subprocess was removed, SQLite schema, full API
+                          reference, lifecycle, WAL mode, ircd.conf knobs
+services.txt            - Built-in services layer (NickServ/ChanServ/MemoServ/
+                          HostServ): architecture, schema, S2S protocol, API
 
 Also in the extensions/ directory you will find extension modules and their
 documentation.  See extensions/README for an overview.

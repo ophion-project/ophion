@@ -14,3 +14,4 @@ link-transport-state-machine.txt - S2S link transport state machine and invarian
 mseq-resync.txt                 - CAP_MSEQ mode-sequence counter and incremental resync
 services.txt                    - Services subsystem: architecture, schema, API reference
 prop-persistence.txt            - IRCX PROP persistence: svc_account_props, PROP PERSIST verb
+bans-db.md                      - In-process ban persistence: bans_db.c, schema, API, lifecycle
