@@ -169,6 +169,7 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 		sendto_one(source_p, form_str(ERR_SASLFAIL), me.name, EmptyString(source_p->name) ? "*" : source_p->name);
 		return;
 	case SASL_MRESULT_CONTINUE:
+		sess->continuing = true;
 		for (size_t encbufrem = enclen; encbufrem != 0; )
 		{
 			unsigned char encbufpart[SASL_MAXPACKET_B64];
