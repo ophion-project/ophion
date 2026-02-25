@@ -860,10 +860,23 @@ static char *yy_listener_ssl_cert = NULL;
 static char *yy_listener_ssl_key = NULL;
 static char *yy_listener_sni_name = NULL;
 static int   yy_proxy = 0;
+static void conf_apply_listener_config(struct Listener *);
+
+/*
+ * Listeners created within the current listen{} block.  We collect them
+ * here so that conf_apply_listener_config() (which applies proxy=, SNI
+ * cert=, etc.) runs *after* all options in the block are parsed — making
+ * the configuration order-independent.
+ */
+static op_dlink_list block_listener_list;
 
 static int
 conf_begin_listen(struct TopConf *tc)
 {
+	op_dlink_node *ptr, *next;
+	OP_DLINK_FOREACH_SAFE(ptr, next, block_listener_list.head)
+		op_dlinkDestroy(ptr, &block_listener_list);
+
 	for (int i = 0; i < ARRAY_SIZE(listener_address); i++) {
 		op_free(listener_address[i]);
 		listener_address[i] = NULL;
@@ -880,6 +893,17 @@ conf_begin_listen(struct TopConf *tc)
 static int
 conf_end_listen(struct TopConf *tc)
 {
+	op_dlink_node *ptr, *next;
+
+	/* Apply the fully-parsed per-block options (proxy=, SNI cert=, …)
+	 * to every listener created in this block, now that all directives
+	 * have been processed.  This makes directive order irrelevant. */
+	OP_DLINK_FOREACH_SAFE(ptr, next, block_listener_list.head)
+	{
+		conf_apply_listener_config(ptr->data);
+		op_dlinkDestroy(ptr, &block_listener_list);
+	}
+
 	for (int i = 0; i < ARRAY_SIZE(listener_address); i++) {
 		op_free(listener_address[i]);
 		listener_address[i] = NULL;
@@ -958,6 +982,13 @@ conf_apply_listener_config(struct Listener *listener)
 }
 
 static void
+conf_listen_collect(struct Listener *l)
+{
+	if (l != NULL)
+		op_dlinkAddAlloc(l, &block_listener_list);
+}
+
+static void
 conf_set_listen_port_both(void *data, int ssl, int sctp)
 {
 	conf_parm_t *args = data;
@@ -973,8 +1004,8 @@ conf_set_listen_port_both(void *data, int ssl, int sctp)
 			if (sctp) {
 				conf_report_error("listener::sctp_port has no addresses -- ignoring.");
 			} else {
-				conf_apply_listener_config(add_tcp_listener(args->v.number, NULL, AF_INET, ssl, ssl || yy_defer_accept, yy_wsock));
-				conf_apply_listener_config(add_tcp_listener(args->v.number, NULL, AF_INET6, ssl, ssl || yy_defer_accept, yy_wsock));
+				conf_listen_collect(add_tcp_listener(args->v.number, NULL, AF_INET, ssl, ssl || yy_defer_accept, yy_wsock));
+				conf_listen_collect(add_tcp_listener(args->v.number, NULL, AF_INET6, ssl, ssl || yy_defer_accept, yy_wsock));
 			}
                 }
 		else
@@ -987,12 +1018,12 @@ conf_set_listen_port_both(void *data, int ssl, int sctp)
 
 			if (sctp) {
 #ifdef HAVE_LIBSCTP
-				conf_apply_listener_config(add_sctp_listener(args->v.number, listener_address[0], listener_address[1], ssl, yy_wsock));
+				conf_listen_collect(add_sctp_listener(args->v.number, listener_address[0], listener_address[1], ssl, yy_wsock));
 #else
 				conf_report_error("Warning -- ignoring listener::sctp_port -- SCTP support not available.");
 #endif
 			} else {
-				conf_apply_listener_config(add_tcp_listener(args->v.number, listener_address[0], family, ssl, ssl || yy_defer_accept, yy_wsock));
+				conf_listen_collect(add_tcp_listener(args->v.number, listener_address[0], family, ssl, ssl || yy_defer_accept, yy_wsock));
 			}
                 }
 	}
