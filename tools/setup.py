@@ -591,7 +591,7 @@ _OPHION_DEPS = {
         "libwolfssl-dev", "wolfssl-devel", "wolfssl", "wolfssl-dev",
         "wolfssl", "wolfssl", "wolfssl",
         "WolfSSL TLS library",
-        lambda: _pkg_config_ok("wolfssl"),
+        lambda: _wolfssl_ok(),
     ),
     "sqlite3": (
         "libsqlite3-dev", "sqlite-devel", "sqlite", "sqlite-dev",
@@ -618,6 +618,29 @@ def _pkg_config_ok(name):
         return False
     return subprocess.run([pc, "--exists", name],
                           capture_output=True).returncode == 0
+
+
+def _wolfssl_ok():
+    """
+    Return True if wolfSSL headers and library are present.
+
+    Mirrors the meson.build detection logic: try pkg-config first, then
+    fall back to probing common include prefixes for wolfssl/options.h
+    (handles custom source installs without a .pc file, e.g. wolfssl built
+    with --enable-opensslall and installed to /usr/local).
+    """
+    if _pkg_config_ok("wolfssl"):
+        return True
+    _probe_dirs = [
+        "/usr/include",
+        "/usr/local/include",
+        "/opt/local/include",
+        "/opt/homebrew/include",
+    ]
+    for d in _probe_dirs:
+        if os.path.isfile(os.path.join(d, "wolfssl", "options.h")):
+            return True
+    return False
 
 
 def _dep_pkg_name(dep_name, pkg_manager):
@@ -1542,7 +1565,6 @@ def menu_tls(conf, mode):
     if choice == "1":
         name = cur_name or prompt("Server name for the certificate")
         cert, key = setup_selfsigned(tls_dir, name)
-        _gen_dh(tls_dir)
 
     elif choice == "2":
         domain = prompt("Domain name (must have DNS pointing here)",
@@ -1562,7 +1584,6 @@ def menu_tls(conf, mode):
         if cert and key:
             if prompt_yn("Install weekly auto-renewal cron job?", default="yes"):
                 setup_renew_crontab(domain)
-        _gen_dh(tls_dir)
 
     elif choice == "3":
         if certbot_domains:
@@ -1589,7 +1610,7 @@ def menu_tls(conf, mode):
 
     if choice in ("1","2","3") and cert and key:
         _gen_dh(tls_dir)
-        dh_path = os.path.join(tls_dir, "dh4096.pem")
+        dh_path = os.path.join(tls_dir, "dhparams.pem")
         conf.upsert_serverinfo_tls(cert, key, dh_path=dh_path)
         ok(f"TLS configured: cert={cert}  key={key}")
         if os.path.exists(dh_path):
@@ -1600,15 +1621,20 @@ def menu_tls(conf, mode):
 
 
 def _gen_dh(tls_dir):
-    """Generate DH parameters if openssl is available."""
+    """Generate 2048-bit DH parameters if openssl is available.
+
+    2048-bit is the NIST-recommended minimum and generates in ~1-3 seconds.
+    DH params are only used for TLS 1.2 DHE suites; TLS 1.3 uses ECDHE
+    exclusively and does not need them.
+    """
     openssl = shutil.which("openssl")
     if not openssl:
         return
-    dh_path = os.path.join(tls_dir, "dh4096.pem")
+    dh_path = os.path.join(tls_dir, "dhparams.pem")
     if os.path.exists(dh_path):
         return
-    info("Generating DH parameters (4096-bit, this may take a minute)…")
-    r = subprocess.run([openssl, "dhparam", "-out", dh_path, "4096"],
+    info("Generating DH parameters (2048-bit)…")
+    r = subprocess.run([openssl, "dhparam", "-out", dh_path, "2048"],
                        capture_output=True)
     if r.returncode == 0:
         ok(f"DH params: {dh_path}")
