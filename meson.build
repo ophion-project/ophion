@@ -20,11 +20,13 @@ libdl_dep = declare_dependency(dependencies: libdl_deps)
 # liburing (io_uring backend)
 # Try pkg-config/cmake first; fall back to manual header+library detection
 # (some distros like Arch ship liburing without a pkg-config file).
-liburing_dep = dependency('liburing', required: false)
-if not liburing_dep.found()
+# Pass -Dio-uring=disabled to skip even when liburing is installed.
+_opt_uring = get_option('io-uring')
+liburing_dep = dependency('liburing', required: _opt_uring)
+if not liburing_dep.found() and _opt_uring.allowed()
   _uring_lib = cc.find_library('uring', required: false)
   if _uring_lib.found() and cc.has_header('liburing.h')
-    liburing_dep = _uring_lib
+    liburing_dep = declare_dependency(dependencies: _uring_lib)
   endif
 endif
 if liburing_dep.found()
@@ -87,6 +89,24 @@ else
 endif
 add_project_arguments('-I' + wolfssl_inc / 'wolfssl', language: 'c')
 add_project_arguments('-include', 'wolfssl/options.h', language: 'c')
+
+# wolfssl must be compiled with --enable-opensslextra (sets OPENSSL_EXTRA) for
+# the OpenSSL compatibility layer to expose SSL_CTX, X509, RSA, DH and other
+# types that openssl.c needs.  Fail early with a clear message rather than
+# producing a wall of "unknown type name 'SSL_CTX'" errors.
+if not cc.compiles(
+    '''#include <wolfssl/options.h>
+       #ifndef OPENSSL_EXTRA
+       #error wolfssl missing OPENSSL_EXTRA
+       #endif''',
+    args: ['-I' + wolfssl_inc / 'wolfssl'],
+    name: 'wolfssl built with OPENSSL_EXTRA')
+  error('wolfssl was built without --enable-opensslextra.\n' +
+        'Rebuild wolfssl from source:\n' +
+        '  ./configure --enable-opensslall --enable-opensslextra && make && sudo make install\n' +
+        'On Arch Linux the AUR "wolfssl" package omits this flag; build from source or ' +
+        'use a custom PKGBUILD that adds --enable-opensslall.')
+endif
 
 libssl_dep = wolfssl_dep
 
