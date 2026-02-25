@@ -4,11 +4,12 @@ Ophion IRC Server — Interactive Setup & Configuration Manager
 =============================================================
 Quickly configure your server, manage operators, server links, SSL/TLS,
 channel limits, IRCX PROP/ACCESS policies, nick+prop integration, server-link
-backpressure, and keep-alive cron jobs — without editing ircd.conf by hand.
+backpressure, PROXY protocol v2, and keep-alive cron jobs — without editing
+ircd.conf by hand.
 
 Modes (first-time wizard):
   simple       — minimal required settings to get the server running
-  intermediate — common optional settings (flood limits, PROP, logging, etc.)
+  intermediate — common optional settings (flood limits, TLS, server links)
   advanced     — every configurable option
 
 Also provides menus to:
@@ -19,6 +20,7 @@ Also provides menus to:
   • Configure IRCX PROP + nick integration (prop_flood, account prop keys,
     nick-level PROP enforcement via services)
   • Configure server-link backpressure (sendq hard cap, warn threshold)
+  • Configure PROXY protocol v2 load balancer support (AWS NLB, HAProxy)
   • Set up SSL/TLS with a self-signed cert or Let's Encrypt
   • Install a crontab entry to keep the server running
 
@@ -1798,7 +1800,7 @@ def menu_services(conf, mode):
     )
     ok("Services configured")
     if reg_open:
-        info("Users can register with: REGISTER <password> <email>")
+        info("Users can register with: REGISTER <email> <password>")
     else:
         info("Registration is closed — accounts must be created by an oper.")
     print()
