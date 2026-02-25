@@ -72,7 +72,7 @@ char *alloca ();
 
 #ifdef HAVE_STDBOOL_H
 # include <stdbool.h>
-#else
+#elif !defined(__bool_true_false_are_defined)
 # ifndef HAVE__BOOL
 #  ifdef __cplusplus
 typedef bool _Bool;
