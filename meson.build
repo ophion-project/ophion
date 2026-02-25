@@ -90,23 +90,55 @@ endif
 add_project_arguments('-I' + wolfssl_inc / 'wolfssl', language: 'c')
 add_project_arguments('-include', 'wolfssl/options.h', language: 'c')
 
-# wolfssl must be compiled with --enable-opensslextra (sets OPENSSL_EXTRA) for
-# the OpenSSL compatibility layer to expose SSL_CTX, X509, RSA, DH and other
-# types that openssl.c needs.  Fail early with a clear message rather than
-# producing a wall of "unknown type name 'SSL_CTX'" errors.
+# wolfssl must be compiled with --enable-opensslall (which implies
+# --enable-opensslextra) for the OpenSSL compatibility layer to expose
+# SSL_CTX, X509, RSA, DH and all the functions openssl.c uses.
+# Two checks are performed:
+#   1. Header check  — OPENSSL_EXTRA macro is defined (compile-time).
+#   2. Link-time check — representative compat functions actually exist in
+#      the installed libwolfssl.so (the header check alone is insufficient
+#      because some packaged wolfssl builds define OPENSSL_EXTRA in the
+#      headers while omitting the corresponding functions from the library).
+_wolfssl_check_args   = ['-I' + wolfssl_inc / 'wolfssl']
+_wolfssl_check_prefix = '''
+#include <wolfssl/options.h>
+#include <wolfssl/ssl.h>
+#include <openssl/ssl.h>
+#include <openssl/err.h>
+#include <openssl/evp.h>
+'''
+
 if not cc.compiles(
     '''#include <wolfssl/options.h>
        #ifndef OPENSSL_EXTRA
        #error wolfssl missing OPENSSL_EXTRA
        #endif''',
-    args: ['-I' + wolfssl_inc / 'wolfssl'],
+    args: _wolfssl_check_args,
     name: 'wolfssl built with OPENSSL_EXTRA')
   error('wolfssl was built without --enable-opensslextra.\n' +
         'Rebuild wolfssl from source:\n' +
-        '  ./configure --enable-opensslall --enable-opensslextra && make && sudo make install\n' +
+        '  ./configure --enable-opensslall && make && sudo make install\n' +
         'On Arch Linux the AUR "wolfssl" package omits this flag; build from source or ' +
         'use a custom PKGBUILD that adds --enable-opensslall.')
 endif
+
+# Link-time checks: these functions must be present in the installed library.
+# SSL_do_handshake → wolfSSL_SSL_do_handshake (needs --enable-opensslall)
+# ERR_get_error    → wolfSSL_ERR_get_error    (needs OPENSSL_EXTRA)
+# EVP_sha256       → wolfSSL_EVP_sha256       (needs OPENSSL_EXTRA)
+foreach _wssl_fn : ['SSL_do_handshake', 'ERR_get_error', 'EVP_sha256']
+  if not cc.has_function(_wssl_fn,
+      prefix: _wolfssl_check_prefix,
+      args:   _wolfssl_check_args,
+      dependencies: wolfssl_dep)
+    error('wolfssl library is missing \'' + _wssl_fn + '\' (wolfSSL_' + _wssl_fn + ').\n' +
+          'The installed libwolfssl.so was not built with full OpenSSL compatibility.\n' +
+          'Rebuild wolfssl from source with:\n' +
+          '  ./configure --enable-opensslall && make && sudo make install\n' +
+          'On Arch Linux: use a custom PKGBUILD that adds --enable-opensslall ' +
+          '(the AUR package omits it).')
+  endif
+endforeach
 
 libssl_dep = wolfssl_dep
 
