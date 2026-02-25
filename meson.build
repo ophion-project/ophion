@@ -343,8 +343,6 @@ subdir('ircd')
 subdir('modules')
 subdir('extensions')
 subdir('ssld')
-# bandb subdir kept for sqlite3 amalgamation sources; no targets built there.
-subdir('bandb')
 subdir('wsockd')
 subdir('discordd')
 subdir('tools')
