@@ -447,7 +447,11 @@ def setup_renew_crontab(domain):
 
 def setup_keepalive_crontab(conf_path, run_as="daemon"):
     """Add a crontab entry that restarts ophion if it is not running."""
-    binary = shutil.which("ophion") or "/usr/local/bin/ophion"
+    # Prefer whatever is in PATH; fall back to <prefix>/bin/ophion derived
+    # from the config file path (<prefix>/etc/ircd.conf).
+    _prefix = os.path.dirname(os.path.dirname(os.path.abspath(conf_path)))
+    binary = (shutil.which("ophion") or
+              os.path.join(_prefix, "bin", "ophion"))
     logfile = "@LOG_DIR@/ircd-out.log"
     line = (
         f"* * * * * pgrep -x ophion > /dev/null || "
@@ -1531,7 +1535,9 @@ def menu_tls(conf, mode):
     if choice == "0":
         return
 
-    tls_dir = prompt("Directory to store TLS files", default=DEFAULT_TLS_DIR)
+    _tls_default = (DEFAULT_TLS_DIR if "@" not in DEFAULT_TLS_DIR
+                    else os.path.join(os.path.dirname(conf.path), "tls"))
+    tls_dir = prompt("Directory to store TLS files", default=_tls_default)
     cert = key = None
 
     if choice == "1":
@@ -1843,7 +1849,8 @@ def menu_services(conf, mode):
         ok("Services disabled")
         return
 
-    db_path = prompt("Services database path", default="/usr/local/etc/services.db")
+    db_path = prompt("Services database path",
+                     default=os.path.join(os.path.dirname(conf.path), "services.db"))
     reg_open = prompt_yn("Allow new user registrations?", default="yes")
 
     hub = False
@@ -2408,13 +2415,14 @@ def menu_main(conf):
         print("      (detects dependencies, compiles, installs to home or /usr/local)")
         print()
         print("  ── File ────────────────────────────────────────────────")
+        print("  13) Repair paths      (fix stale paths to match install prefix)")
         print("  12) Save configuration & exit")
         print("   0) Exit without saving")
         print()
 
         choice = prompt("Choice", default="12",
                         choices=["0","1","2","3","4","5","6","7","8","9",
-                                 "10","11","12"])
+                                 "10","11","12","13"])
         if choice == "0":
             if prompt_yn("Exit WITHOUT saving?", default="no"):
                 sys.exit(0)
@@ -2429,6 +2437,7 @@ def menu_main(conf):
         elif choice == "9":  menu_keepalive(conf)
         elif choice == "10": menu_loadbalancer(conf)
         elif choice == "11": menu_build_install()
+        elif choice == "13": menu_repair_paths(conf)
         elif choice == "12":
             print()
             info(f"Current save path: {conf.path}")
@@ -2452,6 +2461,58 @@ def menu_main(conf):
 
 
 # ---------------------------------------------------------------------------
+# Repair paths
+# ---------------------------------------------------------------------------
+
+def menu_repair_paths(conf):
+    """
+    Scan ircd.conf for paths that point outside the current install prefix
+    (e.g. stale build_test or /usr/local references left over from a previous
+    wizard run) and rewrite them to match conf.path's prefix.
+    """
+    section("Repair Paths")
+
+    # Derive the target prefix from the current conf.path
+    # conf.path is expected to be <prefix>/etc/ircd.conf
+    prefix = os.path.dirname(os.path.dirname(os.path.abspath(conf.path)))
+    etc    = os.path.join(prefix, "etc")
+    info(f"Install prefix : {prefix}")
+    info(f"Config file    : {conf.path}")
+    print()
+
+    # Keys to scan and the canonical path they should point to under <prefix>
+    repairs = [
+        # (conf-key-pattern, new_value)
+        ("db_path",   os.path.join(etc, "services.db")),
+        ("tls_cert",  os.path.join(etc, "tls", "server.crt")),
+        ("tls_key",   os.path.join(etc, "tls", "server.key")),
+    ]
+
+    changed = False
+    for key, canonical in repairs:
+        # Extract current value from config text
+        m = re.search(rf'{key}\s*=\s*"([^"]+)"', conf.text)
+        if not m:
+            continue
+        current = m.group(1)
+        if current == canonical:
+            ok(f"{key}: already correct ({current})")
+            continue
+        warn(f"{key}: {current}")
+        info(f"  → {canonical}")
+        if prompt_yn(f"  Update {key}?", default="yes"):
+            conf.text = conf.text[:m.start(1)] + canonical + conf.text[m.end(1):]
+            ok(f"  {key} updated")
+            changed = True
+
+    if changed:
+        conf.save()
+        ok("Configuration saved with repaired paths.")
+    else:
+        ok("No path changes made.")
+
+
+# ---------------------------------------------------------------------------
 # First-time wizard
 # ---------------------------------------------------------------------------
 
@@ -2461,6 +2522,24 @@ def wizard_new(conf, mode):
     print(_bold("  Ophion IRC Server — First-Time Setup Wizard"))
     print(_bold(f"  Mode: {mode.upper()}"))
     print(_bold("═" * 62))
+
+    # ---- Install prefix first so conf.path is correct for all later steps --
+    section("Install Location")
+    info("Where will Ophion be installed?  The configuration file will be")
+    info("saved directly into <prefix>/etc/ircd.conf.")
+    print()
+    print("  1) Home directory  ~/ircd       (recommended)")
+    print("  2) System-wide     /usr/local")
+    print("  3) Custom prefix")
+    pchoice = prompt("Install location", default="1", choices=["1", "2", "3"])
+    if pchoice == "1":
+        install_prefix = os.path.expanduser("~/ircd")
+    elif pchoice == "2":
+        install_prefix = "/usr/local"
+    else:
+        install_prefix = prompt("Prefix path", default="/opt/ophion")
+    conf.path = os.path.join(install_prefix, "etc", "ircd.conf")
+    ok(f"Config will be saved to: {conf.path}")
 
     menu_serverinfo(conf, mode)
     menu_listen(conf, mode)
@@ -2505,24 +2584,6 @@ def wizard_new(conf, mode):
     if prompt_yn("Install a crontab to auto-restart the server if it stops?",
                  default="no"):
         menu_keepalive(conf)
-
-    # ---- Install prefix (asked before save so config goes to the right place)
-    section("Install Location")
-    info("Where will Ophion be installed?  The configuration file will be")
-    info("saved directly into <prefix>/etc/ircd.conf.")
-    print()
-    print("  1) Home directory  ~/ircd       (recommended)")
-    print("  2) System-wide     /usr/local")
-    print("  3) Custom prefix")
-    pchoice = prompt("Install location", default="1", choices=["1", "2", "3"])
-    if pchoice == "1":
-        install_prefix = os.path.expanduser("~/ircd")
-    elif pchoice == "2":
-        install_prefix = "/usr/local"
-    else:
-        install_prefix = prompt("Prefix path", default="/opt/ophion")
-    conf.path = os.path.join(install_prefix, "etc", "ircd.conf")
-    ok(f"Config will be saved to: {conf.path}")
 
     section("Save Configuration")
     conf.save()
@@ -2601,18 +2662,10 @@ def main():
             # Fall back to the meson-substituted default (may contain @…@)
             conf_path = DEFAULT_CONF
             if "@" in conf_path:
-                # Not been through meson configure_file — look for a local
-                # build tree next to the source root (build_test, build, _build)
-                # before falling back to the XDG default.
-                source_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                conf_path = None
-                for _bd in ("build_test", "build", "_build"):
-                    _candidate = os.path.join(source_root, _bd, "etc", "ircd.conf")
-                    if os.path.isdir(os.path.dirname(_candidate)):
-                        conf_path = _candidate
-                        break
-                if conf_path is None:
-                    conf_path = os.path.expanduser("~/.local/etc/ircd.conf")
+                # Not been through meson configure_file.  Use a user-local
+                # placeholder; wizard_new() will update conf.path to the real
+                # install prefix before saving.
+                conf_path = os.path.expanduser("~/.local/etc/ircd.conf")
 
     conf = IrcdConf(conf_path)
 
