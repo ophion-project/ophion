@@ -5,6 +5,13 @@ project('ophion', 'c',
 
 cc = meson.get_compiler('c')
 
+# Embed the install-time lib directory as an RPATH so installed binaries
+# (ophion, authd, ssld, …) can locate libircd.so and libop.so without
+# requiring LD_LIBRARY_PATH or a manual ldconfig entry.
+add_project_link_arguments(
+  '-Wl,-rpath,' + (get_option('prefix') / get_option('libdir')),
+  language: 'c')
+
 # configuration_data must be declared before any cdata.set() calls below.
 cdata = configuration_data()
 
