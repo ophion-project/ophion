@@ -33,7 +33,7 @@ typedef struct op_dictionary_iter op_dictionary_iter;
 
 struct op_dictionary;
 
-typedef int (*DCF)(/* const void *a, const void *b */);
+typedef int (*DCF)(const void *a, const void *b);
 
 struct op_dictionary_element
 {
