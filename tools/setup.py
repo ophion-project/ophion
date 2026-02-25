@@ -2009,7 +2009,7 @@ def menu_build_install(prefix=None):
         (or print the install command and exit so the user can run it
         manually)
       • Install location: home directory (~/ircd) or system-wide
-      • meson setup → ninja → ninja install
+      • meson setup → meson compile → meson install
     """
     section("Build & Install Ophion")
 
@@ -2097,21 +2097,21 @@ def menu_build_install(prefix=None):
         return
     ok("Build successful!")
 
-    # ---- ninja install -----------------------------------------------------
+    # ---- meson install -----------------------------------------------------
     print()
     if not prompt_yn("Install Ophion to " + prefix + " now?", default="yes"):
-        ok(f"Build complete.  Install manually with:  ninja -C {build_dir} install")
+        ok(f"Build complete.  Install manually with:  meson install -C {build_dir}")
         return
 
     needs_root = not prefix.startswith(os.path.expanduser("~"))
     if needs_root and os.geteuid() != 0:
         if not sudo_cmd:
             warn(f"Need root to install to {prefix} but no sudo/doas found.")
-            warn(f"Install manually:  sudo ninja -C {build_dir} install")
+            warn(f"Install manually:  sudo meson install -C {build_dir}")
             return
-        r = _run_elevated([ninja, "-C", build_dir, "install"], sudo_cmd)
+        r = _run_elevated([meson, "install", "-C", build_dir], sudo_cmd)
     else:
-        r = subprocess.run([ninja, "-C", build_dir, "install"])
+        r = subprocess.run([meson, "install", "-C", build_dir])
 
     if r is None or r.returncode != 0:
         err("Install failed.  Check the output above.")
@@ -2673,7 +2673,7 @@ def wizard_new(conf, mode):
         info("You need to build and install Ophion first.")
         info("Run the setup wizard again and choose option 11 (Build & Install),")
         info("or run from the source tree:")
-        info("  meson setup build && ninja -C build && sudo ninja -C build install")
+        info("  meson setup build && meson compile -C build && sudo meson install -C build")
         print()
         if prompt_yn("Build and install Ophion now?", default="yes"):
             install_prefix = os.path.dirname(os.path.dirname(conf.path))
