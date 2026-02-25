@@ -85,11 +85,14 @@ verify_logfile_access(const char *filename)
 
 	if(access(dirname, F_OK) == -1)
 	{
-		snprintf(buf, sizeof(buf), "WARNING: Unable to access logfile %s - parent directory %s does not exist", filename, dirname);
-		if(testing_conf || server_state_foreground)
-			fprintf(stderr, "%s\n", buf);
-		sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s", buf);
-		return;
+		if(mkdir(dirname, 0750) != 0 && errno != EEXIST)
+		{
+			snprintf(buf, sizeof(buf), "WARNING: Unable to access logfile %s - parent directory %s does not exist and could not be created: %s", filename, dirname, strerror(errno));
+			if(testing_conf || server_state_foreground)
+				fprintf(stderr, "%s\n", buf);
+			sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s", buf);
+			return;
+		}
 	}
 
 	if(access(filename, F_OK) == -1)
