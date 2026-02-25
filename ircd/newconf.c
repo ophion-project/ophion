@@ -2,6 +2,7 @@
  */
 
 #include "stdinc.h"
+#include "authproc.h"
 
 #ifdef HAVE_LIBCRYPTO
 #include <openssl/pem.h>
