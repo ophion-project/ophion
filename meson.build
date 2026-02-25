@@ -5,12 +5,21 @@ project('ophion', 'c',
 
 cc = meson.get_compiler('c')
 
-# Embed the install-time lib directory as an RPATH so installed binaries
-# (ophion, authd, ssld, …) can locate libircd.so and libop.so without
-# requiring LD_LIBRARY_PATH or a manual ldconfig entry.
-add_project_link_arguments(
-  '-Wl,-rpath,' + (get_option('prefix') / get_option('libdir')),
-  language: 'c')
+# Build a combined install-time RPATH so installed binaries find both the
+# project's own shared libraries (libircd.so, libop.so) and any external
+# dependencies (e.g. wolfssl) that live outside the standard lib search path.
+_ircd_rpath = get_option('prefix') / get_option('libdir')
+
+# Append wolfssl's lib dir when it lives in a non-system prefix.
+_wolfssl_libdir = run_command('pkg-config', '--variable=libdir', 'wolfssl', check: false)
+if _wolfssl_libdir.returncode() == 0 and _wolfssl_libdir.stdout().strip() != ''
+  _wolfssl_libdir_str = _wolfssl_libdir.stdout().strip()
+  if _wolfssl_libdir_str != '/usr/lib' and _wolfssl_libdir_str != '/usr/lib64'
+    _ircd_rpath = _ircd_rpath + ':' + _wolfssl_libdir_str
+  endif
+endif
+
+add_project_link_arguments('-Wl,-rpath,' + _ircd_rpath, language: 'c')
 
 # configuration_data must be declared before any cdata.set() calls below.
 cdata = configuration_data()
