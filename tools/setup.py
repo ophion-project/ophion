@@ -1006,7 +1006,7 @@ class IrcdConf:
         pat = re.compile(rf'(\s*{re.escape(key)}\s*=\s*)[^;]*;', re.IGNORECASE)
         if pat.search(block):
             return pat.sub(rf'\g<1>{value};', block)
-        return block.rstrip().rstrip('}').rstrip() + f'\n\t{key} = {value};\n}}'
+        return block.rstrip().rstrip('}').rstrip() + f'\n\t{key} = {value};\n' + '}'
 
     # ---- serverinfo -------------------------------------------------------
 
@@ -1015,8 +1015,8 @@ class IrcdConf:
                           default_max_clients=None):
         block = self._get_block("serverinfo")
         if not block:
-            block = 'serverinfo {\n};\n'
-            self.text += '\n' + block
+            block = 'serverinfo {\n}'
+            self.text += '\n' + block + ';\n'
         new = block
         if name:           new = self._upsert_key_in_block(new, 'name',     f'"{name}"')
         if description:    new = self._upsert_key_in_block(new, 'description', f'"{description}"')
@@ -1054,9 +1054,8 @@ class IrcdConf:
             already = re.search(rf'port\s*=\s*{port}\s*;', self.text)
         if already:
             return
-        lines = [f'\tport = {port};']
+        lines = [f'\tsslport = {port};' if tls else f'\tport = {port};']
         if host:     lines.append(f'\thost = "{host}";')
-        if tls:      lines.append('\tssl = yes;')
         if proxy:    lines.append('\tproxy = yes;')
         if wsock:    lines.append('\twsock = yes;')
         if ssl_cert: lines.append(f'\tssl_cert = "{ssl_cert}";')
@@ -1106,8 +1105,8 @@ class IrcdConf:
     def upsert_general_key(self, key, value):
         block = self._get_block("general")
         if not block:
-            block = 'general {\n};\n'
-            self.text += '\n' + block
+            block = 'general {\n}'
+            self.text += '\n' + block + ';\n'
         new = self._upsert_key_in_block(block, key, value)
         self.text = self.text.replace(block, new, 1)
 
@@ -1135,7 +1134,7 @@ class IrcdConf:
         pw_line = (f'\tpassword = "{password_or_hash}";\n'
                    if not certfp else
                    f'\tpassword = "{password_or_hash}";\n'
-                   f'\tcertfp = "{certfp}";\n')
+                   f'\tfingerprint = "{certfp}";\n')
         enc_comment = "" if is_encrypted else "\t/* password is stored in plaintext */\n"
         self.text += (
             f'\n/* {name} — added {datetime.date.today()} */\n'
@@ -1144,7 +1143,6 @@ class IrcdConf:
             f'{enc_comment}'
             f'{pw_line}'
             f'\tprivset = "{privset}";\n'
-            f'\tclass = "{cls}";\n'
             f'}};\n'
         )
 
@@ -1178,7 +1176,7 @@ class IrcdConf:
                    certfp=None,
                    send_is_plain=False, accept_is_plain=False):
         self.remove_server(name)
-        certfp_line = f'\tcertfp = "{certfp}";\n' if certfp else ""
+        certfp_line = f'\tfingerprint = "{certfp}";\n' if certfp else ""
         plain_note  = (
             "\t/* WARNING: plaintext password — only for trusted internal links */\n"
             if send_is_plain or accept_is_plain else ""
@@ -1213,8 +1211,8 @@ class IrcdConf:
                        displayed_usercount=None):
         block = self._get_block("channel")
         if not block:
-            block = 'channel {\n};\n'
-            self.text += '\n' + block
+            block = 'channel {\n}'
+            self.text += '\n' + block + ';\n'
         new = block
         if max_bans is not None:
             new = self._upsert_key_in_block(new, 'max_bans', str(max_bans))
@@ -1250,8 +1248,8 @@ class IrcdConf:
                         maxmemos=None, registration_open=None):
         block = self._get_block("services")
         if not block:
-            block = 'services {\n};\n'
-            self.text += '\n' + block
+            block = 'services {\n}'
+            self.text += '\n' + block + ';\n'
         new = block
         if enabled is not None:
             new = self._upsert_key_in_block(new, 'enabled', 'yes' if enabled else 'no')
@@ -1639,9 +1637,11 @@ def menu_operators(conf):
 
             # certfp
             certfp = None
-            if prompt_yn("Also authenticate with a TLS certificate fingerprint (certfp)?",
+            if prompt_yn("Also authenticate with a TLS certificate fingerprint?",
                          default="no"):
-                certfp_input = prompt("Certificate SHA-512 fingerprint (hex, no colons), or path to cert file")
+                info("Tip: for Let's Encrypt certs the path is usually")
+                info("  /etc/letsencrypt/live/<domain>/fullchain.pem")
+                certfp_input = prompt("Certificate fingerprint (hex) or path to PEM cert file")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
                     if certfp:
@@ -1784,7 +1784,9 @@ def menu_servers(conf):
                 send_plain   = (auth_choice == "2")
 
             elif auth_choice == "3":
-                certfp_input = prompt("Their certificate fingerprint (hex) or path to their cert")
+                info("Tip: for Let's Encrypt certs the path is usually")
+                info("  /etc/letsencrypt/live/<domain>/fullchain.pem")
+                certfp_input = prompt("Their certificate fingerprint (hex) or path to PEM cert")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
                 else:
@@ -1795,7 +1797,9 @@ def menu_servers(conf):
                 send_pass, _  = get_password("Password WE send", allow_plain=False)
                 accept_pass, accept_enc = get_password("Password THEY send", allow_plain=False)
                 accept_plain = not accept_enc
-                certfp_input = prompt("Their certificate fingerprint (hex) or cert path")
+                info("Tip: for Let's Encrypt certs the path is usually")
+                info("  /etc/letsencrypt/live/<domain>/fullchain.pem")
+                certfp_input = prompt("Their certificate fingerprint (hex) or path to PEM cert")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
                 else:
