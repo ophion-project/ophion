@@ -1,343 +1,238 @@
 /*
- *  dns.c: An interface to the resolver module in authd
- *  (based somewhat on ircd-ratbox dns.c)
+ * ircd/dns.c — in-process DNS resolver
  *
- *  Copyright (C) 2005 Aaron Sethman <androsyn@ratbox.org>
- *  Copyright (C) 2005-2012 ircd-ratbox development team
- *  Copyright (C) 2016 William Pitcock <nenolod@dereferenced.org>
+ * Replaces the IPC-based relay to the authd helper subprocess.
+ * Forward and reverse DNS queries are handled directly by the ircd
+ * process using the resolver stack from res.c / reslib.c.
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * Public API is unchanged from the old IPC version so callers
+ * (s_newconf.c, authproc.c, etc.) need no modifications.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * Copyright (C) 2005 Aaron Sethman <androsyn@ratbox.org>
+ * Copyright (C) 2005-2012 ircd-ratbox development team
+ * Copyright (C) 2016 William Pitcock <nenolod@dereferenced.org>
+ * Copyright (C) 2026 ophion development team
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301
- *  USA
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  */
 
 #include "stdinc.h"
-#include "op_lib.h"
-#include "client.h"
-#include "ircd_defs.h"
-#include "parse.h"
+#include "op_dictionary.h"
 #include "dns.h"
-#include "match.h"
 #include "logger.h"
-#include "s_conf.h"
-#include "client.h"
-#include "send.h"
-#include "numeric.h"
-#include "msg.h"
-#include "hash.h"
 #include "s_assert.h"
+#include "ircd_defs.h"
 
-#define DNS_HOST_IPV4		((char)'4')
-#define DNS_HOST_IPV6		((char)'6')
-#define DNS_REVERSE_IPV4	((char)'R')
-#define DNS_REVERSE_IPV6	((char)'S')
+/* ---- internal query state ---------------------------------------------- */
 
-static void submit_dns(uint32_t uid, char type, const char *addr);
-static void submit_dns_stat(uint32_t uid);
-
-struct dnsreq
+struct ircd_dnsreq
 {
-	DNSCB callback;
-	void *data;
+	struct DNSQuery dnsq;  /* MUST be first — resolver casts ptr→DNSQuery */
+	DNSCB    callback;
+	void    *data;
+	uint32_t id;
+	int      aftype;
+	struct op_sockaddr_storage addr;  /* for PTR (reverse) lookups */
+	bool     is_reverse;
 };
 
-struct dnsstatreq
-{
-	DNSLISTCB callback;
-	void *data;
-};
-
-/* These serve as a form of sparse array */
 static op_dictionary *query_dict;
-static op_dictionary *stat_dict;
+static uint32_t next_query_id = 0;
 
 op_dlink_list nameservers;
 
-static uint32_t query_id = 0;
-static uint32_t stat_id = 0;
-
+static void handle_forward_reply(void *data, struct DNSReply *reply);
+static void handle_reverse_reply(void *data, struct DNSReply *reply);
 
 static inline uint32_t
-assign_id(uint32_t *id)
+assign_id(void)
 {
-	if(++(*id) == 0)
-		*id = 1;
-
-	return *id;
+	if(++next_query_id == 0)
+		next_query_id = 1;
+	return next_query_id;
 }
 
-static void
-handle_dns_failure(uint32_t xid)
-{
-	struct dnsreq *req = op_dictionary_retrieve(query_dict, OP_UINT_TO_POINTER(xid));
-	s_assert(req);
-
-	if(req == NULL || req->callback == NULL)
-		return;
-
-	req->callback("FAILED", 0, 0, req->data);
-	req->callback = NULL;
-	req->data = NULL;
-}
-
-static void
-handle_dns_stat_failure(uint32_t xid)
-{
-	struct dnsstatreq *req = op_dictionary_retrieve(stat_dict, OP_UINT_TO_POINTER(xid));
-	s_assert(req);
-
-	if(req == NULL || req->callback == NULL)
-		return;
-
-	req->callback(1, NULL, 2, req->data);
-	req->callback = NULL;
-	req->data = NULL;
-}
-
-
-void
-cancel_lookup(uint32_t xid)
-{
-	struct dnsreq *req = op_dictionary_retrieve(query_dict, OP_UINT_TO_POINTER(xid));
-	s_assert(req);
-
-	if (req == NULL)
-		return;
-
-	req->callback = NULL;
-	req->data = NULL;
-}
-
-void
-cancel_dns_stats(uint32_t xid)
-{
-	struct dnsstatreq *req = op_dictionary_retrieve(stat_dict, OP_UINT_TO_POINTER(xid));
-	s_assert(req);
-
-	if (req == NULL)
-		return;
-
-	req->callback = NULL;
-	req->data = NULL;
-}
-
+/* ---- forward lookup (hostname → IP) ------------------------------------- */
 
 uint32_t
 lookup_hostname(const char *hostname, int aftype, DNSCB callback, void *data)
 {
-	struct dnsreq *req = op_malloc(sizeof(struct dnsreq));
-	int aft;
-	uint32_t rid = assign_id(&query_id);
+	struct ircd_dnsreq *req = op_malloc(sizeof(*req));
+	uint32_t id = assign_id();
+	int g_type = (aftype == AF_INET6) ? T_AAAA : T_A;
 
-	check_authd();
+	req->id         = id;
+	req->callback   = callback;
+	req->data       = data;
+	req->aftype     = aftype;
+	req->is_reverse = false;
+	req->dnsq.ptr      = req;
+	req->dnsq.callback = handle_forward_reply;
 
-	op_dictionary_add(query_dict, OP_UINT_TO_POINTER(rid), req);
-
-	req->callback = callback;
-	req->data = data;
-
-	if(aftype == AF_INET6)
-		aft = 6;
-	else
-		aft = 4;
-
-	submit_dns(rid, aft == 4 ? DNS_HOST_IPV4 : DNS_HOST_IPV6, hostname);
-	return (rid);
+	op_dictionary_add(query_dict, OP_UINT_TO_POINTER(id), req);
+	gethost_byname_type(hostname, &req->dnsq, g_type);
+	return id;
 }
+
+/* ---- reverse lookup (IP string → hostname) ------------------------------- */
 
 uint32_t
 lookup_ip(const char *addr, int aftype, DNSCB callback, void *data)
 {
-	struct dnsreq *req = op_malloc(sizeof(struct dnsreq));
-	int aft;
-	uint32_t rid = assign_id(&query_id);
+	struct ircd_dnsreq *req = op_malloc(sizeof(*req));
+	uint32_t id;
 
-	check_authd();
+	if(!op_inet_pton_sock(addr, &req->addr))
+	{
+		op_free(req);
+		return 0;
+	}
 
-	op_dictionary_add(query_dict, OP_UINT_TO_POINTER(rid), req);
+	id = assign_id();
 
-	req->callback = callback;
-	req->data = data;
+	req->id         = id;
+	req->callback   = callback;
+	req->data       = data;
+	req->aftype     = aftype;
+	req->is_reverse = true;
+	req->dnsq.ptr      = req;
+	req->dnsq.callback = handle_reverse_reply;
 
-	if(aftype == AF_INET6)
-		aft = 6;
-	else
-		aft = 4;
-
-	submit_dns(rid, aft == 4 ? DNS_REVERSE_IPV4 : DNS_REVERSE_IPV6, addr);
-	return (rid);
+	op_dictionary_add(query_dict, OP_UINT_TO_POINTER(id), req);
+	gethost_byaddr(&req->addr, &req->dnsq);
+	return id;
 }
 
-static uint32_t
-get_nameservers(DNSLISTCB callback, void *data)
-{
-	struct dnsstatreq *req = op_malloc(sizeof(struct dnsstatreq));
-	uint32_t qid = assign_id(&stat_id);
-
-	check_authd();
-
-	op_dictionary_add(stat_dict, OP_UINT_TO_POINTER(qid), req);
-
-	req->callback = callback;
-	req->data = data;
-
-	submit_dns_stat(qid);
-	return (qid);
-}
-
+/* ---- cancel ------------------------------------------------------------- */
 
 void
-dns_results_callback(const char *callid, const char *status, const char *type, const char *results)
+cancel_lookup(uint32_t xid)
 {
-	struct dnsreq *req;
-	uint32_t rid;
-	int st;
-	int aft;
-	long lrid = strtol(callid, NULL, 16);
-
-	if(lrid > UINT32_MAX)
-		return;
-
-	rid = (uint32_t)lrid;
-	req = op_dictionary_retrieve(query_dict, OP_UINT_TO_POINTER(rid));
-	if(req == NULL)
-		return;
-
-	st = (*status == 'O');
-	aft = *type == '6' || *type == 'S' ? 6 : 4;
-	if(req->callback == NULL)
-	{
-		/* got cancelled..oh well */
-		req->data = NULL;
-		return;
-	}
-	if(aft == 6)
-		aft = AF_INET6;
-	else
-		aft = AF_INET;
-
-	req->callback(results, st, aft, req->data);
-
-	op_free(req);
-	op_dictionary_delete(query_dict, OP_UINT_TO_POINTER(rid));
+	struct ircd_dnsreq *req = op_dictionary_retrieve(query_dict, OP_UINT_TO_POINTER(xid));
+	if(req != NULL)
+		req->callback = NULL;
 }
 
-void
-dns_stats_results_callback(const char *callid, const char *status, int resc, const char *resv[])
+/* ---- resolver callbacks ------------------------------------------------- */
+
+static void
+handle_forward_reply(void *data, struct DNSReply *reply)
 {
-	struct dnsstatreq *req;
-	uint32_t qid;
-	int st;
-	long lqid = strtol(callid, NULL, 16);
+	struct ircd_dnsreq *req = data;
+	char ip[HOSTIPLEN + 1] = "FAILED";
+	int status = 0;
 
-	if(lqid > UINT32_MAX)
-		return;
-
-	qid = (uint32_t)lqid;
-	req = op_dictionary_retrieve(stat_dict, OP_UINT_TO_POINTER(qid));
-
-	s_assert(req);
-	if (req == NULL)
-		return;
-
-	if(req->callback == NULL)
+	if(reply != NULL)
 	{
-		req->data = NULL;
-		return;
+		int family = GET_SS_FAMILY(&reply->addr);
+
+		if(family == AF_INET && req->aftype == AF_INET)
+		{
+			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, sizeof(ip));
+			status = 1;
+		}
+		else if(family == AF_INET6 && req->aftype == AF_INET6)
+		{
+			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, sizeof(ip));
+			/* Ensure no leading colon (some impls produce "::1" as ":1") */
+			if(ip[0] == ':')
+			{
+				memmove(&ip[1], ip, strlen(ip) + 1);
+				ip[0] = '0';
+			}
+			status = 1;
+		}
 	}
 
-	switch(*status)
-	{
-	case 'Y':
-		st = 0;
-		break;
-	case 'X':
-		/* Error */
-		st = 1;
-		break;
-	default:
-		/* Shouldn't happen... */
-		return;
-	}
+	if(req->callback)
+		req->callback(ip, status, req->aftype, req->data);
 
-	/* Query complete */
-	req->callback(resc, resv, st, req->data);
-
+	op_dictionary_delete(query_dict, OP_UINT_TO_POINTER(req->id));
 	op_free(req);
-	op_dictionary_delete(stat_dict, OP_UINT_TO_POINTER(qid));
 }
 
 static void
-stats_results_callback(int resc, const char *resv[], int status, void *data)
+handle_reverse_reply(void *data, struct DNSReply *reply)
 {
-	if(status == 0)
-	{
-		op_dlink_node *n, *tn;
+	struct ircd_dnsreq *req = data;
+	const char *hostname = "FAILED";
+	int status = 0;
 
-		OP_DLINK_FOREACH_SAFE(n, tn, nameservers.head)
+	if(reply != NULL && reply->h_name != NULL && reply->h_name[0] != '\0')
+	{
+		/*
+		 * Forward-confirmed reverse DNS: verify the resolved hostname
+		 * points back to the same IP we queried.
+		 */
+		int orig_af = GET_SS_FAMILY(&req->addr);
+		bool match = false;
+
+		if(orig_af == AF_INET)
 		{
-			/* Clean up old nameservers */
-			op_free(n->data);
-			op_dlinkDestroy(n, &nameservers);
+			struct sockaddr_in *orig = (struct sockaddr_in *)&req->addr;
+			struct sockaddr_in *fwd  = (struct sockaddr_in *)&reply->addr;
+			match = (orig->sin_addr.s_addr == fwd->sin_addr.s_addr);
+		}
+		else if(orig_af == AF_INET6)
+		{
+			struct sockaddr_in6 *orig = (struct sockaddr_in6 *)&req->addr;
+			struct sockaddr_in6 *fwd  = (struct sockaddr_in6 *)&reply->addr;
+			match = (memcmp(&orig->sin6_addr, &fwd->sin6_addr,
+			                sizeof(struct in6_addr)) == 0);
 		}
 
-		for(int i = 0; i < resc; i++)
-			op_dlinkAddAlloc(op_strdup(resv[i]), &nameservers);
+		if(match)
+		{
+			hostname = reply->h_name;
+			status   = 1;
+		}
 	}
-	else
+
+	if(req->callback)
+		req->callback(hostname, status, req->aftype, req->data);
+
+	op_dictionary_delete(query_dict, OP_UINT_TO_POINTER(req->id));
+	op_free(req);
+}
+
+/* ---- nameserver list (for STATS d) -------------------------------------- */
+
+static void
+rebuild_nameservers(void)
+{
+	op_dlink_node *n, *tn;
+
+	OP_DLINK_FOREACH_SAFE(n, tn, nameservers.head)
 	{
-		const char *error = resc ? resv[resc - 1] : "Unknown error";
-		iwarn("Error getting DNS servers: %s", error);
+		op_free(n->data);
+		op_dlinkDestroy(n, &nameservers);
+	}
+
+	for(int i = 0; i < irc_nscount; i++)
+	{
+		char addr[HOSTIPLEN + 1];
+		op_inet_ntop_sock((struct sockaddr *)&irc_nsaddr_list[i], addr, sizeof(addr));
+		if(addr[0])
+			op_dlinkAddAlloc(op_strdup(addr), &nameservers);
 	}
 }
 
+/* ---- lifecycle ---------------------------------------------------------- */
 
 void
 init_dns(void)
 {
 	query_dict = op_dictionary_create("dns queries", op_uint32cmp);
-	stat_dict = op_dictionary_create("dns stat queries", op_uint32cmp);
-	(void)get_nameservers(stats_results_callback, NULL);
+	init_resolver();
+	rebuild_nameservers();
 }
 
 void
 reload_nameservers(void)
 {
-	check_authd();
-	op_helper_write(authd_helper, "R D");
-	(void)get_nameservers(stats_results_callback, NULL);
-}
-
-
-static void
-submit_dns(uint32_t nid, char type, const char *addr)
-{
-	if(authd_helper == NULL)
-	{
-		handle_dns_failure(nid);
-		return;
-	}
-	op_helper_write(authd_helper, "D %x %c %s", nid, type, addr);
-}
-
-static void
-submit_dns_stat(uint32_t nid)
-{
-	if(authd_helper == NULL)
-	{
-		handle_dns_stat_failure(nid);
-		return;
-	}
-	op_helper_write(authd_helper, "S %x D", nid);
+	restart_resolver();
+	rebuild_nameservers();
 }

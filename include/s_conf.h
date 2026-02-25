@@ -40,6 +40,7 @@
 #endif
 
 #include "ircd_defs.h"
+#include "op_dictionary.h"
 #include "class.h"
 #include "client.h"
 

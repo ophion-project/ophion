@@ -655,7 +655,8 @@ general {
 	short_motd = no;
 	ping_cookie = no;
 	connect_timeout = 30 seconds;
-	rdns_lookups = yes;
+	disable_auth = yes;
+	rdns_lookups = no;
 	no_oper_flood = yes;
 	max_targets = 4;
 	client_flood_max_lines = 20;

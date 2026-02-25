@@ -23,6 +23,7 @@
  */
 
 #include "stdinc.h"
+#include "authproc.h"
 #include "class.h"		/* report_classes */
 #include "client.h"		/* Client */
 #include "match.h"

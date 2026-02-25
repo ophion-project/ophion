@@ -1116,13 +1116,32 @@ class IrcdConf:
         )
 
     def upsert_auth(self):
-        if re.search(r'auth\s*\{', self.text, re.IGNORECASE):
+        if not re.search(r'auth\s*\{', self.text, re.IGNORECASE):
+            self.text += (
+                '\nauth {\n'
+                '\tuser = "*@*";\n'
+                '\tclass = "users";\n'
+                '};\n'
+            )
             return
+        # Auth block exists; fix a broken user mask (e.g. "@" missing the wildcard part)
+        block = self._get_block("auth")
+        if block and re.search(r'user\s*=\s*"@[^*][^"]*"', block, re.IGNORECASE):
+            new = self._upsert_key_in_block(block, 'user', '"*@*"')
+            self.text = self.text.replace(block, new, 1)
+
+    # ---- modules ----------------------------------------------------------
+
+    def upsert_modules(self, prefix):
+        """Add a modules{} block pointing to the installed module paths."""
+        if re.search(r'modules\s*\{', self.text, re.IGNORECASE):
+            return
+        mod_path = os.path.join(prefix, "lib", "ophion", "modules")
+        autoload_path = os.path.join(mod_path, "autoload")
         self.text += (
-            '\nauth {\n'
-            '\tuser = "*@*";\n'
-            '\tclass = "users";\n'
-            '\tflags = exceed_limit, no_tilde;\n'
+            '\nmodules {\n'
+            f'\tpath = "{mod_path}";\n'
+            f'\tpath = "{autoload_path}";\n'
             '};\n'
         )
 
@@ -1395,10 +1414,7 @@ def menu_general(conf, mode):
         ok("Basic general settings applied")
         return
 
-    conf.upsert_general_key(
-        "disable_auth",
-        "yes" if prompt_yn("Disable ident auth?", "yes") else "no"
-    )
+    conf.upsert_general_key("disable_auth", "yes")
 
     info("")
     info("rDNS lookups resolve each connecting IP to a hostname before the client")

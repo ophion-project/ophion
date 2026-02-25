@@ -23,6 +23,7 @@
  */
 
 #include "stdinc.h"
+#include "authproc.h"
 #include "s_user.h"
 #include "channel.h"
 #include "class.h"

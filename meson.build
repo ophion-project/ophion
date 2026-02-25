@@ -346,7 +346,6 @@ subdir('ssld')
 # bandb subdir kept for sqlite3 amalgamation sources; no targets built there.
 subdir('bandb')
 subdir('wsockd')
-subdir('authd')
 subdir('discordd')
 subdir('tools')
 subdir('doc')
