@@ -591,7 +591,7 @@ _OPHION_DEPS = {
         "libwolfssl-dev", "wolfssl-devel", "wolfssl", "wolfssl-dev",
         "wolfssl", "wolfssl", "wolfssl",
         "WolfSSL TLS library",
-        lambda: _pkg_config_ok("wolfssl"),
+        lambda: _wolfssl_ok(),
     ),
     "sqlite3": (
         "libsqlite3-dev", "sqlite-devel", "sqlite", "sqlite-dev",
@@ -618,6 +618,29 @@ def _pkg_config_ok(name):
         return False
     return subprocess.run([pc, "--exists", name],
                           capture_output=True).returncode == 0
+
+
+def _wolfssl_ok():
+    """
+    Return True if wolfSSL headers and library are present.
+
+    Mirrors the meson.build detection logic: try pkg-config first, then
+    fall back to probing common include prefixes for wolfssl/options.h
+    (handles custom source installs without a .pc file, e.g. wolfssl built
+    with --enable-opensslall and installed to /usr/local).
+    """
+    if _pkg_config_ok("wolfssl"):
+        return True
+    _probe_dirs = [
+        "/usr/include",
+        "/usr/local/include",
+        "/opt/local/include",
+        "/opt/homebrew/include",
+    ]
+    for d in _probe_dirs:
+        if os.path.isfile(os.path.join(d, "wolfssl", "options.h")):
+            return True
+    return False
 
 
 def _dep_pkg_name(dep_name, pkg_manager):
