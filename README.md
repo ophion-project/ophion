@@ -190,7 +190,9 @@ openssl x509 -in client.crt -noout -sha256 -fingerprint \
   | sed 's/.*=//; s/^/cert_sha256:/'
 ```
 
-See `doc/features/sasl.txt` for the full protocol reference and
+See `doc/features/sasl.txt` for the full protocol reference,
+`doc/features/oper-clients.txt` for per-client setup instructions
+(WeeChat, irssi, mIRC, HexChat, AdiIRC, Textual, ZNC, Senpai), and
 `doc/reference.conf` for all operator block options.
 
 ## Oper Configuration Flags

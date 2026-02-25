@@ -1,0 +1,353 @@
+Ophion IRC Operator Authentication — Client Configuration Guide
+===============================================================
+
+Ophion authenticates IRC operators via SASL during connection registration.
+You do NOT use the /OPER command — oper status is granted automatically when
+your client completes the SASL exchange before the 001 Welcome message.
+
+Two mechanisms are supported:
+
+  SASL PLAIN    — username (oper block name) + password over TLS.
+  SASL EXTERNAL — TLS client certificate fingerprint; no password needed.
+
+Always use a TLS connection (port 6697) when authenticating as an operator.
+
+IRCX AUTH shorthand: if your client does not support SASL you can use the
+single-line IRCX AUTH command instead (see the "Manual / raw" section below).
+
+
+Quick reference: operator block name and password
+-------------------------------------------------
+
+Your SASL username is the name of your operator{} block in ircd.conf:
+
+    operator "godoper" {
+        password = "$6$...";
+        flags = encrypted;
+        privset = "admin";
+    };
+
+    SASL username:  godoper
+    SASL password:  whatever you passed to mkpasswd
+
+For certfp_only blocks (SASL EXTERNAL) no password is needed:
+
+    operator "certoper" {
+        fingerprint = "cert_sha256:deadbeef...";
+        flags = certfp_only;
+        privset = "admin";
+    };
+
+
+WeeChat
+-------
+
+SASL PLAIN (password):
+
+    /set irc.server.mynet.addresses irc.example.com/6697
+    /set irc.server.mynet.ssl on
+    /set irc.server.mynet.sasl_mechanism plain
+    /set irc.server.mynet.sasl_username godoper
+    /set irc.server.mynet.sasl_password s3cret
+    /set irc.server.mynet.sasl_fail disconnect
+
+SASL EXTERNAL (client certificate):
+
+    # Generate a client certificate (if you don't have one):
+    openssl req -x509 -newkey rsa:4096 -keyout ~/.weechat/irc.key \
+        -out ~/.weechat/irc.pem -days 3650 -nodes -subj "/CN=yournick"
+    cat ~/.weechat/irc.pem ~/.weechat/irc.key > ~/.weechat/tls.pem
+
+    /set irc.server.mynet.ssl_cert %h/tls.pem
+    /set irc.server.mynet.sasl_mechanism external
+    /set irc.server.mynet.sasl_username ""      # empty = auto-discover
+
+Get the fingerprint to put in your operator{} block:
+
+    openssl x509 -in ~/.weechat/irc.pem -noout -sha256 -fingerprint \
+      | tr -d ':' | tr 'A-Z' 'a-z' \
+      | sed 's/.*=//; s/^/cert_sha256:/'
+
+
+irssi
+-----
+
+SASL PLAIN (password) — requires irssi 0.8.18+ or the cap_sasl script:
+
+    /network add mynet
+    /server add -net mynet -ssl -ssl_verify -port 6697 irc.example.com
+    /network modify -sasl_mechanism plain \
+                    -sasl_username godoper \
+                    -sasl_password s3cret mynet
+    /save
+    /connect mynet
+
+SASL EXTERNAL (client certificate):
+
+    # Generate cert:
+    openssl req -x509 -newkey rsa:4096 -keyout ~/.irssi/client.key \
+        -out ~/.irssi/client.crt -days 3650 -nodes -subj "/CN=yournick"
+
+    /network modify -ssl_cert ~/.irssi/client.crt \
+                    -ssl_pkey ~/.irssi/client.key \
+                    -sasl_mechanism external mynet
+    /save
+
+irssi with cap_sasl.pl script (older irssi):
+
+    /script load cap_sasl.pl
+    /sasl set mynet godoper s3cret PLAIN
+    /sasl save
+
+
+HexChat
+-------
+
+SASL PLAIN (password):
+
+  1. Open Network List (Ctrl+S) → select your network → Edit.
+  2. Check "Use SSL" and set server to irc.example.com/6697.
+  3. In the "Login method" drop-down choose "SASL (username + password)".
+  4. Enter your oper block name in "Username" and password in "Password".
+  5. Click Close, then Connect.
+
+SASL EXTERNAL (client certificate):
+
+  1. Place your combined certificate+key PEM at:
+       Linux/macOS:  ~/.config/hexchat/certs/<network-name>.pem
+       Windows:      %APPDATA%\HexChat\certs\<network-name>.pem
+     (network name must match exactly as shown in HexChat's network list)
+  2. In Network List → Edit → Login method: choose "SASL EXTERNAL".
+  3. Leave Username blank (auto-discover) or enter the oper block name.
+
+The certificate PEM file must contain both the certificate and private key.
+HexChat picks it up automatically by network name.
+
+
+mIRC
+----
+
+mIRC 7.36 and later has built-in SASL support.
+
+SASL PLAIN (built-in, mIRC 7.36+):
+
+  1. Tools → Options → Connect → Servers → select your server → Edit.
+  2. Set Server: irc.example.com  Port: 6697  and enable SSL.
+  3. In the "Login method" drop-down choose "SASL".
+  4. Enter your oper block name in the Username field and your password
+     in the Password field.
+  5. Click OK and connect.  mIRC handles the entire SASL exchange before
+     any JOIN commands run, so you will be opered at connection.
+
+SASL EXTERNAL (built-in, mIRC 7.36+):
+
+  1. Tools → Options → Connect → SSL → Certificate — point to your .pem file.
+  2. Tools → Options → Connect → Servers → Edit → Login method: SASL (External).
+  3. Leave the username field empty for auto-discover, or enter the block name.
+
+IRCX AUTH shorthand (works with any mIRC version, no scripting needed):
+
+    Add to the perform list (Tools → Options → Connect → Options → Perform):
+
+      AUTH PLAIN I :AGdvZG9wZXIAczNjcmV0
+
+    This is a single command — no SASL negotiation needed.
+    Generate the base64 payload:
+      PowerShell:  [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("`0godoper`0s3cret"))
+      Linux/macOS: printf '\0godoper\0s3cret' | base64
+
+SASL PLAIN via mIRC script (older mIRC / advanced use):
+
+    on *:CONNECT: {
+      if ($network == MyNetwork) {
+        CAP REQ :sasl
+      }
+    }
+    on *:RAW:CAP:*ACK*sasl*: {
+      AUTHENTICATE PLAIN
+    }
+    on *:RAW:AUTHENTICATE:+: {
+      ; base64(\0blockname\0password) — replace with your encoded credentials
+      AUTHENTICATE AGdvZG9wZXIAczNjcmV0
+    }
+    on *:RAW:903:*: {
+      CAP END
+    }
+    on *:RAW:904:*: {
+      echo -s SASL authentication failed: $2-
+      CAP END
+    }
+
+SASL EXTERNAL via mIRC script (older mIRC / advanced use):
+
+    on *:CONNECT: {
+      if ($network == MyNetwork) {
+        CAP REQ :sasl
+      }
+    }
+    on *:RAW:CAP:*ACK*sasl*: {
+      AUTHENTICATE EXTERNAL
+    }
+    on *:RAW:AUTHENTICATE:+: {
+      ; "=" = auto-discover by cert fingerprint, or base64 of block name
+      AUTHENTICATE =
+    }
+    on *:RAW:903:*: { CAP END }
+    on *:RAW:904:*: { echo -s SASL failed: $2- | CAP END }
+
+    Note: configure your client certificate at Tools → Options → Connect → SSL.
+
+
+AdiIRC
+------
+
+SASL PLAIN:
+
+  1. Tools → Preferences → Networks → select your network → Edit.
+  2. Server: irc.example.com  Port: 6697  SSL: checked.
+  3. Scroll to "SASL" section:
+       SASL: enabled
+       Mechanism: PLAIN
+       Username: godoper
+       Password: s3cret
+  4. Save and connect.
+
+SASL EXTERNAL:
+
+  1. Tools → Preferences → Networks → Edit → SASL → Mechanism: EXTERNAL.
+  2. Tools → Preferences → SSL/TLS → Client certificate: path to your .pem.
+  3. Connect.
+
+IRCX AUTH shorthand via Perform:
+
+  Tools → Preferences → Networks → Edit → Perform:
+
+    AUTH PLAIN I :AGdvZG9wZXIAczNjcmV0
+
+
+Textual (macOS)
+---------------
+
+SASL PLAIN:
+
+  1. Preferences → Network (or Edit network from the server list).
+  2. Identity → General → Username: godoper
+  3. Authentication → SASL: on, Mechanism: PLAIN, Password: s3cret.
+  4. Connect using SSL/TLS (port 6697).
+
+SASL EXTERNAL:
+
+  1. Authentication → SASL: on, Mechanism: EXTERNAL.
+  2. Keychain / SSL Certificate: add your client .p12 certificate.
+  3. Textual reads the certificate from the macOS Keychain.
+
+IRCX AUTH shorthand:
+
+  Preferences → Network → Commands (on connect):
+
+    AUTH PLAIN I :AGdvZG9wZXIAczNjcmV0
+
+
+ZNC (bouncer)
+-------------
+
+If you connect to Ophion via ZNC, configure SASL in ZNC's ServerModule,
+not in your client.
+
+  1. In ZNC webadmin, go to your user → Networks → Edit → Server:
+       irc.example.com +6697 (the "+" means TLS)
+  2. In Modules (for this network), enable "sasl".
+  3. /msg *sasl Mechanism PLAIN
+     /msg *sasl Set godoper s3cret
+
+  For EXTERNAL:
+     /msg *sasl Mechanism EXTERNAL
+     (ZNC will use its own client certificate toward the server)
+     /znc LoadMod cert
+     Then upload your cert: /msg *cert Set <pem content>
+
+Your IRC client connects to ZNC without SASL; ZNC handles auth to Ophion.
+
+
+Senpai
+------
+
+In your senpai config (~/.config/senpai/senpai.scfg):
+
+    address irc.example.com:6697
+    tls true
+    nick yournick
+    sasl-plain-username godoper
+    sasl-plain-password s3cret
+
+For EXTERNAL:
+
+    address irc.example.com:6697
+    tls true
+    tls-client-cert /path/to/client.pem
+    tls-client-key  /path/to/client.key
+    sasl-external true
+
+
+Manual / raw IRC (no client SASL support)
+-----------------------------------------
+
+If your client has no SASL support, use the IRCX AUTH command.
+Add to your perform list or on-connect script:
+
+    AUTH PLAIN I :AGdvZG9wZXIAczNjcmV0
+                   ↑ base64(\0blockname\0password)
+
+No CAP REQ, no AUTHENTICATE — AUTH is a single command.
+
+To generate the base64 payload:
+
+    Linux/macOS:
+      printf '\0godoper\0s3cret' | base64
+
+    PowerShell:
+      [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("`0godoper`0s3cret"))
+
+    Python:
+      python3 -c "import base64; print(base64.b64encode(b'\\x00godoper\\x00s3cret').decode())"
+
+For EXTERNAL:
+
+    AUTH EXTERNAL I
+
+    No payload.  Auto-discovers the certfp_only block whose fingerprint
+    matches your TLS client certificate.
+
+
+Verifying oper status
+----------------------
+
+After connecting, check that oper status was granted:
+
+    /whois yournick
+
+You should see a line like:
+
+    yournick is an IRC Operator
+
+If oper status was not granted, check the server's oper snomask log.
+Common failure reasons:
+
+    904 ERR_SASLFAIL   — wrong password, certfp mismatch, unknown block name,
+                         or no client certificate presented for EXTERNAL.
+
+    No SASL at all    — your client may not be sending CAP REQ :sasl before
+                         NICK/USER.  Use the IRCX AUTH shorthand instead.
+
+    Host mismatch     — your operator{} block has a user = line that does
+                         not match your actual user@host.  Add your host or
+                         use user = "*@*".
+
+
+See also
+--------
+
+  doc/features/sasl.txt    — SASL protocol reference and ircd.conf block syntax
+  doc/reference.conf       — Full operator{} block and privset{} documentation
+  tools/setup.py           — Interactive wizard that generates operator blocks
+                             and computes certfp fingerprints automatically
