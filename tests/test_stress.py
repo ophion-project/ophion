@@ -2956,11 +2956,22 @@ def test_mseq_malformed_server_survives():
             f":{sid} MRESYNC #chan 0 12345 +m\r\n",       # seq 0 ≤ mode_seq → dup
         ]
         for bl in bad_lines:
-            sock.sendall(bl.encode())
-        _mseq_read_lines(sock, timeout=1.5)
+            try:
+                sock.sendall(bl.encode())
+            except OSError:
+                # Server may SQUIT us after the first invalid message
+                # (insufficient-params check); that is expected behaviour.
+                break
+        try:
+            _mseq_read_lines(sock, timeout=1.5)
+        except OSError:
+            pass
     finally:
         if sock:
-            sock.close()
+            try:
+                sock.close()
+            except OSError:
+                pass
 
     c = IRC(_nick("mseqmal"))
     try:
@@ -3560,11 +3571,13 @@ def test_svcpause_akick_suspended():
         founder.send(f"CREGISTER {ch}")
         founder.wait(r"(registered|already|error)", timeout=3)
 
-        # AKICK the victim's nick
-        founder.send(f"CHANSET {ch} AKICK ADD {victim.nick} :Test AKICK")
+        # AKICK the victim by user@host mask (victim is not identified so nick
+        # alone won't match; username equals nick from the USER command).
+        founder.send(f"CHANSET {ch} ACCESS ADD {victim.nick}@* akick")
         founder.drain(0.5)
 
-        # Verify AKICK is enforced before pause (victim should be kicked/rejected)
+        # Verify AKICK is enforced before pause (victim should get 474 and
+        # never enter the channel — so no PART is needed before re-joining).
         victim.send(f"JOIN {ch}")
         victim.drain(0.5)
 
