@@ -37,6 +37,18 @@
 #include "s_assert.h"
 #include "numeric.h"
 
+/* Pointer comparator for the pending_auth dictionary.
+ * Using op_uint32cmp with a cast pointer would truncate to 32 bits on
+ * 64-bit platforms.  Compare the raw pointer values directly instead.
+ */
+static int
+ptrcmp(const void *a, const void *b)
+{
+	if(a < b) return -1;
+	if(a > b) return  1;
+	return 0;
+}
+
 /* =========================================================================
  * DNSBL configuration and caching
  * ======================================================================= */
@@ -358,6 +370,16 @@ dnsbl_dns_callback(const char *result, int status, int aftype, void *data)
 	{
 		/* Hit — block this client */
 		bl->hits++;
+
+		/* Also update the public stats entry so STATS d shows correct counts */
+		if(dnsbl_stats != NULL)
+		{
+			struct DNSBLEntryStats *st =
+			    op_dictionary_retrieve(dnsbl_stats, bl->host);
+			if(st != NULL)
+				st->hits++;
+		}
+
 		dnsbl_cache_put(state->client_p->sockhost, true, bl->host, bl->reason);
 
 		state->dnsbl_blocked = true;
@@ -398,6 +420,8 @@ rdns_callback(const char *result, int status, int aftype, void *data)
 	{
 		op_strlcpy(state->resolved_host, result, sizeof(state->resolved_host));
 		rdns_cache_put(state->client_p->sockhost, result);
+		sendto_one_notice(state->client_p,
+		    ":*** Found your hostname: %s", result);
 	}
 	else
 	{
@@ -405,6 +429,8 @@ rdns_callback(const char *result, int status, int aftype, void *data)
 		op_strlcpy(state->resolved_host, state->client_p->sockhost,
 		           sizeof(state->resolved_host));
 		rdns_cache_put(state->client_p->sockhost, NULL);
+		sendto_one_notice(state->client_p,
+		    ":*** Couldn't look up your hostname");
 	}
 
 	state->rdns_done = true;
@@ -457,7 +483,7 @@ client_auth_free(struct client_auth_state *state)
 	}
 
 	op_dictionary_delete(pending_auth,
-	    OP_UINT_TO_POINTER((uintptr_t)state->client_p));
+	    state->client_p);
 	op_free(state);
 }
 
@@ -555,7 +581,7 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	           sizeof(state->resolved_host));
 
 	op_dictionary_add(pending_auth,
-	    OP_UINT_TO_POINTER((uintptr_t)client_p), state);
+	    client_p, state);
 
 	/* ---- rDNS ---------------------------------------------------------- */
 
@@ -575,6 +601,8 @@ authd_initiate_client(struct Client *client_p, bool defer)
 		else
 		{
 			int aftype = strchr(ip, ':') ? AF_INET6 : AF_INET;
+			sendto_one_notice(client_p,
+			    ":*** Looking up your hostname...");
 			state->rdns_query_id = lookup_ip(ip, aftype, rdns_callback, state);
 			if(state->rdns_query_id == 0)
 				state->rdns_done = true; /* lookup_ip failed */
@@ -666,7 +694,7 @@ authd_abort_client(struct Client *client_p)
 		return;
 
 	struct client_auth_state *state = op_dictionary_retrieve(
-	    pending_auth, OP_UINT_TO_POINTER((uintptr_t)client_p));
+	    pending_auth, client_p);
 
 	if(state == NULL)
 		return;
@@ -839,7 +867,7 @@ void
 init_authd(void)
 {
 	/* Initialise caches and dictionaries */
-	pending_auth     = op_dictionary_create("pending auth", op_uint32cmp);
+	pending_auth     = op_dictionary_create("pending auth", ptrcmp);
 	rdns_cache       = op_dictionary_create("rdns cache",   op_dict_strcasecmp);
 	dnsbl_cache      = op_dictionary_create("dnsbl cache",  op_dict_strcasecmp);
 
