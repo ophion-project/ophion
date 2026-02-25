@@ -890,46 +890,58 @@ def _get_local_ips():
 
 def _prompt_bind_address(prompt_label="Bind to IP address"):
     """
-    Detect local IPs and ask the user which one to bind a listener to.
+    Detect local IPs and ask the user which address(es) to bind a listener to.
 
     Returns:
-        str   — an IPv4/IPv6 address to bind to, or
-        None  — meaning "all interfaces" (no host = line in ircd.conf)
+        list — each element is either a str (specific address) or None (all
+               interfaces).  Always contains at least one entry.  Choosing 0
+               returns [None].  Multiple choices return one entry per address.
     """
     ips = _get_local_ips()
 
     print()
-    info("Select which IP address to bind this listener to:")
+    info("Select IP address(es) to bind this listener to.")
+    info("  Enter one number, or multiple space-separated numbers (e.g. 1 3).")
     print(f"  {'#':<4}  {'Interface':<14}  {'Address':<42}  Family")
     print(f"  {'─'*4}  {'─'*14}  {'─'*42}  {'─'*6}")
     print(f"  {'0':<4}  {'(all)':<14}  {'0.0.0.0 / ::':<42}  any   — listen on every interface")
 
-    choices = ["0"]
     for i, (iface, addr, fam) in enumerate(ips, 1):
         label = f"  {i:<4}  {iface:<14}  {addr:<42}  {fam}"
         # Highlight non-loopback addresses
         if addr not in ("127.0.0.1", "::1"):
             label = _green(label)
         print(label)
-        choices.append(str(i))
 
     # Always allow manual entry
     manual_idx = len(ips) + 1
     print(f"  {manual_idx:<4}  {'(manual)':<14}  {'enter an IP address':<42}")
-    choices.append(str(manual_idx))
     print()
 
-    sel = prompt(prompt_label, default="0", choices=choices)
+    raw = prompt(prompt_label, default="0").replace(",", " ")
+    tokens = raw.split()
+    if not tokens:
+        tokens = ["0"]
 
-    if sel == "0":
-        return None   # all interfaces
-    if sel == str(manual_idx):
-        return prompt("IP address")
-    try:
-        _, addr, _ = ips[int(sel) - 1]
-        return addr
-    except (IndexError, ValueError):
-        return None
+    seen = set()
+    result = []
+    for tok in tokens:
+        if tok in seen:
+            continue
+        seen.add(tok)
+        if tok == "0":
+            return [None]   # "all interfaces" supersedes everything
+        if tok == str(manual_idx):
+            manual_addr = prompt("IP address")
+            result.append(manual_addr)
+        else:
+            try:
+                _, addr, _ = ips[int(tok) - 1]
+                result.append(addr)
+            except (IndexError, ValueError):
+                warn(f"Invalid choice '{tok}' — ignored.")
+
+    return result if result else [None]
 
 
 def _detect_install_root():
@@ -1289,27 +1301,28 @@ def menu_listen(conf, mode):
     info("  8080 — WebSocket (for web-based IRC clients)")
     print()
 
-    # Bind address
-    host = _prompt_bind_address("Bind address")
-    if host:
-        ok(f"Listeners will bind to {host}")
-    else:
-        ok("Listeners will accept connections on all network interfaces")
+    # Bind address(es)
+    hosts = _prompt_bind_address("Bind address")
+    hosts_desc = ", ".join(h or "all interfaces" for h in hosts)
+    ok(f"Listeners will bind to: {hosts_desc}")
 
     port = prompt_int("Plain IRC port", default=6667, min_val=1, max_val=65535)
-    conf.upsert_listen(port, host=host, tls=False)
-    ok(f"Plain port {port} added")
+    for host in hosts:
+        conf.upsert_listen(port, host=host, tls=False)
+    ok(f"Plain port {port} added ({hosts_desc})")
     if mode != "simple":
         if prompt_yn("Add a TLS/SSL port?", default="no"):
             tls_port = prompt_int("TLS port", default=6697, min_val=1, max_val=65535)
-            tls_host = host  # reuse the same bind address by default
-            if prompt_yn(f"Bind TLS port to the same address ({host or 'all interfaces'})?",
-                         default="yes"):
-                pass  # keep tls_host = host
-            else:
-                tls_host = _prompt_bind_address("Bind address for TLS port")
-            conf.upsert_listen(tls_port, host=tls_host, tls=True)
-            ok(f"TLS port {tls_port} added")
+            tls_hosts = hosts  # reuse the same bind address(es) by default
+            if not prompt_yn(
+                f"Bind TLS port to the same address(es) ({hosts_desc})?",
+                default="yes"
+            ):
+                tls_hosts = _prompt_bind_address("Bind address for TLS port")
+            for tls_host in tls_hosts:
+                conf.upsert_listen(tls_port, host=tls_host, tls=True)
+            tls_desc = ", ".join(h or "all interfaces" for h in tls_hosts)
+            ok(f"TLS port {tls_port} added ({tls_desc})")
 
 
 def menu_classes_auth(conf, _mode):
@@ -2014,16 +2027,18 @@ def menu_loadbalancer(conf):
                 warn("At least one port is required.")
                 continue
             break
-        # Bind address for this port
+        # Bind address(es) for this port
         print()
-        info("Which IP address should this port listen on?")
+        info("Which IP address(es) should this port listen on?")
         info("  Choose 'all interfaces' unless you need to isolate traffic to")
         info("  a specific NIC (e.g. a private LAN interface facing the LB).")
-        host  = _prompt_bind_address(f"Bind address for port {p}")
+        lb_hosts = _prompt_bind_address(f"Bind address for port {p}")
         tls   = prompt_yn(f"  TLS/SSL on port {p}?",    default="no")
         wsock = prompt_yn(f"  WebSocket on port {p}?",  default="no")
-        ports.append((p, host, tls, wsock))
-        bind_desc = f" on {host}" if host else " (all interfaces)"
+        for host in lb_hosts:
+            ports.append((p, host, tls, wsock))
+        bind_desc = " on " + ", ".join(h for h in lb_hosts if h) \
+                    if any(h is not None for h in lb_hosts) else " (all interfaces)"
         ok(f"Added port {p}{bind_desc}" +
            (" [TLS]" if tls else "") + (" [wsock]" if wsock else ""))
         if not prompt_yn("Add another port?", default="no"):
@@ -2212,10 +2227,10 @@ def menu_edit_listeners(conf):
             subsection("Add Listener")
             port  = prompt_int("Port", min_val=1, max_val=65535)
 
-            # --- Bind address -----------------------------------------------
-            host = _prompt_bind_address("Bind address for this port")
-            if host:
-                ok(f"Will bind port {port} to {host} only.")
+            # --- Bind address(es) -------------------------------------------
+            hosts = _prompt_bind_address("Bind address for this port")
+            if any(h is not None for h in hosts):
+                ok(f"Will bind port {port} to: {', '.join(h for h in hosts if h is not None)}.")
             else:
                 ok(f"Will bind port {port} to all interfaces.")
 
@@ -2231,9 +2246,11 @@ def menu_edit_listeners(conf):
                 sni_name = prompt("SNI hostname (e.g. irc.example.com)",
                                   default="") or None
 
-            conf.upsert_listen(port, host=host, tls=tls, proxy=proxy, wsock=wsock,
-                               ssl_cert=ssl_cert, ssl_key=ssl_key, sni_name=sni_name)
-            bind_desc = f" bound to {host}" if host else " (all interfaces)"
+            for host in hosts:
+                conf.upsert_listen(port, host=host, tls=tls, proxy=proxy, wsock=wsock,
+                                   ssl_cert=ssl_cert, ssl_key=ssl_key, sni_name=sni_name)
+            bind_desc = " bound to " + ", ".join(h for h in hosts if h) \
+                        if any(h is not None for h in hosts) else " (all interfaces)"
             ok(f"Listener on port {port}{bind_desc} added.")
             if proxy:
                 info("Remember to add the load balancer IP(s) to proxy_trusted {}.")
