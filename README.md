@@ -519,7 +519,8 @@ python3 tools/setup.py --config /usr/local/etc/ircd.conf --manage
    CertFP + password authentication.
  * **TLS / SSL** — generate self-signed certificates or obtain a free
    certificate from Let's Encrypt (certbot is auto-installed if absent
-   on apt/yum/dnf systems).  DH parameters are generated automatically.
+   on apt/yum/dnf/pacman/apk/zypper/brew/pkg systems).  DH parameters
+   are generated automatically.
  * **Keep-alive crontab** — installs a one-liner cron job that restarts
    Ophion every minute if it is not running.
  * **Password hashing** — SHA-512 crypt is computed in-process using
@@ -813,6 +814,18 @@ dnf install gcc meson ninja-build \
     wolfssl-devel sqlite-devel python3
 ```
 
+**Arch Linux:**
+
+```sh
+pacman -S base-devel meson ninja wolfssl sqlite python
+```
+
+**Alpine Linux:**
+
+```sh
+apk add build-base meson ninja wolfssl-dev sqlite-dev python3
+```
+
 **macOS (Homebrew):**
 
 ```sh
@@ -828,10 +841,14 @@ meson setup build
 # 2. Compile
 ninja -C build
 
-# 3. Install (default prefix: /usr/local)
+# 3. Install (default prefix: /usr/local — requires root/sudo)
 ninja -C build install
 
-# 4. Install to a custom prefix
+# 4. Install to a home directory (no root needed — recommended for development)
+meson setup build --prefix=$HOME/ircd
+ninja -C build install
+
+# 5. Install to a custom prefix
 meson setup build --prefix=/opt/ophion
 ninja -C build install
 ```
@@ -928,14 +945,15 @@ $ ophion-setup
 
 The wizard covers these sections in order:
 
-1. **General settings** — server name, description, network name, admin contact
-2. **Ports** — plain (6667), TLS (6697), WebSocket listeners
-3. **Flood controls** — KICK, MODE, PROP counts and time windows
-4. **Operators** — at least one oper block; supports SHA-512 password or certfp
-5. **Server links** — optional connect blocks for multi-server networks
-6. **Services** — nick/channel registration, memos, vhosts (see below)
-7. **TLS** — self-signed certificate generation or Let's Encrypt integration
-8. **Keep-alive** — optional cron job to auto-restart Ophion if it dies
+1. **Install prefix** — defaults to `~/ircd` (no root needed); `/usr/local` for system-wide; or a custom path
+2. **General settings** — server name, description, network name, admin contact
+3. **Ports** — plain (6667), TLS (6697), WebSocket listeners
+4. **Flood controls** — KICK, MODE, PROP counts and time windows
+5. **Operators** — at least one oper block; supports SHA-512 password or certfp
+6. **Server links** — optional connect blocks for multi-server networks
+7. **Services** — nick/channel registration, memos, vhosts (see below)
+8. **TLS** — self-signed certificate generation or Let's Encrypt integration
+9. **Keep-alive** — optional cron job to auto-restart Ophion if it dies
 
 ### Interactive Management Menu
 
@@ -996,7 +1014,7 @@ services {
 | **Operators** | Add, remove, list operators; SHA-512 password or certfp |
 | **Server links** | Add, remove, list connect blocks; cleartext, encrypted, or certfp-only auth |
 | **Services** | Full services block configuration via guided prompts |
-| **TLS / SSL** | Self-signed certificate or Let's Encrypt (certbot auto-installed on apt/dnf) |
+| **TLS / SSL** | Self-signed certificate or Let's Encrypt (certbot auto-installed on apt/dnf/pacman/apk/zypper/brew/pkg) |
 | **Keep-alive** | Cron job that restarts Ophion if it is not running |
 | **Password hashing** | SHA-512 crypt computed in-process; no external tools required |
 | **CertFP fingerprint** | Computes SHA-512 fingerprint of a PEM certificate for oper/connect blocks |
