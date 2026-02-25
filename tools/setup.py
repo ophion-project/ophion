@@ -1908,7 +1908,7 @@ def menu_keepalive(conf):
 # Build & install wizard
 # ---------------------------------------------------------------------------
 
-def menu_build_install():
+def menu_build_install(prefix=None):
     """
     Compile Ophion from source and install it.
 
@@ -1954,21 +1954,22 @@ def menu_build_install():
     ok(f"Source root: {src_root}")
 
     # ---- Install prefix ----------------------------------------------------
-    print()
-    info("Choose an installation prefix:")
-    info("  Home (~/ircd)    — no root needed; dedicated ircd directory.")
-    info("  System (/usr/local) — needs root/sudo; accessible to all users.")
-    print()
-    print("  1) Home directory  ~/ircd       (recommended)")
-    print("  2) System-wide     /usr/local")
-    print("  3) Custom prefix")
-    pchoice = prompt("Install location", default="1", choices=["1", "2", "3"])
-    if pchoice == "1":
-        prefix = os.path.expanduser("~/ircd")
-    elif pchoice == "2":
-        prefix = "/usr/local"
-    else:
-        prefix = prompt("Prefix path", default="/opt/ophion")
+    if prefix is None:
+        print()
+        info("Choose an installation prefix:")
+        info("  Home (~/ircd)    — no root needed; dedicated ircd directory.")
+        info("  System (/usr/local) — needs root/sudo; accessible to all users.")
+        print()
+        print("  1) Home directory  ~/ircd       (recommended)")
+        print("  2) System-wide     /usr/local")
+        print("  3) Custom prefix")
+        pchoice = prompt("Install location", default="1", choices=["1", "2", "3"])
+        if pchoice == "1":
+            prefix = os.path.expanduser("~/ircd")
+        elif pchoice == "2":
+            prefix = "/usr/local"
+        else:
+            prefix = prompt("Prefix path", default="/opt/ophion")
     ok(f"Prefix: {prefix}")
 
     # ---- meson setup -------------------------------------------------------
@@ -2488,6 +2489,24 @@ def wizard_new(conf, mode):
                  default="no"):
         menu_keepalive(conf)
 
+    # ---- Install prefix (asked before save so config goes to the right place)
+    section("Install Location")
+    info("Where will Ophion be installed?  The configuration file will be")
+    info("saved directly into <prefix>/etc/ircd.conf.")
+    print()
+    print("  1) Home directory  ~/ircd       (recommended)")
+    print("  2) System-wide     /usr/local")
+    print("  3) Custom prefix")
+    pchoice = prompt("Install location", default="1", choices=["1", "2", "3"])
+    if pchoice == "1":
+        install_prefix = os.path.expanduser("~/ircd")
+    elif pchoice == "2":
+        install_prefix = "/usr/local"
+    else:
+        install_prefix = prompt("Prefix path", default="/opt/ophion")
+    conf.path = os.path.join(install_prefix, "etc", "ircd.conf")
+    ok(f"Config will be saved to: {conf.path}")
+
     section("Save Configuration")
     conf.save()
 
@@ -2508,7 +2527,7 @@ def wizard_new(conf, mode):
         info("  meson setup build && ninja -C build && sudo ninja -C build install")
         print()
         if prompt_yn("Build and install Ophion now?", default="yes"):
-            menu_build_install()
+            menu_build_install(prefix=install_prefix)
             ophion_bin = shutil.which("ophion")
             if ophion_bin:
                 print()
