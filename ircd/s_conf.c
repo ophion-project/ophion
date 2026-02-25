@@ -971,7 +971,7 @@ set_default_conf(void)
 	ConfigFileEntry.hide_opers = 0;
 
 	if (!alias_dict)
-		alias_dict = op_dictionary_create("alias", op_strcasecmp);
+		alias_dict = op_dictionary_create("alias", op_dict_strcasecmp);
 
 	STSInfo.enabled = 0;
 	STSInfo.port = 6697;

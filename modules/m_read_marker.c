@@ -115,7 +115,7 @@ get_marker_state(struct Client *client_p, bool create)
 	if (ms == NULL && create)
 	{
 		ms = op_malloc(sizeof(*ms));
-		ms->targets = op_dictionary_create("read_marker_targets", op_strcasecmp);
+		ms->targets = op_dictionary_create("read_marker_targets", op_dict_strcasecmp);
 		op_dictionary_add(client_markers, op_strdup(uid), ms);
 	}
 	return ms;
@@ -175,7 +175,7 @@ free_client_entry(op_dictionary_element *delem, void *privdata)
 static int
 modinit(void)
 {
-	client_markers = op_dictionary_create("read_marker_clients", op_strcasecmp);
+	client_markers = op_dictionary_create("read_marker_clients", op_dict_strcasecmp);
 	return 0;
 }
 

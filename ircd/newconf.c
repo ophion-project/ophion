@@ -98,7 +98,7 @@ add_top_conf(const char *name, int (*sfunc) (struct TopConf *),
 	struct TopConf *tc;
 
 	if(conf_items_dict == NULL)
-		conf_items_dict = op_dictionary_create("conf blocks", op_strcasecmp);
+		conf_items_dict = op_dictionary_create("conf blocks", op_dict_strcasecmp);
 
 	tc = op_malloc(sizeof(struct TopConf));
 

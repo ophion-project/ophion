@@ -319,7 +319,7 @@ handle_encap(struct MsgBuf *msgbuf_p, struct Client *client_p,
 void
 clear_hash_parse(void)
 {
-	cmd_dict = op_dictionary_create("command", op_strcasecmp);
+	cmd_dict = op_dictionary_create("command", op_dict_strcasecmp);
 }
 
 void
