@@ -35,6 +35,17 @@ struct op_dictionary;
 
 typedef int (*DCF)(const void *a, const void *b);
 
+/* DCF-compatible wrapper around op_strcasecmp.
+ * Use this as the comparator when dictionary keys are C strings, so that
+ * the pointer types satisfy DCF without requiring an unsafe cast. */
+static inline int op_dict_strcasecmp(const void *a, const void *b)
+{
+	/* op_strcasecmp is declared in op_tools.h, always included before
+	 * op_dictionary.h via op_lib.h / stdinc.h. */
+	extern int op_strcasecmp(const char *, const char *);
+	return op_strcasecmp((const char *)a, (const char *)b);
+}
+
 struct op_dictionary_element
 {
 	op_dictionary_element *left, *right, *prev, *next;

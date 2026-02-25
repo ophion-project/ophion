@@ -610,7 +610,7 @@ add_dnsbl_entry(const char *host, const char *reason, uint8_t iptype, op_dlink_l
 	size_t s = 0;
 
 	if(dnsbl_stats == NULL)
-		dnsbl_stats = op_dictionary_create("dnsbl statistics", op_strcasecmp);
+		dnsbl_stats = op_dictionary_create("dnsbl statistics", op_dict_strcasecmp);
 
 	/* Build a list of comma-separated values for authd.
 	 * We don't check for validity - do it elsewhere.

@@ -242,9 +242,9 @@ build_channel_maps(void)
 		op_dictionary_destroy(irc_to_discord, NULL, NULL);
 
 	discord_to_irc = op_dictionary_create("discord->irc channel map",
-					      op_strcasecmp);
+					      op_dict_strcasecmp);
 	irc_to_discord = op_dictionary_create("irc->discord channel map",
-					      op_strcasecmp);
+					      op_dict_strcasecmp);
 
 	OP_DLINK_FOREACH(ptr, discord_config.channel_maps.head)
 	{
@@ -527,9 +527,9 @@ discord_exit_all_phantoms(void)
 	op_dictionary_destroy(phantom_by_uid, NULL, NULL);
 	op_dictionary_destroy(phantom_by_nick, NULL, NULL);
 	phantom_by_uid = op_dictionary_create("discord uid->client",
-					      op_strcasecmp);
+					      op_dict_strcasecmp);
 	phantom_by_nick = op_dictionary_create("discord nick->client",
-					       op_strcasecmp);
+					       op_dict_strcasecmp);
 }
 
 /* -------------------------------------------------------------------------
@@ -1061,15 +1061,15 @@ void
 init_discordproc(void)
 {
 	phantom_by_nick = op_dictionary_create("discord nick->client",
-					       op_strcasecmp);
+					       op_dict_strcasecmp);
 	phantom_by_uid  = op_dictionary_create("discord uid->client",
-					       op_strcasecmp);
+					       op_dict_strcasecmp);
 	discord_to_irc  = op_dictionary_create("discord->irc channel map",
-					       op_strcasecmp);
+					       op_dict_strcasecmp);
 	irc_to_discord  = op_dictionary_create("irc->discord channel map",
-					       op_strcasecmp);
+					       op_dict_strcasecmp);
 	discord_account_cache = op_dictionary_create("discord account cache",
-						     op_strcasecmp);
+						     op_dict_strcasecmp);
 
 	memset(&discord_config, 0, sizeof(discord_config));
 

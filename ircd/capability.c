@@ -150,7 +150,7 @@ capability_index_create(const char *name)
 
 	idx = op_malloc(sizeof(struct CapabilityIndex));
 	idx->name = name;
-	idx->cap_dict = op_dictionary_create(name, op_strcasecmp);
+	idx->cap_dict = op_dictionary_create(name, op_dict_strcasecmp);
 	idx->highest_bit = 1;
 
 	op_dlinkAdd(idx, &idx->node, &capability_indexes);
