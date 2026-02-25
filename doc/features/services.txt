@@ -145,7 +145,15 @@ CHANSET <#channel> <flag> [value]
     DESC <text>         Set a channel description.
     SUCCESSOR <account> Set a successor account (inherits channel on founder drop).
     ACCESS LIST         List the channel access entries.
-    ACCESS ADD <entity> <level>   Add an access entry (vop/hop/aop/sop/founder).
+    ACCESS ADD <entity> <level>   Add an access entry.  <level> is one of:
+                                  founder, sop, aop, hop, vop — privilege tiers
+                                  akick — auto-kick: ban the entity from joining.
+                                            <entity> may be an account name (matched
+                                            against identified users) or a user@host
+                                            glob mask such as nick@* (matched against
+                                            unidentified users by username and host).
+                                  When services are paused (SVCPAUSE), akick
+                                  entries are not enforced.
     ACCESS DEL <entity>           Remove an access entry.
 
 

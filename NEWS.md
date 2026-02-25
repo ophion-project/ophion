@@ -247,6 +247,15 @@ See LICENSE for licensing details (GPL v2).
   in milliseconds.
 
 #### conf
+- **`listen {}` directive order is now irrelevant** (`ircd/newconf.c`): per-block
+  options such as `proxy = yes`, `ssl_cert`, `ssl_key`, and `sni_name` are now
+  applied after all directives in the `listen {}` block have been parsed, rather
+  than at the moment each `port =` or `sslport =` line is processed.  This means
+  `proxy = yes` (and similar flags) works correctly whether it appears before or
+  after the `port =` directive in the block.  Previously, placing `port =` before
+  `proxy = yes` silently produced a non-proxy listener, causing PROXY v2
+  connections to be mishandled (the PROXY header was consumed as IRC data and the
+  embedded `QUIT` bytes in the 12-byte v2 signature caused an immediate disconnect).
 - `client_flood_burst_max`, `client_flood_burst_rate`, `client_flood_message_time`,
   `client_flood_message_num`: fine-grained flood control knobs.
 - `post_registration_delay`: delay before processing commands from newly registered users.
