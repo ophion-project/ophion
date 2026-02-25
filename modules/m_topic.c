@@ -69,7 +69,7 @@ m_topic(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	const char *name;
 	int operspy = 0;
 
-	if((p = strchr(parv[1], ',')))
+	if((p = (char *)strchr(parv[1], ',')))
 		*p = '\0';
 
 	name = parv[1];

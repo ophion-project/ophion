@@ -745,7 +745,7 @@ irc_ns_name_pton(const char *src, unsigned char *dst, size_t dstsiz)
   while ((c = *src++) != 0) {
     if (escaped) {
       if (c == '[') { /* start a bit string label */
-        if ((cp = strchr(src, ']')) == NULL) {
+        if ((cp = (char *)strchr(src, ']')) == NULL) {
           errno = EINVAL; /* ??? */
           return(-1);
         }
@@ -768,16 +768,16 @@ irc_ns_name_pton(const char *src, unsigned char *dst, size_t dstsiz)
         }
         continue;
       }
-      else if ((cp = strchr(digits, c)) != NULL) {
+      else if ((cp = (char *)strchr(digits, c)) != NULL) {
         n = (cp - digits) * 100;
         if ((c = *src++) == 0 ||
-            (cp = strchr(digits, c)) == NULL) {
+            (cp = (char *)strchr(digits, c)) == NULL) {
           errno = EMSGSIZE;
           return (-1);
         }
         n += (cp - digits) * 10;
         if ((c = *src++) == 0 ||
-            (cp = strchr(digits, c)) == NULL) {
+            (cp = (char *)strchr(digits, c)) == NULL) {
           errno = EMSGSIZE;
           return (-1);
         }

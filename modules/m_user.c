@@ -72,7 +72,7 @@ mr_user(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	if(source_p->flags & FLAGS_SENTUSER)
 		return;
 
-	if((p = strchr(parv[1], '@')))
+	if((p = (char *)strchr(parv[1], '@')))
 		*p = '\0';
 
 	snprintf(buf, sizeof(buf), "%s %s", parv[2], parv[3]);
