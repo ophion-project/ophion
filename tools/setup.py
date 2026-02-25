@@ -367,20 +367,33 @@ def _certbot_install():
     if shutil.which("certbot"):
         return True
     info("certbot not found.  Attempting to install...")
-    for install_cmd in [
-        ["apt-get", "install", "-y", "certbot"],
-        ["yum",     "install", "-y", "certbot"],
-        ["dnf",     "install", "-y", "certbot"],
-    ]:
-        pkg_mgr = shutil.which(install_cmd[0])
-        if pkg_mgr:
-            r = subprocess.run([pkg_mgr] + install_cmd[1:],
-                               capture_output=True, text=True)
-            if r.returncode == 0 and shutil.which("certbot"):
-                ok("certbot installed successfully.")
-                return True
+    _, _, pkg_manager, sudo_cmd = _detect_platform()
+    # Map package-manager identifier → install command list.
+    # FreeBSD's certbot lives under a versioned Python prefix in ports.
+    _install_cmds = {
+        "apt":     ["apt-get", "install", "-y", "certbot"],
+        "dnf":     ["dnf",     "install", "-y", "certbot"],
+        "yum":     ["yum",     "install", "-y", "certbot"],
+        "pacman":  ["pacman",  "-S", "--noconfirm", "certbot"],
+        "apk":     ["apk",     "add", "certbot"],
+        "zypper":  ["zypper",  "install", "-y", "certbot"],
+        "brew":    ["brew",    "install", "certbot"],
+        "pkg":     ["pkg",     "install", "-y", "py311-certbot"],
+        "pkg_add": ["pkg_add", "certbot"],
+    }
+    cmd = _install_cmds.get(pkg_manager)
+    if cmd is None:
+        err("Could not install certbot automatically (no supported package manager found).")
+        info("Install it manually, e.g.:  sudo apt install certbot  or  sudo pacman -S certbot")
+        return False
+    # brew must NOT be run via sudo (Homebrew explicitly forbids it).
+    effective_sudo = None if pkg_manager == "brew" else sudo_cmd
+    r = _run_elevated(cmd, effective_sudo)
+    if r is not None and r.returncode == 0 and shutil.which("certbot"):
+        ok("certbot installed successfully.")
+        return True
     err("Could not install certbot automatically.")
-    info("Install it manually:  sudo apt install certbot  or  sudo yum install certbot")
+    info("Install it manually, e.g.:  sudo apt install certbot  or  sudo pacman -S certbot")
     return False
 
 
@@ -1480,6 +1493,21 @@ def menu_channel_prop(conf, mode):
 # SSL/TLS menu
 # ---------------------------------------------------------------------------
 
+def _certbot_existing_domains():
+    """Return a list of domain names that already have certbot certificates."""
+    live_dir = "/etc/letsencrypt/live"
+    if not os.path.isdir(live_dir):
+        return []
+    domains = []
+    try:
+        for entry in os.scandir(live_dir):
+            if entry.is_dir() and os.path.exists(os.path.join(entry.path, "fullchain.pem")):
+                domains.append(entry.name)
+    except PermissionError:
+        pass
+    return sorted(domains)
+
+
 def menu_tls(conf, mode):
     section("SSL / TLS Configuration")
 
@@ -1487,9 +1515,16 @@ def menu_tls(conf, mode):
     cur_name = (re.search(r'name\s*=\s*"([^"]+)"', block) or
                 type('', (), {'group': lambda s, n: ''})()).group(1)
 
+    # Detect certbot and existing certificates
+    certbot_available = bool(shutil.which("certbot"))
+    certbot_domains   = _certbot_existing_domains()
+
     print("  1) Use a self-signed certificate (easy, no domain required)")
-    print("  2) Use Let's Encrypt (requires a public domain + port 80 access)")
-    print("  3) Use existing certificate files (enter paths manually)")
+    print("  2) Obtain a new Let's Encrypt certificate (requires public domain + port 80)")
+    if certbot_domains:
+        print(f"  3) Use existing certbot certificate (found: {', '.join(certbot_domains)})")
+    else:
+        print("  3) Use existing certificate files (enter paths manually)")
     print("  0) Skip TLS setup")
     choice = prompt("Choice", default="0", choices=["0","1","2","3"])
 
@@ -1497,6 +1532,7 @@ def menu_tls(conf, mode):
         return
 
     tls_dir = prompt("Directory to store TLS files", default=DEFAULT_TLS_DIR)
+    cert = key = None
 
     if choice == "1":
         name = cur_name or prompt("Server name for the certificate")
@@ -1504,16 +1540,17 @@ def menu_tls(conf, mode):
         _gen_dh(tls_dir)
 
     elif choice == "2":
-        domain = cur_name or prompt("Domain name (must have DNS pointing here)")
+        domain = prompt("Domain name (must have DNS pointing here)",
+                        default=cur_name or "")
         email  = prompt("Email address for Let's Encrypt (or press Enter to skip)", default="")
         email  = email if email else None
 
         webroot = None
+        p80 = 80
         if prompt_yn("Use webroot mode (if a web server is running on port 80)?", default="no"):
             webroot = prompt("Webroot path", default="/var/www/html")
         else:
             p80 = prompt_int("Standalone HTTP port", default=80, min_val=1)
-            webroot = None
 
         cert, key = setup_letsencrypt(tls_dir, domain, email=email,
                                       webroot=webroot, port=p80 if not webroot else 80)
@@ -1523,8 +1560,27 @@ def menu_tls(conf, mode):
         _gen_dh(tls_dir)
 
     elif choice == "3":
-        cert = prompt("Path to certificate file (PEM)")
-        key  = prompt("Path to private key file (PEM)")
+        if certbot_domains:
+            # Suggest domain from existing certbot certificates
+            default_domain = cur_name if cur_name in certbot_domains else certbot_domains[0]
+            domain = prompt(
+                "Domain name (certbot certificate to use)",
+                default=default_domain,
+            )
+            le_dir = f"/etc/letsencrypt/live/{domain}"
+            suggested_cert = os.path.join(le_dir, "fullchain.pem")
+            suggested_key  = os.path.join(le_dir, "privkey.pem")
+            if os.path.exists(suggested_cert) and os.path.exists(suggested_key):
+                ok(f"Found certbot certificate for {domain!r}")
+                cert = prompt("Path to certificate file (PEM)", default=suggested_cert)
+                key  = prompt("Path to private key file (PEM)",  default=suggested_key)
+            else:
+                info(f"No certbot certificate found at {le_dir}; enter paths manually.")
+                cert = prompt("Path to certificate file (PEM)")
+                key  = prompt("Path to private key file (PEM)")
+        else:
+            cert = prompt("Path to certificate file (PEM)")
+            key  = prompt("Path to private key file (PEM)")
 
     if choice in ("1","2","3") and cert and key:
         conf.upsert_serverinfo_tls(cert, key)
@@ -1900,15 +1956,15 @@ def menu_build_install():
     # ---- Install prefix ----------------------------------------------------
     print()
     info("Choose an installation prefix:")
-    info("  Home (~/.local)  — no root needed; only for the current user.")
+    info("  Home (~/ircd)    — no root needed; dedicated ircd directory.")
     info("  System (/usr/local) — needs root/sudo; accessible to all users.")
     print()
-    print("  1) Home directory  ~/.local")
-    print("  2) System-wide     /usr/local   (recommended for servers)")
+    print("  1) Home directory  ~/ircd       (recommended)")
+    print("  2) System-wide     /usr/local")
     print("  3) Custom prefix")
-    pchoice = prompt("Install location", default="2", choices=["1", "2", "3"])
+    pchoice = prompt("Install location", default="1", choices=["1", "2", "3"])
     if pchoice == "1":
-        prefix = os.path.expanduser("~/.local")
+        prefix = os.path.expanduser("~/ircd")
     elif pchoice == "2":
         prefix = "/usr/local"
     else:

@@ -372,7 +372,7 @@ memo_forward(struct Client *source_p, int parc, const char *parv[])
 	op_dlink_node *ptr, *next_ptr;
 	struct svc_memo *found = NULL;
 	struct svc_memo *fwd;
-	char fwd_text[512];
+	char fwd_text[BUFSIZE + 64];
 	int count;
 
 	if (parc < 4)

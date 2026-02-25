@@ -57,10 +57,10 @@ typedef struct
 	SSL_CTX *ctx;
 } sni_entry_t;
 
+#ifdef TLSEXT_NAMETYPE_host_name
 static sni_entry_t sni_table[SNI_CTX_MAX];
 static int sni_count = 0;
 
-#ifdef TLSEXT_NAMETYPE_host_name
 static int
 sni_servername_cb(SSL *ssl, int *al __attribute__((unused)), void *arg __attribute__((unused)))
 {

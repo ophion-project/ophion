@@ -5,15 +5,8 @@ libop_version_c = custom_target(
   command: ['sh', '@INPUT@', '@OUTPUT@']
 )
 
-if wolfssl_dep.found()
-  tls_dep = declare_dependency(dependencies: wolfssl_dep)
-elif mbedtls_dep.found()
-  tls_dep = declare_dependency(dependencies: mbedtls_dep)
-elif gnutls_dep.found()
-  tls_dep = declare_dependency(dependencies: gnutls_dep)
-else
-  tls_dep = declare_dependency()
-endif
+# wolfSSL is the sole TLS provider; mbedtls/gnutls are not supported.
+tls_dep = declare_dependency(dependencies: wolfssl_dep)
 
 if liburing_dep.found()
   uring_dep = declare_dependency(dependencies: liburing_dep)

@@ -86,8 +86,8 @@ m_setname(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 
 	if (parc < 2 || EmptyString(parv[1]))
 	{
-		sendto_one_numeric(source_p, ERR_NEEDMOREPARAMS,
-				   form_str(ERR_NEEDMOREPARAMS), "SETNAME");
+		sendto_one(source_p, form_str(ERR_NEEDMOREPARAMS),
+				   me.name, source_p->name, "SETNAME");
 		return;
 	}
 

@@ -30,6 +30,13 @@
 #  include <wolfssl/options.h>
 #endif
 
+/* wolfSSL 5.7+ wolfssl/openssl/rand.h uses WOLFSSL_RAND_METHOD which is
+ * defined in wolfssl/ssl.h.  Include wolfssl/ssl.h first so the typedef
+ * resolves correctly before we include the openssl compat headers. */
+#if __has_include(<wolfssl/ssl.h>)
+#  include <wolfssl/ssl.h>
+#endif
+
 #include <openssl/dh.h>
 #include <openssl/ec.h>
 #include <openssl/err.h>

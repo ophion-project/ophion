@@ -202,7 +202,7 @@ db_exec(const char *sql)
  * db_step_norow — prepare, step, and finalize a statement that returns no
  * rows (INSERT / UPDATE / DELETE).  Returns false on error.
  */
-static bool
+static bool __attribute__((unused))
 db_step_norow(const char *sql)
 {
 	sqlite3_stmt *stmt;

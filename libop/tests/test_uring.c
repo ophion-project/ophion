@@ -78,7 +78,7 @@ on_writable(op_fde_t *F, void *data)
 /* ---------- tests ---------- */
 
 /* 1 if the uring backend activated, 0 if it fell back (e.g. old kernel). */
-static int uring_active = 0;
+static int uring_active __attribute__((unused)) = 0;
 
 static void
 test_backend_name(void)

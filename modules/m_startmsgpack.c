@@ -23,6 +23,7 @@
 #include "parse.h"
 #include "modules.h"
 #include "logger.h"
+#include "send.h"
 #include "s_serv.h"
 #include "msgpack_link.h"
 
