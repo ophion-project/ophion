@@ -109,7 +109,7 @@ SET
 
 ::
 
-   SET [ ADMINSTRING | AUTOCONN | AUTOCONNALL | FLOODCOUNT | IDENTTIMEOUT | MAX | OPERSTRING | SPAMNUM | SPAMTIME | SPLITMODE | SPLITNUM | SPLITUSERS ] value
+   SET [ ADMINSTRING | AUTOCONN | AUTOCONNALL | FLOODCOUNT | IDENTTIMEOUT | MAX | OPERSTRING | SPAMNUM | SPAMTIME ] value
 
 The ``SET`` command sets a runtime-configurable value.
 
@@ -163,28 +163,6 @@ Most of the values can be queried by omitting value.
 
 ``SPAMTIME``
     Below this time on a channel counts as a join/part as above.
-
-``SPLITMODE``
-    Sets splitmode to value:
-
-    ``ON``
-        splitmode is permanently on
-
-    ``OFF``
-        splitmode is permanently off (default if ``no_create_on_split``
-        and ``no_join_on_split`` are disabled)
-
-    ``AUTO``
-        ircd chooses splitmode based on ``SPLITUSERS`` and ``SPLITNUM`` (default
-        if ``no_create_on_split`` or ``no_join_on_split`` are enabled)
-
-``SPLITUSERS``
-    Sets the minimum amount of users needed to deactivate automatic
-    splitmode.
-
-``SPLITNUM``
-    Sets the minimum amount of servers needed to deactivate automatic
-    splitmode. Only servers that have finished bursting count for this.
 
 User management commands
 ~~~~~~~~~~~~~~~~~~~~~~~~

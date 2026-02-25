@@ -88,7 +88,7 @@ extern const char *ircd_paths[IRCD_PATH_COUNT];
 
 /*
  * Directory paths and filenames for UNIX systems.
- * IRCD_PREFIX is set using ./configure --prefix, see INSTALL.
+ * IRCD_PREFIX is set via meson setup --prefix=..., see the configure script.
  * Do not change these without corresponding changes in the build system.
  *
  * IRCD_PREFIX = prefix for all directories,

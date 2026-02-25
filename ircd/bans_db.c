@@ -6,11 +6,12 @@
  * is no helper process to manage, no letter-coded IPC protocol, and no
  * deferred-pending-list to worry about.  All operations are synchronous.
  *
- * Schema:  five tables (kline, dline, xline, resv, gag) with identical
- * column layout.  Duplicate (mask1, mask2) pairs are replaced atomically
- * using INSERT OR REPLACE so callers never need to check for conflicts.
- * An explicit expire_at column replaces the old hack of encoding hold
- * time inside the reason string as "reason|timestamp".
+ * Schema:  seven tables (kline, dline, xline, resv, gag, nochannel,
+ * nonick) with identical column layout.  Duplicate (mask1, mask2) pairs
+ * are replaced atomically using INSERT OR REPLACE so callers never need
+ * to check for conflicts.  An explicit expire_at column replaces the old
+ * hack of encoding hold time inside the reason string as
+ * "reason|timestamp".
  *
  * Copyright (c) 2026 Ophion development team.  BSD 3-Clause.
  */
@@ -47,13 +48,13 @@ static sqlite3_stmt *stmt_delete[BAN_TYPE_COUNT];
 static sqlite3_stmt *stmt_select[BAN_TYPE_COUNT];
 
 static const char *const ban_table[BAN_TYPE_COUNT] = {
-	"kline", "dline", "xline", "resv", "gag"
+	"kline", "dline", "xline", "resv", "gag", "nochannel", "nonick"
 };
 
 /* -----------------------------------------------------------------------
  * Schema
  *
- * All five tables share the same column layout.  Uniqueness is enforced
+ * All seven tables share the same column layout.  Uniqueness is enforced
  * on (mask1, mask2) so INSERT OR REPLACE works correctly.
  * expire_at == 0  →  no automatic expiry (permanent or operator-removed).
  * expire_at  > 0  →  absolute unix timestamp after which the entry should
@@ -103,6 +104,26 @@ static const char bans_schema[] =
 	"  UNIQUE (mask1, mask2)"
 	");"
 	"CREATE TABLE IF NOT EXISTS gag ("
+	"  mask1      TEXT    NOT NULL,"
+	"  mask2      TEXT    NOT NULL DEFAULT '',"
+	"  oper       TEXT    NOT NULL DEFAULT '',"
+	"  reason     TEXT    NOT NULL DEFAULT '',"
+	"  set_at     INTEGER NOT NULL DEFAULT 0,"
+	"  perm       INTEGER NOT NULL DEFAULT 0,"
+	"  expire_at  INTEGER NOT NULL DEFAULT 0,"
+	"  UNIQUE (mask1, mask2)"
+	");"
+	"CREATE TABLE IF NOT EXISTS nochannel ("
+	"  mask1      TEXT    NOT NULL,"
+	"  mask2      TEXT    NOT NULL DEFAULT '',"
+	"  oper       TEXT    NOT NULL DEFAULT '',"
+	"  reason     TEXT    NOT NULL DEFAULT '',"
+	"  set_at     INTEGER NOT NULL DEFAULT 0,"
+	"  perm       INTEGER NOT NULL DEFAULT 0,"
+	"  expire_at  INTEGER NOT NULL DEFAULT 0,"
+	"  UNIQUE (mask1, mask2)"
+	");"
+	"CREATE TABLE IF NOT EXISTS nonick ("
 	"  mask1      TEXT    NOT NULL,"
 	"  mask2      TEXT    NOT NULL DEFAULT '',"
 	"  oper       TEXT    NOT NULL DEFAULT '',"
@@ -540,4 +561,69 @@ bans_db_load_gags(bans_db_gag_fn cb)
 	if(rc != SQLITE_DONE)
 		ilog(L_MAIN, "bans_db: SELECT error on gag: %s",
 		     sqlite3_errmsg(bans_db));
+}
+
+/* -----------------------------------------------------------------------
+ * NOCHANNEL / NONICK wildcard ban load
+ * --------------------------------------------------------------------- */
+
+static void
+bans_db_load_wildban(ban_type type, bans_db_wildban_fn cb)
+{
+	sqlite3_stmt *s;
+	int rc;
+
+	if(!bans_db || !cb || type >= BAN_TYPE_COUNT)
+		return;
+
+	s = stmt_select[type];
+	sqlite3_reset(s);
+
+	while((rc = sqlite3_step(s)) == SQLITE_ROW)
+	{
+		const char *pattern = (const char *)sqlite3_column_text(s, 0);
+		/* mask2 is unused */
+		const char *setter  = (const char *)sqlite3_column_text(s, 2);
+		const char *reason  = (const char *)sqlite3_column_text(s, 3);
+
+		cb(pattern, setter, reason);
+	}
+
+	if(rc != SQLITE_DONE)
+		ilog(L_MAIN, "bans_db: SELECT error on %s: %s",
+		     ban_table[type], sqlite3_errmsg(bans_db));
+}
+
+void
+bans_db_load_nochannel(bans_db_wildban_fn cb)
+{
+	bans_db_load_wildban(BAN_NOCHANNEL, cb);
+}
+
+void
+bans_db_load_nonick(bans_db_wildban_fn cb)
+{
+	bans_db_load_wildban(BAN_NONICK, cb);
+}
+
+/* -----------------------------------------------------------------------
+ * bans_db_clear — remove all rows of a given type from the database.
+ * --------------------------------------------------------------------- */
+
+void
+bans_db_clear(ban_type type)
+{
+	char sql[128];
+	char *errmsg = NULL;
+
+	if(!bans_db || type >= BAN_TYPE_COUNT)
+		return;
+
+	snprintf(sql, sizeof(sql), "DELETE FROM %s", ban_table[type]);
+	if(sqlite3_exec(bans_db, sql, NULL, NULL, &errmsg) != SQLITE_OK)
+	{
+		ilog(L_MAIN, "bans_db: CLEAR failed for %s: %s",
+		     ban_table[type], errmsg ? errmsg : "(unknown)");
+		sqlite3_free(errmsg);
+	}
 }

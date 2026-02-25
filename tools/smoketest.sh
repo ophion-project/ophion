@@ -23,9 +23,9 @@ srcdir=${srcdir%.tar.*}
 srcdir=${srcdir%.tar}
 cd "$srcdir" || exit 2
 prefix=$dir/prefix
-./configure --prefix="$prefix" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 2; }
-make -j2 >"$dir/out" 2>&1 || { cat "$dir/out"; exit 2; }
-make install >"$dir/out" 2>&1 || { cat "$dir/out"; exit 2; }
+meson setup build "--prefix=$prefix" >"$dir/out" 2>&1 || { cat "$dir/out"; exit 2; }
+meson compile -C build >"$dir/out" 2>&1 || { cat "$dir/out"; exit 2; }
+meson install -C build >"$dir/out" 2>&1 || { cat "$dir/out"; exit 2; }
 cd "$prefix" || exit 2
 servername=smoke$(date +%Y%m%d%H%M%S).test
 port=$(date +50%S)
