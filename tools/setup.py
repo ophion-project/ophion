@@ -386,7 +386,9 @@ def _certbot_install():
         err("Could not install certbot automatically (no supported package manager found).")
         info("Install it manually, e.g.:  sudo apt install certbot  or  sudo pacman -S certbot")
         return False
-    r = _run_elevated(cmd, sudo_cmd)
+    # brew must NOT be run via sudo (Homebrew explicitly forbids it).
+    effective_sudo = None if pkg_manager == "brew" else sudo_cmd
+    r = _run_elevated(cmd, effective_sudo)
     if r is not None and r.returncode == 0 and shutil.which("certbot"):
         ok("certbot installed successfully.")
         return True
@@ -1954,15 +1956,15 @@ def menu_build_install():
     # ---- Install prefix ----------------------------------------------------
     print()
     info("Choose an installation prefix:")
-    info("  Home (~/.local)  — no root needed; only for the current user.")
+    info("  Home (~/ircd)    — no root needed; dedicated ircd directory.")
     info("  System (/usr/local) — needs root/sudo; accessible to all users.")
     print()
-    print("  1) Home directory  ~/.local")
-    print("  2) System-wide     /usr/local   (recommended for servers)")
+    print("  1) Home directory  ~/ircd       (recommended)")
+    print("  2) System-wide     /usr/local")
     print("  3) Custom prefix")
-    pchoice = prompt("Install location", default="2", choices=["1", "2", "3"])
+    pchoice = prompt("Install location", default="1", choices=["1", "2", "3"])
     if pchoice == "1":
-        prefix = os.path.expanduser("~/.local")
+        prefix = os.path.expanduser("~/ircd")
     elif pchoice == "2":
         prefix = "/usr/local"
     else:
