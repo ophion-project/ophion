@@ -967,3 +967,39 @@ without maintaining a separate oper password.
 
 Toggle the no-expiry flag on a nick or channel registration. Accounts and
 channels with this flag never expire regardless of inactivity.
+
+::
+
+   SETACCOUNT <nick> <account|->
+
+Force-identify an online client to a specific account (logging them in as
+``<account>``), or log them out by specifying ``-`` as the account. The
+change is immediate and is propagated network-wide via ``ENCAP * LOGIN``.
+
+::
+
+   SVCPAUSE [GLOBAL]
+   SVCRESUME [GLOBAL]
+
+Suspend or restore services enforcement at runtime **without modifying**
+``ircd.conf`` or running ``REHASH``. This is useful during maintenance or
+network splits when temporary enforcement relaxation is needed.
+
+While paused, the following are suspended:
+
+- Channel **AKICK** entries are not enforced.
+- Channel mode **+a** (AUTHONLY / RESTRICTED) is not enforced.
+- **Auto-modes** (+o/+v/+h on join) are not applied.
+- **MODELOCK** is not re-applied when channel modes change.
+
+Account lookups, ``IDENTIFY``, ``REGISTER``, and all database writes
+continue to work normally during a pause.
+
+Without ``GLOBAL``, the pause is **local to this server only**. With
+``GLOBAL``, an ``SVCSPAUSE on`` message is propagated to every server in
+the network, pausing enforcement everywhere. The corresponding
+``SVCRESUME GLOBAL`` sends ``SVCSPAUSE off`` to restore enforcement
+network-wide.
+
+The pause survives ``REHASH`` — it is a runtime flag, not a config option
+— and **must be explicitly cleared** with ``SVCRESUME``.

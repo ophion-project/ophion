@@ -1,0 +1,17 @@
+SVCRESUME [GLOBAL]
+
+Re-enable services enforcement that was previously suspended with
+SVCPAUSE.  Restores:
+
+  - Channel AKICK enforcement.
+  - Channel mode +a (AUTHONLY / RESTRICTED) enforcement.
+  - Auto-mode grants (+o/+v/+h on channel join).
+  - MODELOCK re-application on mode changes.
+
+Without GLOBAL, only this server's enforcement is restored.  With
+GLOBAL, an SVCSPAUSE off message is sent to every server in the
+network, restoring enforcement everywhere.
+
+See also: SVCPAUSE
+
+- Requires IRC operator status
