@@ -15,7 +15,9 @@ charybdis and extended with:
  * dotless server names (`ircxserver01`, `leaf01`, etc.),
  * built-in permanently-reserved names (system, server, services, …),
  * automatic nick force-rename when a server link name collides with
-   an existing user nickname, and
+   an existing user nickname,
+ * built-in services runtime pause (`SVCPAUSE` / `SVCRESUME`) that
+   suspends channel enforcement without touching `ircd.conf`, and
  * an interactive setup and configuration manager (`tools/setup.py`).
 
 ## IRCv3 Support
@@ -727,6 +729,60 @@ untrusted clients from spoofing their IP by crafting a PROXY header.
 See `doc/oper-guide/config.rst` for the full deployment guide including
 Azure and HAProxy reference configurations.
 
+### Configuration note
+
+Directives within a `listen {}` block are **order-independent**.  In
+particular, `proxy = yes` may appear before or after `port =` (or
+`sslport =`) — the proxy flag is applied after all directives in the
+block have been parsed.
+
+## Built-in Services
+
+Ophion includes NickServ, ChanServ, MemoServ, HostServ, and OperServ
+directly inside the IRC server — no external services daemon is
+required.  Services state is stored in a SQLite database and replicated
+across servers via the `SVCS*` server-to-server protocol.
+
+Enable services in `ircd.conf`:
+
+```
+services {
+    enabled             = yes;
+    hub                 = yes;     /* yes on the authoritative hub */
+    db_path             = "/usr/local/etc/services.db";
+    nick_expire_days    = 30;
+    chan_expire_days    = 60;
+    enforce_delay_secs  = 30;
+    maxnicks            = 10;
+    maxmemos            = 20;
+    registration_open   = yes;
+};
+```
+
+See `doc/features/services.txt` for the full command reference.
+
+### Services runtime pause
+
+IRC operators can suspend services enforcement at runtime without
+touching `ircd.conf` or requiring a REHASH:
+
+```
+SVCPAUSE          — pause enforcement on this server only
+SVCPAUSE GLOBAL   — pause enforcement network-wide
+SVCRESUME         — resume enforcement on this server
+SVCRESUME GLOBAL  — resume enforcement network-wide
+```
+
+While paused, the server behaves as if services are not running:
+channel AKICK and `+a` (AUTHONLY) access control are not enforced,
+auto-mode grants (+o/+v on join) are not applied, and MODELOCK is not
+re-applied.  Account lookups, `IDENTIFY`, `REGISTER`, and all database
+writes continue to work normally.
+
+The pause survives `REHASH` and must be explicitly cleared with
+`SVCRESUME`.  A `WALLOPS` notice is broadcast to all opers on both
+pause and resume.  Requires the `oper:general` privilege.
+
 ## Building
 
 ### Prerequisites
@@ -1019,7 +1075,9 @@ tests/            Test suites
   test_services.py  Services layer integration tests
   test_s2s_link.py  Server-to-server link tests
   test_ircx.py      IRCX protocol tests
-  test_stress.py    General server stress tests
+  test_stress.py    Comprehensive 154-section stress test covering
+                    all major subsystems including §24 PROXY v2 and
+                    §25 SVCPAUSE/SVCRESUME
   … (other integration and unit tests)
 tools/            Developer and admin tools
   setup.py          Interactive setup and configuration wizard (ophion-setup)
