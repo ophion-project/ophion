@@ -109,7 +109,7 @@ SET
 
 ::
 
-   SET [ ADMINSTRING | AUTOCONN | AUTOCONNALL | FLOODCOUNT | IDENTTIMEOUT | MAX | OPERSTRING | SPAMNUM | SPAMTIME ] value
+   SET [ ADMINSTRING | AUTOCONN | AUTOCONNALL | FLOODCOUNT | MAX | OPERSTRING | SPAMNUM | SPAMTIME ] value
 
 The ``SET`` command sets a runtime-configurable value.
 
@@ -141,9 +141,6 @@ Most of the values can be queried by omitting value.
 
     For channels, op or voice overrides this; for users, IRC operator
     status or op or voice on a common channel overrides this.
-
-``IDENTTIMEOUT``
-    Timeout for requesting ident from a client.
 
 ``MAX``
     Sets the maximum number of connections to value.
@@ -365,9 +362,9 @@ shown (as opposed to the hit count in STATS q/Q/x/X).
 This command will not perform DNS lookups; for best results you must
 testline a host and its IP form.
 
-The given username should begin with a tilde (~) if identd is not in
-use. The ``no_tilde`` and username truncation settings will be taken into
-account like in the normal client access check.
+The given username should be specified as it appears in the client's
+connection (ident is not used; usernames are taken directly from the
+IRC handshake).
 
 A channel name can be specified and the RESV will be returned, if there
 is one.
@@ -437,9 +434,9 @@ H.S.
 \?\?\?\?
     An incoming connection that has not yet registered as a user or a
     server (“unknown”). Shows the username, hostname, IP address and the
-    time the connection has been open. It is possible that the ident or
-    DNS lookups have not completed yet, and in any case no tildes are
-    shown here. Unknown connections may not have a name yet.
+    time the connection has been open. It is possible that the rDNS
+    lookup has not completed yet. Unknown connections may not have a
+    name yet.
 
 User
     A registered unopered user. Shows the username, hostname, IP

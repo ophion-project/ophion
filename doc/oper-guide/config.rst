@@ -163,7 +163,6 @@ class {} block
 
     class "name" {
             ping_time = duration;
-            number_per_ident = number;
             number_per_ip = number;
             number_per_ip_global = number;
             cidr_ipv4_bitlen = number;
@@ -192,11 +191,6 @@ variables are different.
 ping\_time
     The amount of time between checking pings for clients, e.g.: 2
     minutes
-
-number\_per\_ident
-    The amount of clients which may be connected from a single identd
-    username on a per-IP basis, globally. Unidented clients all count as
-    the same username.
 
 number\_per\_ip
     The amount of clients which may be connected from a single IP
@@ -304,9 +298,6 @@ spoof\_notice
     Causes the IRCd to send out a server notice when activating a spoof
     provided by this auth{} block.
 
-exceed\_limit (>)
-    Users in this auth{} block can exceed class-wide limitations.
-
 dnsbl\_exempt ($)
     Users in this auth{} block are exempted from DNS blacklist checks.
     However, they will still be warned if they are listed.
@@ -335,14 +326,6 @@ flood\_exempt (\|) Users in this auth{} block may send arbitrary
     amounts of commands per time unit to the server. This does not
     exempt them from any other flood limits. You should use this
     setting with caution.
-
-no\_tilde (-)
-    Users in this auth{} block will not have a tilde added to their
-    username if they do not run identd.
-
-need\_ident (+)
-    Users in this auth{} block must have identd, otherwise they will be
-    rejected.
 
 need\_ssl
     Users in this auth{} block must be connected via SSL/TLS, otherwise
@@ -827,7 +810,7 @@ proxy
 
     * D-line and K-line checks
     * Per-IP throttle and reconnect-rate limiting
-    * authd DNS reverse-lookup and DNSBL checks
+    * In-process DNS reverse-lookup and DNSBL checks
     * Ban and exempt matching
     * Host cloaking
     * ``/whois``, operator snotices, and server-to-server metadata
@@ -924,7 +907,7 @@ When a connection arrives on a ``proxy = yes`` listener:
 
 2. ``add_connection()`` allocates the client structure, stores the LB IP
    as a placeholder, and schedules ``proxy_v2_read_cb()`` via
-   ``op_setselect()``.  SSL/wsock proxy setup and authd notification are
+   ``op_setselect()``.  SSL/wsock proxy setup and connection processing are
    both deferred.
 
 3. ``proxy_v2_read_cb()`` uses ``MSG_PEEK`` in a loop until the full header
@@ -941,7 +924,7 @@ When a connection arrives on a ``proxy = yes`` listener:
       ``sockhost``, and ``host``.
    f. Re-runs D-line, reject-cache, and throttle checks against the real IP.
    g. Calls ``complete_connection()`` which sets up SSL/wsock helpers and
-      notifies authd.
+      proceeds with connection registration.
 
 4. For command ``LOCAL`` (``0x00``): no address replacement.  The
    connection proceeds with the LB's IP and times out during IRC
@@ -1057,7 +1040,7 @@ passes TCP streams through unchanged, which means:
 +-------------------------------+--------+
 | Per-IP throttle               | Yes    |
 +-------------------------------+--------+
-| DNSBL / authd checks          | Yes    |
+| DNSBL / in-process checks     | Yes    |
 +-------------------------------+--------+
 | TLS client cert fingerprint   | Yes    |
 +-------------------------------+--------+
@@ -1240,7 +1223,7 @@ Ophion, which would let them present an arbitrary PROXY header.
 +-------------------------------+--------+
 | Per-IP throttle               | Yes    |
 +-------------------------------+--------+
-| DNSBL / authd checks          | Yes    |
+| DNSBL / in-process checks     | Yes    |
 +-------------------------------+--------+
 | TLS client cert fingerprint   | Yes    |
 +-------------------------------+--------+
@@ -1397,20 +1380,19 @@ server\_sendq\_warn\_percent
 
     Set to ``0`` to disable.  Default: ``75``.
 
-**authd / connection authentication options**
+**connection authentication options**
 
 disable\_auth
-    Boolean (yes/no).  When ``yes``, the ``authd`` subprocess is bypassed
-    entirely for every incoming connection.  The client is accepted
-    immediately without any ident query, reverse-DNS lookup, or DNSBL
-    check.  This also applies to **PROXY protocol v2 listeners** — without
-    this flag, authd would attempt ident and rDNS lookups against the
-    spoofed client IP from the PROXY header (which may be unreachable from
-    the server), causing connection hangs.
+    Boolean (yes/no).  When ``yes``, in-process rDNS and DNSBL checks are
+    skipped for every incoming connection.  The client is accepted
+    immediately without any reverse-DNS lookup or DNSBL check.  This also
+    applies to **PROXY protocol v2 listeners**, where skipping the checks
+    avoids unnecessary lookups against the spoofed client IP from the
+    PROXY header.
 
     .. warning::
        Do **not** enable on a public-facing server.  It disables all
-       IP-based authentication checks (ident, DNSBL, OPM).
+       in-process IP-based checks (rDNS, DNSBL).
 
     Recommended only for:
 
@@ -1418,13 +1400,13 @@ disable\_auth
     * Closed deployments where all inbound IPs are already trusted (VPN
       gateway, internal corporate IRC server).
 
-    Default: ``no``.
+    Default: ``yes``.
 
 rdns\_lookups
     Boolean (yes/no).  Whether to perform reverse DNS lookups on
-    connecting clients.  Disabling this speeds up connections in
-    environments where DNS is slow or unavailable.  When ``disable_auth``
-    is set this option is irrelevant (authd is not contacted at all).
+    connecting clients in-process.  Disabling this speeds up connections
+    in environments where DNS is slow or unavailable.  Has no effect when
+    ``disable_auth = yes``.
 
     Default: ``yes``.
 
