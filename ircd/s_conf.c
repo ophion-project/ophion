@@ -794,6 +794,12 @@ rehash(bool sig)
 
 	call_hook(h_rehash, &hdata);
 
+	/* Push updated authd options (e.g. rdns_lookups) to the running authd.
+	 * rehash_authd() at the top sent "R" to reset state, but options are
+	 * sent via configure_authd() which must be called again after the new
+	 * config has been parsed so authd picks up changed values. */
+	configure_authd();
+
 	/* Re-burst updated ISUPPORT 005 tokens to all registered local clients
 	 * so that any config changes (e.g. max_mode_params, network_name) are
 	 * immediately visible without requiring clients to reconnect. */
