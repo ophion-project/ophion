@@ -558,7 +558,7 @@ dnsbls_cancel_none(struct auth_client *auth)
 static bool
 dnsbls_init(void)
 {
-	dnsbl_cache = op_dictionary_create("dnsbl cache", strcasecmp);
+	dnsbl_cache = op_dictionary_create("dnsbl cache", op_dict_strcasecmp);
 	return true;
 }
 
