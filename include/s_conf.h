@@ -256,7 +256,8 @@ struct config_file_entry
 	int client_flood_message_num;
 
 	unsigned int nicklen;
-	int certfp_method;
+	int certfp_method;        /* OP_SSL_CERTFP_METH_* — used for NickServ/oper auth */
+	int certfp_whois_method;  /* OP_SSL_CERTFP_METH_* — hash shown in WHOIS (276)   */
 
 	/* certfp_in_whois: controls who may see the TLS certificate fingerprint
 	 * in WHOIS replies (RPL_WHOISCERTFP 276).

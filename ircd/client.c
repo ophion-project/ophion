@@ -264,6 +264,8 @@ free_local_client(struct Client *client_p)
 	if (IsSSL(client_p))
 		ssld_decrement_clicount(lc->ssl_ctl);
 	op_free(lc->cipher_string);
+	for (int i = 0; i < CERTFP_IDX_COUNT; i++)
+		op_free(lc->certfps[i]);
 
 #ifdef HAVE_LIBZSTD
 	zstd_link_free(client_p);

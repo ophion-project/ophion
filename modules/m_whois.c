@@ -344,7 +344,23 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 
 		sendto_one_numeric(source_p, RPL_WHOISSECURE, form_str(RPL_WHOISSECURE),
 				   target_p->name, cbuf);
-		if(target_p->certfp != NULL)
+		/*
+		 * Choose the fingerprint to display in WHOIS.  For local clients
+		 * we have all hash methods available; certfp_whois_method selects
+		 * which one to show.  Remote clients only carry client->certfp
+		 * (the server-configured auth method), so we fall back to that.
+		 */
+		const char *whois_fp = NULL;
+		if (target_p->localClient != NULL)
+		{
+			int idx = certfp_method_to_idx(ConfigFileEntry.certfp_whois_method);
+			if (idx >= 0)
+				whois_fp = target_p->localClient->certfps[idx];
+		}
+		if (whois_fp == NULL)
+			whois_fp = target_p->certfp;
+
+		if (whois_fp != NULL)
 		{
 			bool show_fp;
 			switch (ConfigFileEntry.certfp_in_whois) {
@@ -364,7 +380,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 			if (show_fp)
 				sendto_one_numeric(source_p, RPL_WHOISCERTFP,
 						form_str(RPL_WHOISCERTFP),
-						target_p->name, target_p->certfp);
+						target_p->name, whois_fp);
 		}
 	}
 

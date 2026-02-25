@@ -26,6 +26,7 @@
 #ifndef OPHION_CLIENT_H
 #define OPHION_CLIENT_H
 
+#include "certfp.h"
 #include "defaults.h"
 
 #include "ircd_defs.h"
@@ -208,6 +209,17 @@ struct LocalUser
 	char *challenge;    /* CHALLENGE response nonce */
 	char *fullcaps;     /* raw client CAPAB string */
 	char *cipher_string;/* TLS cipher suite string */
+
+	/*
+	 * All TLS certificate fingerprints for this local client, one slot per
+	 * hash method, indexed by CERTFP_IDX_* constants from certfp.h.
+	 * NULL until the ssld 'F' message for that method is received.
+	 *
+	 * client->certfp (on the Client struct) is a separate copy of the slot
+	 * matching certfp_method, kept for S2S propagation and remote-client
+	 * code paths that cannot reach localClient.
+	 */
+	char *certfps[CERTFP_IDX_COUNT];
 
 	int       caps;           /* IRCv3 client capability bitmask */
 	uint8_t   cap_bucket;     /* index into per-channel wire[] capability bucket */

@@ -1847,6 +1847,30 @@ conf_set_general_certfp_method(void *data)
 }
 
 static void
+conf_set_general_certfp_whois_method(void *data)
+{
+	char *method = data;
+
+	if (!op_strcasecmp(method, CERTFP_NAME_CERT_SHA1))
+		ConfigFileEntry.certfp_whois_method = OP_SSL_CERTFP_METH_CERT_SHA1;
+	else if (!op_strcasecmp(method, CERTFP_NAME_CERT_SHA256))
+		ConfigFileEntry.certfp_whois_method = OP_SSL_CERTFP_METH_CERT_SHA256;
+	else if (!op_strcasecmp(method, CERTFP_NAME_CERT_SHA512))
+		ConfigFileEntry.certfp_whois_method = OP_SSL_CERTFP_METH_CERT_SHA512;
+	else if (!op_strcasecmp(method, CERTFP_NAME_SPKI_SHA256))
+		ConfigFileEntry.certfp_whois_method = OP_SSL_CERTFP_METH_SPKI_SHA256;
+	else if (!op_strcasecmp(method, CERTFP_NAME_SPKI_SHA512))
+		ConfigFileEntry.certfp_whois_method = OP_SSL_CERTFP_METH_SPKI_SHA512;
+	else
+	{
+		ConfigFileEntry.certfp_whois_method = OP_SSL_CERTFP_METH_SPKI_SHA512;
+		conf_report_error("Ignoring general::certfp_whois_method -- "
+				"unknown method '%s'; valid values: "
+				"sha1, sha256, sha512, spki_sha256, spki_sha512", method);
+	}
+}
+
+static void
 conf_set_general_certfp_in_whois(void *data)
 {
 	char *val = data;
@@ -2937,8 +2961,9 @@ static struct ConfEntry conf_general_table[] =
 	{ "away_interval",		CF_INT,   NULL, 0, &ConfigFileEntry.away_interval		},
 	{ "hide_opers_in_whois",	CF_YESNO, NULL, 0, &ConfigFileEntry.hide_opers_in_whois		},
 	{ "hide_opers",		CF_YESNO, NULL, 0, &ConfigFileEntry.hide_opers		},
-	{ "certfp_method",	CF_STRING, conf_set_general_certfp_method,    0, NULL },
-	{ "certfp_in_whois",	CF_STRING, conf_set_general_certfp_in_whois,  0, NULL },
+	{ "certfp_method",        CF_STRING, conf_set_general_certfp_method,        0, NULL },
+	{ "certfp_whois_method",  CF_STRING, conf_set_general_certfp_whois_method,  0, NULL },
+	{ "certfp_in_whois",      CF_STRING, conf_set_general_certfp_in_whois,      0, NULL },
 	{ "drain_reason",	CF_QSTRING, NULL, BUFSIZE, &ConfigFileEntry.drain_reason	},
 	{ "cloaking_style",	CF_QSTRING, NULL, BUFSIZE, &ConfigFileEntry.cloaking_style	},
 	{ "tls_ciphers_oper_only",	CF_YESNO, NULL, 0, &ConfigFileEntry.tls_ciphers_oper_only	},

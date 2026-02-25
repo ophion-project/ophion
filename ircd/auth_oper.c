@@ -52,13 +52,40 @@ oper_check_password(const char *password, struct oper_conf *oper_p)
  *
  * Return true when oper_p has a configured fingerprint and it matches the
  * fingerprint extracted from client_p's TLS certificate (case-insensitive).
+ *
+ * The configured fingerprint string carries its method as a prefix, e.g.
+ * "spki_sha512:a1b2c3...", so the oper{} block can use any fingerprint method
+ * regardless of the server-wide certfp_method setting.  For local clients all
+ * five methods are stored in localClient->certfps[]; for remote clients only
+ * client->certfp (the auth-method fingerprint) is available.
  */
 bool
 oper_check_certfp(struct Client *client_p, struct oper_conf *oper_p)
 {
-	if(oper_p->certfp == NULL || client_p->certfp == NULL)
+	if (oper_p->certfp == NULL)
 		return false;
 
+	/*
+	 * For local clients: detect the method by the prefix of the configured
+	 * fingerprint and compare against the matching stored hash.
+	 */
+	if (client_p->localClient != NULL)
+	{
+		int idx = certfp_prefix_to_idx(oper_p->certfp);
+		if (idx >= 0)
+		{
+			const char *stored = client_p->localClient->certfps[idx];
+			if (stored == NULL)
+				return false;
+			return op_strcasecmp(oper_p->certfp, stored) == 0;
+		}
+		/* Unrecognised prefix — fall through to certfp comparison. */
+	}
+
+	/* Remote clients or unrecognised prefix: compare against the primary
+	 * fingerprint (the server certfp_method hash). */
+	if (client_p->certfp == NULL)
+		return false;
 	return op_strcasecmp(oper_p->certfp, client_p->certfp) == 0;
 }
 
