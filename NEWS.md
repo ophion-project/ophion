@@ -290,6 +290,21 @@ See LICENSE for licensing details (GPL v2).
   format and accept any prefixed string; the old `AA:BB:CC:` colon-separated
   SHA-1 format is auto-detected and mapped to `cert_sha1:<hex>`.
 
+- **`certfp_in_whois` config option** (`general {}`, `modules/m_whois.c`):
+  controls who may see the TLS certificate fingerprint line
+  (`RPL_WHOISCERTFP 276`) in `/WHOIS` replies.
+
+  | Value | Who sees the fingerprint |
+  |---|---|
+  | `all` | Everyone (default) |
+  | `self` | The user themselves and IRC operators |
+  | `opers` | IRC operators only |
+  | `none` | Nobody — line is never sent |
+
+  The fingerprint is always displayed with its method prefix
+  (e.g. `spki_sha512:a1b2c3...`) so clients can identify the algorithm
+  without checking `certfp_method`.
+
 #### conf
 - **`listen {}` directive order is now irrelevant** (`ircd/newconf.c`): per-block
   options such as `proxy = yes`, `ssl_cert`, `ssl_key`, and `sni_name` are now

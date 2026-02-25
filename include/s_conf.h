@@ -83,6 +83,12 @@ struct ConfItem
 	struct Class *c_class;	/* Class of connection */
 };
 
+/* certfp_in_whois: who may see RPL_WHOISCERTFP (276) in WHOIS */
+#define CERTFP_WHOIS_ALL	0	/* shown to everyone (default) */
+#define CERTFP_WHOIS_SELF	1	/* shown only to the user themselves and opers */
+#define CERTFP_WHOIS_OPER	2	/* shown only to opers */
+#define CERTFP_WHOIS_NONE	3	/* never shown */
+
 #define CONF_ILLEGAL		0x80000000
 #define CONF_CLIENT		0x0002
 #define CONF_KILL		0x0040
@@ -251,6 +257,11 @@ struct config_file_entry
 
 	unsigned int nicklen;
 	int certfp_method;
+
+	/* certfp_in_whois: controls who may see the TLS certificate fingerprint
+	 * in WHOIS replies (RPL_WHOISCERTFP 276).
+	 * Use the CERTFP_WHOIS_* constants below. */
+	int certfp_in_whois;
 
 	int hide_opers_in_whois;
 	int hide_opers;

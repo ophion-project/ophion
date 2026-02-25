@@ -345,9 +345,27 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 		sendto_one_numeric(source_p, RPL_WHOISSECURE, form_str(RPL_WHOISSECURE),
 				   target_p->name, cbuf);
 		if(target_p->certfp != NULL)
-			sendto_one_numeric(source_p, RPL_WHOISCERTFP,
-					form_str(RPL_WHOISCERTFP),
-					target_p->name, target_p->certfp);
+		{
+			bool show_fp;
+			switch (ConfigFileEntry.certfp_in_whois) {
+			case CERTFP_WHOIS_SELF:
+				show_fp = (source_p == target_p || IsOper(source_p));
+				break;
+			case CERTFP_WHOIS_OPER:
+				show_fp = IsOper(source_p);
+				break;
+			case CERTFP_WHOIS_NONE:
+				show_fp = false;
+				break;
+			default: /* CERTFP_WHOIS_ALL */
+				show_fp = true;
+				break;
+			}
+			if (show_fp)
+				sendto_one_numeric(source_p, RPL_WHOISCERTFP,
+						form_str(RPL_WHOISCERTFP),
+						target_p->name, target_p->certfp);
+		}
 	}
 
 	if(MyClient(target_p))
