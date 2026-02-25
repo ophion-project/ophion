@@ -175,19 +175,21 @@ operator "godoper" {
 
 # Certificate-only oper (no password; any host)
 operator "certoper" {
-    fingerprint = "cert_sha256:deadbeef...64hexchars...";
+    fingerprint = "spki_sha512:deadbeef...128hexchars...";
     flags = certfp_only;
     snomask = "+Zbfkrsuy";
     privset = "admin";
 };
 ```
 
-Get your certificate fingerprint:
+Get your certificate fingerprint (SPKI-SHA512 — survives certificate renewal):
 
 ```sh
-openssl x509 -in client.crt -noout -sha256 -fingerprint \
-  | tr -d ':' | tr 'A-Z' 'a-z' \
-  | sed 's/.*=//; s/^/cert_sha256:/'
+openssl x509 -pubkey -noout -in client.crt \
+  | openssl pkey -pubin -outform DER \
+  | openssl dgst -sha512 \
+  | awk '{print "spki_sha512:" $NF}'
+# or: bin/mkfingerprint spki_sha512 client.crt
 ```
 
 See `doc/features/sasl.txt` for the full protocol reference,
@@ -1099,7 +1101,7 @@ services {
 | **TLS / SSL** | Self-signed certificate or Let's Encrypt (certbot auto-installed on apt/dnf/pacman/apk/zypper/brew/pkg) |
 | **Keep-alive** | Cron job that restarts Ophion if it is not running |
 | **Password hashing** | SHA-512 crypt computed in-process; no external tools required |
-| **CertFP fingerprint** | Computes SHA-512 fingerprint of a PEM certificate for oper/connect blocks |
+| **CertFP fingerprint** | Computes SPKI-SHA512 fingerprint of a PEM certificate for oper/connect blocks; all five certfp methods supported |
 
 ---
 
@@ -1176,7 +1178,7 @@ tests/            Test suites
 tools/            Developer and admin tools
   setup.py          Interactive setup and configuration wizard (ophion-setup)
   mkpasswd.c        SHA-512 crypt password hash utility
-  mkfingerprint.c   TLS certificate SHA-256 fingerprint utility
+  mkfingerprint.c   TLS certificate fingerprint utility (all methods; default spki_sha512)
   smoketest.sh      End-to-end smoke test (builds from tarball, runs ircd)
 wsockd/           WebSocket upgrade helper daemon
 ```

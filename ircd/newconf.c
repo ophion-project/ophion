@@ -1841,7 +1841,7 @@ conf_set_general_certfp_method(void *data)
 		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_SPKI_SHA512;
 	else
 	{
-		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_CERT_SHA1;
+		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_SPKI_SHA512;
 		conf_report_error("Ignoring general::certfp_method -- bogus certfp method %s", method);
 	}
 }

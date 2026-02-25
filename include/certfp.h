@@ -24,15 +24,14 @@
 #define INCLUDED_certfp_h
 
 #define CERTFP_NAME_CERT_SHA1		"sha1"
-#define CERTFP_PREFIX_CERT_SHA1		""
+#define CERTFP_PREFIX_CERT_SHA1		"cert_sha1:"
 #define CERTFP_NAME_CERT_SHA256		"sha256"
-#define CERTFP_PREFIX_CERT_SHA256	""
+#define CERTFP_PREFIX_CERT_SHA256	"cert_sha256:"
 #define CERTFP_NAME_CERT_SHA512		"sha512"
-#define CERTFP_PREFIX_CERT_SHA512	""
-/* These prefixes are copied from RFC 7218 */
+#define CERTFP_PREFIX_CERT_SHA512	"cert_sha512:"
 #define CERTFP_NAME_SPKI_SHA256		"spki_sha256"
-#define CERTFP_PREFIX_SPKI_SHA256	"SPKI:SHA2-256:"
+#define CERTFP_PREFIX_SPKI_SHA256	"spki_sha256:"
 #define CERTFP_NAME_SPKI_SHA512		"spki_sha512"
-#define CERTFP_PREFIX_SPKI_SHA512	"SPKI:SHA2-512:"
+#define CERTFP_PREFIX_SPKI_SHA512	"spki_sha512:"
 
 #endif /* INCLUDED_certfp_h */

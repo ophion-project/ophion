@@ -973,7 +973,7 @@ set_default_conf(void)
 	ServerInfo.default_max_clients = MAXCONNECTIONS;
 
 	ConfigFileEntry.nicklen = NICKLEN;
-	ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_CERT_SHA1;
+	ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_SPKI_SHA512;
 	ConfigFileEntry.hide_opers_in_whois = 0;
 	ConfigFileEntry.hide_opers = 0;
 

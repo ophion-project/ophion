@@ -245,6 +245,51 @@ See LICENSE for licensing details (GPL v2).
   §24 tests would hang until authd's DNS timeout fired; they now complete
   in milliseconds.
 
+#### TLS certificate fingerprints (2026)
+
+- **All certfp methods now carry a typed prefix** (`include/certfp.h`,
+  `ircd/sslproc.c`): every fingerprint string stored on a client or compared
+  against an `operator {}` / `connect {}` block now begins with a lowercase
+  method tag that unambiguously identifies the hash algorithm:
+
+  | `certfp_method` | Prefix written to `client->certfp` |
+  |---|---|
+  | `sha1` | `cert_sha1:` |
+  | `sha256` | `cert_sha256:` |
+  | `sha512` | `cert_sha512:` |
+  | `spki_sha256` | `spki_sha256:` |
+  | `spki_sha512` | `spki_sha512:` |
+
+  Previously the `cert_sha*` methods emitted an empty prefix (bare hex), while
+  the SPKI methods used RFC 7218 notation (`SPKI:SHA2-256:` / `SPKI:SHA2-512:`).
+  This made it impossible to tell, from the fingerprint string alone, which
+  algorithm produced it, and required operators to track the `certfp_method`
+  setting separately.  The new uniform scheme matches what the test suite and
+  documentation had always shown.
+
+  **Migration**: update existing `fingerprint =` lines in `operator {}` and
+  `connect {}` blocks by prepending the matching tag, e.g.:
+  ```
+  # old (cert_sha256, empty prefix)
+  fingerprint = "deadbeefdeadbeef...";
+  # new
+  fingerprint = "cert_sha256:deadbeefdeadbeef...";
+  ```
+  Recompute with `bin/mkfingerprint <method> cert.pem` or the setup wizard.
+
+- **Default `certfp_method` changed to `spki_sha512`** (`ircd/s_conf.c`):
+  the compiled-in default was previously `cert_sha1` (legacy SHA-1 of the full
+  DER certificate).  It is now `spki_sha512` — SHA-512 of the
+  SubjectPublicKeyInfo, which provides the strongest collision resistance and
+  survives certificate renewal as long as the private key is unchanged.
+  If `certfp_method` is absent from `general {}` the server now behaves as if
+  `certfp_method = spki_sha512;` is set.
+
+- **`tools/setup.py` updated**: `get_cert_fingerprint()` now computes
+  SPKI-SHA512 (was SHA-1).  The wizard prompts now show the `spki_sha512:`
+  format and accept any prefixed string; the old `AA:BB:CC:` colon-separated
+  SHA-1 format is auto-detected and mapped to `cert_sha1:<hex>`.
+
 #### conf
 - **`listen {}` directive order is now irrelevant** (`ircd/newconf.c`): per-block
   options such as `proxy = yes`, `ssl_cert`, `ssl_key`, and `sni_name` are now
