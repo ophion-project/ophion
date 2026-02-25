@@ -993,9 +993,9 @@ static int
 chathistory_modinit(void)
 {
 	channel_history = op_dictionary_create("chathistory_channels",
-					       (DCF)irccmp);
+					       irccmp_dcf);
 	dm_history = op_dictionary_create("chathistory_dms",
-					  (DCF)irccmp);
+					  irccmp_dcf);
 
 	add_isupport("CHATHISTORY", isupport_chathistory, &chathistory_limit);
 	add_isupport("MSGREFTYPES", isupport_string, "timestamp");

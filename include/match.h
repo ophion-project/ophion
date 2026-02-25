@@ -74,6 +74,13 @@ bool matches_mask(const struct matchset *m, const char *mask);
  * irccmp - case insensitive comparison of s1 and s2
  */
 extern int irccmp(const char *s1, const char *s2);
+
+/* DCF-compatible wrapper for irccmp.
+ * Use this when passing irccmp as a comparator to op_dictionary_create(). */
+static inline int irccmp_dcf(const void *a, const void *b)
+{
+	return irccmp((const char *)a, (const char *)b);
+}
 /*
  * ircncmp - counted case insensitive comparison of s1 and s2
  */
