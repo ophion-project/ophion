@@ -547,6 +547,18 @@ _OPHION_DEPS = {
         "Ninja build executor",
         lambda: bool(shutil.which("ninja") or shutil.which("ninja-build")),
     ),
+    "flex": (
+        "flex", "flex", "flex", "flex",
+        "flex", "flex", "flex",
+        "Flex lexer generator (required for config parser)",
+        lambda: bool(shutil.which("flex")),
+    ),
+    "bison": (
+        "bison", "bison", "bison", "bison",
+        "bison", "bison", "bison",
+        "Bison parser generator (required for config parser)",
+        lambda: bool(shutil.which("bison")),
+    ),
     "gcc": (
         "gcc", "gcc", "gcc", "gcc", None, "gcc", "gcc",
         "C compiler (gcc or clang)",
