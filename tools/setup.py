@@ -2430,6 +2430,23 @@ def menu_main(conf):
         elif choice == "10": menu_loadbalancer(conf)
         elif choice == "11": menu_build_install()
         elif choice == "12":
+            print()
+            info(f"Current save path: {conf.path}")
+            if prompt_yn("Save to a different location?", default="no"):
+                print()
+                print("  1) Home directory  ~/ircd")
+                print("  2) System-wide     /usr/local")
+                print("  3) Custom prefix")
+                pchoice = prompt("Install location", default="1",
+                                 choices=["1", "2", "3"])
+                if pchoice == "1":
+                    new_prefix = os.path.expanduser("~/ircd")
+                elif pchoice == "2":
+                    new_prefix = "/usr/local"
+                else:
+                    new_prefix = prompt("Prefix path", default="/opt/ophion")
+                conf.path = os.path.join(new_prefix, "etc", "ircd.conf")
+                ok(f"Saving to: {conf.path}")
             conf.save()
             break
 
