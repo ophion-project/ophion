@@ -1841,8 +1841,29 @@ conf_set_general_certfp_method(void *data)
 		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_SPKI_SHA512;
 	else
 	{
-		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_CERT_SHA1;
+		ConfigFileEntry.certfp_method = OP_SSL_CERTFP_METH_SPKI_SHA512;
 		conf_report_error("Ignoring general::certfp_method -- bogus certfp method %s", method);
+	}
+}
+
+static void
+conf_set_general_certfp_in_whois(void *data)
+{
+	char *val = data;
+
+	if (!op_strcasecmp(val, "all"))
+		ConfigFileEntry.certfp_in_whois = CERTFP_WHOIS_ALL;
+	else if (!op_strcasecmp(val, "self"))
+		ConfigFileEntry.certfp_in_whois = CERTFP_WHOIS_SELF;
+	else if (!op_strcasecmp(val, "opers"))
+		ConfigFileEntry.certfp_in_whois = CERTFP_WHOIS_OPER;
+	else if (!op_strcasecmp(val, "none"))
+		ConfigFileEntry.certfp_in_whois = CERTFP_WHOIS_NONE;
+	else
+	{
+		ConfigFileEntry.certfp_in_whois = CERTFP_WHOIS_ALL;
+		conf_report_error("Ignoring general::certfp_in_whois -- unknown value '%s' "
+				"(expected: all, self, opers, none)", val);
 	}
 }
 
@@ -2916,7 +2937,8 @@ static struct ConfEntry conf_general_table[] =
 	{ "away_interval",		CF_INT,   NULL, 0, &ConfigFileEntry.away_interval		},
 	{ "hide_opers_in_whois",	CF_YESNO, NULL, 0, &ConfigFileEntry.hide_opers_in_whois		},
 	{ "hide_opers",		CF_YESNO, NULL, 0, &ConfigFileEntry.hide_opers		},
-	{ "certfp_method",	CF_STRING, conf_set_general_certfp_method, 0, NULL },
+	{ "certfp_method",	CF_STRING, conf_set_general_certfp_method,    0, NULL },
+	{ "certfp_in_whois",	CF_STRING, conf_set_general_certfp_in_whois,  0, NULL },
 	{ "drain_reason",	CF_QSTRING, NULL, BUFSIZE, &ConfigFileEntry.drain_reason	},
 	{ "cloaking_style",	CF_QSTRING, NULL, BUFSIZE, &ConfigFileEntry.cloaking_style	},
 	{ "tls_ciphers_oper_only",	CF_YESNO, NULL, 0, &ConfigFileEntry.tls_ciphers_oper_only	},

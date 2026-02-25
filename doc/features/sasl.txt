@@ -186,7 +186,7 @@ Certificate + password (both must match):
     operator "strictoper" {
         user = "alice@trusted.example.com";
         password = "etcnjl8juSU1E";
-        fingerprint = "cert_sha256:deadbeefdeadbeef...64hexchars...";
+        fingerprint = "spki_sha512:deadbeefdeadbeef...128hexchars...";
         flags = encrypted, need_ssl;
         snomask = "+Zbfkrsuy";
         privset = "global_op";
@@ -205,19 +205,32 @@ Operator block flags:
 Getting your certificate fingerprint
 --------------------------------------
 
-    openssl x509 -in client.crt -noout -sha256 -fingerprint \
-      | tr -d ':' | tr 'A-Z' 'a-z' \
-      | sed 's/.*=//; s/^/cert_sha256:/'
+The server's default method is spki_sha512.  Use the setup wizard:
 
-The tools/setup.py configuration wizard can compute fingerprints interactively.
+    tools/setup.py   (computes spki_sha512 fingerprint interactively)
+
+Or via bin/mkfingerprint:
+
+    bin/mkfingerprint spki_sha512 /path/to/cert.pem
+
+Or with openssl directly (SPKI-SHA512, survives cert renewal):
+
+    openssl x509 -pubkey -noout -in cert.pem \
+      | openssl pkey -pubin -outform DER \
+      | openssl dgst -sha512 \
+      | awk '{print "spki_sha512:" $NF}'
+
+For other methods (replace sha512/spki_sha512 accordingly):
+
+    bin/mkfingerprint cert_sha256 /path/to/cert.pem
 
 Fingerprint method prefixes (set certfp_method in general{}):
 
-    cert_sha1:<hex>     SHA-1 of DER certificate
-    cert_sha256:<hex>   SHA-256 of DER certificate [default]
-    cert_sha512:<hex>   SHA-512 of DER certificate
-    spki_sha256:<hex>   SHA-256 of SubjectPublicKeyInfo (survives certificate renewal)
-    spki_sha512:<hex>   SHA-512 of SubjectPublicKeyInfo
+    cert_sha1:<hex>     SHA-1   of full DER certificate            (legacy)
+    cert_sha256:<hex>   SHA-256 of full DER certificate
+    cert_sha512:<hex>   SHA-512 of full DER certificate
+    spki_sha256:<hex>   SHA-256 of SubjectPublicKeyInfo            (survives renewal)
+    spki_sha512:<hex>   SHA-512 of SubjectPublicKeyInfo            (survives renewal) [DEFAULT]
 
 
 Failure responses

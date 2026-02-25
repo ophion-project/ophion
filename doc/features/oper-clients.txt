@@ -62,11 +62,12 @@ SASL EXTERNAL (client certificate):
     /set irc.server.mynet.sasl_mechanism external
     /set irc.server.mynet.sasl_username ""      # empty = auto-discover
 
-Get the fingerprint to put in your operator{} block:
+Get the fingerprint to put in your operator{} block (SPKI-SHA512 — survives renewal):
 
-    openssl x509 -in ~/.weechat/irc.pem -noout -sha256 -fingerprint \
-      | tr -d ':' | tr 'A-Z' 'a-z' \
-      | sed 's/.*=//; s/^/cert_sha256:/'
+    openssl x509 -pubkey -noout -in ~/.weechat/irc.pem \
+      | openssl pkey -pubin -outform DER \
+      | openssl dgst -sha512 \
+      | awk '{print "spki_sha512:" $NF}'
 
 
 irssi

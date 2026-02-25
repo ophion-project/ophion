@@ -317,27 +317,77 @@ def get_password(label="Password", allow_plain=True):
 # ---------------------------------------------------------------------------
 
 def get_cert_fingerprint(cert_path):
-    """Return SHA-1 fingerprint of a PEM certificate file.
+    """Return SPKI-SHA512 fingerprint of a PEM certificate file.
 
-    The server's default certfp_method is cert_sha1, so we use SHA-1 here
-    to produce a fingerprint that matches what the ircd stores on the client.
-    If you change certfp_method in ircd.conf you must recompute fingerprints
-    with the matching algorithm.
+    Hashes the SubjectPublicKeyInfo (public key) with SHA-512, matching the
+    server's default certfp_method = spki_sha512.  The fingerprint survives
+    certificate renewal as long as the private key stays the same.
+
+    Returns a string like "spki_sha512:<hexdigest>" ready for use in an
+    operator{} or connect{} fingerprint = line, or None on error.
     """
     openssl = shutil.which("openssl")
     if not openssl:
         warn("openssl not found; cannot compute fingerprint automatically.")
         return None
-    r = subprocess.run(
-        [openssl, "x509", "-noout", "-fingerprint", "-sha1", "-in", cert_path],
-        capture_output=True, text=True
+    # Step 1: extract public key PEM from the certificate
+    r1 = subprocess.run(
+        [openssl, "x509", "-pubkey", "-noout", "-in", cert_path],
+        capture_output=True
     )
-    if r.returncode == 0:
-        # "SHA1 Fingerprint=AA:BB:CC:..." → strip colons and lower-case
-        m = re.search(r'Fingerprint=([0-9A-F:]+)', r.stdout, re.IGNORECASE)
-        if m:
-            return m.group(1).replace(":", "").lower()
+    if r1.returncode != 0:
+        warn(f"openssl x509 failed: {r1.stderr.decode(errors='replace').strip()}")
+        return None
+    # Step 2: convert PEM pubkey → DER
+    r2 = subprocess.run(
+        [openssl, "pkey", "-pubin", "-outform", "DER"],
+        input=r1.stdout, capture_output=True
+    )
+    if r2.returncode != 0:
+        warn(f"openssl pkey failed: {r2.stderr.decode(errors='replace').strip()}")
+        return None
+    # Step 3: SHA-512 hash of the DER bytes
+    r3 = subprocess.run(
+        [openssl, "dgst", "-sha512"],
+        input=r2.stdout, capture_output=True, text=True
+    )
+    if r3.returncode != 0:
+        warn(f"openssl dgst failed: {r3.stderr.strip()}")
+        return None
+    # Output: "SHA2-512(stdin)= <hexdigest>" or "(stdin)= <hexdigest>"
+    m = re.search(r'=\s*([0-9a-fA-F]{128})', r3.stdout)
+    if m:
+        return "spki_sha512:" + m.group(1).lower()
     return None
+
+
+# Known certfp prefix strings produced by the ircd for all methods
+_CERTFP_PREFIXES = (
+    "cert_sha1:", "cert_sha256:", "cert_sha512:",
+    "spki_sha256:", "spki_sha512:",
+)
+
+
+def normalize_certfp(raw):
+    """Normalise a user-supplied certificate fingerprint string.
+
+    Accepted input formats:
+      spki_sha512:<hexdigest>        already-prefixed string → lower-case as-is
+      cert_sha256:<hexdigest>        any recognised prefix   → lower-case as-is
+      AA:BB:CC:...                   legacy openssl SHA-1 colon-separated hex
+                                     → cert_sha1:<hex>
+      <hexdigest>                    bare hex without prefix → returned as-is
+    """
+    s = raw.strip()
+    # Already prefixed with a known method tag
+    for pfx in _CERTFP_PREFIXES:
+        if s.lower().startswith(pfx):
+            return s.lower()
+    # Legacy openssl SHA-1 output: "AA:BB:CC:..." (20-byte = 60 chars with colons)
+    if re.fullmatch(r'([0-9A-Fa-f]{2}:){19}[0-9A-Fa-f]{2}', s):
+        return "cert_sha1:" + s.replace(":", "").lower()
+    # Bare hex or other format — return lower-cased; let the ircd validate
+    return s.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -1760,8 +1810,9 @@ def menu_operators(conf):
             if auth_method in ("2", "3"):
                 info("Tip: for Let's Encrypt certs the path is usually")
                 info("  /etc/letsencrypt/live/<domain>/fullchain.pem")
-                info("The fingerprint must match the server's certfp_method (default: SHA-1).")
-                certfp_input = prompt("Certificate fingerprint (hex) or path to PEM cert file")
+                info("The fingerprint must match the server's certfp_method (default: spki_sha512).")
+                info("Provide a path to the PEM cert file or paste the fingerprint directly.")
+                certfp_input = prompt("Certificate fingerprint (spki_sha512:... or path to PEM cert file)")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
                     if certfp:
@@ -1769,7 +1820,7 @@ def menu_operators(conf):
                     else:
                         certfp = certfp_input
                 else:
-                    certfp = certfp_input.replace(":", "").lower()
+                    certfp = normalize_certfp(certfp_input)
                 if auth_method == "3":
                     certfp_only = True
 
@@ -1909,11 +1960,11 @@ def menu_servers(conf):
             elif auth_choice == "3":
                 info("Tip: for Let's Encrypt certs the path is usually")
                 info("  /etc/letsencrypt/live/<domain>/fullchain.pem")
-                certfp_input = prompt("Their certificate fingerprint (hex) or path to PEM cert")
+                certfp_input = prompt("Their certificate fingerprint (spki_sha512:... or path to PEM cert)")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
                 else:
-                    certfp = certfp_input.replace(":", "").lower()
+                    certfp = normalize_certfp(certfp_input)
                 send_pass = accept_pass = "*"   # dummy; certfp takes precedence
 
             elif auth_choice == "4":
@@ -1922,11 +1973,11 @@ def menu_servers(conf):
                 accept_plain = not accept_enc
                 info("Tip: for Let's Encrypt certs the path is usually")
                 info("  /etc/letsencrypt/live/<domain>/fullchain.pem")
-                certfp_input = prompt("Their certificate fingerprint (hex) or path to PEM cert")
+                certfp_input = prompt("Their certificate fingerprint (spki_sha512:... or path to PEM cert)")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
                 else:
-                    certfp = certfp_input.replace(":", "").lower()
+                    certfp = normalize_certfp(certfp_input)
 
             hub_mask = prompt("Hub mask", default="*")
             flags    = prompt("Flags", default="encrypted, topicburst")
