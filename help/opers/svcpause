@@ -1,0 +1,21 @@
+SVCPAUSE [GLOBAL]
+
+Suspend services enforcement at runtime without modifying ircd.conf or
+running REHASH.  While paused, the following are suspended:
+
+  - Channel AKICK entries are not enforced.
+  - Channel mode +a (AUTHONLY / RESTRICTED) is not enforced.
+  - Auto-mode grants (+o/+v/+h on channel join) are not applied.
+  - MODELOCK is not re-applied when channel modes change.
+
+Account lookups, IDENTIFY, REGISTER, and all database writes continue
+to work normally while services are paused.
+
+Without GLOBAL, the pause affects this server only.  With GLOBAL, an
+SVCSPAUSE on message is sent to every server in the network.
+
+The pause survives REHASH and must be cleared with SVCRESUME.
+
+See also: SVCRESUME
+
+- Requires IRC operator status

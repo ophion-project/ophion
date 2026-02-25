@@ -177,7 +177,7 @@ Services can operate in three modes, tracked by services.mode:
 --------------------
 
 5.1 Registration (REGISTER command → NickServ REGISTER)
-  1. Client sends:  /msg NickServ REGISTER <password> <email>
+  1. Client sends:  /msg NickServ REGISTER <email> <password>
   2. m_nickserv.c validates input (nick not already registered, password
      strength, registration open, etc.).
   3. svc_db_account_save() writes the new account row.
@@ -261,6 +261,12 @@ Access levels:
   CHANACCESS_AOP    — auto-operator (+o on join)
   CHANACCESS_HOP    — auto-halfop (+h on join)
   CHANACCESS_VOP    — auto-voice (+v on join)
+  CHANACCESS_AKICK  — auto-kick/ban: entity is banned from joining.
+                      Entity may be an account name (matched against
+                      suser of identified users) or a user@host glob
+                      mask (matched against unidentified users by
+                      username and hostname).  AKICK is not enforced
+                      while services are paused (see §15).
 
 MODE lock (mlock):
   mlock_on  / mlock_off bitmasks enforce channel modes regardless of who
@@ -323,9 +329,11 @@ When services.hub = yes, this server is a services hub.  It receives
 SVCSREQ messages from leaf servers, processes them, and replies via SVCSREP.
 Leaf servers receive DB replication messages:
 
-  SVCSREG  <account_blob>   — account create/update from hub
-  SVCSCHAN <chanreg_blob>   — channel registration create/update
-  SVCSLOGOUT <nick>         — account logout propagation
+  SVCSREG    <account_blob>   — account create/update from hub
+  SVCSCHAN   <chanreg_blob>   — channel registration create/update
+  SVCSLOGOUT <nick>           — account logout propagation
+  SVCSPAUSE  on|off           — propagate SVCPAUSE/SVCRESUME state
+                                network-wide (GLOBAL variant only)
 
 After a netsplit heals, the hub sends a SVCSBURST containing all accounts
 and channel registrations since the split.  Leaf servers apply the burst
@@ -419,3 +427,37 @@ Related channel{} knobs:
   • Backup: copy services.db while the server is running.  WAL mode means
     a consistent snapshot can be taken with a plain file copy (SQLite
     guarantees read consistency even for external readers during WAL).
+
+
+15. Runtime Services Pause (SVCPAUSE / SVCRESUME)
+----------------------------------------------------
+Services enforcement can be suspended at runtime without touching ircd.conf
+or running REHASH.  This is managed by an in-memory boolean flag
+(services.paused) set by the SVCPAUSE and SVCRESUME oper commands.
+
+SVCPAUSE [GLOBAL]
+  Set services.paused = true on this server.  With GLOBAL, broadcast
+  SVCSPAUSE on to all linked servers, causing each to set its own
+  services.paused flag.
+
+SVCRESUME [GLOBAL]
+  Clear services.paused.  With GLOBAL, broadcast SVCSPAUSE off.
+
+While services.paused is true:
+  • Channel AKICK entries are not enforced (users matching an AKICK may join).
+  • Channel mode +a (AUTHONLY / RESTRICTED) is not enforced.
+  • Auto-mode grants (+o/+v/+h on join) are not applied.
+  • MODELOCK is not re-applied when channel modes are changed.
+  • Account lookups, IDENTIFY, REGISTER, and all DB writes continue normally.
+
+The paused flag survives REHASH (it is runtime state, not a config option)
+and must be explicitly cleared with SVCRESUME.
+
+S2S behaviour:
+  When SVCPAUSE GLOBAL is issued, services_core.c sends:
+    :<sid> SVCSPAUSE on
+  to every linked server.  On SVCRESUME GLOBAL:
+    :<sid> SVCSPAUSE off
+  Receiving servers set or clear their own services.paused flag.
+  A server that joins the network after a global pause has been set will
+  receive the current pause state as part of its burst.

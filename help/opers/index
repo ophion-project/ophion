@@ -16,10 +16,10 @@ PING            PONG            POST            PRIVMSG
 PRIVS           QUIT            REHASH          RESTART
 RESV            SCAN            SERVER          SET
 SETNAME         SJOIN           SNOMASK         SQUIT
-STATS           SVINFO          TAGMSG          TESTGECOS
-TESTLINE        TESTMASK        TIME            TOPIC
-TRACE           UHELP           UMODE           UNDLINE
-UNKLINE         UNREJECT        UNRESV          UNXLINE
-USER            USERHOST        USERS           VERSION
-WALLOPS         WHO             WHOIS           WHOWAS
-XLINE
+STATS           SVINFO          SVCPAUSE        SVCRESUME
+TAGMSG          TESTGECOS       TESTLINE        TESTMASK
+TIME            TOPIC           TRACE           UHELP
+UMODE           UNDLINE         UNKLINE         UNREJECT
+UNRESV          UNXLINE         USER            USERHOST
+USERS           VERSION         WALLOPS         WHO
+WHOIS           WHOWAS          XLINE
