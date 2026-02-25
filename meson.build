@@ -62,24 +62,72 @@ cdata.set('HAVE_LIBCRYPTO', true)
 
 # Expose wolfSSL's compat headers as <openssl/...> and ensure wolfssl/options.h
 # is force-included before any compat header so OPENSSL_EXTRA et al. are set.
-wolfssl_inc = run_command('pkg-config', '--variable=includedir', 'wolfssl',
-  check: true).stdout().strip()
+#
+# Locate the wolfSSL include directory.  Prefer the value reported by
+# pkg-config; fall back to probing standard prefixes so that installations
+# without a .pc file (e.g. manually built wolfSSL on Arch/Gentoo) still work.
+_wolfssl_pc_inc = run_command('pkg-config', '--variable=includedir', 'wolfssl',
+  check: false)
+if _wolfssl_pc_inc.returncode() == 0 and _wolfssl_pc_inc.stdout().strip() != ''
+  wolfssl_inc = _wolfssl_pc_inc.stdout().strip()
+else
+  wolfssl_inc = ''
+  foreach _d : ['/usr/include', '/usr/local/include', '/opt/local/include',
+                '/opt/homebrew/include']
+    if run_command('test', '-f', _d / 'wolfssl' / 'options.h',
+                   check: false).returncode() == 0
+      wolfssl_inc = _d
+      break
+    endif
+  endforeach
+  if wolfssl_inc == ''
+    error('Cannot locate wolfSSL include directory. ' +
+          'Install wolfssl with headers (libwolfssl-dev / wolfssl / wolfssl-devel).')
+  endif
+endif
 add_project_arguments('-I' + wolfssl_inc / 'wolfssl', language: 'c')
 add_project_arguments('-include', 'wolfssl/options.h', language: 'c')
 
 libssl_dep = wolfssl_dep
 
 # sqlite3 — required by ircd (services_db.c and bans_db.c).
-sqlite3_dep = dependency('sqlite3', required: true)
+# Try pkg-config first; fall back to direct library+header probe for distros
+# (e.g. Alpine, some Gentoo configs) that don't ship a sqlite3.pc file.
+sqlite3_dep = dependency('sqlite3', required: false)
+if not sqlite3_dep.found()
+  _sqlite3_lib = cc.find_library('sqlite3', has_headers: ['sqlite3.h'],
+                                 required: false)
+  if _sqlite3_lib.found()
+    sqlite3_dep = _sqlite3_lib
+  endif
+endif
+if not sqlite3_dep.found()
+  error('sqlite3 not found. Install libsqlite3-dev (apt) / sqlite-devel (dnf) / sqlite (pacman) / sqlite-dev (apk).')
+endif
 
 # hyperscan — optional; enables the compiled-pattern filter extension.
+# Try pkg-config; fall back to direct library probe (library name is 'hs',
+# header is 'hs/hs.h' on most distros).
 hyperscan_dep = dependency('hyperscan', required: false)
+if not hyperscan_dep.found()
+  _hs_lib = cc.find_library('hs', required: false)
+  if _hs_lib.found() and cc.has_header('hs/hs.h')
+    hyperscan_dep = _hs_lib
+  endif
+endif
 if hyperscan_dep.found()
   cdata.set('HAVE_HYPERSCAN', true)
 endif
 
 # zstd — optional; enables CAP_ZSTD server-link compression.
+# Try pkg-config; fall back to direct library probe (header is 'zstd.h').
 libzstd_dep = dependency('libzstd', required: false)
+if not libzstd_dep.found()
+  _zstd_lib = cc.find_library('zstd', required: false)
+  if _zstd_lib.found() and cc.has_header('zstd.h')
+    libzstd_dep = _zstd_lib
+  endif
+endif
 if libzstd_dep.found()
   cdata.set('HAVE_LIBZSTD', true)
 endif
@@ -227,8 +275,10 @@ subdir('help')
 
 install_data('.ophion-keep', install_dir: log_dir)
 
-tls_provider = 'wolfssl ' + run_command('pkg-config', '--modversion', 'wolfssl',
-  check: true).stdout().strip()
+_wolfssl_ver_pc = run_command('pkg-config', '--modversion', 'wolfssl', check: false)
+tls_provider = 'wolfssl ' + (_wolfssl_ver_pc.returncode() == 0
+  ? _wolfssl_ver_pc.stdout().strip()
+  : '(version unknown)')
 
 summary({
   'TLS provider':           tls_provider,

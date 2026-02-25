@@ -367,20 +367,31 @@ def _certbot_install():
     if shutil.which("certbot"):
         return True
     info("certbot not found.  Attempting to install...")
-    for install_cmd in [
-        ["apt-get", "install", "-y", "certbot"],
-        ["yum",     "install", "-y", "certbot"],
-        ["dnf",     "install", "-y", "certbot"],
-    ]:
-        pkg_mgr = shutil.which(install_cmd[0])
-        if pkg_mgr:
-            r = subprocess.run([pkg_mgr] + install_cmd[1:],
-                               capture_output=True, text=True)
-            if r.returncode == 0 and shutil.which("certbot"):
-                ok("certbot installed successfully.")
-                return True
+    _, _, pkg_manager, sudo_cmd = _detect_platform()
+    # Map package-manager identifier → install command list.
+    # FreeBSD's certbot lives under a versioned Python prefix in ports.
+    _install_cmds = {
+        "apt":     ["apt-get", "install", "-y", "certbot"],
+        "dnf":     ["dnf",     "install", "-y", "certbot"],
+        "yum":     ["yum",     "install", "-y", "certbot"],
+        "pacman":  ["pacman",  "-S", "--noconfirm", "certbot"],
+        "apk":     ["apk",     "add", "certbot"],
+        "zypper":  ["zypper",  "install", "-y", "certbot"],
+        "brew":    ["brew",    "install", "certbot"],
+        "pkg":     ["pkg",     "install", "-y", "py311-certbot"],
+        "pkg_add": ["pkg_add", "certbot"],
+    }
+    cmd = _install_cmds.get(pkg_manager)
+    if cmd is None:
+        err("Could not install certbot automatically (no supported package manager found).")
+        info("Install it manually, e.g.:  sudo apt install certbot  or  sudo pacman -S certbot")
+        return False
+    r = _run_elevated(cmd, sudo_cmd)
+    if r is not None and r.returncode == 0 and shutil.which("certbot"):
+        ok("certbot installed successfully.")
+        return True
     err("Could not install certbot automatically.")
-    info("Install it manually:  sudo apt install certbot  or  sudo yum install certbot")
+    info("Install it manually, e.g.:  sudo apt install certbot  or  sudo pacman -S certbot")
     return False
 
 
