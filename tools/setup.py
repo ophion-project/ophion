@@ -1924,7 +1924,7 @@ def menu_build_install(prefix=None):
       • Dependency check — show what is missing, offer to install it
         (or print the install command and exit so the user can run it
         manually)
-      • Install location: home directory (~/.local) or system-wide
+      • Install location: home directory (~/ircd) or system-wide
       • meson setup → ninja → ninja install
     """
     section("Build & Install Ophion")
@@ -2662,10 +2662,10 @@ def main():
             # Fall back to the meson-substituted default (may contain @…@)
             conf_path = DEFAULT_CONF
             if "@" in conf_path:
-                # Not been through meson configure_file.  Use a user-local
-                # placeholder; wizard_new() will update conf.path to the real
-                # install prefix before saving.
-                conf_path = os.path.expanduser("~/.local/etc/ircd.conf")
+                # Not been through meson configure_file.  Use the wizard's
+                # default prefix (~/ircd) as the starting point; wizard_new()
+                # will ask for and set the real install prefix before saving.
+                conf_path = os.path.join(os.path.expanduser("~/ircd"), "etc", "ircd.conf")
 
     conf = IrcdConf(conf_path)
 
