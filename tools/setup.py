@@ -1026,13 +1026,14 @@ class IrcdConf:
             new = self._upsert_key_in_block(new, 'default_max_clients', str(default_max_clients))
         self.text = self.text.replace(block, new, 1)
 
-    def upsert_serverinfo_tls(self, cert_path, key_path):
+    def upsert_serverinfo_tls(self, cert_path, key_path, dh_path=None):
         block = self._get_block("serverinfo")
         if not block:
             return
         new = self._upsert_key_in_block(block, 'ssl_cert', f'"{cert_path}"')
         new = self._upsert_key_in_block(new,   'ssl_private_key', f'"{key_path}"')
-        new = self._upsert_key_in_block(new,   'ssl_dh_params',   f'"{os.path.dirname(cert_path)}/dh4096.pem"')
+        if dh_path and os.path.exists(dh_path):
+            new = self._upsert_key_in_block(new, 'ssl_dh_params', f'"{dh_path}"')
         self.text = self.text.replace(block, new, 1)
 
     # ---- listen -----------------------------------------------------------
@@ -1587,9 +1588,15 @@ def menu_tls(conf, mode):
             key  = prompt("Path to private key file (PEM)")
 
     if choice in ("1","2","3") and cert and key:
-        conf.upsert_serverinfo_tls(cert, key)
+        _gen_dh(tls_dir)
+        dh_path = os.path.join(tls_dir, "dh4096.pem")
+        conf.upsert_serverinfo_tls(cert, key, dh_path=dh_path)
         ok(f"TLS configured: cert={cert}  key={key}")
-        info("Add ssl=yes; to your listen{} blocks to enable TLS on a port.")
+        if os.path.exists(dh_path):
+            ok(f"DH params: {dh_path}")
+        else:
+            info("DH params not generated (openssl not available); DHE cipher suites will be unavailable.")
+        info("Use sslport = <port>; in your listen{} blocks to enable TLS on a port.")
 
 
 def _gen_dh(tls_dir):
