@@ -5,22 +5,6 @@ project('ophion', 'c',
 
 cc = meson.get_compiler('c')
 
-# Build a combined install-time RPATH so installed binaries find both the
-# project's own shared libraries (libircd.so, libop.so) and any external
-# dependencies (e.g. wolfssl) that live outside the standard lib search path.
-_ircd_rpath = get_option('prefix') / get_option('libdir')
-
-# Append wolfssl's lib dir when it lives in a non-system prefix.
-_wolfssl_libdir = run_command('pkg-config', '--variable=libdir', 'wolfssl', check: false)
-if _wolfssl_libdir.returncode() == 0 and _wolfssl_libdir.stdout().strip() != ''
-  _wolfssl_libdir_str = _wolfssl_libdir.stdout().strip()
-  if _wolfssl_libdir_str != '/usr/lib' and _wolfssl_libdir_str != '/usr/lib64'
-    _ircd_rpath = _ircd_rpath + ':' + _wolfssl_libdir_str
-  endif
-endif
-
-add_project_link_arguments('-Wl,-rpath,' + _ircd_rpath, language: 'c')
-
 # configuration_data must be declared before any cdata.set() calls below.
 cdata = configuration_data()
 
@@ -325,6 +309,17 @@ module_dir = prefix / 'modules'
 cdata.set_quoted('MODULE_DIR', module_dir)
 
 cdata.set_quoted('PROGRAM_PREFIX', '')
+
+# Build a combined install-time RPATH so installed binaries find both the
+# project's own shared libraries (libircd.so, libop.so) and any external
+# dependencies (e.g. wolfssl) that live outside the standard lib search path.
+# Placed here — after all deps are found — so wolfssl_dep.get_variable() works.
+_ircd_rpath = get_option('prefix') / get_option('libdir')
+_wssl_libdir = wolfssl_dep.get_variable(pkgconfig: 'libdir', default_value: '')
+if _wssl_libdir != '' and _wssl_libdir != '/usr/lib' and _wssl_libdir != '/usr/lib64'
+  _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
+endif
+add_project_link_arguments('-Wl,-rpath,' + _ircd_rpath, language: 'c')
 
 subdir('include')
 subdir('libop')
