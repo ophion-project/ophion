@@ -2589,6 +2589,7 @@ def wizard_new(conf, mode):
         info("  meson setup build && ninja -C build && sudo ninja -C build install")
         print()
         if prompt_yn("Build and install Ophion now?", default="yes"):
+            install_prefix = os.path.dirname(os.path.dirname(conf.path))
             menu_build_install(prefix=install_prefix)
             ophion_bin = shutil.which("ophion")
             if ophion_bin:
@@ -2649,7 +2650,17 @@ def main():
                 # Not been through meson configure_file.  Ask the user for
                 # their install prefix so we know where to look for an
                 # existing config (or where to save a new one).
-                raw = prompt("Install prefix").strip()
+                print("  1) Home directory  ~/ircd       (recommended)")
+                print("  2) System-wide     /usr/local")
+                print("  3) Custom prefix")
+                pchoice = prompt("Install location", default="1",
+                                 choices=["1", "2", "3"])
+                if pchoice == "1":
+                    raw = os.path.expanduser("~/ircd")
+                elif pchoice == "2":
+                    raw = "/usr/local"
+                else:
+                    raw = prompt("Prefix path", default="/opt/ophion")
                 conf_path = os.path.join(os.path.expanduser(raw), "etc", "ircd.conf")
 
     conf = IrcdConf(conf_path)
