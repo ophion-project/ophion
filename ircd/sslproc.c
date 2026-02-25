@@ -322,6 +322,16 @@ start_ssldaemon(int count)
 #ifdef _WIN32
 		SetHandleInformation((HANDLE) op_get_fd(F2), HANDLE_FLAG_INHERIT, 1);
 		SetHandleInformation((HANDLE) op_get_fd(P1), HANDLE_FLAG_INHERIT, 1);
+#else
+		/* op_socketpair() sets SOCK_CLOEXEC for safety in the parent, but the
+		 * child (ssld) must inherit CTL_FD across exec().  Clear it now.
+		 * CTL_PIPE (op_pipe) is created without O_CLOEXEC and needs no fix. */
+		{
+			int _f = op_get_fd(F2);
+			int _fl = fcntl(_f, F_GETFD);
+			if(_fl != -1)
+				(void)fcntl(_f, F_SETFD, _fl & ~FD_CLOEXEC);
+		}
 #endif
 
 		pid = op_spawn_process(ssld_path, (const char **) parv);
