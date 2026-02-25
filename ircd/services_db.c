@@ -234,6 +234,26 @@ svc_db_init(const char *path)
 {
 	const char *db_path = (path && *path) ? path : services.db_path;
 
+	/* Ensure the parent directory exists before handing the path to SQLite.
+	 * SQLite's SQLITE_OPEN_CREATE creates the database *file* but not any
+	 * missing parent directories, returning SQLITE_CANTOPEN if the directory
+	 * is absent.  A single mkdir() is enough — the etc/ directory should
+	 * already exist (ircd.conf lives there); this handles the first-start
+	 * case where services.db has not been created yet.
+	 */
+	{
+		char dir[PATH_MAX];
+		op_strlcpy(dir, db_path, sizeof(dir));
+		char *slash = strrchr(dir, '/');
+		if(slash && slash != dir)
+		{
+			*slash = '\0';
+			if(mkdir(dir, 0750) != 0 && errno != EEXIST)
+				ilog(L_MAIN, "services_db: warning: mkdir('%s'): %s",
+				     dir, strerror(errno));
+		}
+	}
+
 	/*
 	 * SQLITE_OPEN_NOMUTEX — the IRCd is single-threaded; SQLite's default
 	 * "serialised" threading model adds a pthread_mutex_lock/unlock pair
