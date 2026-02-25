@@ -136,7 +136,6 @@ log {
  */
 class "users" {
 	ping_time = 2 minutes;
-	number_per_ident = 10;
 	number_per_ip = 10;
 	number_per_ip_global = 50;
 	cidr_ipv4_bitlen = 24;
@@ -237,7 +236,6 @@ auth {
 	 *
 	 * encrypted                  | password is encrypted with mkpasswd
 	 * spoof_notice               | give a notice when spoofing hosts
-	 * exceed_limit (old > flag)  | allow user to exceed class user limits
 	 * kline_exempt (old ^ flag)  | exempt this user from k/g/xlines,
 	 *                            | dnsbls, and proxies
 	 * proxy_exempt               | exempt this user from proxies
@@ -249,12 +247,10 @@ auth {
 	 * resv_exempt                | exempt this user from resvs
 	 * flood_exempt               | exempt this user from flood limits
 	 *                              USE WITH CAUTION.
-	 * no_tilde     (old - flag)  | don't prefix ~ to username if no ident
-	 * need_ident   (old + flag)  | require ident for user in this class
 	 * need_ssl                   | require SSL/TLS for user in this class
 	 * need_sasl                  | require SASL id for user in this class
 	 */
-	flags = kline_exempt, exceed_limit;
+	flags = kline_exempt;
 
 	/* class: the class the user is placed in */
 	class = "opers";
@@ -475,77 +471,10 @@ dnsbl {
 #	reject_reason = "${nick}, your IP (${ip}) is listed in ${dnsbl-host} for some reason. In order to protect ${network-name} from abuse, we are not allowing connections listed in ${dnsbl-host} to connect";
 };
 
-/* These are the OPM settings.
- * This is similar to the functionality provided by BOPM. It will scan incoming
- * connections for open proxies by connecting to clients and attempting several
- * different open proxy handshakes. If they connect back to us (via a dedicated
- * listening port), and send back the data we send them, they are considered
- * an open proxy. For politeness reasons (users may be confused by the incoming
- * connection attempts if they are logging incoming connections), the user is
- * notified upon connect if they are being scanned.
- *
- * WARNING:
- * These settings are considered experimental. Only the most common proxy types
- * are checked for (Ophion is immune from POST and GET proxies). If you are
- * not comfortable with experimental code, do not use this feature.
+/* OPM (open proxy monitor) has been removed from Ophion.
+ * Any opm{} blocks are silently ignored.
+ * Use an external tool such as BOPM if open proxy scanning is required.
  */
-#opm {
-	/* IPv4 address to listen on. This must be a publicly facing IP address
-	 * to be effective.
-	 * If omitted, it defaults to serverinfo::vhost.
-	 */
-	#listen_ipv4 = "127.0.0.1";
-
-	/* IPv4 port to listen on.
-	 * This should not be the same as any existing listeners.
-	 */
-	#port_v4 = 32000;
-
-	/* IPv6 address to listen on. This must be a publicly facing IP address
-	 * to be effective.
-	 * If omitted, it defaults to serverinfo::vhost6.
-	 */
-	#listen_ipv6 = "::1";
-
-	/* IPv6 port to listen on.
-	 * This should not be the same as any existing listeners.
-	 */
-	#port_v6 = 32000;
-
-	/* You can also set the listen_port directive which will set both the
-	 * IPv4 and IPv6 ports at once.
-	 */
-	#listen_port = 32000;
-
-	/* This sets the timeout in seconds before ending open proxy scans.
-	 * Values less than 1 or greater than 60 are ignored.
-	 * It is advisable to keep it as short as feasible, so clients do not
-	 * get held up by excessively long scan times.
-	 */
-	#timeout = 5;
-
-	/* These are the ports to scan for SOCKS4 proxies on. They may overlap
-	 * with other scan types. Sensible defaults are given below.
-	 */
-	#socks4_ports = 1080, 10800, 443, 80, 8080, 8000;
-
-	/* These are the ports to scan for SOCKS5 proxies on. They may overlap
-	 * with other scan types. Sensible defaults are given below.
-	 */
-	#socks5_ports = 1080, 10800, 443, 80, 8080, 8000;
-
-	/* These are the ports to scan for HTTP connect proxies on (plaintext).
-	 * They may overlap with other scan types. Sensible defaults are given
-	 * below.
-	 */
-	#httpconnect_ports = 80, 8080, 8000;
-
-	/* These are the ports to scan for HTTPS CONNECT proxies on (SSL).
-	 * They may overlap with other scan types. Sensible defaults are given
-	 * below.
-	 */
-	#httpsconnect_ports = 443, 4443;
-#};
 
 alias "NickServ" {
 	target = "NickServ";

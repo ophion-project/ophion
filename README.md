@@ -652,9 +652,9 @@ Ophion can be deployed behind AWS Network Load Balancer, HAProxy, or any
 other proxy that supports the **PROXY protocol v2** binary header format.
 When `proxy = yes` is set on a listener, Ophion reads the PROXY v2 header
 from every new connection before any IRC processing, extracts the real
-client IP address, and uses it for all subsequent purposes — ident, DNS
-reverse lookup, D-line/K-line matching, throttle checks, WHOIS display,
-and UID propagation to linked servers.
+client IP address, and uses it for all subsequent purposes — DNS reverse
+lookup, D-line/K-line matching, throttle checks, WHOIS display, and UID
+propagation to linked servers.
 
 ### Configuration
 
@@ -686,11 +686,11 @@ proxy_trusted {
 2. Ophion's `proxy_v2_read_cb` reads and validates the header (signature,
    version, length), then extracts the real client IP and port.
 3. The client's stored IP, `sockhost`, and `host` fields are all updated to
-   the real IP.  Unless `disable_auth = yes` is set in `general{}`, `authd`
-   is then contacted with the real IP for DNS reverse lookup, DNSBL checks,
-   and ident queries.  When `disable_auth = yes`, authd is bypassed entirely
-   and the client is accepted immediately — useful for test environments or
-   closed deployments where the spoofed IP may not be ident/rDNS reachable.
+   the real IP.  Unless `disable_auth = yes` is set in `general{}`, in-process
+   rDNS and DNSBL checks are then run against the real IP.  When
+   `disable_auth = yes`, all auth checks are skipped and the client is accepted
+   immediately — useful for test environments or closed deployments where the
+   spoofed IP may not be rDNS reachable.
 4. D-line, reject-cache, and throttle checks are re-run against the real IP
    after the header is consumed.
 5. For `ssl = yes` listeners, the PROXY header is consumed from the raw TCP
@@ -1041,7 +1041,7 @@ services {
 ### Directories
 
 ```
-authd/            DNS resolver and ident helper daemon
+authd/            (removed — DNS/rDNS/DNSBL now run in-process)
 bandb/            SQLite3 amalgamation only (sqlite3.c / sqlite3.h)
                     Compiled into libircd.so and shared by bans_db.c and
                     services_db.c.  No binaries are built here — the old

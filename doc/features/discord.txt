@@ -7,7 +7,7 @@ Ophion includes a native Discord bridge that connects one Discord guild
 (server) to one or more IRC channels.  The bridge is implemented as a
 helper daemon (`discordd`) that speaks the Discord Gateway WebSocket
 API on one side and the ircd's internal line protocol on the other —
-the same architecture used by authd, ssld, and wsockd.
+the same architecture used by ssld and wsockd.
 
 Feature summary
 ---------------
