@@ -13,5 +13,5 @@ authd_exe = executable('authd',
   'providers/opm.c',
   link_with: [libop_lib],
   install: true,
-  install_rpath: get_option('prefix') / get_option('libdir'),
+  install_rpath: _ircd_rpath,
   include_directories: [libop_inc, base_inc])
