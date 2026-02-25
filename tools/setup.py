@@ -317,17 +317,23 @@ def get_password(label="Password", allow_plain=True):
 # ---------------------------------------------------------------------------
 
 def get_cert_fingerprint(cert_path):
-    """Return SHA-512 fingerprint of a PEM certificate file."""
+    """Return SHA-1 fingerprint of a PEM certificate file.
+
+    The server's default certfp_method is cert_sha1, so we use SHA-1 here
+    to produce a fingerprint that matches what the ircd stores on the client.
+    If you change certfp_method in ircd.conf you must recompute fingerprints
+    with the matching algorithm.
+    """
     openssl = shutil.which("openssl")
     if not openssl:
         warn("openssl not found; cannot compute fingerprint automatically.")
         return None
     r = subprocess.run(
-        [openssl, "x509", "-noout", "-fingerprint", "-sha512", "-in", cert_path],
+        [openssl, "x509", "-noout", "-fingerprint", "-sha1", "-in", cert_path],
         capture_output=True, text=True
     )
     if r.returncode == 0:
-        # "SHA512 Fingerprint=AA:BB:CC:..." → strip colons and lower-case
+        # "SHA1 Fingerprint=AA:BB:CC:..." → strip colons and lower-case
         m = re.search(r'Fingerprint=([0-9A-F:]+)', r.stdout, re.IGNORECASE)
         if m:
             return m.group(1).replace(":", "").lower()
@@ -1184,19 +1190,26 @@ class IrcdConf:
 
     def add_operator(self, name, password_or_hash, user_mask,
                      privset, cls="opers", is_encrypted=True,
-                     certfp=None):
+                     certfp=None, certfp_only=False):
         self.remove_operator(name)
-        pw_line = (f'\tpassword = "{password_or_hash}";\n'
-                   if not certfp else
-                   f'\tpassword = "{password_or_hash}";\n'
-                   f'\tfingerprint = "{certfp}";\n')
         enc_comment = "" if is_encrypted else "\t/* password is stored in plaintext */\n"
+        if certfp_only:
+            # No password — authenticate by TLS certificate fingerprint alone.
+            # flags = certfp_only is required for SASL EXTERNAL to find this block.
+            auth_lines = (
+                f'\tfingerprint = "{certfp}";\n'
+                f'\tflags = certfp_only;\n'
+            )
+        else:
+            auth_lines = f'\tpassword = "{password_or_hash}";\n'
+            if certfp:
+                auth_lines += f'\tfingerprint = "{certfp}";\n'
         self.text += (
             f'\n/* {name} — added {datetime.date.today()} */\n'
             f'operator "{name}" {{\n'
             f'\tuser = "{user_mask}";\n'
             f'{enc_comment}'
-            f'{pw_line}'
+            f'{auth_lines}'
             f'\tprivset = "{privset}";\n'
             f'}};\n'
         )
@@ -1728,24 +1741,37 @@ def menu_operators(conf):
             name      = prompt("Operator nick")
             user_mask = prompt("User mask", default="*@*")
 
-            # Password
-            pw, is_enc = get_password("Operator password", allow_plain=True)
+            # Authentication method
+            print()
+            print("  Authentication method:")
+            print("  1) Password only")
+            print("  2) Password + TLS certificate fingerprint")
+            print("  3) TLS certificate fingerprint only (no password)")
+            auth_method = prompt("Auth method", default="1", choices=["1","2","3"])
 
-            # certfp
-            certfp = None
-            if prompt_yn("Also authenticate with a TLS certificate fingerprint?",
-                         default="no"):
+            certfp      = None
+            certfp_only = False
+            pw          = ""
+            is_enc      = True
+
+            if auth_method in ("1", "2"):
+                pw, is_enc = get_password("Operator password", allow_plain=True)
+
+            if auth_method in ("2", "3"):
                 info("Tip: for Let's Encrypt certs the path is usually")
                 info("  /etc/letsencrypt/live/<domain>/fullchain.pem")
+                info("The fingerprint must match the server's certfp_method (default: SHA-1).")
                 certfp_input = prompt("Certificate fingerprint (hex) or path to PEM cert file")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
                     if certfp:
-                        ok(f"Fingerprint: {certfp[:20]}...")
+                        ok(f"Fingerprint: {certfp}")
                     else:
                         certfp = certfp_input
                 else:
                     certfp = certfp_input.replace(":", "").lower()
+                if auth_method == "3":
+                    certfp_only = True
 
             # Privset
             print()
@@ -1771,7 +1797,8 @@ def menu_operators(conf):
                 conf.add_privset(privset_name, PRIVSET_PRESETS[ps_choice])
 
             conf.add_operator(name, pw, user_mask, privset_name,
-                              is_encrypted=is_enc, certfp=certfp)
+                              is_encrypted=is_enc, certfp=certfp,
+                              certfp_only=certfp_only)
             ok(f"Operator '{name}' saved with privset '{privset_name}'")
 
         elif choice == "2":
