@@ -626,7 +626,7 @@ find_user_host(struct Client *source_p, const char *userhost, char *luser, char 
 {
 	char *hostp;
 
-	hostp = strchr(userhost, '@');
+	hostp = (char *)strchr(userhost, '@');
 
 	if(hostp != NULL)	/* I'm a little user@host */
 	{

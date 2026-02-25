@@ -435,8 +435,8 @@ pretty_mask(const char *idmask)
 				user = mask, ul = at - mask;
 		}
 
-		if((t = memchr(host, '!', hl)) != NULL ||
-				(t = memchr(host, '$', hl)) != NULL)
+		if((t = (char *)memchr(host, '!', hl)) != NULL ||
+				(t = (char *)memchr(host, '$', hl)) != NULL)
 		{
 			t++;
 			if (host + hl != t)
@@ -918,7 +918,7 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 	 * As the first character, it marks an extban; afterwards
 	 * it delimits a forward channel.
 	 */
-	if ((forward = strchr(mask+1, '$')) != NULL)
+	if ((forward = (char *)strchr(mask+1, '$')) != NULL)
 	{
 		*forward++ = '\0';
 		if (*forward == '\0')

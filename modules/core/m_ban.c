@@ -187,7 +187,7 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	aconf->hold = hold;
 	if (new)
 		add_prop_ban(aconf);
-	if (ntype != CONF_KILL || (p = strchr(parv[parc - 1], '|')) == NULL)
+	if (ntype != CONF_KILL || (p = (char *)strchr(parv[parc - 1], '|')) == NULL)
 		aconf->passwd = op_strdup(parv[parc - 1]);
 	else
 	{

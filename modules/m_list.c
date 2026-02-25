@@ -398,7 +398,7 @@ static void safelist_channel_named(struct Client *source_p, const char *name, in
 
 	sendto_one(source_p, form_str(RPL_LISTSTART), me.name, source_p->name);
 
-	if ((p = strchr(name, ',')))
+	if ((p = (char *)strchr(name, ',')))
 		*p = '\0';
 
 	if (*name == '\0')

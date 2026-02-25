@@ -76,7 +76,7 @@ m_kick(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		flood_endgrace(source_p);
 
 	*buf = '\0';
-	if((p = strchr(parv[1], ',')))
+	if((p = (char *)strchr(parv[1], ',')))
 		*p = '\0';
 
 	name = parv[1];

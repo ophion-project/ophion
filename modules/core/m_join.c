@@ -951,7 +951,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	 * first space to \0, so s is just the first nick, and point p to the
 	 * second nick
 	 */
-	if((p = strchr(s, ' ')) != NULL)
+	if((p = (char *)strchr(s, ' ')) != NULL)
 	{
 		*p++ = '\0';
 	}
@@ -1059,7 +1059,7 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		 * we cant check it for spaces.. if there are no spaces, then when
 		 * we next get here, s will be NULL
 		 */
-		if(s && ((p = strchr(s, ' ')) != NULL))
+		if(s && ((p = (char *)strchr(s, ' ')) != NULL))
 		{
 			*p++ = '\0';
 		}

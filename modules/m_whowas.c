@@ -98,7 +98,7 @@ m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	if(!MyClient(source_p) && (max <= 0 || max > 20))
 		max = 20;
 
-	if((p = strchr(parv[1], ',')))
+	if((p = (char *)strchr(parv[1], ',')))
 		*p = '\0';
 
 	nick = parv[1];

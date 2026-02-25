@@ -957,7 +957,7 @@ handle_special(enum message_type msgtype, struct Client *client_p,
 	 * NOTE: users can send to user@server, but not user%host@server
 	 * or opers@server
 	 */
-	if((server = strchr(nick, '@')) != NULL)
+	if((server = (char *)strchr(nick, '@')) != NULL)
 	{
 		if((target_p = find_server(source_p, server + 1)) == NULL)
 		{
