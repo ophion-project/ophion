@@ -37,12 +37,18 @@
 #  include <wolfssl/ssl.h>
 #endif
 
+/* openssl/ssl.h (wolfssl compat) must come before openssl/rand.h so that
+ * the full wolfssl compat type chain — including WOLFSSL_RAND_METHOD — is
+ * established before rand.h tries to typedef it.  On Arch Linux (and other
+ * distros) wolfssl may be built without OPENSSL_ALL, meaning the type is
+ * only surfaced through wolfssl/openssl/ssl.h rather than wolfssl/ssl.h
+ * directly. */
+#include <openssl/ssl.h>
 #include <openssl/dh.h>
 #include <openssl/ec.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
-#include <openssl/ssl.h>
 
 #include <openssl/opensslv.h>
 
