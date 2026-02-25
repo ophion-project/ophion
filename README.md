@@ -193,6 +193,94 @@ openssl x509 -in client.crt -noout -sha256 -fingerprint \
 See `doc/features/sasl.txt` for the full protocol reference and
 `doc/reference.conf` for all operator block options.
 
+## Oper Configuration Flags
+
+The following settings belong in the `general {}` block of `ircd.conf` and
+control operator behaviour and server stability.  See `doc/reference.conf`
+for the full commentary.
+
+### Oper channel privileges
+
+```
+general {
+    /* Automatically promote IRC operators on channel join.
+     * Default: no */
+    oper_auto_op = yes;
+
+    /* Prevent non-opers from kicking, deoppping, or silencing opers.
+     * Opers can still kick other opers; god mode (+G) overrides this.
+     * Also lets all O-lined users speak in +m/+n channels.
+     * Default: no */
+    oper_kick_protection = yes;
+};
+```
+
+The promotion level granted by `oper_auto_op` is controlled per-oper via
+privset privileges:
+
+| Privilege | Effect |
+|---|---|
+| `oper:auto_admin` | Auto-join with +q (channel-owner); full access. Overrides `oper:auto_op`. |
+| `oper:auto_op` (without `oper:auto_admin`) | Auto-join with +o (chanop); access capped — cannot grant/receive +q. |
+| Neither set + `oper_auto_op = yes` | Auto-join with +q; full access (default when no per-oper privilege is set). |
+
+IRC server admins (`IsAdmin`) always receive +q regardless of the above.
+
+### God mode (`+G`)
+
+```
+privset "admin" {
+    privs = oper:god;   /* allows setting umode +G */
+};
+```
+
+`oper:god` enables umode `+G`.  While active, the oper:
+- Joins any channel ignoring bans, keys, invite-only, and limits.
+- Changes any channel mode without being a member or op.
+- Kicks any user from any channel, overriding `oper_kick_protection`.
+- Sends to any channel regardless of `+m`/`+n`.
+- Reads and writes any channel PROP or ACCESS entry from outside the channel.
+- Auto-joins every channel with +q.
+
+All god mode actions are logged to the oper snomask (`SNO_GENERAL`) for audit.
+
+### Server-link backpressure
+
+```
+general {
+    /* Hard cap on a server link's outbound sendq (bytes).
+     * Link is dropped if exceeded.  0 = disabled.
+     * Default: 10 MiB */
+    server_max_sendq = 10485760;
+
+    /* Log a warning when the sendq exceeds this % of server_max_sendq.
+     * Default: 75 */
+    server_sendq_warn_percent = 75;
+};
+```
+
+### Full privilege reference
+
+All available privset privilege tokens are documented in `doc/reference.conf`
+under the `privset {}` block comment, including:
+
+| Privilege | Purpose |
+|---|---|
+| `oper:general` | Most general oper abilities; required for SVCPAUSE/SVCRESUME |
+| `oper:kline` / `oper:unkline` | Set/remove K-lines and D-lines |
+| `oper:xline` / `oper:resv` | Set/remove X-lines and RESVs |
+| `oper:global_kill` | Kill remote users |
+| `oper:routing` | Remote SQUIT / CONNECT |
+| `oper:rehash` | REHASH config |
+| `oper:die` | DIE and RESTART |
+| `oper:admin` | Load/unload modules; server admin status |
+| `oper:spy` | Operspy — see through `+s` channels |
+| `oper:remoteban` | Remote KLINE/XLINE |
+| `oper:mass_notice` | WALLOPS and mass notices |
+| `oper:god` | Enable umode `+G` (god mode) |
+| `oper:auto_op` | Auto-join with +o; cap at chanop level |
+| `oper:auto_admin` | Auto-join with +q; full owner access |
+
 ## IRCX Protocol Support
 
 Ophion implements channel modes, user modes, and commands from the IRCX
@@ -584,14 +672,6 @@ REPLACE`, so setting the same ban twice is always safe and idempotent.
    lists (`clear_out_address_conf_bans()`, `clear_s_newconf_bans()`) then
    replays every non-GAG row from the database.  GAG entries are loaded
    separately via `bans_db_load_gags()`.
-
-### The `bandb/` directory
-
-The `bandb/` source directory no longer builds any binaries.  It is kept as
-the canonical container for the `sqlite3.c` / `sqlite3.h` amalgamation, which
-is compiled into the ircd shared library by `ircd/meson.build`.  The old
-`bandb` and `bantool` executables, the `rsdb` helper library, and the `bandbi`
-IPC code have been removed from the build.
 
 ### ircd.conf settings
 
@@ -1029,7 +1109,6 @@ services {
 |------|-------------|
 | `meson.build` | Top-level Meson build definition |
 | `meson_options.txt` | User-configurable build options (`-Doption=value`) |
-| `configure` | Compatibility shim — prints Meson instructions for users expecting `./configure` |
 | `README.md` | This file |
 | `NEWS.md` | Changelog and release notes |
 | `LICENSE` | BSD 3-Clause license |
@@ -1041,11 +1120,6 @@ services {
 ### Directories
 
 ```
-authd/            (removed — DNS/rDNS/DNSBL now run in-process)
-bandb/            SQLite3 amalgamation only (sqlite3.c / sqlite3.h)
-                    Compiled into libircd.so and shared by bans_db.c and
-                    services_db.c.  No binaries are built here — the old
-                    bandb subprocess and bantool have been removed.
 build_test/       Test server configuration (tracked)
   etc/ircd.conf     Minimal ircd.conf used by tests/test_bans_db.py
 discordd/         Discord bridge helper daemon
@@ -1061,6 +1135,7 @@ doc/              Documentation
   index.txt         Top-level doc directory index
   reference.conf    Complete ircd.conf directive reference
   modes.txt         User, channel, and snomask mode reference
+discordd/         Discord bridge helper daemon
 extensions/       Optional loadable extension modules
 help/             Online help text served by the HELP command
   opers/            Oper-specific topics
@@ -1086,7 +1161,6 @@ modules/          Loadable modules (~127 modules)
   core/             Mandatory modules (JOIN, KICK, NICK, MODE, BAN, …)
   m_ircx_*.c        IRCX protocol modules (PROP, ACCESS, AUTH, CREATE, …)
   … (all other command and feature modules)
-scripts/          Installation and upgrade helper scripts
 ssld/             TLS offload helper daemon
 tests/            Test suites
   test_bans_db.py   42-section stress test for in-process ban persistence
@@ -1100,7 +1174,8 @@ tests/            Test suites
 tools/            Developer and admin tools
   setup.py          Interactive setup and configuration wizard (ophion-setup)
   mkpasswd.c        SHA-512 crypt password hash utility
-  genssl.in         TLS certificate generation helper
+  mkfingerprint.c   TLS certificate SHA-256 fingerprint utility
+  smoketest.sh      End-to-end smoke test (builds from tarball, runs ircd)
 wsockd/           WebSocket upgrade helper daemon
 ```
 
