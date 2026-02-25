@@ -121,7 +121,7 @@ init_client(void)
 	op_event_addish("exit_aborted_clients", exit_aborted_clients, NULL,  1);
 	op_event_add("flood_recalc",            flood_recalc,         NULL,  1);
 
-	nd_dict = op_dictionary_create("nickdelay", irccmp);
+	nd_dict = op_dictionary_create("nickdelay", irccmp_dcf);
 }
 
 /* -------------------------------------------------------------------------
