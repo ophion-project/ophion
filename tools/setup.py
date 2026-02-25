@@ -2398,6 +2398,7 @@ def menu_edit_listeners(conf):
 # ---------------------------------------------------------------------------
 
 def menu_main(conf):
+    from_install = bool(_detect_install_root())
     while True:
         section("Ophion IRC — Configuration Manager")
         print(f"  Config: {_bold(conf.path)}")
@@ -2421,19 +2422,21 @@ def menu_main(conf):
         print("  10) Load balancer / PROXY protocol v2 wizard")
         print("      (AWS NLB, HAProxy, Azure — step-by-step)")
         print()
-        print("  ── Build & Install ─────────────────────────────────────")
-        print("  11) Build & install Ophion from source")
-        print("      (detects dependencies, compiles, installs to home or /usr/local)")
-        print()
+        if not from_install:
+            print("  ── Build & Install ─────────────────────────────────────")
+            print("  11) Build & install Ophion from source")
+            print("      (detects dependencies, compiles, installs to home or /usr/local)")
+            print()
         print("  ── File ────────────────────────────────────────────────")
         print("  13) Repair paths      (fix stale paths to match install prefix)")
         print("  12) Save configuration & exit")
         print("   0) Exit without saving")
         print()
 
-        choice = prompt("Choice", default="12",
-                        choices=["0","1","2","3","4","5","6","7","8","9",
-                                 "10","11","12","13"])
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","12","13"]
+        if not from_install:
+            valid.append("11")
+        choice = prompt("Choice", default="12", choices=valid)
         if choice == "0":
             if prompt_yn("Exit WITHOUT saving?", default="no"):
                 sys.exit(0)
@@ -2447,7 +2450,7 @@ def menu_main(conf):
         elif choice == "8":  menu_channel_prop(conf, "advanced")
         elif choice == "9":  menu_keepalive(conf)
         elif choice == "10": menu_loadbalancer(conf)
-        elif choice == "11": menu_build_install()
+        elif choice == "11" and not from_install: menu_build_install()
         elif choice == "13": menu_repair_paths(conf)
         elif choice == "12":
             print()
@@ -2665,10 +2668,28 @@ def main():
 
     if not prefix_deferred:
         conf = IrcdConf(conf_path)
-        # ---- Management menu (existing config) -----------------------------
-        if args.manage or (os.path.exists(conf_path) and not args.mode):
+
+        # ---- --manage flag: go straight to the management menu -------------
+        if args.manage:
             menu_main(conf)
             return
+
+        # ---- No explicit mode: let the user choose what to do --------------
+        if not args.mode:
+            conf_exists = os.path.exists(conf_path)
+            if conf_exists:
+                print()
+                print(_bold(f"  Configuration found: {conf_path}"))
+                print()
+                print("  1) Manage existing configuration")
+                print("  2) Generate a new configuration (setup wizard)")
+                print()
+                pick = prompt("Choice", default="1", choices=["1", "2"])
+                if pick == "1":
+                    menu_main(conf)
+                    return
+                # pick == "2": fall through to the wizard below
+            # No config at all → fall through to the wizard automatically
 
     # ---- First-time wizard -------------------------------------------------
     print()
