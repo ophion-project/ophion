@@ -2523,22 +2523,6 @@ def wizard_new(conf, mode):
     print(_bold(f"  Mode: {mode.upper()}"))
     print(_bold("═" * 62))
 
-    # ---- Install prefix first so conf.path is correct for all later steps --
-    section("Install Location")
-    info("Where will Ophion be installed?  The configuration file will be")
-    info("saved directly into <prefix>/etc/ircd.conf.")
-    print()
-    print("  1) Home directory  ~/ircd       (recommended)")
-    print("  2) System-wide     /usr/local")
-    print("  3) Custom prefix")
-    pchoice = prompt("Install location", default="1", choices=["1", "2", "3"])
-    if pchoice == "1":
-        install_prefix = os.path.expanduser("~/ircd")
-    elif pchoice == "2":
-        install_prefix = "/usr/local"
-    else:
-        install_prefix = prompt("Prefix path", default="/opt/ophion")
-    conf.path = os.path.join(install_prefix, "etc", "ircd.conf")
     ok(f"Config will be saved to: {conf.path}")
 
     menu_serverinfo(conf, mode)
