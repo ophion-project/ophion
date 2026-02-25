@@ -1633,11 +1633,14 @@ def _gen_dh(tls_dir):
     dh_path = os.path.join(tls_dir, "dhparams.pem")
     if os.path.exists(dh_path):
         return
+    os.makedirs(tls_dir, exist_ok=True)
     info("Generating DH parameters (2048-bit)…")
     r = subprocess.run([openssl, "dhparam", "-out", dh_path, "2048"],
                        capture_output=True)
     if r.returncode == 0:
         ok(f"DH params: {dh_path}")
+    else:
+        warn(f"DH parameter generation failed: {r.stderr.decode(errors='replace').strip()}")
 
 
 # ---------------------------------------------------------------------------
