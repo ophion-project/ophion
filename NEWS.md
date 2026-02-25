@@ -245,6 +245,106 @@ See LICENSE for licensing details (GPL v2).
   §24 tests would hang until authd's DNS timeout fired; they now complete
   in milliseconds.
 
+#### DNSBL connection filtering
+
+The DNSBL subsystem was rewritten in-process (`ircd/authproc.c`), replacing
+the previous out-of-process authd daemon.  The config interface (`dnsbl{}` /
+`blacklist{}` blocks) is unchanged.
+
+**Architecture**
+
+- DNSBL lookups run entirely within the ircd process — no authd subprocess.
+- rDNS (reverse DNS hostname lookup) and all DNSBL zone queries for a
+  connecting client run **concurrently** using the async DNS resolver.
+  Registration proceeds as soon as both are complete (or cached).
+
+**Caching**
+
+| Cache | TTL | Max entries |
+|---|---|---|
+| DNSBL results (hit or miss) | 60 s | 4096 |
+| rDNS results | 300 s | 4096 |
+
+Results are cached per IP address, shared across all configured zones.
+A positive (blocked) hit is cached so that a reconnecting banned IP is
+rejected immediately from cache without re-querying the DNS.
+
+**Configuration (`dnsbl {}` blocks)**
+
+```
+dnsbl {
+    host = "zone.example.com";    /* DNSBL zone (required) */
+    type = ipv4;                  /* ipv4 | ipv6 | ipv4, ipv6 (default: ipv4) */
+    matches = "1", "2";           /* optional result-code filter (see below) */
+    reject_reason = "...";        /* message shown to client; templates below */
+};
+```
+
+Template variables in `reject_reason`:
+
+| Variable | Value |
+|---|---|
+| `${ip}` | Connecting IP address |
+| `${host}` | Resolved hostname (or IP if no rDNS) |
+| `${dnsbl-host}` | DNSBL zone that produced the match |
+| `${nick}` | Client's nick |
+| `${network-name}` | `serverinfo::network_name` |
+
+**`matches` field**
+
+When omitted, any DNS A-record answer from the zone counts as a hit.
+When specified, only listed return values match:
+
+- Last-octet only: `"1"`, `"4"`, `"127"` — matches if the last octet equals this
+- Full IPv4: `"127.0.0.1"` — matches only this exact return address
+
+Most zones return `127.0.0.x` with different `x` values per abuse category.
+Use `matches` to accept only the categories relevant to your network.
+
+**Exemptions**
+
+DNSBL checks are skipped for clients whose `auth{}` block carries:
+- `dnsbl_exempt` — skip DNSBL only
+- `kline_exempt` — implies `dnsbl_exempt`
+
+Exempt clients receive a notice: `*** You are exempt from DNSBL listings`
+
+**Operator notifications**
+
+| Snotice mask | Trigger | Message |
+|---|---|---|
+| SNO_REJ (`+j`) | Client blocked by DNSBL | `Listed on DNSBL <zone>: <nick> (<user@host>) [<ip>] [<info>]` — network-wide |
+| SNO_GENERAL (`+s`) | DNSBL returns malformed reply | `Garbage reply from DNSBL <zone>: <reply>` — throttled to once per hour per zone |
+
+Exempt match notice (to client):
+> `*** Your IP address <ip> is listed in <zone>, but you are exempt`
+
+**Client notices during connection**
+
+While lookups are in progress the connecting client receives:
+- `*** Looking up your hostname...`
+- `*** Found your hostname: <hostname>` / `*** Couldn't look up your hostname`
+
+Blocked clients additionally receive:
+- ERR_YOUREBANNEDCREEP (465) with the parsed `reject_reason` message
+- A reject-list entry (prevents immediate reconnect flooding)
+
+**Statistics**
+
+`/STATS d` — displays each configured DNSBL zone with its cumulative
+hit count.  Hits are counted at client registration time.
+
+**`blacklist {}` deprecation**
+
+`blacklist {}` is a deprecated alias for `dnsbl {}`.  It accepts the same
+directives but logs a warning on config load.  Migrate to `dnsbl {}`.
+
+**OPM removed**
+
+The OPM (open proxy monitor) subsystem has been removed.  Any `opm {}`
+blocks in your config are silently ignored.  Use an external scanner such
+as BOPM if open proxy detection is needed.
+
 #### TLS certificate fingerprints (2026)
 
 - **All certfp methods now carry a typed prefix** (`include/certfp.h`,
