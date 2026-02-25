@@ -2565,8 +2565,18 @@ def main():
             # Fall back to the meson-substituted default (may contain @…@)
             conf_path = DEFAULT_CONF
             if "@" in conf_path:
-                # Not been through meson configure_file — use a sensible default
-                conf_path = os.path.expanduser("~/.local/etc/ircd.conf")
+                # Not been through meson configure_file — look for a local
+                # build tree next to the source root (build_test, build, _build)
+                # before falling back to the XDG default.
+                source_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                conf_path = None
+                for _bd in ("build_test", "build", "_build"):
+                    _candidate = os.path.join(source_root, _bd, "etc", "ircd.conf")
+                    if os.path.isdir(os.path.dirname(_candidate)):
+                        conf_path = _candidate
+                        break
+                if conf_path is None:
+                    conf_path = os.path.expanduser("~/.local/etc/ircd.conf")
 
     conf = IrcdConf(conf_path)
 
