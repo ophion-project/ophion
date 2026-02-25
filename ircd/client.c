@@ -1134,8 +1134,6 @@ update_client_exit_stats(struct Client *client_p)
 			--Count.invisi;
 	}
 
-	if (splitchecking && !splitmode)
-		check_splitmode(NULL);
 }
 
 static void

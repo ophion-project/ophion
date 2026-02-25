@@ -538,11 +538,10 @@ void send_cap_mode_changes(struct Client *client_p, struct Client *source_p,
 			   struct ChModeChange mode_changes[], int mode_count);
 
 /* -------------------------------------------------------------------------
- * Function declarations — splitmode / spambot
+ * Function declarations — spambot
  * ---------------------------------------------------------------------- */
 
 void check_spambot_warning(struct Client *source_p, const char *name);
-void check_splitmode(void *unused);
 
 /* -------------------------------------------------------------------------
  * Function declarations — RESV

@@ -788,10 +788,24 @@ ssl_new_keys(mod_ctl_t *ctl, mod_ctl_buf_t *ctl_buf)
 	const char *const buf_end = (const char *)ctl_buf->buf + ctl_buf->buflen;
 	char *buf = (char *)&ctl_buf->buf[2];
 
-	char *cert       = buf; buf += strlen(cert) + 1;
-	char *key        = buf; buf += strlen(key)  + 1;
-	char *dhparam    = buf; buf += strlen(dhparam) + 1;
-	char *cipher_list= buf; buf += strlen(cipher_list) + 1;
+	/* Safely advance past each NUL-terminated field, bailing if the message
+	 * is truncated (no NUL found before buf_end). */
+#define NEXT_FIELD(dst) \
+	do { \
+		(dst) = buf; \
+		void *_nul = memchr(buf, '\0', (size_t)(buf_end - buf)); \
+		if(_nul == NULL) { fprintf(stderr, "ssld: ssl_new_keys: truncated K message\n"); return; } \
+		buf = (char *)_nul + 1; \
+	} while(0)
+
+	char *cert, *key, *dhparam, *cipher_list;
+	NEXT_FIELD(cert);
+	NEXT_FIELD(key);
+	NEXT_FIELD(dhparam);
+	NEXT_FIELD(cipher_list);
+#undef NEXT_FIELD
+
+	if(buf >= buf_end) { fprintf(stderr, "ssld: ssl_new_keys: K message missing verify byte\n"); return; }
 	bool  verify     = (*buf == '1');
 	buf++;
 

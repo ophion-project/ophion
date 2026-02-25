@@ -172,10 +172,6 @@ check_loop_lag(void *unused)
 
 int default_server_capabs;
 
-int splitmode;
-int splitchecking;
-int split_users;
-int split_servers;
 int eob_count;
 
 const char *ircd_paths[IRCD_PATH_COUNT] = {
@@ -421,16 +417,6 @@ initialize_global_set_options(void)
 
 	GlobalSetOptions.floodcount = ConfigFileEntry.default_floodcount;
 
-	split_servers = ConfigChannel.default_split_server_count;
-	split_users = ConfigChannel.default_split_user_count;
-
-	if(split_users && split_servers
-	   && (ConfigChannel.no_create_on_split || ConfigChannel.no_join_on_split))
-	{
-		splitmode = 1;
-		splitchecking = 1;
-	}
-
 	op_strlcpy(GlobalSetOptions.operstring,
 		ConfigFileEntry.default_operstring,
 		sizeof(GlobalSetOptions.operstring));
@@ -651,8 +637,6 @@ ircd_die_cb(const char *str)
 	unlink(pidFileName);
 	exit(EXIT_FAILURE);
 }
-
-struct ev_entry *check_splitmode_ev = NULL;
 
 static int
 seed_with_urandom(void)
@@ -959,9 +943,6 @@ charybdis_main(int argc, char * const argv[])
 	op_event_add("check_rehash", check_rehash, NULL, 3);
 	op_event_addish("reseed_srand", seed_random, NULL, 300); /* reseed every 10 minutes */
 	op_event_add("check_loop_lag", check_loop_lag, NULL, 1);
-
-	if(splitmode)
-		check_splitmode_ev = op_event_add("check_splitmode", check_splitmode, NULL, 5);
 
 	if(server_state_foreground)
 		inotice("now running in foreground mode from %s as pid %d ...",

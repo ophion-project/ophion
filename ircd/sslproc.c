@@ -402,6 +402,7 @@ ssl_process_dead_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 		sendto_realops_snomask(SNO_GENERAL, is_remote_connect(client_p) && !IsServer(client_p) ? L_NETWIDE : L_ALL, "ssld error for %s: %s", client_p->name, reason);
 		ilog(L_SERVER, "ssld error for %s: %s", log_client_name(client_p, SHOW_IP), reason);
 	}
+	ilog(L_SSL, "TLS error for %s: %s", log_client_name(client_p, SHOW_IP), reason);
 
 	/* if there is still a pending callback, call it now */
 	if(client_p->localClient->ssl_callback)
@@ -450,6 +451,7 @@ ssl_process_cipher_string(ssl_ctl_t *ctl, ssl_ctl_buf_t *ctl_buf)
 	{
 		op_free(client_p->localClient->cipher_string);
 		client_p->localClient->cipher_string = op_strdup(cstring);
+		ilog(L_SSL, "TLS cipher for %s: %s", log_client_name(client_p, SHOW_IP), cstring);
 	}
 }
 
@@ -509,6 +511,7 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 		snprintf(certfp_string + method_len + 2 * i, 3, "%02x",
 				certfp[i]);
 	client_p->certfp = certfp_string;
+	ilog(L_SSL, "TLS certfp for %s: %s", log_client_name(client_p, SHOW_IP), certfp_string);
 }
 
 static void
@@ -740,6 +743,8 @@ send_new_ssl_certs_one(ssl_ctl_t * ctl)
 	*p++ = ServerInfo.ssl_client_cert ? '1' : '0'; off++;
 
 	ssl_cmd_write_queue(ctl, NULL, 0, tmpbuf, off);
+	ilog(L_SSL, "TLS certs sent to ssld: cert=%s key=%s verify=%s",
+	     cert, key, ServerInfo.ssl_client_cert ? "yes" : "no");
 }
 
 static void

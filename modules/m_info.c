@@ -526,18 +526,6 @@ static struct InfoStruct info_table[] = {
 		"TLS cipher strings are hidden in whois for non-opers",
 	},
 	{
-		"default_split_server_count",
-		OUTPUT_DECIMAL,
-		&ConfigChannel.default_split_server_count,
-		"Startup value of SPLITNUM",
-	},
-	{
-		"default_split_user_count",
-		OUTPUT_DECIMAL,
-		&ConfigChannel.default_split_user_count,
-		"Startup value of SPLITUSERS",
-	},
-	{
 		"knock_delay",
 		OUTPUT_DECIMAL,
 		&ConfigChannel.knock_delay,
@@ -548,12 +536,6 @@ static struct InfoStruct info_table[] = {
 		OUTPUT_DECIMAL,
 		&ConfigChannel.knock_delay_channel,
 		"Delay between KNOCK attempts to a channel",
-	},
-	{
-		"kick_on_split_riding",
-		OUTPUT_BOOLEAN_YN,
-		&ConfigChannel.kick_on_split_riding,
-		"Kick users riding splits to join +i or +k channels"
 	},
 	{
 		"disable_local_channels",
@@ -584,18 +566,6 @@ static struct InfoStruct info_table[] = {
 		OUTPUT_DECIMAL,
 		&ConfigChannel.max_chans_per_user_large,
 		"Maximum extended number of channels a user can join",
-	},
-	{
-		"no_create_on_split",
-		OUTPUT_BOOLEAN_YN,
-		&ConfigChannel.no_create_on_split,
-		"Disallow creation of channels when split",
-	},
-	{
-		"no_join_on_split",
-		OUTPUT_BOOLEAN_YN,
-		&ConfigChannel.no_join_on_split,
-		"Disallow joining channels when split",
 	},
 	{
 		"only_ascii_channels",

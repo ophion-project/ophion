@@ -897,6 +897,7 @@ set_default_conf(void)
 	ConfigFileEntry.fname_klinelog = NULL;
 	ConfigFileEntry.fname_operspylog = NULL;
 	ConfigFileEntry.fname_ioerrorlog = NULL;
+	ConfigFileEntry.fname_ssllog = NULL;
 	ConfigFileEntry.hide_spoof_ips = true;
 	ConfigFileEntry.hide_error_messages = 1;
 	ConfigFileEntry.dots_in_ident = 0;
@@ -929,12 +930,7 @@ set_default_conf(void)
 	ConfigChannel.max_bans_large = 500;
 	ConfigChannel.only_ascii_channels = false;
 	ConfigChannel.burst_topicwho = false;
-	ConfigChannel.kick_on_split_riding = false;
 
-	ConfigChannel.default_split_user_count = 15000;
-	ConfigChannel.default_split_server_count = 10;
-	ConfigChannel.no_join_on_split = false;
-	ConfigChannel.no_create_on_split = true;
 	ConfigChannel.resv_forcepart = true;
 	ConfigChannel.channel_target_change = true;
 	ConfigChannel.disable_local_channels = false;
@@ -1089,15 +1085,6 @@ validate_conf(void)
 	if((ConfigFileEntry.client_flood_max_lines < CLIENT_FLOOD_MIN) ||
 	   (ConfigFileEntry.client_flood_max_lines > CLIENT_FLOOD_MAX))
 		ConfigFileEntry.client_flood_max_lines = CLIENT_FLOOD_MAX;
-
-	if(!split_users || !split_servers ||
-	   (!ConfigChannel.no_create_on_split && !ConfigChannel.no_join_on_split))
-	{
-		op_event_delete(check_splitmode_ev);
-		check_splitmode_ev = NULL;
-		splitmode = 0;
-		splitchecking = 0;
-	}
 
 	CharAttrs['&'] |= CHANPFX_C;
 	if (ConfigChannel.disable_local_channels)
@@ -1699,6 +1686,8 @@ clear_out_old_conf(void)
 	ConfigFileEntry.fname_operspylog = NULL;
 	op_free(ConfigFileEntry.fname_ioerrorlog);
 	ConfigFileEntry.fname_ioerrorlog = NULL;
+	op_free(ConfigFileEntry.fname_ssllog);
+	ConfigFileEntry.fname_ssllog = NULL;
 
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, service_list.head)
 	{
