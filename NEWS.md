@@ -309,13 +309,25 @@ DNSBL checks are skipped for clients whose `auth{}` block carries:
 
 Exempt clients receive a notice: `*** You are exempt from DNSBL listings`
 
-**Operator notifications** (SNO_REJ / `+j`)
+**Operator notifications**
 
-Blocked:
-> `Listed on DNSBL <zone>: <nick> (<user@host>) [<ip>] [<info>]`
+| Snotice mask | Trigger | Message |
+|---|---|---|
+| SNO_REJ (`+j`) | Client blocked by DNSBL | `Listed on DNSBL <zone>: <nick> (<user@host>) [<ip>] [<info>]` — network-wide |
+| SNO_GENERAL (`+s`) | DNSBL returns malformed reply | `Garbage reply from DNSBL <zone>: <reply>` — throttled to once per hour per zone |
 
-Exempt match:
+Exempt match notice (to client):
 > `*** Your IP address <ip> is listed in <zone>, but you are exempt`
+
+**Client notices during connection**
+
+While lookups are in progress the connecting client receives:
+- `*** Looking up your hostname...`
+- `*** Found your hostname: <hostname>` / `*** Couldn't look up your hostname`
+
+Blocked clients additionally receive:
+- ERR_YOUREBANNEDCREEP (465) with the parsed `reject_reason` message
+- A reject-list entry (prevents immediate reconnect flooding)
 
 **Statistics**
 
