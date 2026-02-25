@@ -504,14 +504,49 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 	}
 	method_len = strlen(method_string);
 
-	op_free(client_p->certfp);
 	certfp_string = op_malloc(method_len + len * 2 + 1);
 	op_strlcpy(certfp_string, method_string, method_len + len * 2 + 1);
 	for(uint32_t i = 0; i < len; i++)
 		snprintf(certfp_string + method_len + 2 * i, 3, "%02x",
 				certfp[i]);
-	client_p->certfp = certfp_string;
+
 	ilog(L_SSL, "TLS certfp for %s: %s", log_client_name(client_p, SHOW_IP), certfp_string);
+
+	/*
+	 * Store the fingerprint in the per-method slot on LocalUser so that
+	 * any method can be retrieved later (WHOIS, oper auth, etc.).
+	 * For remote clients localClient is NULL; they only get client->certfp.
+	 */
+	int idx = certfp_method_to_idx((int)certfp_method);
+	if (idx >= 0 && client_p->localClient != NULL)
+	{
+		op_free(client_p->localClient->certfps[idx]);
+		client_p->localClient->certfps[idx] = certfp_string;
+		certfp_string = NULL;  /* ownership transferred */
+	}
+
+	/*
+	 * Keep client->certfp pointing to the server-configured auth method
+	 * fingerprint.  This is used for S2S propagation (ENCAP CERTFP) and
+	 * any code path that cannot reach localClient (remote clients).
+	 */
+	if ((int)certfp_method == ConfigFileEntry.certfp_method)
+	{
+		op_free(client_p->certfp);
+		if (certfp_string != NULL)
+		{
+			/* Remote client: take ownership directly. */
+			client_p->certfp = certfp_string;
+			certfp_string = NULL;
+		}
+		else
+		{
+			/* Local client: duplicate from the certfps[] slot. */
+			client_p->certfp = op_strdup(client_p->localClient->certfps[idx]);
+		}
+	}
+
+	op_free(certfp_string);  /* NULL-safe; non-NULL only for non-auth methods on remote clients */
 }
 
 static void

@@ -641,17 +641,30 @@ ssl_send_cipher(conn_t *conn)
 static void
 ssl_send_certfp(conn_t *conn)
 {
-	uint8_t buf[13 + OP_SSL_CERTFP_LEN];
-	int len = op_get_ssl_certfp(conn->mod_fd, &buf[13], certfp_method);
-	if(!len)
-		return;
+	/* Send one 'F' message per supported fingerprint method so the ircd
+	 * can store all of them and serve whichever the admin configures. */
+	static const int all_methods[] = {
+		OP_SSL_CERTFP_METH_CERT_SHA1,
+		OP_SSL_CERTFP_METH_CERT_SHA256,
+		OP_SSL_CERTFP_METH_CERT_SHA512,
+		OP_SSL_CERTFP_METH_SPKI_SHA256,
+		OP_SSL_CERTFP_METH_SPKI_SHA512,
+	};
 
-	lop_assert(len <= OP_SSL_CERTFP_LEN);
-	buf[0] = 'F';
-	pack_uint32(&buf[1], conn->id);
-	pack_uint32(&buf[5], certfp_method);
-	pack_uint32(&buf[9], len);
-	mod_cmd_write_queue(conn->ctl, buf, 13 + len);
+	for (size_t i = 0; i < sizeof(all_methods) / sizeof(all_methods[0]); i++)
+	{
+		uint8_t buf[13 + OP_SSL_CERTFP_LEN];
+		int len = op_get_ssl_certfp(conn->mod_fd, &buf[13], all_methods[i]);
+		if (!len)
+			continue;
+
+		lop_assert(len <= OP_SSL_CERTFP_LEN);
+		buf[0] = 'F';
+		pack_uint32(&buf[1], conn->id);
+		pack_uint32(&buf[5], all_methods[i]);
+		pack_uint32(&buf[9], len);
+		mod_cmd_write_queue(conn->ctl, buf, 13 + len);
+	}
 }
 
 static void

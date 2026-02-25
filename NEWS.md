@@ -305,6 +305,67 @@ See LICENSE for licensing details (GPL v2).
   (e.g. `spki_sha512:a1b2c3...`) so clients can identify the algorithm
   without checking `certfp_method`.
 
+- **ssld now sends all five fingerprint hashes per TLS client**
+  (`ssld/ssld.c`, `ircd/sslproc.c`, `include/client.h`):
+  after every successful TLS handshake ssld computes and delivers a separate
+  `'F'` message for every supported method
+  (`cert_sha1`, `cert_sha256`, `cert_sha512`, `spki_sha256`, `spki_sha512`).
+  The ircd stores them in `LocalUser::certfps[CERTFP_IDX_*]`.
+  `client->certfp` continues to hold only the `certfp_method` hash for S2S
+  propagation and remote-client code paths.
+
+  Two new helper inlines in `include/certfp.h`:
+  - `certfp_method_to_idx(int meth)` — maps an `OP_SSL_CERTFP_METH_*`
+    constant to the `CERTFP_IDX_*` array index
+  - `certfp_prefix_to_idx(const char *fp)` — detects the method from a
+    stored fingerprint's prefix (e.g. `"spki_sha512:"`)
+
+- **`certfp_whois_method` config option** (`general {}`, `modules/m_whois.c`):
+  controls which fingerprint hash algorithm is shown in `/WHOIS`
+  (`RPL_WHOISCERTFP 276`).  Independent of `certfp_method` (used for auth).
+
+  Accepted values: `sha1`, `sha256`, `sha512`, `spki_sha256`, `spki_sha512`.
+  Default: `spki_sha512`.
+
+  Example — authenticate with SPKI-SHA512 but show the shorter SPKI-SHA256
+  hash to users in `/WHOIS`:
+  ```
+  general {
+      certfp_method        = spki_sha512;  /* used for NickServ/oper auth */
+      certfp_whois_method  = spki_sha256;  /* shown in /WHOIS             */
+  };
+  ```
+
+  For users connected via server links only `client->certfp` is available;
+  `certfp_whois_method` is honoured only for locally-connected clients.
+
+- **oper block fingerprints now support any hash method**
+  (`ircd/auth_oper.c`, `ircd/newconf.c`):
+  `oper_check_certfp()` detects the method from the prefix of the configured
+  fingerprint string and compares it against the appropriate stored hash from
+  `localClient->certfps[]`.
+
+  This means an oper block can use any of the five hash methods regardless of
+  `general::certfp_method`.  Different opers can authenticate with different
+  fingerprint types simultaneously:
+
+  ```
+  oper "alice" {
+      fingerprint = "spki_sha512:a1b2c3...";  /* SPKI-SHA512 */
+  };
+  oper "bob" {
+      fingerprint = "spki_sha256:d4e5f6...";  /* SPKI-SHA256 */
+  };
+  oper "legacy" {
+      fingerprint = "cert_sha1:deadbeef...";  /* SHA-1 cert  */
+  };
+  ```
+
+  For remote clients (authenticated via server links) only `client->certfp`
+  (the `certfp_method` hash) is available; if the configured fingerprint's
+  method differs from `certfp_method` authentication will fail for remote
+  clients.
+
 #### conf
 - **`listen {}` directive order is now irrelevant** (`ircd/newconf.c`): per-block
   options such as `proxy = yes`, `ssl_cert`, `ssl_key`, and `sni_name` are now
