@@ -328,7 +328,14 @@ endif
 if _wssl_libdir != '' and _wssl_libdir != '/usr/lib' and _wssl_libdir != '/usr/lib64'
   _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
 endif
-add_project_link_arguments('-Wl,-rpath,' + _ircd_rpath, language: 'c')
+# Use --disable-new-dtags to emit DT_RPATH instead of DT_RUNPATH.
+# DT_RPATH is inherited by transitively-loaded shared libraries (e.g. libircd.so
+# loading wolfssl), whereas DT_RUNPATH is only consulted for direct deps of the
+# binary itself.
+add_project_link_arguments(
+  '-Wl,--disable-new-dtags',
+  '-Wl,-rpath,' + _ircd_rpath,
+  language: 'c')
 
 subdir('include')
 subdir('libop')
