@@ -63,13 +63,12 @@ See LICENSE for licensing details (GPL v2).
     `SIGUSR2` — clears the in-memory ban lists then replays every row from
     the database, ensuring the live state is always consistent with the DB.
 
-- **`bandb/` directory retained as amalgamation container**: the `bandb/`
-  source tree no longer builds any binaries.  The directory exists solely to
-  hold the canonical `sqlite3.c` / `sqlite3.h` amalgamation that is compiled
-  into the ircd shared library via `ircd/meson.build`.  The old `bandb` and
-  `bantool` executables, the `rsdb` helper library, and `bandbi.c` IPC code
-  have been removed from the build; only the SQLite amalgamation itself
-  remains.  See `bandb/meson.build` for the explanation comment.
+- **`bandb/` directory removed**: the `bandb/` source tree has been deleted
+  entirely.  The old `bandb` and `bantool` executables, the `rsdb` helper
+  library, the `bandbi.c` IPC code, and the SQLite amalgamation files it
+  contained have all been removed.  The ircd links against the system
+  `sqlite3` library directly (via `sqlite3_dep` in `ircd/meson.build`),
+  so no in-tree copy of the amalgamation is needed.
 
 - **Stress-tested**: `tests/test_bans_db.py` provides a 42-section suite
   covering all five ban types, persistence through REHASH, duplicate

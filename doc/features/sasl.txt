@@ -79,7 +79,7 @@ IRCX AUTH shorthand (no CAP REQ needed):
     Syntax: AUTH <mechanism> <sequence> :<base64-payload>
     "I" = Initial.
 
-Client configuration:
+Client configuration (brief):
 
     WeeChat:
       /set irc.server.mynet.sasl_mechanism plain
@@ -87,9 +87,20 @@ Client configuration:
       /set irc.server.mynet.sasl_password s3cret
 
     irssi:
-      /set sasl_mechanism PLAIN
-      /set sasl_username godoper
-      /set sasl_password s3cret
+      /network modify -sasl_mechanism plain \
+                      -sasl_username godoper \
+                      -sasl_password s3cret mynet
+
+    mIRC 7.36+:
+      Tools → Options → Connect → Servers → Edit
+      Login method: SASL  |  Username: godoper  |  Password: s3cret
+
+    HexChat:
+      Network List → Edit → Login method: SASL (username + password)
+      Username: godoper  |  Password: s3cret
+
+See doc/features/oper-clients.txt for full per-client setup instructions
+covering WeeChat, irssi, mIRC, HexChat, AdiIRC, Textual, ZNC, and Senpai.
 
 
 Mechanism: EXTERNAL (certificate fingerprint)
@@ -133,11 +144,17 @@ IRCX AUTH shorthand:
 
     No data payload.  Authzid is implicitly empty; auto-discovery applies.
 
-Client configuration:
+Client configuration (brief):
 
     WeeChat:
       /set irc.server.mynet.sasl_mechanism external
       /set irc.server.mynet.ssl_cert /path/to/client.pem
+
+    mIRC 7.36+:
+      Tools → Options → Connect → SSL → Certificate (set your .pem)
+      Servers → Edit → Login method: SASL (External)
+
+See doc/features/oper-clients.txt for full per-client setup instructions.
 
 
 ircd.conf operator{} blocks
