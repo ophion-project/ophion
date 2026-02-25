@@ -58,8 +58,6 @@ enum
 	LISTEN_LAST,
 };
 
-extern op_helper *authd_helper;
-
 extern op_dictionary *dnsbl_stats;
 extern op_dlink_list opm_list;
 extern struct OPMListener opm_listeners[LISTEN_LAST];
