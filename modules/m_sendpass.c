@@ -147,9 +147,13 @@ try_send_email(const char *to, const char *account, const char *token)
 	if (EmptyString(to))
 		return;
 
+	/* Try common sendmail locations: sbin (Debian/Fedora), lib (legacy),
+	 * bin (Arch Linux with postfix/sendmail). */
 	FILE *fp = popen("/usr/sbin/sendmail -t", "w");
 	if (fp == NULL)
 		fp = popen("/usr/lib/sendmail -t", "w");
+	if (fp == NULL)
+		fp = popen("/usr/bin/sendmail -t", "w");
 	if (fp == NULL)
 		return;
 
