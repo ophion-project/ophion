@@ -822,9 +822,6 @@ ms_svcspause(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *so
 
 	services.paused = pause_on;
 
-	ilog(L_MAIN, "services: enforcement %s by remote server %s",
-		pause_on ? "PAUSED" : "RESUMED", source_p->name);
-
 	sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
 		"Services enforcement %s by remote %s.",
 		pause_on ? "PAUSED" : "RESUMED", source_p->name);
