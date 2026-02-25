@@ -1122,8 +1122,6 @@ update_client_exit_stats(struct Client *client_p)
 		sendto_realops_snomask(SNO_EXTERNAL, L_ALL,
 			"Server %s split from %s",
 			client_p->name, client_p->servptr->name);
-		if (HasSentEob(client_p))
-			eob_count--;
 	}
 	else if (IsClient(client_p))
 	{

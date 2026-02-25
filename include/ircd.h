@@ -85,7 +85,6 @@ extern unsigned long loop_lag_max_ms;
 extern unsigned long long loop_lag_total_ms;
 extern unsigned long loop_lag_count;
 
-extern int eob_count;
 
 extern op_dlink_list unknown_list;
 extern op_dlink_list lclient_list;

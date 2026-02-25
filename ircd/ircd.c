@@ -172,7 +172,6 @@ check_loop_lag(void *unused)
 
 int default_server_capabs;
 
-int eob_count;
 
 const char *ircd_paths[IRCD_PATH_COUNT] = {
 	[IRCD_PATH_PREFIX] = DPATH,
