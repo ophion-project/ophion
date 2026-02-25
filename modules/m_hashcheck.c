@@ -116,15 +116,16 @@ channel_state_hash(struct Channel *chptr)
 
 	/* Build array of "PFX:UID" strings (static buffer per entry). */
 	const char **uids = op_malloc(nmembers * sizeof(char *));
-	char *strbuf = op_malloc(nmembers * 12); /* 1 prefix + ':' + 9 UID + '\0' */
+	/* prefix (up to 4) + ':' + UID/name (up to NAMELEN=63) + '\0' = 69 max */
+	char *strbuf = op_malloc(nmembers * 72);
 
 	op_dlink_node *ptr;
 	size_t i = 0;
 	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		struct membership *msptr = ptr->data;
-		char *s = strbuf + i * 12;
-		snprintf(s, 12, "%s:%s",
+		char *s = strbuf + i * 72;
+		snprintf(s, 72, "%s:%s",
 		         find_channel_status(msptr, 0),
 		         use_id(msptr->client_p));
 		uids[i++] = s;
@@ -155,17 +156,24 @@ struct Message resync_msgtab = {
 
 mapi_clist_av1 hashcheck_clist[] = { &hashcheck_msgtab, &resync_msgtab, NULL };
 
-static void
+static struct ev_entry *hashcheck_ev = NULL;
+
+static int
 hashcheck_modinit(void)
 {
-	op_event_addish("hashcheck_broadcast", hashcheck_broadcast, NULL,
-	                HASHCHECK_INTERVAL);
+	hashcheck_ev = op_event_addish("hashcheck_broadcast", hashcheck_broadcast, NULL,
+	                               HASHCHECK_INTERVAL);
+	return 0;
 }
 
 static void
 hashcheck_modfini(void)
 {
-	op_event_delete("hashcheck_broadcast");
+	if(hashcheck_ev != NULL)
+	{
+		op_event_delete(hashcheck_ev);
+		hashcheck_ev = NULL;
+	}
 }
 
 DECLARE_MODULE_AV2(hashcheck, hashcheck_modinit, hashcheck_modfini,

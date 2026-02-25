@@ -286,8 +286,9 @@ mo_setaccount(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 		/* Clear account */
 		target_p->user->suser[0] = '\0';
 		propagate_account_login(target_p, NULL);
-		sendto_one_numeric(target_p, RPL_LOGGEDOUT, form_str(RPL_LOGGEDOUT),
-			target_p->name);
+		sendto_one(target_p, form_str(RPL_LOGGEDOUT),
+			me.name, target_p->name,
+			target_p->name, target_p->username, target_p->host);
 		svc_notice(source_p, "OperServ",
 			"Cleared account for \2%s\2.", nick);
 		invalidate_bancache_user(target_p);
@@ -305,7 +306,8 @@ mo_setaccount(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 		op_strlcpy(target_p->user->suser, acct->name, sizeof(target_p->user->suser));
 		propagate_account_login(target_p, acct->name);
 
-		sendto_one_numeric(target_p, RPL_LOGGEDIN, form_str(RPL_LOGGEDIN),
+		sendto_one(target_p, form_str(RPL_LOGGEDIN),
+			me.name, target_p->name,
 			target_p->name, target_p->username, target_p->host,
 			acct->name, acct->name);
 

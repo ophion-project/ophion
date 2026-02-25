@@ -1480,6 +1480,21 @@ def menu_channel_prop(conf, mode):
 # SSL/TLS menu
 # ---------------------------------------------------------------------------
 
+def _certbot_existing_domains():
+    """Return a list of domain names that already have certbot certificates."""
+    live_dir = "/etc/letsencrypt/live"
+    if not os.path.isdir(live_dir):
+        return []
+    domains = []
+    try:
+        for entry in os.scandir(live_dir):
+            if entry.is_dir() and os.path.exists(os.path.join(entry.path, "fullchain.pem")):
+                domains.append(entry.name)
+    except PermissionError:
+        pass
+    return sorted(domains)
+
+
 def menu_tls(conf, mode):
     section("SSL / TLS Configuration")
 
@@ -1487,9 +1502,16 @@ def menu_tls(conf, mode):
     cur_name = (re.search(r'name\s*=\s*"([^"]+)"', block) or
                 type('', (), {'group': lambda s, n: ''})()).group(1)
 
+    # Detect certbot and existing certificates
+    certbot_available = bool(shutil.which("certbot"))
+    certbot_domains   = _certbot_existing_domains()
+
     print("  1) Use a self-signed certificate (easy, no domain required)")
-    print("  2) Use Let's Encrypt (requires a public domain + port 80 access)")
-    print("  3) Use existing certificate files (enter paths manually)")
+    print("  2) Obtain a new Let's Encrypt certificate (requires public domain + port 80)")
+    if certbot_domains:
+        print(f"  3) Use existing certbot certificate (found: {', '.join(certbot_domains)})")
+    else:
+        print("  3) Use existing certificate files (enter paths manually)")
     print("  0) Skip TLS setup")
     choice = prompt("Choice", default="0", choices=["0","1","2","3"])
 
@@ -1497,6 +1519,7 @@ def menu_tls(conf, mode):
         return
 
     tls_dir = prompt("Directory to store TLS files", default=DEFAULT_TLS_DIR)
+    cert = key = None
 
     if choice == "1":
         name = cur_name or prompt("Server name for the certificate")
@@ -1504,16 +1527,17 @@ def menu_tls(conf, mode):
         _gen_dh(tls_dir)
 
     elif choice == "2":
-        domain = cur_name or prompt("Domain name (must have DNS pointing here)")
+        domain = prompt("Domain name (must have DNS pointing here)",
+                        default=cur_name or "")
         email  = prompt("Email address for Let's Encrypt (or press Enter to skip)", default="")
         email  = email if email else None
 
         webroot = None
+        p80 = 80
         if prompt_yn("Use webroot mode (if a web server is running on port 80)?", default="no"):
             webroot = prompt("Webroot path", default="/var/www/html")
         else:
             p80 = prompt_int("Standalone HTTP port", default=80, min_val=1)
-            webroot = None
 
         cert, key = setup_letsencrypt(tls_dir, domain, email=email,
                                       webroot=webroot, port=p80 if not webroot else 80)
@@ -1523,8 +1547,27 @@ def menu_tls(conf, mode):
         _gen_dh(tls_dir)
 
     elif choice == "3":
-        cert = prompt("Path to certificate file (PEM)")
-        key  = prompt("Path to private key file (PEM)")
+        if certbot_domains:
+            # Suggest domain from existing certbot certificates
+            default_domain = cur_name if cur_name in certbot_domains else certbot_domains[0]
+            domain = prompt(
+                "Domain name (certbot certificate to use)",
+                default=default_domain,
+            )
+            le_dir = f"/etc/letsencrypt/live/{domain}"
+            suggested_cert = os.path.join(le_dir, "fullchain.pem")
+            suggested_key  = os.path.join(le_dir, "privkey.pem")
+            if os.path.exists(suggested_cert) and os.path.exists(suggested_key):
+                ok(f"Found certbot certificate for {domain!r}")
+                cert = prompt("Path to certificate file (PEM)", default=suggested_cert)
+                key  = prompt("Path to private key file (PEM)",  default=suggested_key)
+            else:
+                info(f"No certbot certificate found at {le_dir}; enter paths manually.")
+                cert = prompt("Path to certificate file (PEM)")
+                key  = prompt("Path to private key file (PEM)")
+        else:
+            cert = prompt("Path to certificate file (PEM)")
+            key  = prompt("Path to private key file (PEM)")
 
     if choice in ("1","2","3") and cert and key:
         conf.upsert_serverinfo_tls(cert, key)

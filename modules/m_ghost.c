@@ -163,7 +163,7 @@ do_ghost(struct Client *source_p, const char *target_nick,
 		"GHOST: %s killed by %s (services)",
 		target_p->name, source_p->name);
 
-	char exit_reason[BUFSIZE];
+	char exit_reason[2 * BUFSIZE];
 	snprintf(exit_reason, sizeof(exit_reason), "Killed (%s (%s))",
 		me.name, kill_reason);
 	exit_client(NULL, target_p, &me, exit_reason);

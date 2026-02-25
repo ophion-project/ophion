@@ -144,8 +144,8 @@ m_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	msptr_source = find_channel_membership(chptr, source_p);
 	if (msptr_source == NULL)
 	{
-		sendto_one(source_p, form_str(ERR_NOTONCHANNEL),
-			   me.name, source_p->name, chptr->chname);
+		sendto_one_numeric(source_p, ERR_NOTONCHANNEL,
+			   form_str(ERR_NOTONCHANNEL), chptr->chname);
 		return;
 	}
 

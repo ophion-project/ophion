@@ -18,7 +18,15 @@ endif
 libdl_dep = declare_dependency(dependencies: libdl_deps)
 
 # liburing (io_uring backend)
+# Try pkg-config/cmake first; fall back to manual header+library detection
+# (some distros like Arch ship liburing without a pkg-config file).
 liburing_dep = dependency('liburing', required: false)
+if not liburing_dep.found()
+  _uring_lib = cc.find_library('uring', required: false)
+  if _uring_lib.found() and cc.has_header('liburing.h')
+    liburing_dep = _uring_lib
+  endif
+endif
 if liburing_dep.found()
   cdata.set('HAVE_LIBURING', true)
 endif

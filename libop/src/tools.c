@@ -384,7 +384,7 @@ op_basename(const char *path)
 char *
 op_dirname (const char *path)
 {
-	char *s;
+	const char *s;
 
 	s = strrchr(path, '/');
 	if(s == NULL)

@@ -601,7 +601,7 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		chptr = find_channel(reg->channel);
 		if (chptr != NULL)
 		{
-			char topic_info[NICKLEN + USERLEN + HOSTLEN + 3];
+			char topic_info[NAMELEN + USERLEN + HOSTLEN + 3];
 			snprintf(topic_info, sizeof(topic_info), "%s!%s@%s",
 				source_p->name, source_p->username, source_p->host);
 			set_channel_topic(chptr, value, topic_info, reg->topic_ts);
