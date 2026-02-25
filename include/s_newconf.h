@@ -37,6 +37,9 @@
 #include "privilege.h"
 #include "op_radixtree.h"
 
+#ifdef HAVE_WOLFSSL
+#  include <wolfssl/ssl.h>
+#endif
 #ifdef HAVE_LIBCRYPTO
 #include <openssl/rsa.h>
 #endif

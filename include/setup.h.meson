@@ -11,6 +11,7 @@
 #mesondefine ETC_DIR
 #mesondefine FD_HEAP_SIZE
 #mesondefine HAVE_LIBCRYPTO
+#mesondefine HAVE_WOLFSSL
 #mesondefine HAVE_LIBSCTP
 #mesondefine HAVE_LIBZ
 #mesondefine HELP_DIR
