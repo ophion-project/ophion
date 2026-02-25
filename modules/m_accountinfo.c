@@ -46,14 +46,14 @@
 static const char accountinfo_desc[] =
 	"Services INFO command — display account and channel registration information";
 
-static void m_info(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
+static void m_accountinfo(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
-struct Message info_msgtab = {
-	"INFO", 0, 0, 0, 0,
-	{mg_unreg, {m_info, 1}, mg_ignore, mg_ignore, mg_ignore, {m_info, 1}}
+struct Message accountinfo_msgtab = {
+	"ACCOUNTINFO", 0, 0, 0, 0,
+	{mg_unreg, {m_accountinfo, 1}, mg_ignore, mg_ignore, mg_ignore, {m_accountinfo, 1}}
 };
 
-mapi_clist_av1 accountinfo_clist[] = { &info_msgtab, NULL };
+mapi_clist_av1 accountinfo_clist[] = { &accountinfo_msgtab, NULL };
 
 DECLARE_MODULE_AV2(m_accountinfo, NULL, NULL, accountinfo_clist, NULL, NULL, NULL, NULL, accountinfo_desc);
 
@@ -291,12 +291,12 @@ show_channel_info(struct Client *source_p, struct svc_chanreg *reg)
 /* ---- command handler ---------------------------------------------------- */
 
 /*
- * m_info — INFO [<account>|#channel]
+ * m_accountinfo — ACCOUNTINFO [<account>|#channel]
  *
  * parv[1] = optional account name or #channel (absent = caller's account)
  */
 static void
-m_info(struct MsgBuf *msgbuf_p, struct Client *client_p,
+m_accountinfo(struct MsgBuf *msgbuf_p, struct Client *client_p,
        struct Client *source_p, int parc, const char *parv[])
 {
 	(void)msgbuf_p;
@@ -305,7 +305,7 @@ m_info(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	if(!services.enabled)
 	{
 		sendto_one(source_p, form_str(ERR_UNKNOWNCOMMAND),
-			me.name, source_p->name, "INFO");
+			me.name, source_p->name, "ACCOUNTINFO");
 		return;
 	}
 

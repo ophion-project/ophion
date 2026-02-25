@@ -19,7 +19,7 @@
  *    - MCCGUID  Character GUID for identity matching
  *    - MCCEX    Comic Chat expression/gesture data
  *
- * 3. Channel mode +C (NOCOMICDATA):
+ * 3. Channel mode +Y (NOCOMICDATA):
  *    When set, blocks DATA messages and Comic Chat CTCP control
  *    sequences to the channel.  Useful for text-only channels.
  *
@@ -55,7 +55,7 @@
 #include "inline/stringops.h"
 
 static const char ircx_comic_desc[] =
-	"Provides Microsoft Comic Chat support with DATA command, +C filter, "
+	"Provides Microsoft Comic Chat support with DATA command, +Y filter, "
 	"and security hardening against known exploits";
 
 /* Maximum length for Comic Chat property values (base64-encoded data) */
@@ -69,7 +69,7 @@ static int max_data_payload = MAX_DATA_PAYLOAD;	/* for ISUPPORT MAXDATA */
 #define DATA_RATE_MAX     10
 #define DATA_RATE_WINDOW  10	/* seconds */
 
-/* Channel mode +C (NOCOMICDATA) - filter Comic Chat data */
+/* Channel mode +Y (NOCOMICDATA) - filter Comic Chat data */
 static unsigned int MODE_NOCOMICDATA;
 
 /* Known Comic Chat PROP keys */
@@ -293,9 +293,9 @@ h_comic_prop_user_write(void *vdata)
 }
 
 /*
- * Hook: privmsg_channel - filter Comic Chat CTCP in +C channels
+ * Hook: privmsg_channel - filter Comic Chat CTCP in +Y channels
  *
- * When a channel has +C set, block messages that contain Comic Chat
+ * When a channel has +Y set, block messages that contain Comic Chat
  * CTCP sequences (\x01#...\x01).
  */
 static void
@@ -308,7 +308,7 @@ h_comic_privmsg_channel(void *vdata)
 	if (data->approved != 0)
 		return;
 
-	/* only filter if +C is set */
+	/* only filter if +Y is set */
 	if (!MODE_NOCOMICDATA || !(chptr->mode.mode & MODE_NOCOMICDATA))
 		return;
 
@@ -321,9 +321,9 @@ h_comic_privmsg_channel(void *vdata)
 			p++;
 			if (*p == '#')
 			{
-				/* block this message - Comic Chat data in +C channel */
+				/* block this message - Comic Chat data in +Y channel */
 				sendto_one_numeric(data->source_p, 531,
-					"%s :Comic Chat data is not allowed in this channel (+C)",
+					"%s :Comic Chat data is not allowed in this channel (+Y)",
 					chptr->chname);
 				data->approved = ERR_CANNOTSENDTOCHAN;
 				return;
@@ -345,7 +345,7 @@ h_comic_privmsg_channel(void *vdata)
  * - Tag must be a known valid Comic Chat tag
  * - Payload is sanitized (control chars stripped, length capped)
  * - Rate limited per client (dedicated counter, independent of PRIVMSG)
- * - Blocked on +C channels
+ * - Blocked on +Y channels
  * - Propagated to remote servers for channel targets
  */
 static void
@@ -429,11 +429,11 @@ m_data(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		/* check +C (NOCOMICDATA) */
+		/* check +Y (NOCOMICDATA) */
 		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA))
 		{
 			sendto_one_numeric(source_p, 531,
-				"%s :Comic Chat data is not allowed in this channel (+C)",
+				"%s :Comic Chat data is not allowed in this channel (+Y)",
 				chptr->chname);
 			return;
 		}
@@ -491,7 +491,7 @@ ms_data(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if (chptr == NULL)
 			return;
 
-		/* check +C on receiving end too */
+		/* check +Y on receiving end too */
 		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA))
 			return;
 
@@ -537,8 +537,8 @@ mapi_hfn_list_av1 ircx_comic_hfnlist[] = {
 static int
 ircx_comic_init(void)
 {
-	/* +C: NOCOMICDATA - filter Comic Chat data from channel */
-	MODE_NOCOMICDATA = cflag_add('C', chm_simple);
+	/* +Y: NOCOMICDATA - filter Comic Chat data from channel */
+	MODE_NOCOMICDATA = cflag_add('Y', chm_simple);
 	if (MODE_NOCOMICDATA == 0)
 		return -1;
 
@@ -551,7 +551,7 @@ ircx_comic_init(void)
 static void
 ircx_comic_deinit(void)
 {
-	cflag_orphan('C');
+	cflag_orphan('Y');
 	delete_isupport("COMICCHAT");
 	delete_isupport("MAXDATA");
 }

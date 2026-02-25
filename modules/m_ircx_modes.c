@@ -54,7 +54,7 @@
 static const char ircx_modes_desc[] =
 	"Provides IRCX channel modes: +u (knock), +h (hidden), +a (authonly), "
 	"+d (cloneable), +E (clone), +r (registered), +f (noformat), +z (service). "
-	"See also: m_ircx_whisper (+w), m_ircx_auditorium (+x), m_ircx_comic (+C)";
+	"See also: m_ircx_whisper (+w), m_ircx_auditorium (+x), m_ircx_comic (+Y)";
 
 /* Allocated mode bits */
 static unsigned int MODE_KNOCK;	/* +u */
