@@ -498,6 +498,8 @@ handle_add_nochannel(struct Client *source_p, const char *pattern, int parc, con
 		reason = parv[arg_offset];
 
 	add_wildcard_ban(&nochannel_list, pattern, reason, get_oper_name(source_p));
+	bans_db_add(BAN_NOCHANNEL, pattern, NULL,
+		    get_oper_name(source_p), reason, true, 0);
 
 	/* propagate to all servers */
 	sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
@@ -545,6 +547,8 @@ handle_add_nonick(struct Client *source_p, const char *pattern, int parc, const 
 	}
 
 	add_wildcard_ban(&nonick_list, pattern, reason, get_oper_name(source_p));
+	bans_db_add(BAN_NONICK, pattern, NULL,
+		    get_oper_name(source_p), reason, true, 0);
 
 	/* add a RESV to block at the nick validation level */
 	struct ConfItem *aconf = make_conf();
@@ -594,6 +598,7 @@ handle_delete(struct Client *source_p, const char *level_or_mask, const char *ma
 	if (wb != NULL)
 	{
 		del_wildcard_ban(&nochannel_list, wb);
+		bans_db_del(BAN_NOCHANNEL, mask, NULL);
 
 		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
 			":%s ENCAP * NOCHAN_DEL %s",
@@ -616,6 +621,7 @@ handle_delete(struct Client *source_p, const char *level_or_mask, const char *ma
 			del_from_resv_hash(mask, aconf);
 
 		del_wildcard_ban(&nonick_list, wb);
+		bans_db_del(BAN_NONICK, mask, NULL);
 
 		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
 			":%s ENCAP * NONICK_DEL %s",
@@ -764,6 +770,7 @@ handle_clear(struct Client *source_p, const char *level)
 	if (level != NULL && !op_strcasecmp(level, "NOCHANNEL"))
 	{
 		clear_wildcard_list(&nochannel_list);
+		bans_db_clear(BAN_NOCHANNEL);
 
 		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
 			":%s ENCAP * NOCHAN_CLR",
@@ -788,6 +795,7 @@ handle_clear(struct Client *source_p, const char *level)
 				del_from_resv_hash(wb->pattern, aconf);
 		}
 		clear_wildcard_list(&nonick_list);
+		bans_db_clear(BAN_NONICK);
 
 		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
 			":%s ENCAP * NONICK_CLR",
@@ -951,6 +959,7 @@ me_nochan_add(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 
 	add_wildcard_ban(&nochannel_list, pattern, reason, setter);
+	bans_db_add(BAN_NOCHANNEL, pattern, NULL, setter, reason, true, 0);
 }
 
 static void
@@ -959,7 +968,10 @@ me_nochan_del(struct MsgBuf *msgbuf_p, struct Client *client_p,
 {
 	struct wildcard_ban *wb = find_wildcard_ban(&nochannel_list, parv[1]);
 	if (wb != NULL)
+	{
 		del_wildcard_ban(&nochannel_list, wb);
+		bans_db_del(BAN_NOCHANNEL, parv[1], NULL);
+	}
 }
 
 static void
@@ -967,6 +979,7 @@ me_nochan_clr(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	struct Client *source_p, int parc, const char *parv[])
 {
 	clear_wildcard_list(&nochannel_list);
+	bans_db_clear(BAN_NOCHANNEL);
 }
 
 static void
@@ -981,6 +994,7 @@ me_nonick_add(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 
 	add_wildcard_ban(&nonick_list, pattern, reason, setter);
+	bans_db_add(BAN_NONICK, pattern, NULL, setter, reason, true, 0);
 
 	/* add local RESV if none exists */
 	if (find_nick_resv(pattern) == NULL)
@@ -1006,6 +1020,7 @@ me_nonick_del(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			del_from_resv_hash(parv[1], aconf);
 
 		del_wildcard_ban(&nonick_list, wb);
+		bans_db_del(BAN_NONICK, parv[1], NULL);
 	}
 }
 
@@ -1022,6 +1037,7 @@ me_nonick_clr(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			del_from_resv_hash(wb->pattern, aconf);
 	}
 	clear_wildcard_list(&nonick_list);
+	bans_db_clear(BAN_NONICK);
 }
 
 /*
@@ -1051,6 +1067,44 @@ h_access_burst_finished(void *vdata)
 	}
 }
 
+/*
+ * DB load callbacks for NOCHANNEL and NONICK entries.
+ */
+static void
+load_nochannel_cb(const char *pattern, const char *setter, const char *reason)
+{
+	if (find_wildcard_ban(&nochannel_list, pattern) == NULL)
+		add_wildcard_ban(&nochannel_list, pattern, reason, setter);
+}
+
+static void
+load_nonick_cb(const char *pattern, const char *setter, const char *reason)
+{
+	if (find_wildcard_ban(&nonick_list, pattern) != NULL)
+		return;
+
+	add_wildcard_ban(&nonick_list, pattern, reason, setter);
+
+	/* restore the RESV that backs each NONICK entry */
+	if (find_nick_resv(pattern) == NULL)
+	{
+		struct ConfItem *aconf = make_conf();
+		aconf->status = CONF_RESV_NICK;
+		aconf->host = op_strdup(pattern);
+		aconf->passwd = op_strdup(reason);
+		aconf->info.oper = operhash_add(setter);
+		add_to_resv_hash(aconf->host, aconf);
+	}
+}
+
+static int
+ircx_access_server_init(void)
+{
+	bans_db_load_nochannel(load_nochannel_cb);
+	bans_db_load_nonick(load_nonick_cb);
+	return 0;
+}
+
 static void
 ircx_access_server_deinit(void)
 {
@@ -1068,6 +1122,6 @@ ircx_access_server_deinit(void)
 	clear_wildcard_list(&nonick_list);
 }
 
-DECLARE_MODULE_AV2(ircx_access_server, NULL, ircx_access_server_deinit,
+DECLARE_MODULE_AV2(ircx_access_server, ircx_access_server_init, ircx_access_server_deinit,
 	ircx_access_server_clist, NULL, ircx_access_server_hfnlist,
 	NULL, NULL, ircx_access_server_desc);

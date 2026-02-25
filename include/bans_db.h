@@ -5,8 +5,9 @@
  * direct SQLite connection opened inside the ircd process, matching the
  * approach already used by services_db.c.
  *
- * Five ban classes are supported: KLINE, DLINE, XLINE, RESV, GAG.
- * Each has its own table; all tables share the same column layout.
+ * Seven ban classes are supported: KLINE, DLINE, XLINE, RESV, GAG,
+ * NOCHANNEL, NONICK.  Each has its own table; all tables share the
+ * same column layout.
  *
  * Copyright (c) 2026 Ophion development team.  BSD 3-Clause.
  */
@@ -18,15 +19,17 @@
 #include <time.h>
 
 /* -----------------------------------------------------------------------
- * ban_type — the five persistent ban classes.
+ * ban_type — the seven persistent ban classes.
  * --------------------------------------------------------------------- */
 typedef enum
 {
-	BAN_KLINE = 0,  /* K-line: mask1=user  mask2=host              */
-	BAN_DLINE,      /* D-line: mask1=ip/cidr  mask2 unused         */
-	BAN_XLINE,      /* X-line: mask1=gecos pattern  mask2 unused   */
-	BAN_RESV,       /* RESV:   mask1=nick or channel  mask2 unused */
-	BAN_GAG,        /* GAG:    mask1=user@host  mask2 unused       */
+	BAN_KLINE = 0,  /* K-line:    mask1=user  mask2=host              */
+	BAN_DLINE,      /* D-line:    mask1=ip/cidr  mask2 unused         */
+	BAN_XLINE,      /* X-line:    mask1=gecos pattern  mask2 unused   */
+	BAN_RESV,       /* RESV:      mask1=nick or channel  mask2 unused */
+	BAN_GAG,        /* GAG:       mask1=user@host  mask2 unused       */
+	BAN_NOCHANNEL,  /* NOCHANNEL: mask1=channel pattern  mask2 unused */
+	BAN_NONICK,     /* NONICK:    mask1=nick pattern  mask2 unused    */
 	BAN_TYPE_COUNT
 } ban_type;
 
@@ -136,5 +139,32 @@ void bans_db_apply_all(void);
  * The caller is responsible for populating the in-memory gag list.
  */
 void bans_db_load_gags(bans_db_gag_fn cb);
+
+/*
+ * bans_db_wildban_fn — fired once per NOCHANNEL or NONICK row.
+ *
+ *  pattern  — wildcard pattern (e.g., #evil*, badnick*)
+ *  setter   — oper who placed the ban
+ *  reason   — reason text
+ */
+typedef void (*bans_db_wildban_fn)(const char *pattern,
+                                   const char *setter,
+                                   const char *reason);
+
+/*
+ * bans_db_load_nochannel — iterate every NOCHANNEL row and call cb.
+ * bans_db_load_nonick    — iterate every NONICK row and call cb.
+ *
+ * The caller is responsible for populating the in-memory lists.
+ */
+void bans_db_load_nochannel(bans_db_wildban_fn cb);
+void bans_db_load_nonick(bans_db_wildban_fn cb);
+
+/*
+ * bans_db_clear — delete all rows of the given ban type from the database.
+ *
+ * Does NOT clear in-memory state; callers must do that themselves.
+ */
+void bans_db_clear(ban_type type);
 
 #endif /* INCLUDED_bans_db_h */
