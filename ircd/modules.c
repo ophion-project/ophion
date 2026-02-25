@@ -456,6 +456,13 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 	if((c = op_strcasestr(mod_displayname, LT_MODULE_EXT)) != NULL)
 		*c = '\0';
 
+	/* Skip modules that are already loaded (e.g. explicit loadmodule + autoload). */
+	if(findmodule_byname(mod_displayname) != NULL)
+	{
+		op_free(mod_displayname);
+		return true;
+	}
+
 	/* RTLD_LOCAL: module symbols don't pollute the global namespace.
 	 * RTLD_NOW:   resolve all symbols at load time so failures surface immediately.
 	 * RTLD_DEEPBIND (Linux): prefer symbols within the DSO over the ircd's own
