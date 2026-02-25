@@ -2638,6 +2638,7 @@ def main():
 
     # ---- Auto-detect config path -------------------------------------------
     conf_path = args.config
+    prefix_deferred = False
     if conf_path is None:
         # If running from an install tree, use the installed etc/ directory
         install_root = _detect_install_root()
@@ -2647,28 +2648,16 @@ def main():
             # Fall back to the meson-substituted default (may contain @…@)
             conf_path = DEFAULT_CONF
             if "@" in conf_path:
-                # Not been through meson configure_file.  Ask the user for
-                # their install prefix so we know where to look for an
-                # existing config (or where to save a new one).
-                print("  1) Home directory  ~/ircd       (recommended)")
-                print("  2) System-wide     /usr/local")
-                print("  3) Custom prefix")
-                pchoice = prompt("Install location", default="1",
-                                 choices=["1", "2", "3"])
-                if pchoice == "1":
-                    raw = os.path.expanduser("~/ircd")
-                elif pchoice == "2":
-                    raw = "/usr/local"
-                else:
-                    raw = prompt("Prefix path", default="/opt/ophion")
-                conf_path = os.path.join(os.path.expanduser(raw), "etc", "ircd.conf")
+                # Running from the source tree — defer prefix question until
+                # after the user has chosen a configuration depth.
+                prefix_deferred = True
 
-    conf = IrcdConf(conf_path)
-
-    # ---- Management menu (existing config) ---------------------------------
-    if args.manage or (os.path.exists(conf_path) and not args.mode):
-        menu_main(conf)
-        return
+    if not prefix_deferred:
+        conf = IrcdConf(conf_path)
+        # ---- Management menu (existing config) -----------------------------
+        if args.manage or (os.path.exists(conf_path) and not args.mode):
+            menu_main(conf)
+            return
 
     # ---- First-time wizard -------------------------------------------------
     print()
@@ -2704,6 +2693,25 @@ def main():
         print()
         mode = prompt("Depth", default="simple",
                       choices=["simple", "intermediate", "advanced"])
+
+    # ---- Install prefix (asked after depth when running from source tree) ---
+    if prefix_deferred:
+        print()
+        print("  Install location:")
+        print("    1) Home directory  ~/ircd       (recommended)")
+        print("    2) System-wide     /usr/local")
+        print("    3) Custom prefix")
+        print()
+        pchoice = prompt("Install location", default="1",
+                         choices=["1", "2", "3"])
+        if pchoice == "1":
+            raw = os.path.expanduser("~/ircd")
+        elif pchoice == "2":
+            raw = "/usr/local"
+        else:
+            raw = prompt("Prefix path", default="/opt/ophion")
+        conf_path = os.path.join(raw, "etc", "ircd.conf")
+        conf = IrcdConf(conf_path)
 
     wizard_new(conf, mode)
 
