@@ -207,6 +207,45 @@ See LICENSE for licensing details (GPL v2).
 - `+x` NOEXTERN — stricter no-external-messages than `+n`.
 - `+P` PERMANENT — channel persists with no members (replaces charybdis +P semantics).
 
+#### services runtime pause (2026)
+- **`SVCPAUSE [GLOBAL]` / `SVCRESUME [GLOBAL]`** (`modules/m_accountoper.c`,
+  `include/services.h`, `ircd/services_core.c`): new oper-only IRC commands
+  that suspend and restore services enforcement at runtime without touching
+  `ircd.conf` or requiring a REHASH.
+
+  While paused the server behaves as if services are not running: channel AKICK
+  and `+a` (AUTHONLY) access control are not enforced, auto-mode grants
+  (`+o`/`+v` on join) are not applied, and MODELOCK is not re-applied.
+  Account lookups, IDENTIFY, REGISTER, and all database writes continue to
+  work normally — only the live enforcement hooks are suppressed.
+
+  Without an argument the pause is local to this server only.  With `GLOBAL`
+  the pause is propagated network-wide via the new `SVCSPAUSE on|off`
+  server-to-server command (`[SERVER]` handler slot), which each receiving
+  server forwards, ensuring every node is reached in one operation.
+
+  The `services.paused` flag survives REHASH (runtime, not config) and must
+  be explicitly cleared with `SVCRESUME`.  An `SNO_GENERAL L_NETWIDE` wallops
+  is broadcast on both pause and resume so all opers are aware.
+
+#### authd / auth
+- **`disable_auth` bypass now honoured** (`ircd/authproc.c`): the
+  `disable_auth = yes` general{} directive was previously parsed and stored
+  but never acted upon — authd was still consulted for every connection
+  regardless of the setting.  `authd_initiate_client()` now checks the flag
+  before sending a `C` request to authd.  When set, the client is immediately
+  marked as accepted (`auth.accepted = true`, `AUTHC_F_COMPLETE`) without any
+  ident, rDNS, or DNSBL round-trip.  `auth.cid` is left at zero so the
+  "waiting on authd" guard in `s_user.c` does not stall registration.  The
+  `AUTHC_F_DEFERRED` flag is still honoured, so TLS connections continue to
+  wait for the ssld handshake before reading data.
+
+  This matters most for **PROXY protocol v2 listeners** (§24 stress tests):
+  the PROXY header carries a spoofed client IP (e.g. `203.0.113.42`) that
+  cannot be reached for ident or resolved via rDNS.  Before this fix the
+  §24 tests would hang until authd's DNS timeout fired; they now complete
+  in milliseconds.
+
 #### conf
 - `client_flood_burst_max`, `client_flood_burst_rate`, `client_flood_message_time`,
   `client_flood_message_num`: fine-grained flood control knobs.

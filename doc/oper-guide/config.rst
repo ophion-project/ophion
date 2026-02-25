@@ -1397,6 +1397,37 @@ server\_sendq\_warn\_percent
 
     Set to ``0`` to disable.  Default: ``75``.
 
+**authd / connection authentication options**
+
+disable\_auth
+    Boolean (yes/no).  When ``yes``, the ``authd`` subprocess is bypassed
+    entirely for every incoming connection.  The client is accepted
+    immediately without any ident query, reverse-DNS lookup, or DNSBL
+    check.  This also applies to **PROXY protocol v2 listeners** — without
+    this flag, authd would attempt ident and rDNS lookups against the
+    spoofed client IP from the PROXY header (which may be unreachable from
+    the server), causing connection hangs.
+
+    .. warning::
+       Do **not** enable on a public-facing server.  It disables all
+       IP-based authentication checks (ident, DNSBL, OPM).
+
+    Recommended only for:
+
+    * Test environments (e.g. ``build_test/etc/ircd.conf``).
+    * Closed deployments where all inbound IPs are already trusted (VPN
+      gateway, internal corporate IRC server).
+
+    Default: ``no``.
+
+rdns\_lookups
+    Boolean (yes/no).  Whether to perform reverse DNS lookups on
+    connecting clients.  Disabling this speeds up connections in
+    environments where DNS is slow or unavailable.  When ``disable_auth``
+    is set this option is irrelevant (authd is not contacted at all).
+
+    Default: ``yes``.
+
 **IRC operator protection options**
 
 Two Ophion-specific options in the ``general {}`` block control oper

@@ -192,7 +192,7 @@ static struct InfoStruct info_table[] = {
 		"disable_auth",
 		OUTPUT_BOOLEAN_YN,
 		&ConfigFileEntry.disable_auth,
-		"Controls whether auth checking is disabled or not"
+		"Bypass authd entirely: skip ident, rDNS, and DNSBL for all connections"
 	},
 	{
 		"disable_fake_channels",
