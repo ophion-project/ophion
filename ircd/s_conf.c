@@ -52,6 +52,7 @@
 #include "chmode.h"
 #include "hook.h"
 #include "s_assert.h"
+#include "dns.h"
 #include "authproc.h"
 #include "supported.h"
 #include "discordproc.h"
@@ -794,11 +795,15 @@ rehash(bool sig)
 
 	call_hook(h_rehash, &hdata);
 
-	/* Push updated authd options (e.g. rdns_lookups) to the running authd.
-	 * rehash_authd() at the top sent "R" to reset state, but options are
-	 * sent via configure_authd() which must be called again after the new
-	 * config has been parsed so authd picks up changed values. */
+	/* Re-apply in-process auth options (rdns_lookups, DNSBL entries, etc.)
+	 * now that the new config has been parsed.  configure_authd() pushes
+	 * the fresh values into the in-process auth subsystem; rehash_authd()
+	 * above is a lightweight no-op stub kept for ABI compatibility. */
 	configure_authd();
+
+	/* Reload /etc/resolv.conf so any changed nameserver addresses are
+	 * picked up immediately without a full daemon restart. */
+	reload_nameservers();
 
 	/* Re-burst updated ISUPPORT 005 tokens to all registered local clients
 	 * so that any config changes (e.g. max_mode_params, network_name) are
