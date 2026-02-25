@@ -171,6 +171,7 @@ struct config_file_entry
 	char *fname_klinelog;
 	char *fname_operspylog;
 	char *fname_ioerrorlog;
+	char *fname_ssllog;
 
 	int disable_fake_channels;
 	int dots_in_ident;
@@ -321,12 +322,7 @@ struct config_channel_entry
 	int max_bans_large;
 	int max_chans_per_user;
 	int max_chans_per_user_large;
-	int no_create_on_split;
-	int no_join_on_split;
-	int default_split_server_count;
-	int default_split_user_count;
 	int burst_topicwho;
-	int kick_on_split_riding;
 	int only_ascii_channels;
 	int resv_forcepart;
 	int channel_target_change;

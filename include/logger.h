@@ -46,6 +46,7 @@ typedef enum ilogfile
 	L_KLINE,
 	L_OPERSPY,
 	L_IOERROR,
+	L_SSL,
 	LAST_LOGFILE
 } ilogfile;
 

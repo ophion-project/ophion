@@ -71,10 +71,6 @@ static void quote_max(struct Client *, const char *, int);
 static void quote_operstring(struct Client *, const char *, int);
 static void quote_spamnum(struct Client *, const char *, int);
 static void quote_spamtime(struct Client *, const char *, int);
-static void quote_splitmode(struct Client *, const char *, int);
-static void quote_splitnum(struct Client *, const char *, int);
-static void quote_splitusers(struct Client *, const char *, int);
-
 static void list_quote_commands(struct Client *);
 
 
@@ -98,9 +94,6 @@ static struct SetStruct set_cmd_table[] = {
 	{"OPERSTRING",	quote_operstring,	true,	false	},
 	{"SPAMNUM", 	quote_spamnum, 		false,	true	},
 	{"SPAMTIME", 	quote_spamtime, 	false,	true	},
-	{"SPLITMODE", 	quote_splitmode, 	true,	false	},
-	{"SPLITNUM", 	quote_splitnum, 	false,	true	},
-	{"SPLITUSERS", 	quote_splitusers, 	false,	true	},
 	/* -------------------------------------------------------- */
 	{NULL,		NULL,			false,	false	},
 };
@@ -310,117 +303,6 @@ quote_spamtime(struct Client *source_p, const char *arg, int newval)
 	{
 		sendto_one_notice(source_p, ":SPAMTIME is currently %i", GlobalSetOptions.spam_time);
 	}
-}
-
-/* this table is what splitmode may be set to */
-static const char *splitmode_values[] = {
-	"OFF",
-	"ON",
-	"AUTO",
-	NULL
-};
-
-/* this table is what splitmode may be */
-static const char *splitmode_status[] = {
-	"OFF",
-	"AUTO (OFF)",
-	"ON",
-	"AUTO (ON)",
-	NULL
-};
-
-/* SET SPLITMODE */
-static void
-quote_splitmode(struct Client *source_p, const char *charval, int intval)
-{
-	if(charval)
-	{
-		int newval;
-
-		for (newval = 0; splitmode_values[newval]; newval++)
-		{
-			if(!irccmp(splitmode_values[newval], charval))
-				break;
-		}
-
-		/* OFF */
-		if(newval == 0)
-		{
-			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "%s is disabling splitmode", get_oper_name(source_p));
-
-			splitmode = false;
-			splitchecking = false;
-
-			op_event_delete(check_splitmode_ev);
-			check_splitmode_ev = NULL;
-		}
-		/* ON */
-		else if(newval == 1)
-		{
-			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "%s is enabling and activating splitmode",
-					     get_oper_name(source_p));
-
-			splitmode = true;
-			splitchecking = false;
-
-			/* we might be deactivating an automatic splitmode, so pull the event */
-			op_event_delete(check_splitmode_ev);
-			check_splitmode_ev = NULL;
-		}
-		/* AUTO */
-		else if(newval == 2)
-		{
-			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "%s is enabling automatic splitmode",
-					     get_oper_name(source_p));
-
-			splitchecking = true;
-			check_splitmode(NULL);
-		}
-	}
-	else
-		/* if we add splitchecking to splitmode*2 we get a unique table to
-		 * pull values back out of, splitmode can be four states - but you can
-		 * only set to three, which means we cant use the same table --fl_
-		 */
-		sendto_one_notice(source_p, ":SPLITMODE is currently %s",
-			   splitmode_status[(splitchecking + (splitmode * 2))]);
-}
-
-/* SET SPLITNUM */
-static void
-quote_splitnum(struct Client *source_p, const char *arg, int newval)
-{
-	if(newval >= 0)
-	{
-		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "%s has changed SPLITNUM to %i", source_p->name, newval);
-		split_servers = newval;
-
-		if(splitchecking)
-			check_splitmode(NULL);
-	}
-	else
-		sendto_one_notice(source_p, ":SPLITNUM is currently %i", split_servers);
-}
-
-/* SET SPLITUSERS */
-static void
-quote_splitusers(struct Client *source_p, const char *arg, int newval)
-{
-	if(newval >= 0)
-	{
-		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "%s has changed SPLITUSERS to %i", source_p->name, newval);
-		split_users = newval;
-
-		if(splitchecking)
-			check_splitmode(NULL);
-	}
-	else
-		sendto_one_notice(source_p, ":SPLITUSERS is currently %i", split_users);
 }
 
 /*

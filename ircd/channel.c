@@ -1308,42 +1308,6 @@ check_spambot_warning(struct Client *source_p, const char *name)
 		lc->last_leave_time = now;
 }
 
-/* -------------------------------------------------------------------------
- * Split-mode
- * ---------------------------------------------------------------------- */
-
-/*
- * check_splitmode - compare server/user counts against split thresholds.
- *
- * Called periodically (op_event) and on server disconnect.  Activates
- * splitmode when the network appears partitioned, deactivates it once the
- * counts recover.
- */
-void
-check_splitmode(void *unused)
-{
-	(void)unused;
-
-	if(!splitchecking ||
-	   (!ConfigChannel.no_join_on_split && !ConfigChannel.no_create_on_split))
-		return;
-
-	if(!splitmode) {
-		if(eob_count < split_servers || Count.total < split_users) {
-			splitmode = 1;
-			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					       "Network split, activating splitmode");
-			check_splitmode_ev = op_event_addish("check_splitmode",
-							     check_splitmode, NULL, 2);
-		}
-	} else if(eob_count >= split_servers && Count.total >= split_users) {
-		splitmode = 0;
-		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				       "Network rejoined, deactivating splitmode");
-		op_event_delete(check_splitmode_ev);
-		check_splitmode_ev = NULL;
-	}
-}
 
 /* -------------------------------------------------------------------------
  * Topic management

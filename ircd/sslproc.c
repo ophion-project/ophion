@@ -402,6 +402,7 @@ ssl_process_dead_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 		sendto_realops_snomask(SNO_GENERAL, is_remote_connect(client_p) && !IsServer(client_p) ? L_NETWIDE : L_ALL, "ssld error for %s: %s", client_p->name, reason);
 		ilog(L_SERVER, "ssld error for %s: %s", log_client_name(client_p, SHOW_IP), reason);
 	}
+	ilog(L_SSL, "TLS error for %s: %s", log_client_name(client_p, SHOW_IP), reason);
 
 	/* if there is still a pending callback, call it now */
 	if(client_p->localClient->ssl_callback)
@@ -450,6 +451,7 @@ ssl_process_cipher_string(ssl_ctl_t *ctl, ssl_ctl_buf_t *ctl_buf)
 	{
 		op_free(client_p->localClient->cipher_string);
 		client_p->localClient->cipher_string = op_strdup(cstring);
+		ilog(L_SSL, "TLS cipher for %s: %s", log_client_name(client_p, SHOW_IP), cstring);
 	}
 }
 
@@ -509,6 +511,7 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 		snprintf(certfp_string + method_len + 2 * i, 3, "%02x",
 				certfp[i]);
 	client_p->certfp = certfp_string;
+	ilog(L_SSL, "TLS certfp for %s: %s", log_client_name(client_p, SHOW_IP), certfp_string);
 }
 
 static void
@@ -699,21 +702,21 @@ ssl_cmd_write_queue(ssl_ctl_t * ctl, op_fde_t ** F, int count, const void *buf, 
 static void
 send_new_ssl_certs_one(ssl_ctl_t * ctl)
 {
-	size_t len = 6;
-
-	if(ServerInfo.ssl_cert)
-		len += strlen(ServerInfo.ssl_cert);
-	else
+	if(!ServerInfo.ssl_cert)
 		return;
 
-	if(ServerInfo.ssl_private_key)
-		len += strlen(ServerInfo.ssl_private_key);
+	const char *cert       = ServerInfo.ssl_cert;
+	const char *key        = ServerInfo.ssl_private_key ? ServerInfo.ssl_private_key : "";
+	const char *dhparam    = ServerInfo.ssl_dh_params    ? ServerInfo.ssl_dh_params    : "";
+	const char *cipherlist = ServerInfo.ssl_cipher_list  ? ServerInfo.ssl_cipher_list  : "";
 
-	if(ServerInfo.ssl_dh_params)
-		len += strlen(ServerInfo.ssl_dh_params);
-
-	if(ServerInfo.ssl_cipher_list)
-		len += strlen(ServerInfo.ssl_cipher_list);
+	/* 'K' + reserved_nul + cert\0 + key\0 + dhparam\0 + cipherlist\0 + verify_char */
+	size_t len = 2
+	           + strlen(cert)       + 1
+	           + strlen(key)        + 1
+	           + strlen(dhparam)    + 1
+	           + strlen(cipherlist) + 1
+	           + 1; /* verify byte */
 
 	if(len > sizeof(tmpbuf))
 	{
@@ -726,15 +729,22 @@ send_new_ssl_certs_one(ssl_ctl_t * ctl)
 		return;
 	}
 
-	int ret = snprintf(tmpbuf, sizeof(tmpbuf), "K%c%s%c%s%c%s%c%s%c%d", nul,
-	                   ServerInfo.ssl_cert, nul,
-	                   ServerInfo.ssl_private_key != NULL ? ServerInfo.ssl_private_key : "", nul,
-	                   ServerInfo.ssl_dh_params != NULL ? ServerInfo.ssl_dh_params : "", nul,
-	                   ServerInfo.ssl_cipher_list != NULL ? ServerInfo.ssl_cipher_list : "", nul,
-			   ServerInfo.ssl_client_cert);
+	/* Build by hand — snprintf stops at the first embedded NUL in the format. */
+	char *p = tmpbuf;
+	size_t off = 0;
+	*p++ = 'K'; off++;
+	*p++ = '\0'; off++;  /* reserved byte */
+#define APPEND_STR(s) do { size_t n = strlen(s)+1; memcpy(p,s,n); p+=n; off+=n; } while(0)
+	APPEND_STR(cert);
+	APPEND_STR(key);
+	APPEND_STR(dhparam);
+	APPEND_STR(cipherlist);
+#undef APPEND_STR
+	*p++ = ServerInfo.ssl_client_cert ? '1' : '0'; off++;
 
-	if(ret > 5)
-		ssl_cmd_write_queue(ctl, NULL, 0, tmpbuf, (size_t) ret);
+	ssl_cmd_write_queue(ctl, NULL, 0, tmpbuf, off);
+	ilog(L_SSL, "TLS certs sent to ssld: cert=%s key=%s verify=%s",
+	     cert, key, ServerInfo.ssl_client_cert ? "yes" : "no");
 }
 
 static void

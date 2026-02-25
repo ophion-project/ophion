@@ -85,11 +85,6 @@ extern unsigned long loop_lag_max_ms;
 extern unsigned long long loop_lag_total_ms;
 extern unsigned long loop_lag_count;
 
-extern int splitmode;
-extern int splitchecking;
-extern int split_users;
-extern int split_servers;
-extern int eob_count;
 
 extern op_dlink_list unknown_list;
 extern op_dlink_list lclient_list;
@@ -100,8 +95,6 @@ extern op_dlink_list oper_list;
 extern op_dlink_list dead_list;
 
 extern int testing_conf;
-
-extern struct ev_entry *check_splitmode_ev;
 
 extern bool ircd_ssl_ok;
 extern bool ircd_zlib_ok;

@@ -1049,7 +1049,7 @@ class IrcdConf:
             new = self._upsert_key_in_block(new, 'default_max_clients', str(default_max_clients))
         self.text = self.text.replace(block, new, 1)
 
-    def upsert_serverinfo_tls(self, cert_path, key_path, dh_path=None):
+    def upsert_serverinfo_tls(self, cert_path, key_path, dh_path=None, ssl_client_cert=False):
         block = self._get_block("serverinfo")
         if not block:
             return
@@ -1057,6 +1057,8 @@ class IrcdConf:
         new = self._upsert_key_in_block(new,   'ssl_private_key', f'"{key_path}"')
         if dh_path and os.path.exists(dh_path):
             new = self._upsert_key_in_block(new, 'ssl_dh_params', f'"{dh_path}"')
+        new = self._upsert_key_in_block(new, 'ssl_client_cert',
+                                        'yes' if ssl_client_cert else 'no')
         self.text = self.text.replace(block, new, 1)
 
     # ---- listen -----------------------------------------------------------
@@ -1132,6 +1134,16 @@ class IrcdConf:
             block = 'general {\n}'
             self.text += '\n' + block + ';\n'
         new = self._upsert_key_in_block(block, key, value)
+        self.text = self.text.replace(block, new, 1)
+
+    # ---- log --------------------------------------------------------------
+
+    def upsert_log_key(self, key, value):
+        block = self._get_block("log")
+        if not block:
+            block = 'log {\n}'
+            self.text += '\n' + block + ';\n'
+        new = self._upsert_key_in_block(block, key, f'"{value}"')
         self.text = self.text.replace(block, new, 1)
 
     # ---- module loading ---------------------------------------------------
@@ -1379,12 +1391,21 @@ def menu_general(conf, mode):
 
     if mode == "simple":
         conf.upsert_general_key("disable_auth", "yes")
+        conf.upsert_general_key("rdns_lookups", "no")
         ok("Basic general settings applied")
         return
 
     conf.upsert_general_key(
         "disable_auth",
         "yes" if prompt_yn("Disable ident auth?", "yes") else "no"
+    )
+
+    info("")
+    info("rDNS lookups resolve each connecting IP to a hostname before the client")
+    info("registers.  This adds ~1-2 s to every connection.  Disable to connect faster.")
+    conf.upsert_general_key(
+        "rdns_lookups",
+        "no" if prompt_yn("Disable rDNS hostname lookups? (faster connections)", "yes") else "yes"
     )
 
     if mode in ("intermediate", "advanced"):
@@ -1611,13 +1632,36 @@ def menu_tls(conf, mode):
     if choice in ("1","2","3") and cert and key:
         _gen_dh(tls_dir)
         dh_path = os.path.join(tls_dir, "dhparams.pem")
-        conf.upsert_serverinfo_tls(cert, key, dh_path=dh_path)
+
+        info("")
+        info("Client certificate (certfp) authentication lets users identify to")
+        info("services by presenting a TLS client cert instead of a password.")
+        info("Requires ssl_client_cert = yes in serverinfo{} so ircd requests")
+        info("the client certificate during the TLS handshake.")
+        ssl_client_cert = prompt_yn(
+            "Enable client certificate (certfp) authentication?", default="no")
+
+        conf.upsert_serverinfo_tls(cert, key, dh_path=dh_path,
+                                   ssl_client_cert=ssl_client_cert)
         ok(f"TLS configured: cert={cert}  key={key}")
+        if ssl_client_cert:
+            ok("Client certificate (certfp) authentication enabled")
         if os.path.exists(dh_path):
             ok(f"DH params: {dh_path}")
         else:
             info("DH params not generated (openssl not available); DHE cipher suites will be unavailable.")
         info("Use sslport = <port>; in your listen{} blocks to enable TLS on a port.")
+
+        if mode in ("intermediate", "advanced"):
+            info("")
+            info("A dedicated SSL log (fname_ssllog) records per-connection TLS details:")
+            info("  cipher suite, certfp fingerprints, and TLS errors.")
+            ssl_log = prompt(
+                "Path for SSL/TLS log file (blank to skip)",
+                default=os.path.join(os.path.dirname(conf.path), "logs", "ssl.log"))
+            if ssl_log.strip():
+                conf.upsert_log_key("fname_ssllog", ssl_log.strip())
+                ok(f"SSL log: {ssl_log.strip()}")
 
 
 def _gen_dh(tls_dir):

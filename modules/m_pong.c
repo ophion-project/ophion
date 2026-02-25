@@ -92,7 +92,6 @@ ms_pong(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					     source_p->name,
 					     (signed int) (op_current_time() - source_p->localClient->firsttime));
 		SetEob(source_p);
-		eob_count++;
 		call_hook(h_server_eob, source_p);
 	}
 }
