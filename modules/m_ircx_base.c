@@ -61,7 +61,7 @@ static void m_ircx(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Clie
 
 struct Message ircx_msgtab = {
 	"IRCX", 0, 0, 0, 0,
-	{{m_ircx, 0}, mg_ignore, mg_ignore, mg_ignore, mg_ignore, mg_ignore}
+	{{m_ircx, 0}, {m_ircx, 0}, mg_ignore, mg_ignore, mg_ignore, mg_ignore}
 };
 
 struct Message isircx_msgtab = {
