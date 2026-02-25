@@ -177,7 +177,7 @@ rdns_cancel(struct auth_client *auth)
 static bool
 rdns_init(void)
 {
-	rdns_cache = op_dictionary_create("rdns cache", strcasecmp);
+	rdns_cache = op_dictionary_create("rdns cache", op_dict_strcasecmp);
 	return true;
 }
 

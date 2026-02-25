@@ -202,7 +202,7 @@ main(int argc, char *argv[])
 
 	op_set_time();
 
-	authd_option_handlers = op_dictionary_create("authd options handlers", op_strcasecmp);
+	authd_option_handlers = op_dictionary_create("authd options handlers", op_dict_strcasecmp);
 
 	init_resolver();
 	init_providers();
