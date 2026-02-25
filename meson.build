@@ -315,7 +315,16 @@ cdata.set_quoted('PROGRAM_PREFIX', '')
 # dependencies (e.g. wolfssl) that live outside the standard lib search path.
 # Placed here — after all deps are found — so wolfssl_dep.get_variable() works.
 _ircd_rpath = get_option('prefix') / get_option('libdir')
+# Try pkg-config first; fall back to probing common source-install prefixes.
 _wssl_libdir = wolfssl_dep.get_variable(pkgconfig: 'libdir', default_value: '')
+if _wssl_libdir == ''
+  foreach _d : ['/usr/local/lib', '/usr/local/lib64']
+    if run_command('test', '-e', _d / 'libwolfssl.so', check: false).returncode() == 0
+      _wssl_libdir = _d
+      break
+    endif
+  endforeach
+endif
 if _wssl_libdir != '' and _wssl_libdir != '/usr/lib' and _wssl_libdir != '/usr/lib64'
   _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
 endif
