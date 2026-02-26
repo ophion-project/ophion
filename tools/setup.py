@@ -41,6 +41,8 @@ Usage:
   python3 setup.py [--config /path/to/ircd.conf] [--mode simple|intermediate|advanced]
   python3 setup.py --manage       # manage an existing config
   python3 setup.py --rebuild      # incremental recompile + install after git pull
+  python3 setup.py --nuke         # delete build tree + installed binaries/modules/logs,
+                                  # then do a full clean meson setup + compile + install
 """
 
 import sys
@@ -2677,6 +2679,159 @@ def menu_rebuild():
 
 
 # ---------------------------------------------------------------------------
+# Nuke-and-rebuild (clean slate)
+# ---------------------------------------------------------------------------
+
+def menu_nuke_rebuild():
+    """
+    Wipe the build tree and installed binaries/modules/logs, then do a full
+    clean meson setup + compile + install.
+
+    Preserved (never deleted):
+      • etc/ircd.conf and etc/*.conf   — server configuration
+      • Any *.db / *.sqlite files      — persistent data
+
+    Deleted from the source tree:
+      • build/                         — entire meson build directory
+
+    Deleted from the install prefix:
+      • bin/                           — server binary and tools
+      • lib/ / modules/ / autoload/    — compiled .so modules
+      • logs/                          — log files
+      • include/                       — installed headers (if any)
+    """
+    section("Nuke & Clean Rebuild")
+
+    src_root = _detect_source_root()
+    if not src_root:
+        err("Ophion source tree not found.")
+        err("Run this script from inside the source directory.")
+        return
+
+    build_dir = os.path.join(src_root, "build")
+
+    # Determine the install prefix — prefer what is recorded in the existing
+    # build dir so the user does not have to re-enter it.
+    prefix = _read_build_prefix(build_dir) if os.path.exists(build_dir) else None
+    if not prefix:
+        install_root = _detect_install_root()
+        if install_root:
+            prefix = install_root
+    if not prefix:
+        info("Could not auto-detect the install prefix.")
+        prefix = prompt("Install prefix", default=os.path.expanduser("~/ircd"))
+
+    ok(f"Source root    : {src_root}")
+    ok(f"Build dir      : {build_dir}")
+    ok(f"Install prefix : {prefix}")
+    print()
+    warn("This will DELETE the build directory and all installed binaries/")
+    warn("modules/logs under the prefix.  ircd.conf and databases are kept.")
+    print()
+
+    if not prompt_yn("Proceed with nuke and full rebuild?", default="no"):
+        info("Aborted.")
+        return
+
+    # ---- Wipe the meson build directory ------------------------------------
+    if os.path.exists(build_dir):
+        info(f"Removing {build_dir} …")
+        try:
+            shutil.rmtree(build_dir)
+            ok("Build directory removed.")
+        except Exception as e:
+            err(f"Failed to remove build dir: {e}")
+            return
+    else:
+        info("No build directory found — skipping.")
+
+    # ---- Wipe installed files (binaries, modules, logs) -------------------
+    # Subdirectories to nuke unconditionally.
+    nuke_dirs = ["bin", "lib", "modules", "logs", "include"]
+    # Within etc/ we only remove non-config files (the .conf stays).
+    # We never touch data files (*.db, *.sqlite).
+    if os.path.isdir(prefix):
+        for subdir in nuke_dirs:
+            target = os.path.join(prefix, subdir)
+            if os.path.isdir(target):
+                info(f"Removing {target} …")
+                try:
+                    shutil.rmtree(target)
+                    ok(f"  {subdir}/ removed.")
+                except Exception as e:
+                    warn(f"  Could not remove {target}: {e}")
+        # Truncate log files individually if they survived (e.g. open handles)
+        logs_dir = os.path.join(prefix, "logs")
+        if os.path.isdir(logs_dir):
+            for fname in os.listdir(logs_dir):
+                if fname.endswith(".log"):
+                    try:
+                        open(os.path.join(logs_dir, fname), "w").close()
+                    except Exception:
+                        pass
+    else:
+        info(f"Prefix {prefix} does not exist yet — nothing to wipe.")
+
+    print()
+
+    # ---- Full meson setup --------------------------------------------------
+    meson = shutil.which("meson")
+    if not meson:
+        err("meson not found — cannot configure.")
+        return
+
+    info("Running meson setup …")
+    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}"]
+    info("  " + " ".join(meson_cmd))
+    r = subprocess.run(meson_cmd, cwd=src_root)
+    if r.returncode != 0:
+        err("Meson setup failed.  Fix the errors above and try again.")
+        return
+    ok("Meson configuration complete.")
+    print()
+
+    # ---- ninja build -------------------------------------------------------
+    ninja = shutil.which("ninja") or shutil.which("ninja-build")
+    if not ninja:
+        err("ninja not found — cannot build.")
+        return
+
+    jobs = str(max(1, (os.cpu_count() or 2)))
+    info(f"Compiling ({jobs} parallel jobs) …")
+    r = subprocess.run([ninja, "-C", build_dir, "-j", jobs])
+    if r.returncode != 0:
+        err("Build failed.  Check the output above.")
+        return
+    ok("Build successful!")
+    print()
+
+    # ---- meson install -----------------------------------------------------
+    _, _, _, sudo_cmd = _detect_platform()
+    needs_root = not prefix.startswith(os.path.expanduser("~"))
+
+    info(f"Installing to {prefix} …")
+    if needs_root and os.geteuid() != 0:
+        if not sudo_cmd:
+            warn(f"Need root to install to {prefix} but no sudo/doas found.")
+            warn(f"Install manually:  sudo meson install -C {build_dir}")
+            return
+        r = _run_elevated([meson, "install", "-C", build_dir], sudo_cmd)
+    else:
+        r = subprocess.run([meson, "install", "-C", build_dir])
+
+    if r is None or r.returncode != 0:
+        err("Install failed.  Check the output above.")
+        return
+
+    ok("Ophion rebuilt and installed from scratch.")
+    ok(f"  Binary  : {prefix}/bin/ophion")
+    ok(f"  Modules : {prefix}/modules/")
+    print()
+    info("To start the server:")
+    info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf -foreground")
+
+
+# ---------------------------------------------------------------------------
 # Top-level management menu (existing config)
 # ---------------------------------------------------------------------------
 
@@ -2924,6 +3079,9 @@ def main():
                         help="Go straight to the build & install wizard")
     parser.add_argument("--rebuild", action="store_true",
                         help="Rebuild from existing build dir (after git pull); skips meson setup")
+    parser.add_argument("--nuke", action="store_true",
+                        help="Delete build tree + installed binaries/modules/logs, "
+                             "then do a full clean meson setup + compile + install")
     parser.add_argument("--check-deps", action="store_true",
                         help="Check build dependencies and exit")
     args = parser.parse_args()
@@ -2947,6 +3105,11 @@ def main():
     # ---- Rebuild mode (after git pull) -------------------------------------
     if args.rebuild:
         menu_rebuild()
+        return
+
+    # ---- Nuke-and-rebuild mode ---------------------------------------------
+    if args.nuke:
+        menu_nuke_rebuild()
         return
 
     # ---- Auto-detect config path -------------------------------------------
