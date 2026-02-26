@@ -641,7 +641,11 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 
 		if(!MyClient(source_p) && (IsIOError(target_p->from) || target_p->from == one))
 			continue;
-		if(MyClient(source_p) && target_p == one)
+		/* Skip the sender only when echo-message is negotiated; the explicit
+		 * echo block below will deliver their copy.  Without echo-message the
+		 * sender must receive the message via this normal member path. */
+		if(MyClient(source_p) && target_p == one &&
+		   IsCapable(one, CLICAP_ECHO_MESSAGE))
 			continue;
 		if(type && (msptr->flags & type) == 0)
 			continue;

@@ -2,7 +2,7 @@
 
 revh=`git log -1 --date=format:%Y%m%d --pretty=format:%cd-%h`
 datecode=`git log -1 --pretty=format:%ct`
-if [ -n "$$revh" ]; then
+if [ -n "$revh" ] && [ -n "$datecode" ]; then
 	echo "#define SERNO \"$revh\"" > $1
 	echo "#define DATECODE ${datecode}UL" >> $1
 else
