@@ -264,6 +264,76 @@ hook_client_exit(void *data)
 }
 
 /* ------------------------------------------------------------------ */
+/* Shared multiline batch sender                                       */
+/* ------------------------------------------------------------------ */
+
+/*
+ * send_multiline_batch_to_one - deliver a complete multiline batch to a
+ * single local client using the proper MsgBuf tag machinery.
+ *
+ * Tags are injected via hook_outbound_msgbuf (batch=, draft/multiline-concat)
+ * and the normal MsgBuf pipeline (server-time, msgid, account, etc.) so that
+ * all tags end up in a single well-formed "@tag1;tag2;... " prefix rather
+ * than two conflicting "@..." sections.
+ *
+ * Per the labeled-response spec the label tag (if any) belongs ONLY on the
+ * BATCH START message.  Per-line messages and BATCH END must not carry it.
+ * When label_on_start is true the caller's g_labeled_response context is
+ * temporarily suppressed around those sends and restored afterwards.
+ */
+static void
+send_multiline_batch_to_one(struct Client *dest_p, struct Client *source_p,
+                             const char *cmdname, const char *target_name,
+                             struct ml_batch *batch, bool label_on_start)
+{
+	char batch_id[16];
+	int i;
+
+	generate_batch_id(batch_id, sizeof(batch_id));
+
+	/* BATCH START: label injected here by sendto_one → maybe_inject_label */
+	sendto_one(dest_p,
+		":%s!%s@%s BATCH +%s draft/multiline %s",
+		source_p->name, source_p->username, source_p->host,
+		batch_id, target_name);
+
+	/*
+	 * Suppress the label on per-line and BATCH END messages.
+	 * Save/clear/restore g_labeled_response_{client,label} so that
+	 * maybe_inject_label() is a no-op for these sends.
+	 */
+	struct Client *saved_client = NULL;
+	const char    *saved_label  = NULL;
+	if (label_on_start) {
+		saved_client = g_labeled_response_client;
+		saved_label  = g_labeled_response_label;
+		g_labeled_response_client = NULL;
+		g_labeled_response_label  = NULL;
+	}
+
+	/* Per-line messages: batch/concat tags injected via outbound_msgbuf hook */
+	for (i = 0; i < batch->nlines; i++)
+	{
+		g_ml_batch_ref = batch_id;
+		g_ml_concat    = batch->lines[i].concat;
+		sendto_one(dest_p,
+			":%s!%s@%s %s %s :%s",
+			source_p->name, source_p->username, source_p->host,
+			cmdname, target_name, batch->lines[i].text);
+	}
+	g_ml_batch_ref = NULL;
+	g_ml_concat    = false;
+
+	/* BATCH END */
+	sendto_one(dest_p, ":%s BATCH -%s", me.name, batch_id);
+
+	if (label_on_start) {
+		g_labeled_response_client = saved_client;
+		g_labeled_response_label  = saved_label;
+	}
+}
+
+/* ------------------------------------------------------------------ */
 /* Multiline dispatch: send assembled batch to channel                 */
 /* ------------------------------------------------------------------ */
 
@@ -431,32 +501,8 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 		if (IsCapable(source_p, CLICAP_MULTILINE) &&
 		    IsCapable(source_p, CLICAP_BATCH))
 		{
-			char echo_batch_id[16];
-			generate_batch_id(echo_batch_id, sizeof(echo_batch_id));
-
-			sendto_one(source_p,
-				":%s!%s@%s BATCH +%s draft/multiline %s",
-				source_p->name, source_p->username, source_p->host,
-				echo_batch_id, chptr->chname);
-
-			for (i = 0; i < batch->nlines; i++)
-			{
-				if (batch->lines[i].concat)
-					sendto_one(source_p,
-						"@batch=%s;draft/multiline-concat :%s!%s@%s %s %s :%s",
-						echo_batch_id,
-						source_p->name, source_p->username, source_p->host,
-						cmdname, chptr->chname, batch->lines[i].text);
-				else
-					sendto_one(source_p,
-						"@batch=%s :%s!%s@%s %s %s :%s",
-						echo_batch_id,
-						source_p->name, source_p->username, source_p->host,
-						cmdname, chptr->chname, batch->lines[i].text);
-			}
-
-			sendto_one(source_p, ":%s BATCH -%s",
-				me.name, echo_batch_id);
+			send_multiline_batch_to_one(source_p, source_p,
+				cmdname, chptr->chname, batch, true);
 		}
 		else
 		{
@@ -536,31 +582,13 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 		if (IsCapable(target_p, CLICAP_MULTILINE) &&
 		    IsCapable(target_p, CLICAP_BATCH))
 		{
-			generate_batch_id(batch_id, sizeof(batch_id));
-
-			sendto_one(target_p,
-				":%s!%s@%s BATCH +%s draft/multiline %s",
-				source_p->name, source_p->username, source_p->host,
-				batch_id, target_p->name);
-
-			for (i = 0; i < batch->nlines; i++)
-			{
-				if (batch->lines[i].concat)
-					sendto_one(target_p,
-						"@batch=%s;draft/multiline-concat :%s!%s@%s %s %s :%s",
-						batch_id,
-						source_p->name, source_p->username, source_p->host,
-						cmdname, target_p->name, batch->lines[i].text);
-				else
-					sendto_one(target_p,
-						"@batch=%s :%s!%s@%s %s %s :%s",
-						batch_id,
-						source_p->name, source_p->username, source_p->host,
-						cmdname, target_p->name, batch->lines[i].text);
-			}
-
-			sendto_one(target_p, ":%s BATCH -%s",
-				me.name, batch_id);
+			/*
+			 * label_on_start=false: target_p != g_labeled_response_client
+			 * so maybe_inject_label is already a no-op for this client;
+			 * no save/restore needed.
+			 */
+			send_multiline_batch_to_one(target_p, source_p,
+				cmdname, target_p->name, batch, false);
 		}
 		else
 		{
@@ -585,32 +613,8 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 		if (IsCapable(source_p, CLICAP_MULTILINE) &&
 		    IsCapable(source_p, CLICAP_BATCH))
 		{
-			char echo_batch_id[16];
-			generate_batch_id(echo_batch_id, sizeof(echo_batch_id));
-
-			sendto_one(source_p,
-				":%s!%s@%s BATCH +%s draft/multiline %s",
-				source_p->name, source_p->username, source_p->host,
-				echo_batch_id, target_p->name);
-
-			for (i = 0; i < batch->nlines; i++)
-			{
-				if (batch->lines[i].concat)
-					sendto_one(source_p,
-						"@batch=%s;draft/multiline-concat :%s!%s@%s %s %s :%s",
-						echo_batch_id,
-						source_p->name, source_p->username, source_p->host,
-						cmdname, target_p->name, batch->lines[i].text);
-				else
-					sendto_one(source_p,
-						"@batch=%s :%s!%s@%s %s %s :%s",
-						echo_batch_id,
-						source_p->name, source_p->username, source_p->host,
-						cmdname, target_p->name, batch->lines[i].text);
-			}
-
-			sendto_one(source_p, ":%s BATCH -%s",
-				me.name, echo_batch_id);
+			send_multiline_batch_to_one(source_p, source_p,
+				cmdname, target_p->name, batch, true);
 		}
 		else
 		{
