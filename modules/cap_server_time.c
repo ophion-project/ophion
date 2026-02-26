@@ -38,7 +38,6 @@ static const char cap_server_time_desc[] =
 	"Provides the server-time client capability";
 
 static void cap_server_time_process(hook_data *);
-unsigned int CLICAP_SERVER_TIME = 0;
 
 mapi_hfn_list_av1 cap_server_time_hfnlist[] = {
 	{ "outbound_msgbuf", (hookfn) cap_server_time_process },
@@ -55,6 +54,17 @@ cap_server_time_process(hook_data *data)
 	static char buf[BUFSIZE];
 	struct MsgBuf *msgbuf = data->arg1;
 	struct timeval tv;
+
+	/*
+	 * Skip injection if another module has already placed a time= tag
+	 * (e.g. chathistory playback supplying a historical timestamp).
+	 * msgbuf_replace_tag in that module will have set the correct value;
+	 * we must not clobber it with the current wall-clock time.
+	 */
+	for(size_t i = 0; i < msgbuf->n_tags; i++) {
+		if(strcmp(msgbuf->tags[i].key, "time") == 0)
+			return;
+	}
 
 	if (!op_gettimeofday(&tv, NULL)) {
 		if (strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S.", gmtime(&tv.tv_sec)) == 0)

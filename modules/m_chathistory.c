@@ -158,6 +158,25 @@ static char current_msgid[MSGID_LEN + 1];
 static const struct MsgBuf *current_dispatch;
 
 /* ------------------------------------------------------------------ */
+/* Chathistory playback tag override state                             */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Set before each per-line sendto_one() in history playback so that
+ * hook_outbound_msgbuf() can inject the correct historical tags
+ * (time=, msgid=, batch=) via the MsgBuf machinery.  Using globals
+ * here mirrors the g_ml_batch_ref / g_ml_concat pattern in m_multiline.c
+ * and avoids embedding tags directly in sendto_one() format strings,
+ * which produces two "@..." sections when labeled-response, server-time,
+ * or msgid caps are also active.
+ *
+ * All three are NULL when not inside a playback send.
+ */
+static const char *g_hist_batch_ref = NULL; /* batch ID, or NULL */
+static const char *g_hist_time      = NULL; /* historical timestamp, or NULL */
+static const char *g_hist_msgid     = NULL; /* historical msgid, or NULL */
+
+/* ------------------------------------------------------------------ */
 /* ISUPPORT value                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -495,10 +514,19 @@ send_history_batch(struct Client *target_p, const char *target_name,
 
 	generate_batch_id(batch_id, sizeof(batch_id));
 
-	/* BATCH start */
+	/* BATCH start — labeled-response label (if any) goes here only */
 	if (IsCapable(target_p, CLICAP_BATCH))
 		sendto_one(target_p, ":%s BATCH +%s chathistory %s",
 			   me.name, batch_id, target_name);
+
+	/*
+	 * Suppress the label on per-line and BATCH END messages.
+	 * Per labeled-response spec the label belongs only on BATCH START.
+	 */
+	struct Client *saved_client = g_labeled_response_client;
+	const char    *saved_label  = g_labeled_response_label;
+	g_labeled_response_client = NULL;
+	g_labeled_response_label  = NULL;
 
 	for (int i = start; i < end && count < limit; i++, count++) {
 		struct history_entry *ent = ring_entry(ring, i);
@@ -508,23 +536,30 @@ send_history_batch(struct Client *target_p, const char *target_name,
 
 		const char *cmd = (ent->msgtype == MESSAGE_TYPE_NOTICE) ? "NOTICE" : "PRIVMSG";
 
-		if (IsCapable(target_p, CLICAP_BATCH))
-			sendto_one(target_p,
-				   "@batch=%s;time=%s;msgid=%s :%s!%s@%s %s %s :%s",
-				   batch_id, timebuf, ent->msgid,
-				   ent->nick, ent->user, ent->host,
-				   cmd, target_name, ent->text);
-		else
-			sendto_one(target_p,
-				   "@time=%s;msgid=%s :%s!%s@%s %s %s :%s",
-				   timebuf, ent->msgid,
-				   ent->nick, ent->user, ent->host,
-				   cmd, target_name, ent->text);
+		/*
+		 * Set playback overrides.  hook_outbound_msgbuf will inject:
+		 *   time=<historical>   replacing cap_server_time's current value
+		 *   msgid=<historical>  the stored message identifier
+		 *   batch=<batch_id>    only for batch-capable clients (capmask filters)
+		 */
+		g_hist_time      = timebuf;
+		g_hist_msgid     = ent->msgid;
+		g_hist_batch_ref = IsCapable(target_p, CLICAP_BATCH) ? batch_id : NULL;
+
+		sendto_one(target_p,
+			   ":%s!%s@%s %s %s :%s",
+			   ent->nick, ent->user, ent->host,
+			   cmd, target_name, ent->text);
+
+		g_hist_time = g_hist_msgid = g_hist_batch_ref = NULL;
 	}
 
-	/* BATCH end */
+	/* BATCH end — still label-suppressed */
 	if (IsCapable(target_p, CLICAP_BATCH))
 		sendto_one(target_p, ":%s BATCH -%s", me.name, batch_id);
+
+	g_labeled_response_client = saved_client;
+	g_labeled_response_label  = saved_label;
 }
 
 /*
@@ -612,25 +647,37 @@ send_targets_batch(struct Client *source_p, time_t ts_from, int msec_from,
 
 	generate_batch_id(batch_id, sizeof(batch_id));
 
+	/* BATCH start — label (if any) goes here only */
 	if (IsCapable(source_p, CLICAP_BATCH))
 		sendto_one(source_p, ":%s BATCH +%s draft/chathistory-targets",
 			   me.name, batch_id);
+
+	/* Suppress label on per-line and BATCH END */
+	struct Client *saved_client = g_labeled_response_client;
+	const char    *saved_label  = g_labeled_response_label;
+	g_labeled_response_client = NULL;
+	g_labeled_response_label  = NULL;
 
 	int sent = 0;
 	for (int i = 0; i < ntargets && sent < limit; i++, sent++) {
 		format_timestamp(timebuf, sizeof(timebuf),
 				 targets[i].latest_ts, targets[i].latest_msec);
 
-		if (IsCapable(source_p, CLICAP_BATCH))
-			sendto_one(source_p, "@batch=%s;time=%s :%s PRIVMSG %s :***",
-				   batch_id, timebuf, me.name, targets[i].name);
-		else
-			sendto_one(source_p, "@time=%s :%s PRIVMSG %s :***",
-				   timebuf, me.name, targets[i].name);
+		g_hist_time      = timebuf;
+		g_hist_batch_ref = IsCapable(source_p, CLICAP_BATCH) ? batch_id : NULL;
+
+		sendto_one(source_p, ":%s PRIVMSG %s :***",
+			   me.name, targets[i].name);
+
+		g_hist_time = g_hist_batch_ref = NULL;
 	}
 
+	/* BATCH end — still label-suppressed */
 	if (IsCapable(source_p, CLICAP_BATCH))
 		sendto_one(source_p, ":%s BATCH -%s", me.name, batch_id);
+
+	g_labeled_response_client = saved_client;
+	g_labeled_response_label  = saved_label;
 }
 
 /* ------------------------------------------------------------------ */
@@ -945,14 +992,39 @@ hook_privmsg_user(void *data)
 }
 
 /*
- * Inject msgid tag on outgoing messages when we have one from
- * the current dispatch cycle.
+ * Inject message tags on outgoing messages.
+ *
+ * Two modes:
+ *
+ * 1. Normal message dispatch: inject the live current_msgid that was
+ *    assigned when the originating PRIVMSG/NOTICE was captured.
+ *
+ * 2. Chathistory playback: inject historical time=, msgid=, and batch=
+ *    from the g_hist_* globals set by send_history_batch / send_targets_batch
+ *    around each per-line sendto_one() call.  Using msgbuf_replace_tag for
+ *    time= ensures we override whatever cap_server_time already injected
+ *    (if it fired first) with the historical value; the check in
+ *    cap_server_time_process handles the opposite ordering.
  */
 static void
 hook_outbound_msgbuf(void *data)
 {
 	hook_data *hdata = data;
 	struct MsgBuf *msgbuf = hdata->arg1;
+
+	/* --- Chathistory playback overrides -------------------------------- */
+	if (g_hist_time != NULL || g_hist_msgid != NULL || g_hist_batch_ref != NULL)
+	{
+		if (g_hist_time != NULL)
+			msgbuf_replace_tag(msgbuf, "time", g_hist_time, CLICAP_SERVER_TIME);
+		if (g_hist_msgid != NULL)
+			msgbuf_append_tag(msgbuf, "msgid", g_hist_msgid, CLICAP_MSGID);
+		if (g_hist_batch_ref != NULL)
+			msgbuf_append_tag(msgbuf, "batch", g_hist_batch_ref, CLICAP_BATCH);
+		return; /* playback: skip live-dispatch msgid injection */
+	}
+
+	/* --- Normal live-dispatch: inject msgid assigned at capture time --- */
 
 	/* Only inject if we have a valid msgid from this dispatch cycle */
 	if (current_msgid[0] == '\0')

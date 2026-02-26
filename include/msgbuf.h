@@ -138,6 +138,29 @@ msgbuf_append_tag(struct MsgBuf *msgbuf, const char *key,
 	}
 }
 
+/*
+ * msgbuf_replace_tag - replace an existing tag in-place, or append if absent.
+ *
+ * Scans the tag array for a tag whose key matches `key`.  If found, updates
+ * its value and capmask in place.  If not found, falls through to
+ * msgbuf_append_tag.  Useful when one module needs to override a tag value
+ * that another module may have already injected (e.g. historical timestamps
+ * overriding the current server-time).
+ */
+static inline void
+msgbuf_replace_tag(struct MsgBuf *msgbuf, const char *key,
+		   const char *value, unsigned int capmask)
+{
+	for(size_t i = 0; i < msgbuf->n_tags; i++) {
+		if(strcmp(msgbuf->tags[i].key, key) == 0) {
+			msgbuf->tags[i].value   = value;
+			msgbuf->tags[i].capmask = capmask;
+			return;
+		}
+	}
+	msgbuf_append_tag(msgbuf, key, value, capmask);
+}
+
 /* -------------------------------------------------------------------------
  * Function declarations
  * ---------------------------------------------------------------------- */
