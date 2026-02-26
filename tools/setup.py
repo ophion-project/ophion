@@ -1496,6 +1496,25 @@ def menu_listen(conf, mode):
             tls_desc = ", ".join(h or "all interfaces" for h in tls_hosts)
             ok(f"TLS port {tls_port} added ({tls_desc})")
 
+        print()
+        info("A WebSocket listener lets web-based IRC clients (The Lounge,")
+        info("KiwiIRC, Glowing Bear, etc.) connect directly in a browser.")
+        info("Use a separate port from plain IRC (e.g. 8080 ws://, 8443 wss://).")
+        if prompt_yn("Add a WebSocket listener?", default="no"):
+            ws_port = prompt_int("WebSocket port", default=8080, min_val=1, max_val=65535)
+            ws_tls  = prompt_yn(f"TLS on WebSocket port {ws_port} (wss://)?", default="no")
+            ws_hosts = hosts
+            if not prompt_yn(
+                f"Bind WebSocket port to the same address(es) ({hosts_desc})?",
+                default="yes"
+            ):
+                ws_hosts = _prompt_bind_address("Bind address for WebSocket port")
+            for ws_host in ws_hosts:
+                conf.upsert_listen(ws_port, host=ws_host, tls=ws_tls, wsock=True)
+            ws_desc = ", ".join(h or "all interfaces" for h in ws_hosts)
+            ok(f"WebSocket port {ws_port} added ({ws_desc})" +
+               (" [wss://]" if ws_tls else " [ws://]"))
+
 
 def menu_classes_auth(conf, _mode):
     section("Client Classes & Auth")

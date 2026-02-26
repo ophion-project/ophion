@@ -820,9 +820,6 @@ msg_client(enum message_type msgtype,
 		if (do_floodcount &&
 				flood_attack_client(msgtype, source_p, target_p))
 			return;
-
-		if (IsCapable(source_p, CLICAP_ECHO_MESSAGE) && target_p != source_p)
-			sendto_anywhere_echo(target_p, source_p, cmdname[msgtype], ":%s", text);
 	}
 	else if(source_p->from == target_p->from)
 	{
@@ -866,6 +863,21 @@ msg_client(enum message_type msgtype,
 	}
 	else
 		sendto_anywhere(target_p, source_p, cmdname[msgtype], ":%s", text);
+
+	/*
+	 * Echo back to the sender after the h_privmsg_user hook has fired so
+	 * that:
+	 *   1. The echo carries the msgid that was assigned by the hook (the
+	 *      same one the recipient sees), allowing WeeChat / Glowing Bear to
+	 *      correlate the echo with chathistory entries.
+	 *   2. The echo reflects the final post-hook text (colour-stripped, etc.)
+	 *      rather than the raw text the client typed, which matches the
+	 *      IRCv3 echo-message spec requirement that servers echo the final
+	 *      delivered form of the message.
+	 *   3. We never echo a message that was blocked (approved != 0) by a hook.
+	 */
+	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE) && target_p != source_p)
+		sendto_anywhere_echo(target_p, source_p, cmdname[msgtype], ":%s", text);
 
 	return;
 }
