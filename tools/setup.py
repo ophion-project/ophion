@@ -349,13 +349,13 @@ def get_cert_fingerprint(cert_path):
     # Step 3: SHA-512 hash of the DER bytes
     r3 = subprocess.run(
         [openssl, "dgst", "-sha512"],
-        input=r2.stdout, capture_output=True, text=True
+        input=r2.stdout, capture_output=True
     )
     if r3.returncode != 0:
-        warn(f"openssl dgst failed: {r3.stderr.strip()}")
+        warn(f"openssl dgst failed: {r3.stderr.decode(errors='replace').strip()}")
         return None
     # Output: "SHA2-512(stdin)= <hexdigest>" or "(stdin)= <hexdigest>"
-    m = re.search(r'=\s*([0-9a-fA-F]{128})', r3.stdout)
+    m = re.search(r'=\s*([0-9a-fA-F]{128})', r3.stdout.decode(errors='replace'))
     if m:
         return "spki_sha512:" + m.group(1).lower()
     return None
