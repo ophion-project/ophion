@@ -641,8 +641,8 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 
 		if(!MyClient(source_p) && (IsIOError(target_p->from) || target_p->from == one))
 			continue;
-		if(MyClient(source_p) && target_p == one)
-			continue;
+		/* Do not skip sender: classic IRC expects sender to receive their own
+		 * channel messages; echo-message should not be required for that. */
 		if(type && (msptr->flags & type) == 0)
 			continue;
 		if(IsDeaf(target_p))
@@ -662,14 +662,6 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 				     msgbuf_cache_get(&msgbuf_cache,
 						      client_caps_only(target_p)));
 		}
-	}
-
-	/* echo-message: deliver a copy back to the originator */
-	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE)) {
-		struct Client *target_p = one;
-		send_linebuf(target_p,
-			     msgbuf_cache_get(&msgbuf_cache,
-					      client_caps_only(target_p)));
 	}
 
 	op_linebuf_donebuf(&op_linebuf_remote);
