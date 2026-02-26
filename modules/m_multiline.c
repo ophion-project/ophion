@@ -528,7 +528,6 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 {
 	struct Client *target_p;
 	const char *cmdname;
-	char batch_id[16];
 	char *fallback[MULTILINE_MAX_LINES];
 	int nfallback;
 	int i;
