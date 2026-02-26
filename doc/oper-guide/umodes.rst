@@ -138,13 +138,6 @@ Opers with ``+w`` additionally receive ``WALLOPS`` sent by servers (e.g. remote
 ``CONNECT``, remote ``SQUIT``, various severe misconfigurations, many services
 packages).
 
-``+p``, receive operwall
-------------------------
-
-``OPERWALL`` differs from ``WALLOPS`` in that the ability to receive such
-messages is restricted to operators. Opers with ``+p`` set will receive
-``OPERWALL`` messages sent via the ``OPERWALL`` command.
-
 ``+z``, GAG (IRCX)
 -------------------
 
@@ -313,11 +306,3 @@ but is useful for keeping track of all linked servers.
 Opers with ``+y`` receive notices when users try to join ``RESV``'ed (“juped”)
 channels. Additionally, if certain extension modules are loaded, they
 will receive notices when special commands are used.
-
-``+Z``, operspy notices
------------------------
-
-Opers with ``+Z`` receive notices whenever an oper anywhere on the network
-uses operspy.
-
-This snomask can be configured to be only effective for admins.

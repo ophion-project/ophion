@@ -52,11 +52,15 @@ Allows using server name ($$mask) and hostname ($#mask) masks in ``NOTICE``
 and ``PRIVMSG`` to send a message to all matching users, and allows using
 the ``WALLOPS`` command to send a message to all users with umode +w set.
 
-oper:operwall, send/receive operwall
-------------------------------------
+oper:operwall, send operwall / subscribe to OPERWALL events
+------------------------------------------------------------
 
-Allows using the ``OPERWALL`` command and umode +p to send and receive
-operwalls.
+Allows using the ``OPERWALL`` command to broadcast a message to all opers.
+Also required to subscribe to ``EVENT OPERWALL`` notifications via the
+event system (``EVENT ADD OPERWALL``).
+
+``OPERWALL`` messages are delivered exclusively through the event system;
+there is no separate umode for receiving them.
 
 oper:rehash, rehash
 -------------------
@@ -98,14 +102,12 @@ This allows using ``/mode !#channel``, ``/whois !nick``, ``/who !#channel``,
 !user@host :gecos`` and ``/scan umodes +modes-modes global list`` to see
 through secret channels, invisible users, etc.
 
-All operspy usage is broadcasted to opers with snomask ``+Z`` set (on the
-entire network) and optionally logged. If you grant this to anyone, it
-is a good idea to establish concrete policies describing what it is to
-be used for, and what not.
-
-If ``operspy_dont_care_user_info`` is enabled, ``/who mask`` is operspy
-also, and ``/who !mask``, ``/who mask``, ``/masktrace !user@host :gecos`` and ``/scan
-umodes +modes-modes global list`` do not generate ``+Z`` notices or logs.
+All operspy usage is dispatched through the event system as ``EVENT OPERSPY``
+notifications (delivered network-wide via server linking) and optionally
+logged. Opers with ``oper:spy`` may subscribe to ``EVENT OPERSPY`` to monitor
+all operspy activity across the network. If you grant this privilege to
+anyone, it is a good idea to establish concrete policies describing what
+it is to be used for, and what not.
 
 oper:unkline, unkline and undline
 ---------------------------------
