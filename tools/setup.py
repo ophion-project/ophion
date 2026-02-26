@@ -2761,9 +2761,8 @@ def menu_nuke_rebuild():
     Wipe the build tree and installed binaries/modules/logs, then do a full
     clean meson setup + compile + install.
 
-    Preserved (never deleted):
+    Always preserved:
       • etc/ircd.conf and etc/*.conf   — server configuration
-      • Any *.db / *.sqlite files      — persistent data
 
     Deleted from the source tree:
       • build/                         — entire meson build directory
@@ -2773,6 +2772,10 @@ def menu_nuke_rebuild():
       • lib/ / modules/ / autoload/    — compiled .so modules
       • logs/                          — log files
       • include/                       — installed headers (if any)
+
+    Optionally deleted (second confirmation prompt):
+      • *.db / *.sqlite / *.sqlite3    — all persistent data (services,
+                                         bans, GAG list, channel registrations)
     """
     section("Nuke & Clean Rebuild")
 
@@ -2800,12 +2803,27 @@ def menu_nuke_rebuild():
     ok(f"Install prefix : {prefix}")
     print()
     warn("This will DELETE the build directory and all installed binaries/")
-    warn("modules/logs under the prefix.  ircd.conf and databases are kept.")
+    warn("modules/logs under the prefix.  ircd.conf is always preserved.")
+    warn("You will be asked separately whether to also purge databases.")
     print()
 
     if not prompt_yn("Proceed with nuke and full rebuild?", default="no"):
         info("Aborted.")
         return
+
+    # ---- Optional database purge -------------------------------------------
+    print()
+    warn("DATABASE PURGE OPTION")
+    warn("Purging databases will permanently delete ALL of the following:")
+    warn("  • services.db  — registered nicks, channels, and accounts")
+    warn("  • ban.db       — persistent K-lines, G-lines, and GAG entries")
+    warn("  • Any other *.db / *.sqlite files under the install prefix")
+    warn("This cannot be undone.  The server will start as a clean slate.")
+    print()
+    purge_dbs = prompt_yn(
+        "Also purge ALL databases for a completely clean slate?",
+        default="no",
+    )
 
     # ---- Wipe the meson build directory ------------------------------------
     if os.path.exists(build_dir):
@@ -2843,6 +2861,28 @@ def menu_nuke_rebuild():
                         open(os.path.join(logs_dir, fname), "w").close()
                     except Exception:
                         pass
+
+        # ---- Database purge (opt-in) ----------------------------------------
+        if purge_dbs:
+            db_extensions = (".db", ".sqlite", ".sqlite3")
+            # Search the whole prefix for database files
+            db_files_found = []
+            for dirpath, _dirnames, filenames in os.walk(prefix):
+                for fname in filenames:
+                    if fname.lower().endswith(db_extensions):
+                        db_files_found.append(os.path.join(dirpath, fname))
+
+            if db_files_found:
+                info("Purging databases:")
+                for db_path in db_files_found:
+                    try:
+                        os.remove(db_path)
+                        ok(f"  Deleted: {db_path}")
+                    except Exception as e:
+                        warn(f"  Could not delete {db_path}: {e}")
+                ok("All databases purged.")
+            else:
+                info("No database files found under the prefix — nothing to purge.")
     else:
         info(f"Prefix {prefix} does not exist yet — nothing to wipe.")
 

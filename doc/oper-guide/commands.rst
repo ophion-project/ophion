@@ -725,7 +725,7 @@ OPERWALL
 
    OPERWALL :message
 
-Sends an OPERWALL message to all opers who have the +z umode set. +z is
+Sends an OPERWALL message to all opers who have the +p umode set. +p is
 restricted, OPERWALL should be considered private communications.
 
 IRCX operator commands

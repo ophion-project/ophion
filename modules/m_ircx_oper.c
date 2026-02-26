@@ -191,6 +191,10 @@ hook_gag_privmsg_channel(void *vdata)
 
 	if (IsGagged(data->source_p))
 	{
+		/* IRC operators and admins are never silenced, regardless of GAG. */
+		if (IsOper(data->source_p) || IsAdmin(data->source_p))
+			return;
+
 		/* silently discard - per IRCX spec, user is not told */
 		data->approved = ERR_CANNOTSENDTOCHAN;
 	}
@@ -203,6 +207,10 @@ hook_gag_privmsg_user(void *vdata)
 
 	if (IsGagged(data->source_p))
 	{
+		/* IRC operators and admins are never silenced, regardless of GAG. */
+		if (IsOper(data->source_p) || IsAdmin(data->source_p))
+			return;
+
 		/* silently discard */
 		data->approved = ERR_CANNOTSENDTOUSER;
 	}
@@ -234,16 +242,11 @@ hook_gag_umode_changed(void *vdata)
 	}
 
 	/*
-	 * Prevent UMODE_OPERWALL / GAG-mode collision.
-	 *
-	 * When user_modes['z'] == UMODE_OPERWALL (0x0004) — which happens if this
-	 * module has not yet called find_umode_slot() or an older build is in use —
-	 * oper_up() sets DEFAULT_OPER_UMODES which includes UMODE_OPERWALL, so the
-	 * GAG bit appears to be set even though the operator is not being gagged.
-	 *
-	 * Guard: if the user just gained UMODE_OPER in this change (the oper_up
-	 * path) and the 'z' bit was not set in their previous umodes, this is a
-	 * collision artefact from oper_up, not an explicit GAG.  Clear the bit.
+	 * Defensive guard: if the GAG bit appears at the same time as the user
+	 * gains UMODE_OPER (i.e. via oper_up) but was not previously set, treat
+	 * it as an accidental collision artefact and clear it rather than gagging
+	 * the freshly-opered user.  With 'z' as the GAG letter this situation
+	 * should not occur in practice, but the check costs nothing.
 	 */
 	if (!(data->oldumodes & UMODE_OPER) && IsOper(source_p) &&
 	    (source_p->umodes & user_modes['z']) &&
@@ -258,10 +261,10 @@ hook_gag_umode_changed(void *vdata)
 		SetGagged(source_p);
 	else if (!(source_p->umodes & user_modes['z']))
 	{
-		/* only allow oper to remove +z */
+		/* only allow oper to remove +z (GAG) */
 		if ((data->oldumodes & user_modes['z']) && !IsOper(source_p))
 		{
-			/* re-apply +z, user can't remove it */
+			/* re-apply +z (GAG), user can't remove it */
 			source_p->umodes |= user_modes['z'];
 		}
 		else
@@ -273,7 +276,7 @@ hook_gag_umode_changed(void *vdata)
 
 /*
  * new_local_user hook: check persistent gag list on connect.
- * If a newly registered user matches a stored gag entry, re-apply +z.
+ * If a newly registered user matches a stored gag entry, re-apply +z (GAG).
  */
 static void
 hook_gag_new_local_user(void *vdata)

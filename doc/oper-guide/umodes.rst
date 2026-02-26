@@ -138,15 +138,15 @@ Opers with ``+w`` additionally receive ``WALLOPS`` sent by servers (e.g. remote
 ``CONNECT``, remote ``SQUIT``, various severe misconfigurations, many services
 packages).
 
-``+z``, GAG / receive operwall (IRCX)
---------------------------------------
+``+p``, receive operwall
+------------------------
 
-.. note:: When the ``m_ircx_oper`` module is loaded, user mode ``+z``
-          is repurposed as the IRCX GAG mode. The original operwall
-          reception mode is affected; opers needing operwall should
-          use the ``OPERWALL`` command directly.
+``OPERWALL`` differs from ``WALLOPS`` in that the ability to receive such
+messages is restricted to operators. Opers with ``+p`` set will receive
+``OPERWALL`` messages sent via the ``OPERWALL`` command.
 
-**IRCX GAG mode (with m_ircx_oper loaded):**
+``+z``, GAG (IRCX)
+-------------------
 
 Per IRCX draft section 7.2, GAG mode silences a user globally. When a
 user has ``+z`` set:
@@ -155,6 +155,8 @@ user has ``+z`` set:
   or other users are silently discarded by the server.
 - The user is **not** notified that their messages are being dropped
   (per IRCX specification).
+- IRC operators and server admins are **never** silenced by GAG,
+  regardless of whether they have ``+z`` set.
 - Only IRC operators can set or remove ``+z`` on other users.
 - Users cannot set ``+z`` on themselves, and cannot remove it once set.
 
@@ -164,13 +166,8 @@ Operators can manage GAG via:
 - ``/GAG nick ON`` -- explicitly gag a user
 - ``/GAG nick OFF`` -- explicitly ungag a user
 
-GAG state is propagated to all servers on the network.
-
-**Legacy operwall mode (without m_ircx_oper):**
-
-``OPERWALL`` differs from ``WALLOPS`` in that the ability to receive such
-messages is restricted. Opers with ``+z`` set will receive ``OPERWALL``
-messages.
+GAG state is propagated to all servers on the network and persists
+across reconnects via the ban database.
 
 ``+Z``, SSL user
 ----------------
