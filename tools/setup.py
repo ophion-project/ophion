@@ -40,11 +40,13 @@ depth.  Both are configured together in this tool.
 Usage:
   python3 setup.py [--config /path/to/ircd.conf] [--mode simple|intermediate|advanced]
   python3 setup.py --manage       # manage an existing config
+  python3 setup.py --rebuild      # incremental recompile + install after git pull
 """
 
 import sys
 import os
 import re
+import json
 import subprocess
 import shutil
 import argparse
@@ -2561,6 +2563,120 @@ def menu_edit_listeners(conf):
 
 
 # ---------------------------------------------------------------------------
+# Quick rebuild (after git pull)
+# ---------------------------------------------------------------------------
+
+def _read_build_prefix(build_dir):
+    """Return the install prefix stored in an existing meson build directory."""
+    opts_file = os.path.join(build_dir, "meson-info", "intro-buildoptions.json")
+    if not os.path.exists(opts_file):
+        return None
+    try:
+        with open(opts_file) as f:
+            for opt in json.load(f):
+                if opt.get("name") == "prefix":
+                    return opt.get("value")
+    except Exception:
+        pass
+    return None
+
+
+def menu_rebuild():
+    """
+    Quick rebuild using the existing meson build directory.
+
+    Steps:
+      1. Locate the source tree and verify build/ exists.
+      2. Optionally run 'git pull' to fetch the latest changes.
+      3. Run ninja to recompile (incremental — only changed files).
+      4. Run meson install (with sudo/doas if the prefix needs root).
+    """
+    section("Rebuild Ophion")
+
+    src_root = _detect_source_root()
+    if not src_root:
+        err("Ophion source tree not found.")
+        err("Run this script from inside the source directory.")
+        return
+
+    build_dir = os.path.join(src_root, "build")
+    if not os.path.exists(os.path.join(build_dir, "build.ninja")):
+        err(f"No existing build found at: {build_dir}")
+        err("Use option 11 (Build & Install) to do a full build first.")
+        return
+
+    prefix = _read_build_prefix(build_dir)
+    ok(f"Source root : {src_root}")
+    ok(f"Build dir   : {build_dir}")
+    if prefix:
+        ok(f"Install prefix: {prefix}")
+    print()
+
+    # ---- Optional git pull -------------------------------------------------
+    git = shutil.which("git")
+    if git and os.path.isdir(os.path.join(src_root, ".git")):
+        if prompt_yn("Run 'git pull' first to fetch latest changes?", default="yes"):
+            info("Pulling latest changes…")
+            r = subprocess.run([git, "pull"], cwd=src_root)
+            if r.returncode != 0:
+                warn("git pull reported errors — continuing with rebuild.")
+            else:
+                ok("git pull complete.")
+            print()
+
+    # ---- ninja build -------------------------------------------------------
+    ninja = shutil.which("ninja") or shutil.which("ninja-build")
+    if not ninja:
+        err("ninja not found — cannot build.")
+        return
+
+    jobs = str(max(1, (os.cpu_count() or 2)))
+    info(f"Compiling ({jobs} parallel jobs)…")
+    r = subprocess.run([ninja, "-C", build_dir, "-j", jobs])
+    if r.returncode != 0:
+        err("Build failed.  Check the output above.")
+        return
+    ok("Build successful!")
+    print()
+
+    # ---- meson install -----------------------------------------------------
+    meson = shutil.which("meson")
+    if not meson:
+        warn("meson not found — cannot install.")
+        ok(f"Rebuild complete.  Install manually:  ninja -C {build_dir} install")
+        return
+
+    prefix_str = f" to {prefix}" if prefix else ""
+    if not prompt_yn(f"Install{prefix_str} now?", default="yes"):
+        ok(f"Rebuild complete.  Install manually:  meson install -C {build_dir}")
+        return
+
+    _, _, _, sudo_cmd = _detect_platform()
+    needs_root = bool(prefix) and not prefix.startswith(os.path.expanduser("~"))
+
+    if needs_root and os.geteuid() != 0:
+        if not sudo_cmd:
+            warn(f"Need root to install to {prefix} but no sudo/doas found.")
+            warn(f"Install manually:  sudo meson install -C {build_dir}")
+            return
+        r = _run_elevated([meson, "install", "-C", build_dir], sudo_cmd)
+    else:
+        r = subprocess.run([meson, "install", "-C", build_dir])
+
+    if r is None or r.returncode != 0:
+        err("Install failed.  Check the output above.")
+        return
+
+    ok("Ophion rebuilt and installed successfully.")
+    if prefix:
+        ok(f"  Binary : {prefix}/bin/ophion")
+    print()
+    info("To apply the update, restart the server:")
+    if prefix:
+        info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf -foreground")
+
+
+# ---------------------------------------------------------------------------
 # Top-level management menu (existing config)
 # ---------------------------------------------------------------------------
 
@@ -2590,9 +2706,15 @@ def menu_main(conf):
         print("      (AWS NLB, HAProxy, Azure — step-by-step)")
         print()
         if not from_install:
+            src_root = _detect_source_root()
+            has_build = src_root and os.path.exists(
+                os.path.join(src_root, "build", "build.ninja"))
             print("  ── Build & Install ─────────────────────────────────────")
             print("  11) Build & install Ophion from source")
             print("      (detects dependencies, compiles, installs to home or /usr/local)")
+            if has_build:
+                print("  14) Rebuild after git pull")
+                print("      (incremental recompile + install using existing build dir)")
             print()
         print("  ── File ────────────────────────────────────────────────")
         print("  13) Repair paths      (fix stale paths to match install prefix)")
@@ -2603,6 +2725,8 @@ def menu_main(conf):
         valid = ["0","1","2","3","4","5","6","7","8","9","10","12","13"]
         if not from_install:
             valid.append("11")
+            if has_build:
+                valid.append("14")
         choice = prompt("Choice", default="12", choices=valid)
         if choice == "0":
             if prompt_yn("Exit WITHOUT saving?", default="no"):
@@ -2618,6 +2742,7 @@ def menu_main(conf):
         elif choice == "9":  menu_keepalive(conf)
         elif choice == "10": menu_loadbalancer(conf)
         elif choice == "11" and not from_install: menu_build_install()
+        elif choice == "14" and not from_install: menu_rebuild()
         elif choice == "13": menu_repair_paths(conf)
         elif choice == "12":
             print()
@@ -2797,6 +2922,8 @@ def main():
                         help="Open the management menu for an existing config")
     parser.add_argument("--build", action="store_true",
                         help="Go straight to the build & install wizard")
+    parser.add_argument("--rebuild", action="store_true",
+                        help="Rebuild from existing build dir (after git pull); skips meson setup")
     parser.add_argument("--check-deps", action="store_true",
                         help="Check build dependencies and exit")
     args = parser.parse_args()
@@ -2815,6 +2942,11 @@ def main():
     # ---- Build-only mode ---------------------------------------------------
     if args.build:
         menu_build_install()
+        return
+
+    # ---- Rebuild mode (after git pull) -------------------------------------
+    if args.rebuild:
+        menu_rebuild()
         return
 
     # ---- Auto-detect config path -------------------------------------------
