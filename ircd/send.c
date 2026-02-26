@@ -605,9 +605,10 @@ sendto_server(struct Client *one, struct Channel *chptr,
  *
  * For each member in chptr->members:
  *   - Remote source: skip members whose uplink is the incoming server (loop prevention).
- *   - Local source: skip the sender unless they negotiated echo-message, in which
- *     case they are included in the normal delivery path and receive a tagged copy.
- *     Clients without echo-message show their own message locally in the IRC client.
+ *   - Local source: always skip the sender in the main loop.  After the loop,
+ *     if the sender negotiated echo-message a fresh per-client echo is built
+ *     that includes any labeled-response label tag, so WeeChat / Glowing Bear
+ *     can match the echo to the message the user sent.
  *
  * Local members get a per-capability tagged linebuf via msgbuf_cache.
  * Remote servers get a single shared TS6 linebuf, deduplicated via current_serial.
@@ -649,9 +650,8 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 			if(IsIOError(target_p->from) || target_p->from == one)
 				continue;
 		} else if(target_p == one) {
-			/* Local source: skip the sender unless they want a server echo. */
-			if(!IsCapable(one, CLICAP_ECHO_MESSAGE))
-				continue;
+			/* Local source: always skip the sender; echo is handled below. */
+			continue;
 		}
 
 		if(type && (msptr->flags & type) == 0)
@@ -675,6 +675,31 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 
 	op_linebuf_donebuf(&linebuf_remote);
 	msgbuf_cache_free(&msgbuf_cache);
+
+	/*
+	 * echo-message: deliver a copy back to the originating local client.
+	 *
+	 * Build a fresh per-client linebuf (not from the shared msgbuf_cache)
+	 * so that maybe_inject_label() can append the labeled-response label
+	 * tag.  Without the label, WeeChat / Glowing Bear suppresses display
+	 * of the echo while waiting for the labeled response that never arrives.
+	 */
+	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE)) {
+		struct MsgBuf echo_msgbuf;
+		buf_head_t echo_linebuf;
+
+		build_msgbuf_tags(&echo_msgbuf, source_p);
+		maybe_inject_label(&echo_msgbuf, source_p, source_p);
+
+		op_strf_t echo_body = { .format = buf, .format_args = NULL, .next = NULL };
+		op_linebuf_newbuf(&echo_linebuf);
+		linebuf_put_tagsf(&echo_linebuf, &echo_msgbuf, source_p, &echo_body,
+				  IsPerson(source_p) ? ":%1$s!%2$s@%3$s " : ":%1$s ",
+				  source_p->name, source_p->username, source_p->host);
+
+		send_linebuf(source_p, &echo_linebuf);
+		op_linebuf_donebuf(&echo_linebuf);
+	}
 }
 
 /*
