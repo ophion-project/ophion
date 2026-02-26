@@ -563,19 +563,50 @@ check_pidfile(const char *filename)
 	pid_t pidfromfile;
 
 	/* Don't do logging here, since we don't have log() initialised */
-	if((fb = fopen(filename, "r")))
+	if((fb = fopen(filename, "r")) == NULL)
+		return;
+
+	if(fgets(buff, 20, fb) != NULL)
 	{
-		if(fgets(buff, 20, fb) != NULL)
+		pidfromfile = atoi(buff);
+
+		if(pidfromfile <= 0)
 		{
-			pidfromfile = atoi(buff);
-			if(!op_kill(pidfromfile, 0))
-			{
-				printf("ircd: daemon is already running\n");
-				exit(-1);
-			}
+			/* Empty or corrupt PID file — kill(0,sig) would target
+			 * the whole process group, giving a false positive.
+			 * Treat as stale and let write_pidfile() overwrite it. */
+			fclose(fb);
+			printf("ircd: removing corrupt PID file %s\n", filename);
+			unlink(filename);
+			return;
 		}
+
+		if(op_kill(pidfromfile, 0) == 0)
+		{
+			/* Signal 0 succeeded: a process with this PID exists. */
+			printf("ircd: daemon is already running (pid %d)\n",
+			       (int)pidfromfile);
+			exit(-1);
+		}
+
+		/* errno == EPERM: process exists but we can't signal it — still running. */
+		if(errno == EPERM)
+		{
+			printf("ircd: daemon is already running (pid %d, permission denied)\n",
+			       (int)pidfromfile);
+			exit(-1);
+		}
+
+		/* errno == ESRCH: no such process — stale PID file left by a crash
+		 * or SIGKILL.  Remove it so there is no confusion, then start up. */
 		fclose(fb);
+		printf("ircd: removing stale PID file %s (pid %d no longer exists)\n",
+		       filename, (int)pidfromfile);
+		unlink(filename);
+		return;
 	}
+
+	fclose(fb);
 }
 
 /*
