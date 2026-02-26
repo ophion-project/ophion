@@ -84,7 +84,7 @@ user modes:
 +o (IRC operator, see rfc1459)
 +w (wallops, see rfc1459) (always propagated for historical reasons)
 (charybdis TS6)
-+Q/+R/+g/+l/+s/+z (only locally effective)
++Q/+R/+g/+l/+p/+s/+z (only locally effective)
 +Z (ssl user) (only settable on burst)
 possibly more added by modules
 
@@ -700,7 +700,7 @@ source: user
 parameters: message
 propagation: broadcast
 
-Sends a message to operators (with umode +z set).
+Sends a message to operators (with umode +p set).
 
 PART
 source: user
@@ -1216,7 +1216,7 @@ source: user
 parameters: message
 propagation: broadcast
 
-In efnet TS6, sends a message to operators (with umode +z set). This is a
+In efnet TS6, sends a message to operators (with umode +p set). This is a
 deprecated equivalent to OPERWALL.
 
 In charybdis TS6, sends a message to local users with umode +w set (or possibly

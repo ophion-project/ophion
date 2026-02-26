@@ -55,7 +55,7 @@ the ``WALLOPS`` command to send a message to all users with umode +w set.
 oper:operwall, send/receive operwall
 ------------------------------------
 
-Allows using the ``OPERWALL`` command and umode +z to send and receive
+Allows using the ``OPERWALL`` command and umode +p to send and receive
 operwalls.
 
 oper:rehash, rehash

@@ -285,6 +285,40 @@ under the `privset {}` block comment, including:
 | `oper:auto_op` | Auto-join with +o; cap at chanop level |
 | `oper:auto_admin` | Auto-join with +q; full owner access |
 
+## User Modes
+
+### Standard User Modes
+
+| Mode | Name | Oper-only | Description |
+|------|------|-----------|-------------|
+| `+i` | Invisible | No | Not shown in `/NAMES` or `/WHO` unless sharing a channel |
+| `+w` | Wallop | No | Receive oper and server-generated WALLOPS messages |
+| `+g` | Callerid (strict) | No | Block messages from users not on your `/ACCEPT` list |
+| `+B` | Callerid (relaxed) | No | Block messages from users not sharing a channel and not accepted |
+| `+R` | Regonly | No | Block messages from unregistered (unidentified) users |
+| `+C` | No-CTCP | No | Block incoming CTCP requests (except ACTION) |
+| `+D` | Deaf | No | Ignore all channel messages |
+| `+Q` | Noforward | No | Unaffected by channel forwarding (`+f`) |
+| `+Z` | SSL | No | Connected via TLS/SSL (set automatically; cannot be toggled) |
+| `+a` | Admin | Yes | Marked as server admin in WHOIS |
+| `+l` | Locops | Yes | Receive LOCOPS (local oper notice) messages |
+| `+s` | Servnotice | Yes | Receive server notices (see `/QUOTE HELP SNOMASK`) |
+| `+p` | Operwall | Yes | Receive OPERWALL messages (oper-to-oper broadcast) |
+| `+S` | Service | Yes | Marks client as a network service |
+
+### IRCX User Modes
+
+| Mode | Name | IRCX Spec | Description |
+|------|------|-----------|-------------|
+| `+z` | GAG | §7.2 | Silences user globally — all messages silently discarded. Oper-only set/unset. |
+
+### Extension User Modes (loadable modules)
+
+| Mode | Name | Module | Description |
+|------|------|--------|-------------|
+| `+G` | God mode | m_ircx_oper_godmode | Oper immunity to channel restrictions |
+| `+K` | Anon-kill | m_ircx_anonkill | Hides oper identity from KILL notices |
+
 ## IRCX Protocol Support
 
 Ophion implements channel modes, user modes, and commands from the IRCX
@@ -344,12 +378,6 @@ The IRCX draft defines four mutually exclusive visibility levels:
 
 When `+h` is set, `+p` and `+s` are automatically cleared. These modes
 are mutually exclusive per the IRCX draft.
-
-### IRCX User Modes
-
-| Mode | Name | IRCX Spec | Description |
-|------|------|-----------|-------------|
-| `+z` | GAG | 7.2 | Silences user globally; all messages silently discarded. Oper-only set/unset. |
 
 ### IRCX Commands
 

@@ -16,7 +16,9 @@ User modes: (* designates that the umode is oper only)
        * +a     - Is marked as a server admin in whois.
        * +l     - Can see oper locops (local wallops).
        * +s     - Can see server notices (see /quote help snomask).
-       * +z     - Can see operwalls.
+       * +p     - Can see operwalls (operwall mode).
+       * +z     - GAG: silences user globally; all messages silently discarded
+                  (oper-only set/unset; IRCX spec §7.2).
        ? +C     - Prevents you from receiving CTCPs other than ACTION.
          +D     - Deaf - ignores all channel messages.
          +G     - Deny users not on your /ACCEPT list and not in a channel

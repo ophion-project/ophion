@@ -1,6 +1,6 @@
 OPERWALL :<message>
 
 Sends an OPERWALL message of <message> to all
-opers who are umode +z
+opers who are umode +p
 
 - Requires Oper Priv: oper:operwall
