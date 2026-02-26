@@ -12,6 +12,7 @@ Run:  python3 test_misc.py
       (server must already be listening on 127.0.0.1:16667)
 """
 
+import base64
 import socket
 import time
 import threading
@@ -1488,22 +1489,59 @@ def test_channel_echo_message_labeled_response():
 def test_channel_echo_message_labeled_response_oper():
     """
     IRC operator with echo-message + labeled-response still receives the echo
-    with the correct @label tag after gaining oper status.
+    with the correct @label tag after gaining oper status via SASL PLAIN.
 
     Regression test for the bug where the oper's labeled channel PRIVMSG
     echo was sent without the label tag (the shared msgbuf_cache was reused
-    for the echo, skipping maybe_inject_label).
+    for the echo, skipping maybe_inject_label).  Opers on this server
+    authenticate pre-registration via SASL (AUTH PLAIN); OPER command is
+    not used.
     """
-    s, nick = connect_and_register_with_caps(["echo-message", "labeled-response",
-                                              "message-tags"])
+    nick = "t" + _uid()
+    s = _make_sock()
     chan = "#oplr" + _uid()
     label = "oplbl" + _uid()
     try:
-        _send(s, "OPER testoper testpass123")
-        lines = _recv_lines(s, timeout=2.0)
-        if not _has_numeric(lines, "381"):
+        # CAP negotiation
+        caps = ["echo-message", "labeled-response", "message-tags"]
+        _send(s, "CAP LS 302")
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            chunk = _recv_lines(s, timeout=0.5)
+            if any("CAP" in l and "LS" in l for l in chunk):
+                break
+        _send(s, "CAP REQ :" + " ".join(caps))
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            chunk = _recv_lines(s, timeout=0.5)
+            if any("ACK" in l for l in chunk):
+                break
+        _send(s, "CAP END")
+
+        # SASL PLAIN (IRCX shorthand): AUTH PLAIN I :<base64(\x00name\x00pass)>
+        # Must be sent before NICK/USER so oper_up fires at registration.
+        payload = b"\x00testoper\x00testpass123"
+        _send(s, "AUTH PLAIN I :" + base64.b64encode(payload).decode())
+
+        _send(s, f"NICK {nick}")
+        _send(s, f"USER {nick[:8]} 0 * :Test User")
+        time.sleep(0.1)
+        token = "sop" + _uid()
+        _send(s, f"PING :{token}")
+
+        # Read until PONG, capturing oper-up (381) along the way
+        is_oper = False
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            chunk = _recv_lines(s, timeout=1.0)
+            if any(" 381 " in l for l in chunk):
+                is_oper = True
+            if any("PONG" in l and token in l for l in chunk):
+                break
+
+        if not is_oper:
             _skip("channel_echo_message_label_in_oper_echo",
-                  "OPER failed — testoper block not present in server config")
+                  "SASL PLAIN auth failed — testoper block not present in config")
             return
 
         _send(s, f"JOIN {chan}")
