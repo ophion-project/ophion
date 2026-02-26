@@ -112,26 +112,59 @@ def warn(msg):  print(f"  {_yellow('⚠')}  {msg}")
 def err(msg):   print(f"  {_red('✗')}  {msg}")
 
 def prompt(question, default=None, choices=None):
-    hint = ""
-    if choices:
-        hint = f" [{'/'.join(choices)}]"
-    elif default is not None:
-        hint = f" [{default}]"
-    while True:
-        try:
-            val = input(f"  {_bold(question)}{hint}: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print(); sys.exit(0)
-        if not val and default is not None:
-            return default
+    # Detect whether choices are already-numeric menu items (digits only).
+    # If so, keep the original inline-hint behaviour.
+    # Otherwise show a numbered list so users never have to type words.
+    named_choices = (
+        choices is not None and
+        not all(c.lstrip('-').isdigit() for c in choices)
+    )
+
+    if named_choices:
+        # Build a numbered-list display
+        print(f"  {_bold(question)}")
+        for i, c in enumerate(choices, 1):
+            dflt_marker = "  (default)" if (default and c.lower() == default.lower()) else ""
+            print(f"    {i}) {c.capitalize()}{dflt_marker}")
+        num_map  = {str(i): choices[i - 1].lower() for i in range(1, len(choices) + 1)}
+        word_map = {c.lower(): c.lower() for c in choices}
+        while True:
+            try:
+                val = input(f"  Choice [1-{len(choices)}]: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print(); sys.exit(0)
+            if val.lower() in ("exit", "-1"):
+                print(); sys.exit(0)
+            if not val and default is not None:
+                return default.lower()
+            if val in num_map:
+                return num_map[val]
+            if val.lower() in word_map:
+                return word_map[val.lower()]
+            print(f"  {_red(f'Please enter a number 1–{len(choices)}.')}")
+    else:
+        hint = ""
         if choices:
-            if val.lower() in [c.lower() for c in choices]:
-                return val.lower()
-            print(f"  {_red('Please choose:')} {', '.join(choices)}")
-            continue
-        if val:
-            return val
-        print(f"  {_red('This field is required.')}")
+            hint = f" [{'/'.join(choices)}]"
+        elif default is not None:
+            hint = f" [{default}]"
+        while True:
+            try:
+                val = input(f"  {_bold(question)}{hint}: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print(); sys.exit(0)
+            if val.lower() in ("exit", "-1"):
+                print(); sys.exit(0)
+            if not val and default is not None:
+                return default
+            if choices:
+                if val.lower() in [c.lower() for c in choices]:
+                    return val.lower()
+                print(f"  {_red('Please choose:')} {', '.join(choices)}")
+                continue
+            if val:
+                return val
+            print(f"  {_red('This field is required.')}")
 
 def prompt_yn(question, default="yes"):
     ans = prompt(question, default=default, choices=["yes", "no"])
@@ -143,6 +176,8 @@ def prompt_int(question, default=None, min_val=None, max_val=None):
         try:
             val = input(f"  {_bold(question)}{hint}: ").strip()
         except (EOFError, KeyboardInterrupt):
+            print(); sys.exit(0)
+        if val.lower() in ("exit", "-1"):
             print(); sys.exit(0)
         if not val and default is not None:
             return default
@@ -2412,9 +2447,29 @@ def menu_loadbalancer(conf):
         info("Only connections from the IPs you entered will be accepted.")
 
     print()
-    info("Save the configuration (option 10 in the main menu) and then:")
+    info("Save the configuration (option 12 in the main menu) and then:")
     info("  REHASH (if Ophion is running) or restart the server.")
     info("Verify: check ircd.log for 'PROXY v2' entries on new connections.")
+
+
+# ---------------------------------------------------------------------------
+# Other Setups submenu
+# ---------------------------------------------------------------------------
+
+def menu_other_setups(conf):
+    """Submenu for specialised/advanced setups not part of the main wizard."""
+    while True:
+        section("Other Setups")
+        print("   1) Load balancer / PROXY protocol v2")
+        print("      (AWS NLB, HAProxy, Azure — step-by-step)")
+        print()
+        print("   0) Back to main menu")
+        print()
+        choice = prompt("Choice", default="0", choices=["0", "1"])
+        if choice == "0":
+            return
+        elif choice == "1":
+            menu_loadbalancer(conf)
 
 
 # ---------------------------------------------------------------------------
@@ -2856,9 +2911,9 @@ def menu_main(conf):
         print("   8) Channel limits & IRCX PROP / ACCESS")
         print("   9) Keep-alive crontab")
         print()
-        print("  ── Load Balancer ───────────────────────────────────────")
-        print("  10) Load balancer / PROXY protocol v2 wizard")
-        print("      (AWS NLB, HAProxy, Azure — step-by-step)")
+        print("  ── Other Setups ────────────────────────────────────────")
+        print("  10) Other setups")
+        print("      (load balancer / PROXY v2, and more)")
         print()
         if not from_install:
             src_root = _detect_source_root()
@@ -2895,7 +2950,7 @@ def menu_main(conf):
         elif choice == "7":  menu_services(conf, "advanced")
         elif choice == "8":  menu_channel_prop(conf, "advanced")
         elif choice == "9":  menu_keepalive(conf)
-        elif choice == "10": menu_loadbalancer(conf)
+        elif choice == "10": menu_other_setups(conf)
         elif choice == "11" and not from_install: menu_build_install()
         elif choice == "14" and not from_install: menu_rebuild()
         elif choice == "13": menu_repair_paths(conf)
@@ -3017,13 +3072,6 @@ def wizard_new(conf, mode):
         section("Server Links")
         if prompt_yn("Add a server link (connect block)?", default="no"):
             menu_servers(conf)
-
-    if mode != "simple":
-        section("Load Balancer / PROXY Protocol v2")
-        info("Are you running Ophion behind a load balancer (AWS NLB, HAProxy, Azure)?")
-        info("PROXY protocol v2 lets the load balancer pass the real client IP to Ophion.")
-        if prompt_yn("Set up load balancer (PROXY v2) support?", default="no"):
-            menu_loadbalancer(conf)
 
     section("Keep-Alive")
     if prompt_yn("Install a crontab to auto-restart the server if it stops?",
