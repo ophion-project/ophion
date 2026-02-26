@@ -108,7 +108,7 @@ int user_modes[256] = {
 	0,			/* m */
 	0,			/* n */
 	UMODE_OPER,		/* o */
-	0,			/* p */
+	UMODE_OPERWALL,		/* p */
 	0,			/* q */
 	0,			/* r */
 	UMODE_SERVNOTICE,	/* s */
@@ -118,7 +118,7 @@ int user_modes[256] = {
 	UMODE_WALLOP,		/* w */
 	0,			/* x */
 	0,			/* y */
-	UMODE_OPERWALL,		/* z */
+	0,			/* z */
 	/* 0x7B */ 0, 0, 0, 0, 0, /* 0x7F */
 	/* 0x80 */ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x9F */
 	/* 0x90 */ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x9F */
@@ -1235,7 +1235,7 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 
 	if(MyClient(source_p) && (source_p->umodes & UMODE_OPERWALL) && !IsOperOperwall(source_p))
 	{
-		sendto_one_notice(source_p, ":*** You need oper and operwall flag for +z");
+		sendto_one_notice(source_p, ":*** You need oper and operwall flag for +p");
 		source_p->umodes &= ~UMODE_OPERWALL;
 	}
 
