@@ -74,6 +74,7 @@ extern unsigned int CLICAP_BATCH;
 extern unsigned int CLICAP_SETNAME;
 extern unsigned int CLICAP_LABELED_RESPONSE;
 extern unsigned int CLICAP_STANDARD_REPLIES;
+extern unsigned int CLICAP_SERVER_TIME;
 
 /*
  * XXX: this is kind of ugly, but this allows us to have backwards

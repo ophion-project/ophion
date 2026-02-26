@@ -41,6 +41,8 @@ Usage:
   python3 setup.py [--config /path/to/ircd.conf] [--mode simple|intermediate|advanced]
   python3 setup.py --manage       # manage an existing config
   python3 setup.py --rebuild      # incremental recompile + install after git pull
+  python3 setup.py --nuke         # delete build tree + installed binaries/modules/logs,
+                                  # then do a full clean meson setup + compile + install
 """
 
 import sys
@@ -110,26 +112,59 @@ def warn(msg):  print(f"  {_yellow('⚠')}  {msg}")
 def err(msg):   print(f"  {_red('✗')}  {msg}")
 
 def prompt(question, default=None, choices=None):
-    hint = ""
-    if choices:
-        hint = f" [{'/'.join(choices)}]"
-    elif default is not None:
-        hint = f" [{default}]"
-    while True:
-        try:
-            val = input(f"  {_bold(question)}{hint}: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print(); sys.exit(0)
-        if not val and default is not None:
-            return default
+    # Detect whether choices are already-numeric menu items (digits only).
+    # If so, keep the original inline-hint behaviour.
+    # Otherwise show a numbered list so users never have to type words.
+    named_choices = (
+        choices is not None and
+        not all(c.lstrip('-').isdigit() for c in choices)
+    )
+
+    if named_choices:
+        # Build a numbered-list display
+        print(f"  {_bold(question)}")
+        for i, c in enumerate(choices, 1):
+            dflt_marker = "  (default)" if (default and c.lower() == default.lower()) else ""
+            print(f"    {i}) {c.capitalize()}{dflt_marker}")
+        num_map  = {str(i): choices[i - 1].lower() for i in range(1, len(choices) + 1)}
+        word_map = {c.lower(): c.lower() for c in choices}
+        while True:
+            try:
+                val = input(f"  Choice [1-{len(choices)}]: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print(); sys.exit(0)
+            if val.lower() in ("exit", "-1"):
+                print(); sys.exit(0)
+            if not val and default is not None:
+                return default.lower()
+            if val in num_map:
+                return num_map[val]
+            if val.lower() in word_map:
+                return word_map[val.lower()]
+            print(f"  {_red(f'Please enter a number 1–{len(choices)}.')}")
+    else:
+        hint = ""
         if choices:
-            if val.lower() in [c.lower() for c in choices]:
-                return val.lower()
-            print(f"  {_red('Please choose:')} {', '.join(choices)}")
-            continue
-        if val:
-            return val
-        print(f"  {_red('This field is required.')}")
+            hint = f" [{'/'.join(choices)}]"
+        elif default is not None:
+            hint = f" [{default}]"
+        while True:
+            try:
+                val = input(f"  {_bold(question)}{hint}: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print(); sys.exit(0)
+            if val.lower() in ("exit", "-1"):
+                print(); sys.exit(0)
+            if not val and default is not None:
+                return default
+            if choices:
+                if val.lower() in [c.lower() for c in choices]:
+                    return val.lower()
+                print(f"  {_red('Please choose:')} {', '.join(choices)}")
+                continue
+            if val:
+                return val
+            print(f"  {_red('This field is required.')}")
 
 def prompt_yn(question, default="yes"):
     ans = prompt(question, default=default, choices=["yes", "no"])
@@ -141,6 +176,8 @@ def prompt_int(question, default=None, min_val=None, max_val=None):
         try:
             val = input(f"  {_bold(question)}{hint}: ").strip()
         except (EOFError, KeyboardInterrupt):
+            print(); sys.exit(0)
+        if val.lower() in ("exit", "-1"):
             print(); sys.exit(0)
         if not val and default is not None:
             return default
@@ -2410,9 +2447,29 @@ def menu_loadbalancer(conf):
         info("Only connections from the IPs you entered will be accepted.")
 
     print()
-    info("Save the configuration (option 10 in the main menu) and then:")
+    info("Save the configuration (option 12 in the main menu) and then:")
     info("  REHASH (if Ophion is running) or restart the server.")
     info("Verify: check ircd.log for 'PROXY v2' entries on new connections.")
+
+
+# ---------------------------------------------------------------------------
+# Other Setups submenu
+# ---------------------------------------------------------------------------
+
+def menu_other_setups(conf):
+    """Submenu for specialised/advanced setups not part of the main wizard."""
+    while True:
+        section("Other Setups")
+        print("   1) Load balancer / PROXY protocol v2")
+        print("      (AWS NLB, HAProxy, Azure — step-by-step)")
+        print()
+        print("   0) Back to main menu")
+        print()
+        choice = prompt("Choice", default="0", choices=["0", "1"])
+        if choice == "0":
+            return
+        elif choice == "1":
+            menu_loadbalancer(conf)
 
 
 # ---------------------------------------------------------------------------
@@ -2677,6 +2734,159 @@ def menu_rebuild():
 
 
 # ---------------------------------------------------------------------------
+# Nuke-and-rebuild (clean slate)
+# ---------------------------------------------------------------------------
+
+def menu_nuke_rebuild():
+    """
+    Wipe the build tree and installed binaries/modules/logs, then do a full
+    clean meson setup + compile + install.
+
+    Preserved (never deleted):
+      • etc/ircd.conf and etc/*.conf   — server configuration
+      • Any *.db / *.sqlite files      — persistent data
+
+    Deleted from the source tree:
+      • build/                         — entire meson build directory
+
+    Deleted from the install prefix:
+      • bin/                           — server binary and tools
+      • lib/ / modules/ / autoload/    — compiled .so modules
+      • logs/                          — log files
+      • include/                       — installed headers (if any)
+    """
+    section("Nuke & Clean Rebuild")
+
+    src_root = _detect_source_root()
+    if not src_root:
+        err("Ophion source tree not found.")
+        err("Run this script from inside the source directory.")
+        return
+
+    build_dir = os.path.join(src_root, "build")
+
+    # Determine the install prefix — prefer what is recorded in the existing
+    # build dir so the user does not have to re-enter it.
+    prefix = _read_build_prefix(build_dir) if os.path.exists(build_dir) else None
+    if not prefix:
+        install_root = _detect_install_root()
+        if install_root:
+            prefix = install_root
+    if not prefix:
+        info("Could not auto-detect the install prefix.")
+        prefix = prompt("Install prefix", default=os.path.expanduser("~/ircd"))
+
+    ok(f"Source root    : {src_root}")
+    ok(f"Build dir      : {build_dir}")
+    ok(f"Install prefix : {prefix}")
+    print()
+    warn("This will DELETE the build directory and all installed binaries/")
+    warn("modules/logs under the prefix.  ircd.conf and databases are kept.")
+    print()
+
+    if not prompt_yn("Proceed with nuke and full rebuild?", default="no"):
+        info("Aborted.")
+        return
+
+    # ---- Wipe the meson build directory ------------------------------------
+    if os.path.exists(build_dir):
+        info(f"Removing {build_dir} …")
+        try:
+            shutil.rmtree(build_dir)
+            ok("Build directory removed.")
+        except Exception as e:
+            err(f"Failed to remove build dir: {e}")
+            return
+    else:
+        info("No build directory found — skipping.")
+
+    # ---- Wipe installed files (binaries, modules, logs) -------------------
+    # Subdirectories to nuke unconditionally.
+    nuke_dirs = ["bin", "lib", "modules", "logs", "include"]
+    # Within etc/ we only remove non-config files (the .conf stays).
+    # We never touch data files (*.db, *.sqlite).
+    if os.path.isdir(prefix):
+        for subdir in nuke_dirs:
+            target = os.path.join(prefix, subdir)
+            if os.path.isdir(target):
+                info(f"Removing {target} …")
+                try:
+                    shutil.rmtree(target)
+                    ok(f"  {subdir}/ removed.")
+                except Exception as e:
+                    warn(f"  Could not remove {target}: {e}")
+        # Truncate log files individually if they survived (e.g. open handles)
+        logs_dir = os.path.join(prefix, "logs")
+        if os.path.isdir(logs_dir):
+            for fname in os.listdir(logs_dir):
+                if fname.endswith(".log"):
+                    try:
+                        open(os.path.join(logs_dir, fname), "w").close()
+                    except Exception:
+                        pass
+    else:
+        info(f"Prefix {prefix} does not exist yet — nothing to wipe.")
+
+    print()
+
+    # ---- Full meson setup --------------------------------------------------
+    meson = shutil.which("meson")
+    if not meson:
+        err("meson not found — cannot configure.")
+        return
+
+    info("Running meson setup …")
+    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}"]
+    info("  " + " ".join(meson_cmd))
+    r = subprocess.run(meson_cmd, cwd=src_root)
+    if r.returncode != 0:
+        err("Meson setup failed.  Fix the errors above and try again.")
+        return
+    ok("Meson configuration complete.")
+    print()
+
+    # ---- ninja build -------------------------------------------------------
+    ninja = shutil.which("ninja") or shutil.which("ninja-build")
+    if not ninja:
+        err("ninja not found — cannot build.")
+        return
+
+    jobs = str(max(1, (os.cpu_count() or 2)))
+    info(f"Compiling ({jobs} parallel jobs) …")
+    r = subprocess.run([ninja, "-C", build_dir, "-j", jobs])
+    if r.returncode != 0:
+        err("Build failed.  Check the output above.")
+        return
+    ok("Build successful!")
+    print()
+
+    # ---- meson install -----------------------------------------------------
+    _, _, _, sudo_cmd = _detect_platform()
+    needs_root = not prefix.startswith(os.path.expanduser("~"))
+
+    info(f"Installing to {prefix} …")
+    if needs_root and os.geteuid() != 0:
+        if not sudo_cmd:
+            warn(f"Need root to install to {prefix} but no sudo/doas found.")
+            warn(f"Install manually:  sudo meson install -C {build_dir}")
+            return
+        r = _run_elevated([meson, "install", "-C", build_dir], sudo_cmd)
+    else:
+        r = subprocess.run([meson, "install", "-C", build_dir])
+
+    if r is None or r.returncode != 0:
+        err("Install failed.  Check the output above.")
+        return
+
+    ok("Ophion rebuilt and installed from scratch.")
+    ok(f"  Binary  : {prefix}/bin/ophion")
+    ok(f"  Modules : {prefix}/modules/")
+    print()
+    info("To start the server:")
+    info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf -foreground")
+
+
+# ---------------------------------------------------------------------------
 # Top-level management menu (existing config)
 # ---------------------------------------------------------------------------
 
@@ -2701,9 +2911,9 @@ def menu_main(conf):
         print("   8) Channel limits & IRCX PROP / ACCESS")
         print("   9) Keep-alive crontab")
         print()
-        print("  ── Load Balancer ───────────────────────────────────────")
-        print("  10) Load balancer / PROXY protocol v2 wizard")
-        print("      (AWS NLB, HAProxy, Azure — step-by-step)")
+        print("  ── Other Setups ────────────────────────────────────────")
+        print("  10) Other setups")
+        print("      (load balancer / PROXY v2, and more)")
         print()
         if not from_install:
             src_root = _detect_source_root()
@@ -2740,7 +2950,7 @@ def menu_main(conf):
         elif choice == "7":  menu_services(conf, "advanced")
         elif choice == "8":  menu_channel_prop(conf, "advanced")
         elif choice == "9":  menu_keepalive(conf)
-        elif choice == "10": menu_loadbalancer(conf)
+        elif choice == "10": menu_other_setups(conf)
         elif choice == "11" and not from_install: menu_build_install()
         elif choice == "14" and not from_install: menu_rebuild()
         elif choice == "13": menu_repair_paths(conf)
@@ -2863,13 +3073,6 @@ def wizard_new(conf, mode):
         if prompt_yn("Add a server link (connect block)?", default="no"):
             menu_servers(conf)
 
-    if mode != "simple":
-        section("Load Balancer / PROXY Protocol v2")
-        info("Are you running Ophion behind a load balancer (AWS NLB, HAProxy, Azure)?")
-        info("PROXY protocol v2 lets the load balancer pass the real client IP to Ophion.")
-        if prompt_yn("Set up load balancer (PROXY v2) support?", default="no"):
-            menu_loadbalancer(conf)
-
     section("Keep-Alive")
     if prompt_yn("Install a crontab to auto-restart the server if it stops?",
                  default="no"):
@@ -2924,6 +3127,9 @@ def main():
                         help="Go straight to the build & install wizard")
     parser.add_argument("--rebuild", action="store_true",
                         help="Rebuild from existing build dir (after git pull); skips meson setup")
+    parser.add_argument("--nuke", action="store_true",
+                        help="Delete build tree + installed binaries/modules/logs, "
+                             "then do a full clean meson setup + compile + install")
     parser.add_argument("--check-deps", action="store_true",
                         help="Check build dependencies and exit")
     args = parser.parse_args()
@@ -2947,6 +3153,11 @@ def main():
     # ---- Rebuild mode (after git pull) -------------------------------------
     if args.rebuild:
         menu_rebuild()
+        return
+
+    # ---- Nuke-and-rebuild mode ---------------------------------------------
+    if args.nuke:
+        menu_nuke_rebuild()
         return
 
     # ---- Auto-detect config path -------------------------------------------
