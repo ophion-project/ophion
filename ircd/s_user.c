@@ -108,7 +108,7 @@ int user_modes[256] = {
 	0,			/* m */
 	0,			/* n */
 	UMODE_OPER,		/* o */
-	UMODE_OPERWALL,		/* p */
+	0,			/* p */
 	0,			/* q */
 	0,			/* r */
 	UMODE_SERVNOTICE,	/* s */
@@ -1233,12 +1233,6 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 		source_p->snomask &= ~SNO_NCHANGE;	/* only tcm's really need this */
 	}
 
-	if(MyClient(source_p) && (source_p->umodes & UMODE_OPERWALL) && !IsOperOperwall(source_p))
-	{
-		sendto_one_notice(source_p, ":*** You need oper and operwall flag for +p");
-		source_p->umodes &= ~UMODE_OPERWALL;
-	}
-
 	if(MyConnect(source_p) && (source_p->umodes & UMODE_ADMIN) &&
 	   (!IsOperAdmin(source_p) || IsOperHiddenAdmin(source_p)))
 	{
@@ -1443,8 +1437,6 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 		source_p->umodes |= UMODE_ADMIN;
 	if(!IsOperN(source_p))
 		source_p->snomask &= ~SNO_NCHANGE;
-	if(!IsOperOperwall(source_p))
-		source_p->umodes &= ~UMODE_OPERWALL;
 	if((ConfigFileEntry.oper_only_umodes & UMODE_SERVNOTICE) &&
 			!HasPrivilege(source_p, "usermode:servnotice"))
 	{

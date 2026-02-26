@@ -46,6 +46,7 @@ extern int h_conf_read_end;
 extern int h_outbound_msgbuf;
 extern int h_rehash;
 extern int h_operspy;
+extern int h_operwall;
 extern int h_tagmsg_channel;
 extern int h_account_login;
 

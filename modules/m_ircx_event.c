@@ -14,6 +14,7 @@
  *   SERVER   - server connect/disconnect
  *   OPERSPY  - oper command usage (admin, info, links, motd, stats, trace,
  *              whois-on-oper, and operspy commands)
+ *   OPERWALL - operwall messages broadcast by opers with oper:operwall
  *
  * Only IRC operators may subscribe to events.  The subscription mask is
  * matched against a per-event subject (nick!user@host, channel name, or
@@ -50,7 +51,8 @@ static const char ircx_event_desc[] = "Provides IRCX EVENT command for oper even
 #define EVENT_USER	0x04
 #define EVENT_SERVER	0x08
 #define EVENT_OPERSPY	0x10
-#define EVENT_ALL	(EVENT_CHANNEL | EVENT_MEMBER | EVENT_USER | EVENT_SERVER | EVENT_OPERSPY)
+#define EVENT_OPERWALL	0x20
+#define EVENT_ALL	(EVENT_CHANNEL | EVENT_MEMBER | EVENT_USER | EVENT_SERVER | EVENT_OPERSPY | EVENT_OPERWALL)
 
 struct event_type_name {
 	const char *name;
@@ -58,11 +60,12 @@ struct event_type_name {
 };
 
 static const struct event_type_name event_types[] = {
-	{ "CHANNEL", EVENT_CHANNEL },
-	{ "MEMBER",  EVENT_MEMBER },
-	{ "OPERSPY", EVENT_OPERSPY },
-	{ "USER",    EVENT_USER },
-	{ "SERVER",  EVENT_SERVER },
+	{ "CHANNEL",  EVENT_CHANNEL },
+	{ "MEMBER",   EVENT_MEMBER },
+	{ "OPERSPY",  EVENT_OPERSPY },
+	{ "OPERWALL", EVENT_OPERWALL },
+	{ "USER",     EVENT_USER },
+	{ "SERVER",   EVENT_SERVER },
 	{ NULL, 0 }
 };
 
@@ -479,6 +482,20 @@ h_event_operspy(void *vdata)
 		arg ? arg : "");
 }
 
+/* OPERWALL event: dispatched from mo_operwall/ms_operwall via the operwall hook */
+static void
+h_event_operwall(void *vdata)
+{
+	hook_cdata *data = vdata;
+	struct Client *source_p = data->client;
+	const char *msg = data->arg1;
+
+	DISPATCH_USER(EVENT_OPERWALL, source_p,
+		"OPERWALL %s!%s@%s :%s",
+		source_p->name, source_p->username, source_p->host,
+		msg ? msg : "");
+}
+
 /*
  * OPERSPY event: non-oper performing WHOIS on an oper (from sno_whois).
  * Unlike sno_whois which notified the target oper, this dispatches to all
@@ -609,6 +626,7 @@ mapi_hfn_list_av1 ircx_event_hfnlist[] = {
 	{ "server_introduced",  (hookfn) h_event_server_introduced },
 	{ "server_eob",         (hookfn) h_event_server_eob },
 	{ "operspy",            (hookfn) h_event_operspy },
+	{ "operwall",           (hookfn) h_event_operwall },
 	{ "doing_whois",        (hookfn) h_event_whois },
 	{ "doing_whois_global", (hookfn) h_event_whois },
 	{ "doing_admin",        (hookfn) h_event_spy_admin },
@@ -693,6 +711,14 @@ m_event(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		{
 			sendto_one(source_p, form_str(ERR_NOPRIVS),
 				me.name, source_p->name, "oper:spy");
+			return;
+		}
+
+		/* OPERWALL events require the oper:operwall privilege */
+		if ((flag & EVENT_OPERWALL) && !HasPrivilege(source_p, "oper:operwall"))
+		{
+			sendto_one(source_p, form_str(ERR_NOPRIVS),
+				me.name, source_p->name, "oper:operwall");
 			return;
 		}
 

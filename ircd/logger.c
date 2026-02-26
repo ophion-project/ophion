@@ -271,17 +271,11 @@ ierror(const char *format, ...)
 void
 report_operspy(struct Client *source_p, const char *token, const char *arg)
 {
-	/* if its not my client its already propagated */
+	/* propagate to linked servers so their EVENT subscribers also see it */
 	if(MyClient(source_p))
 		sendto_match_servs(source_p, "*", CAP_ENCAP, NOCAPS,
 				   "ENCAP * OPERSPY %s %s",
 				   token, arg ? arg : "");
-
-	sendto_realops_snomask(SNO_OPERSPY,
-			     ConfigFileEntry.operspy_admin_only ? L_ADMIN : L_ALL,
-			     "OPERSPY %s %s %s",
-			     get_oper_name(source_p), token,
-			     arg ? arg : "");
 
 	ilog(L_OPERSPY, "OPERSPY %s %s %s",
 	     get_oper_name(source_p), token, arg ? arg : "");

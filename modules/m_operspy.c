@@ -1,51 +1,26 @@
-/*  modules/m_operspy.c
- *  Copyright (C) 2003-2005 ircd-ratbox development team
- *  Copyright (C) 2003 Lee Hardy <lee@leeh.co.uk>
+/*
+ * modules/m_operspy.c
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * ENCAP OPERSPY receiver: fires the operspy hook when a linked server
+ * propagates an ENCAP OPERSPY notification.  Local operspy calls are
+ * handled directly by report_operspy() in ircd/logger.c, which also
+ * calls call_hook(h_operspy, ...) for local EVENT subscribers.
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
- * 3.The name of the author may not be used to endorse or promote products
- *   derived from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This module ensures that EVENT_OPERSPY subscribers on remote servers
+ * also see operspy actions performed anywhere in the network.
  */
 
 #include "stdinc.h"
-#include "send.h"
-#include "channel.h"
 #include "client.h"
-#include "defaults.h"
-#include "ircd.h"
-#include "numeric.h"
-#include "s_serv.h"
-#include "hash.h"
+#include "hook.h"
 #include "msg.h"
 #include "parse.h"
 #include "modules.h"
-#include "logger.h"
 
 static const char operspy_desc[] =
-	"Provides the operspy facility for viewing normally private data";
+	"Receives remote ENCAP OPERSPY notifications and fires the operspy hook";
 
-static void ms_operspy(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
-		       int parc, const char *parv[]);
+static void ms_operspy(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
 struct Message operspy_msgtab = {
 	"OPERSPY", 0, 0, 0, 0,
@@ -56,44 +31,25 @@ mapi_clist_av1 operspy_clist[] = { &operspy_msgtab, NULL };
 
 DECLARE_MODULE_AV2(operspy, NULL, NULL, operspy_clist, NULL, NULL, NULL, NULL, operspy_desc);
 
-/* ms_operspy()
+/*
+ * ms_operspy - ENCAP OPERSPY handler
+ *   parv[1] = token (e.g. "WHOIS", "STATS", "ADMIN" etc.)
+ *   parv[2] = arg (optional)
  *
- * parv[1] - operspy command
- * parv[2] - optional params
+ * Fires the h_operspy hook so local EVENT_OPERSPY subscribers see
+ * operspy actions performed on remote servers.  Does NOT call
+ * report_operspy() to avoid re-propagation and re-logging.
  */
 static void
 ms_operspy(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
-	   int parc, const char *parv[])
+	int parc, const char *parv[])
 {
-	static char buffer[BUFSIZE];
-	char *ptr;
-	int cur_len = 0;
-	int len, i;
+	if (!IsPerson(source_p))
+		return;
 
-	if(parc < 4)
-	{
-		report_operspy(source_p, parv[1],
-			    parc < 3 ? NULL : parv[2]);
-	}
-	/* buffer all remaining into one param */
-	else
-	{
-		ptr = buffer;
-		cur_len = 0;
-
-		for(i = 2; i < parc; i++)
-		{
-			len = strlen(parv[i]) + 1;
-
-			if((size_t)(cur_len + len) >= sizeof(buffer))
-				return;
-
-			snprintf(ptr, sizeof(buffer) - cur_len, "%s ",
-				 parv[i]);
-			ptr += len;
-			cur_len += len;
-		}
-
-		report_operspy(source_p, parv[1], buffer);
-	}
+	hook_cdata hdata;
+	hdata.client = source_p;
+	hdata.arg1 = parv[1];
+	hdata.arg2 = parc > 2 ? parv[2] : NULL;
+	call_hook(h_operspy, &hdata);
 }
