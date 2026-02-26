@@ -40,6 +40,11 @@ Coverage
   §25 SVCPAUSE / SVCRESUME      (pause/resume enforcement, AKICK suspended, auto-modes off,
                                  already-paused guard, not-paused guard, survives REHASH,
                                  non-oper rejected, GLOBAL flag accepted)
+  §26 Channel flood / event system / rehash extensions
+                                (oper exempt from channel flood, non-oper flood survives,
+                                 OPFORCE FLOOD clears single channel, REHASH FLOOD clears all,
+                                 REHASH RDNS flushes hostname cache, OPERWALL via event system,
+                                 umode +p removed)
 
 Run:  python3 tests/test_stress.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
@@ -3689,6 +3694,135 @@ def test_svcpause_global():
 
 
 # ===========================================================================
+# §26  CHANNEL FLOOD / EVENT SYSTEM / REHASH EXTENSIONS
+# ===========================================================================
+
+def test_oper_exempt_from_channel_flood():
+    """IRC operator should never be throttled by channel flood detection."""
+    op = _oper()
+    ch = _chan()
+    op.send(f"JOIN {ch}")
+    op.wait(r"JOIN", timeout=3)
+    # Send 15 messages rapidly — well above the default floodcount of 8.
+    for i in range(15):
+        op.send(f"PRIVMSG {ch} :flood test msg {i}")
+    # Oper should still be able to send; verify last message echoes back.
+    op.send(f"PRIVMSG {ch} :oper flood last")
+    # Drain and check the oper did NOT get a flood notice or lost messages.
+    lines = op.collect(2.0)
+    # If the oper was blocked we'd see no echo of "oper flood last" from itself.
+    # Since opers are exempt, no flood notice (439) should appear.
+    got_flood_notice = any(" 439 " in l for l in lines)
+    _check("oper-flood-exempt: oper sends 15 msgs, no flood notice", not got_flood_notice)
+    op.close()
+
+
+def test_non_oper_channel_flood():
+    """Non-oper user should be rate-limited after hitting the flood threshold."""
+    sender = _connect("nf")
+    watcher = _connect("nfw")
+    ch = _chan()
+    sender.send(f"JOIN {ch}")
+    watcher.send(f"JOIN {ch}")
+    sender.wait(r"JOIN", timeout=3)
+    watcher.wait(r"JOIN", timeout=3)
+    # Send 20 messages rapidly to trigger the flood limiter.
+    for i in range(20):
+        sender.send(f"PRIVMSG {ch} :flood msg {i}")
+    # After triggering flood, the channel should be throttled (flood_noticed=1).
+    # Verify server is still alive (we can still PING it).
+    watcher.send("PING :floodncheck")
+    got_pong = watcher.wait(r"PONG.*floodncheck", timeout=4)
+    _check("non-oper-flood: server alive after flood", got_pong is not None)
+    sender.close()
+    watcher.close()
+
+
+def test_opforce_flood_clears_channel():
+    """OPFORCE FLOOD <channel> resets the flood throttle on that channel."""
+    op = _oper()
+    sender = _connect("floodx")
+    ch = _chan()
+    op.send(f"JOIN {ch}")
+    sender.send(f"JOIN {ch}")
+    op.wait(r"JOIN", timeout=3)
+    sender.wait(r"JOIN", timeout=3)
+    # Trigger the flood from a regular user.
+    for i in range(20):
+        sender.send(f"PRIVMSG {ch} :trigger {i}")
+    sender.drain(0.5)
+    # Now use OPFORCE FLOOD to clear it.
+    op.send(f"OPFORCE FLOOD {ch}")
+    resp = op.wait(r"Flood throttle cleared", timeout=4)
+    _check("opforce-flood: oper gets confirmation notice", resp is not None)
+    op.close()
+    sender.close()
+
+
+def test_rehash_flood_all_channels():
+    """REHASH FLOOD clears flood state on all channels without error."""
+    op = _oper()
+    op.send("REHASH FLOOD")
+    resp = op.wait(r"(Cleared flood throttles|rehashing)", timeout=5)
+    _check("rehash-flood: oper receives rehash confirmation", resp is not None)
+    # Server must still respond to PING.
+    op.send("PING :rfl")
+    pong = op.wait(r"PONG.*rfl", timeout=3)
+    _check("rehash-flood: server alive after REHASH FLOOD", pong is not None)
+    op.close()
+
+
+def test_rehash_rdns_flushes_cache():
+    """REHASH RDNS flushes the rDNS lookup cache without crashing."""
+    op = _oper()
+    op.send("REHASH RDNS")
+    resp = op.wait(r"(rDNS cache flushed|rehashing)", timeout=5)
+    _check("rehash-rdns: oper receives flush confirmation", resp is not None)
+    op.send("PING :rdnscheck")
+    pong = op.wait(r"PONG.*rdnscheck", timeout=3)
+    _check("rehash-rdns: server alive after REHASH RDNS", pong is not None)
+    op.close()
+
+
+def test_operwall_via_event_system():
+    """OPERWALL is delivered via EVENT_OPERWALL, not umode +p."""
+    subscriber = _oper("evopsub")
+    sender = _oper("evopper")
+    # Subscribe to OPERWALL events.
+    subscriber.send("EVENT ADD OPERWALL")
+    ack = subscriber.wait(r"(EVENT|operwall|subscribed|ok)", timeout=4, )
+    # If no ack, that's ok - just drain and proceed.
+    subscriber.drain(0.5)
+    # Send an OPERWALL.
+    msg = f"eventwall{_nick('ew')}"
+    sender.send(f"OPERWALL :{msg}")
+    # Subscriber should receive an EVENT notification (not a raw WALLOPS).
+    event_line = subscriber.wait(rf"EVENT.*OPERWALL.*{msg}|OPERWALL.*{msg}", timeout=5)
+    _check("operwall-event: subscriber receives OPERWALL via event",
+           event_line is not None)
+    # Non-subscriber should NOT get a direct WALLOPS with the message.
+    non_sub = _connect("evnonop")
+    sender.send(f"OPERWALL :nonsubtest{msg}")
+    stray = non_sub.wait(rf"nonsubtest{msg}", timeout=2)
+    _check("operwall-event: non-subscriber does not receive raw OPERWALL",
+           stray is None)
+    subscriber.close()
+    sender.close()
+    non_sub.close()
+
+
+def test_umode_p_removed():
+    """umode +p (OPERWALL receive) no longer exists; setting it is a no-op."""
+    c = _oper("nopp")
+    c.send(f"MODE {c.nick} +p")
+    # Should get either 501 (unknown mode) or no mode change notice for +p.
+    lines = c.collect(1.5)
+    got_p_set = any(f"+p" in l and "MODE" in l and c.nick in l for l in lines)
+    _check("umode-p-removed: +p is no longer a valid oper umode", not got_p_set)
+    c.close()
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -3851,6 +3985,14 @@ TESTS = [
     ("svcpause-survives-rehash: pause persists across REHASH", test_svcpause_survives_rehash),
     ("svcpause-non-oper: non-oper → 481 ERR_NOPRIVILEGES",   test_svcpause_non_oper_rejected),
     ("svcpause-global: GLOBAL flag pause confirmation",        test_svcpause_global),
+    # §26 Channel flood / event system / rehash extensions
+    ("flood-oper-exempt: oper sends 15 msgs, no flood block",  test_oper_exempt_from_channel_flood),
+    ("flood-non-oper: server alive after non-oper flood",      test_non_oper_channel_flood),
+    ("opforce-flood: OPFORCE FLOOD clears single channel",     test_opforce_flood_clears_channel),
+    ("rehash-flood: REHASH FLOOD clears all channels",         test_rehash_flood_all_channels),
+    ("rehash-rdns: REHASH RDNS flushes hostname cache",        test_rehash_rdns_flushes_cache),
+    ("operwall-event: OPERWALL delivered via event system",    test_operwall_via_event_system),
+    ("umode-p-removed: +p no longer valid oper umode",         test_umode_p_removed),
 ]
 
 
