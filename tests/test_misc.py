@@ -1313,6 +1313,142 @@ def test_channel_message_delivered():
         close_gracefully(s2)
 
 
+def _connect_with_caps(*caps):
+    """Open a connection, negotiate IRCv3 caps, register, and return (socket, nick).
+
+    CAP negotiation happens *before* NICK/USER so the server can ACK the caps
+    while still in the pre-registration burst.
+    """
+    nick = "t" + _uid()
+    s = _make_sock()
+
+    # Start cap negotiation
+    _send(s, "CAP LS 302")
+    _send(s, f"NICK {nick}")
+    _send(s, f"USER {nick} 0 * :Test User")
+
+    # Drain until we see "CAP * LS" so we know the server listed its caps
+    deadline = time.time() + 10.0
+    cap_ls_seen = False
+    while time.time() < deadline:
+        lines = _recv_lines(s, timeout=0.5)
+        if any("CAP" in l and "LS" in l for l in lines):
+            cap_ls_seen = True
+            break
+
+    if caps:
+        _send(s, "CAP REQ :" + " ".join(caps))
+        # Wait for ACK or NAK
+        deadline2 = time.time() + 5.0
+        while time.time() < deadline2:
+            lines = _recv_lines(s, timeout=0.5)
+            if any("CAP" in l and "ACK" in l for l in lines):
+                break
+            if any("CAP" in l and "NAK" in l for l in lines):
+                break
+
+    _send(s, "CAP END")
+
+    # Wait for 001 welcome
+    token = "reg" + _uid()
+    _send(s, f"PING :{token}")
+    deadline3 = time.time() + 10.0
+    while time.time() < deadline3:
+        chunk = _recv_lines(s, timeout=1.0)
+        if any("PONG" in l and token in l for l in chunk):
+            break
+    _recv_lines(s, timeout=0.2)
+
+    return s, nick
+
+
+def test_echo_message_privmsg():
+    """echo-message CAP: PRIVMSG to another user is echoed back to sender."""
+    s1, n1 = _connect_with_caps("echo-message")
+    s2, n2 = connect_and_register()
+    try:
+        msg = "echotest_" + _uid()
+        _send(s1, f"PRIVMSG {n2} :{msg}")
+        lines = _recv_lines(s1, timeout=1.0)
+        # Sender should receive their own message echoed back
+        ok = any(msg in l and "PRIVMSG" in l for l in lines)
+        _report("echo_message_privmsg_echoed_to_sender", ok,
+                f"lines={lines[:3]}")
+    finally:
+        close_gracefully(s1)
+        close_gracefully(s2)
+
+
+def test_echo_message_channel():
+    """echo-message CAP: channel PRIVMSG is echoed back to the sender."""
+    s1, n1 = _connect_with_caps("echo-message")
+    s2, n2 = connect_and_register()
+    chan = "#echo" + _uid()
+    try:
+        _send(s1, f"JOIN {chan}")
+        _send(s2, f"JOIN {chan}")
+        _drain(s1, 0.5)
+        _drain(s2, 0.5)
+        msg = "chanecho_" + _uid()
+        _send(s1, f"PRIVMSG {chan} :{msg}")
+        lines = _recv_lines(s1, timeout=1.0)
+        # Sender should receive their own channel message echoed back
+        ok = any(msg in l and "PRIVMSG" in l for l in lines)
+        _report("echo_message_channel_echoed_to_sender", ok,
+                f"lines={lines[:3]}")
+    finally:
+        close_gracefully(s1)
+        close_gracefully(s2)
+
+
+def test_echo_message_notice():
+    """echo-message CAP: NOTICE to another user is echoed back to sender."""
+    s1, n1 = _connect_with_caps("echo-message")
+    s2, n2 = connect_and_register()
+    try:
+        msg = "noticeecho_" + _uid()
+        _send(s1, f"NOTICE {n2} :{msg}")
+        lines = _recv_lines(s1, timeout=1.0)
+        # Sender should receive their NOTICE echoed back
+        ok = any(msg in l and "NOTICE" in l for l in lines)
+        _report("echo_message_notice_echoed_to_sender", ok,
+                f"lines={lines[:3]}")
+    finally:
+        close_gracefully(s1)
+        close_gracefully(s2)
+
+
+def test_echo_message_cap_advertised():
+    """echo-message appears in CAP LS output."""
+    s = _make_sock()
+    try:
+        _send(s, "CAP LS 302")
+        lines = _recv_lines(s, timeout=2.0)
+        ok = any("echo-message" in l for l in lines)
+        _report("echo_message_in_cap_ls", ok, f"lines={lines[:5]}")
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
+def test_no_echo_without_cap():
+    """Without echo-message CAP, sender does NOT receive an echo of their own PRIVMSG."""
+    s1, n1 = connect_and_register()  # no echo-message cap
+    s2, n2 = connect_and_register()
+    try:
+        msg = "noecho_" + _uid()
+        _send(s1, f"PRIVMSG {n2} :{msg}")
+        lines = _recv_lines(s1, timeout=0.5)
+        # Must NOT see own message echoed back (only away-notices etc. are ok)
+        echoed = any(msg in l and "PRIVMSG" in l for l in lines)
+        _report("no_echo_without_cap", not echoed, f"lines={lines[:3]}")
+    finally:
+        close_gracefully(s1)
+        close_gracefully(s2)
+
+
 def test_nick_change_notified_to_channel():
     """NICK change is propagated to shared channel members."""
     s1, n1 = connect_and_register()
@@ -1437,6 +1573,12 @@ ALL_TESTS = [
     test_motd_command,
     test_privmsg_to_self,
     test_channel_message_delivered,
+    # 15. IRCv3 echo-message CAP
+    test_echo_message_cap_advertised,
+    test_echo_message_privmsg,
+    test_echo_message_channel,
+    test_echo_message_notice,
+    test_no_echo_without_cap,
     test_nick_change_notified_to_channel,
     test_mode_limit_blocks_join,
 ]
