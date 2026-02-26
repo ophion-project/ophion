@@ -233,6 +233,26 @@ hook_gag_umode_changed(void *vdata)
 		}
 	}
 
+	/*
+	 * Prevent UMODE_OPERWALL / GAG-mode collision.
+	 *
+	 * When user_modes['z'] == UMODE_OPERWALL (0x0004) — which happens if this
+	 * module has not yet called find_umode_slot() or an older build is in use —
+	 * oper_up() sets DEFAULT_OPER_UMODES which includes UMODE_OPERWALL, so the
+	 * GAG bit appears to be set even though the operator is not being gagged.
+	 *
+	 * Guard: if the user just gained UMODE_OPER in this change (the oper_up
+	 * path) and the 'z' bit was not set in their previous umodes, this is a
+	 * collision artefact from oper_up, not an explicit GAG.  Clear the bit.
+	 */
+	if (!(data->oldumodes & UMODE_OPER) && IsOper(source_p) &&
+	    (source_p->umodes & user_modes['z']) &&
+	    !(data->oldumodes & user_modes['z']))
+	{
+		source_p->umodes &= ~user_modes['z'];
+		return;
+	}
+
 	/* sync FLAGS_GAGGED with user mode */
 	if (source_p->umodes & user_modes['z'])
 		SetGagged(source_p);
