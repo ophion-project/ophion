@@ -808,9 +808,22 @@ sendto_channel_opmod(struct Client *one, struct Client *source_p,
 	/* echo-message: deliver a copy back to the originator */
 	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE)) {
 		struct Client *target_p = one;
-		send_linebuf(target_p,
-			     msgbuf_cache_get(&msgbuf_cache,
-					      client_caps_only(target_p)));
+		struct MsgBuf echo_msgbuf;
+		buf_head_t echo_linebuf;
+
+		build_msgbuf_tags(&echo_msgbuf, source_p);
+		maybe_inject_label(&echo_msgbuf, target_p, target_p);
+
+		/* Echo fires only for local persons (MyClient && IsPerson guard above). */
+		op_strf_t echo_strings = { .format = text, .format_args = NULL, .next = NULL };
+		op_linebuf_newbuf(&echo_linebuf);
+		linebuf_put_tagsf(&echo_linebuf, &echo_msgbuf, target_p, &echo_strings,
+				  ":%s!%s@%s %s %s%s :",
+				  source_p->name, source_p->username, source_p->host,
+				  command, statusmsg_prefix, chptr->chname);
+
+		send_linebuf(target_p, &echo_linebuf);
+		op_linebuf_donebuf(&echo_linebuf);
 	}
 
 	op_linebuf_donebuf(&op_linebuf_old);
