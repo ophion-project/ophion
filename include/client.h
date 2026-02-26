@@ -453,7 +453,6 @@ struct ListClient
 
 #define UMODE_SERVNOTICE  0x0001  /* receive server notices */
 #define UMODE_WALLOP      0x0002  /* receive wallops */
-#define UMODE_OPERWALL    0x0004  /* receive operwall */
 #define UMODE_INVISIBLE   0x0008  /* invisible */
 #define UMODE_LOCOPS      0x0020  /* receive locops */
 #define UMODE_SERVICE     0x0040  /* network service */
@@ -464,7 +463,7 @@ struct ListClient
 #define UMODE_SSLCLIENT   0x4000  /* connected via TLS */
 
 #define DEFAULT_OPER_UMODES \
-	(UMODE_SERVNOTICE | UMODE_OPERWALL | UMODE_WALLOP | UMODE_LOCOPS)
+	(UMODE_SERVNOTICE | UMODE_WALLOP | UMODE_LOCOPS)
 #define DEFAULT_OPER_SNOMASK SNO_GENERAL
 
 /* -------------------------------------------------------------------------
@@ -536,7 +535,6 @@ struct ListClient
 #define SendWallops(x)       ((x)->umodes &  UMODE_WALLOP)
 #define SendLocops(x)        ((x)->umodes &  UMODE_LOCOPS)
 #define SendServNotice(x)    ((x)->umodes &  UMODE_SERVNOTICE)
-#define SendOperwall(x)      ((x)->umodes &  UMODE_OPERWALL)
 #define IsService(x)         ((x)->umodes &  UMODE_SERVICE)
 #define IsDeaf(x)            ((x)->umodes &  UMODE_DEAF)
 #define IsNoForward(x)       ((x)->umodes &  UMODE_NOFORWARD)

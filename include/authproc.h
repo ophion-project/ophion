@@ -80,6 +80,7 @@ void del_dnsbl_entry_all(void);
 
 bool set_authd_timeout(const char *key, int timeout);
 void rdns_check_enable(bool enabled);
+void flush_rdns_cache(void);
 
 void conf_create_opm_listener(const char *ip, uint16_t port);
 void create_opm_listener(const char *ip, uint16_t port);

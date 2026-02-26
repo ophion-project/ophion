@@ -24,6 +24,7 @@
 
 #include "stdinc.h"
 #include "client.h"
+#include "hook.h"
 #include "ircd.h"
 #include "match.h"
 #include "numeric.h"
@@ -70,7 +71,13 @@ mo_operwall(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		return;
 	}
 
-	sendto_wallops_flags(UMODE_OPERWALL, source_p, "OPERWALL - %s", parv[1]);
+	{
+		hook_cdata hdata;
+		hdata.client = source_p;
+		hdata.arg1 = parv[1];
+		hdata.arg2 = NULL;
+		call_hook(h_operwall, &hdata);
+	}
 	sendto_server(client_p, NULL, CAP_TS6, NOCAPS, ":%s OPERWALL :%s",
 		      use_id(source_p), parv[1]);
 }
@@ -85,7 +92,13 @@ ms_operwall(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 {
 	sendto_server(client_p, NULL, CAP_TS6, NOCAPS, ":%s OPERWALL :%s",
 		      use_id(source_p), parv[1]);
-	sendto_wallops_flags(UMODE_OPERWALL, source_p, "OPERWALL - %s", parv[1]);
+	{
+		hook_cdata hdata;
+		hdata.client = source_p;
+		hdata.arg1 = parv[1];
+		hdata.arg2 = NULL;
+		call_hook(h_operwall, &hdata);
+	}
 }
 
 /*

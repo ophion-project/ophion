@@ -72,6 +72,7 @@ int h_conf_read_end;
 int h_outbound_msgbuf;
 int h_rehash;
 int h_operspy;
+int h_operwall;
 int h_tagmsg_channel;
 int h_account_login;
 
@@ -99,6 +100,7 @@ init_hook(void)
 	h_outbound_msgbuf = register_hook("outbound_msgbuf");
 	h_rehash = register_hook("rehash");
 	h_operspy = register_hook("operspy");
+	h_operwall = register_hook("operwall");
 	h_tagmsg_channel = register_hook("tagmsg_channel");
 	h_account_login = register_hook("account_login");
 }

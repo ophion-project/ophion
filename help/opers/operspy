@@ -1,8 +1,8 @@
 OPERSPY
 
-Opers with the "oper_spy" flag will be allowed uses of the following
-commands if they are compiled in.  Usage will be sent to +Z and all
-other servers.
+Opers with the "oper:spy" privilege will be allowed uses of the following
+commands.  All usage is dispatched as EVENT OPERSPY notifications through
+the event system (network-wide) and logged to the operspy log file.
 
 whois !nick     - Gives a full output of channels the user is in.
 who !mask       - Lists all users on the network whose nick, ident, host,
@@ -14,3 +14,7 @@ masktrace !nick!user@host :gecos - Lists matching users on all servers.
 topic !#channel - Gives full output despite not being on channel.
 list !#channel  - Gives full output despite not being on channel.
 list ![options...] - Lists all channels, including secret channels.
+
+To receive OPERSPY notifications, subscribe via:
+  EVENT ADD OPERSPY
+  (requires oper:spy privilege)

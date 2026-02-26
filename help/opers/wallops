@@ -6,3 +6,13 @@ who are umode +w (including non-opers).
 Server sent WALLOPS go to all opers who are umode +w.
 
 - Requires Oper Priv: oper:mass_notice
+
+OPERWALL :<message>
+
+Sends an OPERWALL message of <message> to all opers who have subscribed
+to OPERWALL events via EVENT ADD OPERWALL.
+
+OPERWALL is delivered exclusively through the event system; opers must
+subscribe via EVENT ADD OPERWALL to receive these messages.
+
+- Requires Oper Priv: oper:operwall

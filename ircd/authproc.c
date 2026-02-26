@@ -849,6 +849,20 @@ rdns_check_enable(bool enabled)
 	rdns_enabled = enabled;
 }
 
+void
+flush_rdns_cache(void)
+{
+	op_dlink_node *ptr, *next;
+
+	OP_DLINK_FOREACH_SAFE(ptr, next, rdns_cache_list.head)
+	{
+		rdns_cache_t *e = ptr->data;
+		op_dlinkDelete(&e->node, &rdns_cache_list);
+		op_dictionary_delete(rdns_cache, e->ip);
+		op_free(e);
+	}
+}
+
 /*
  * configure_authd — apply current configuration settings.
  * Called at startup (from ircd.c) and on rehash (from s_conf.c).
