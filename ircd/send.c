@@ -1379,6 +1379,7 @@ _sendto_anywhere(struct Client *dest_p, struct Client *target_p,
 		} else {
 			struct MsgBuf msgbuf;
 			build_msgbuf_tags(&msgbuf, source_p);
+			maybe_inject_label(&msgbuf, dest_p, dest_p);
 			linebuf_put_tagsf(&linebuf, &msgbuf, dest_p, &strings,
 					  IsPerson(source_p)
 					  ? ":%1$s!%4$s@%5$s %2$s %3$s "
