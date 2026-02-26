@@ -1172,6 +1172,10 @@ flood_attack_channel(int p_or_n, struct Client *source_p, struct Channel *chptr)
 	if(!GlobalSetOptions.floodcount || !MyClient(source_p))
 		return false;
 
+	/* IRC operators and admins are never throttled by channel flood detection */
+	if(IsOper(source_p))
+		return false;
+
 	time_t now = op_current_time();
 
 	/* Decay the counter by the number of elapsed seconds. */

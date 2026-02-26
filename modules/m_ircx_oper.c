@@ -624,6 +624,7 @@ hook_gag_burst_finished(void *vdata)
  * OPFORCE MODE <channel> <modes>  - force set modes
  * OPFORCE CLOSE <channel> [reason] - mass-kick and destroy channel
  *   If oper has +K (anonkill), kicks show as from "SYSTEM"
+ * OPFORCE FLOOD <channel>          - reset channel flood throttle
  */
 static void
 m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
@@ -866,7 +867,29 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		return;
 	}
 
-	sendto_one_notice(source_p, ":Usage: OPFORCE {JOIN|OP|KICK|MODE|CLOSE} <channel> [args]");
+	if (!op_strcasecmp(parv[1], "FLOOD"))
+	{
+		/* OPFORCE FLOOD <channel> - reset channel flood throttle state */
+		chptr = find_channel(parv[2]);
+		if (chptr == NULL)
+		{
+			sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
+				form_str(ERR_NOSUCHCHANNEL), parv[2]);
+			return;
+		}
+
+		chptr->flood_noticed = 0;
+		chptr->received_number_of_privmsgs = 0;
+		chptr->first_received_message_time = 0;
+
+		sendto_one_notice(source_p, ":Flood throttle cleared for %s", chptr->chname);
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+			"%s cleared flood throttle on %s",
+			get_oper_name(source_p), chptr->chname);
+		return;
+	}
+
+	sendto_one_notice(source_p, ":Usage: OPFORCE {JOIN|OP|KICK|MODE|CLOSE|FLOOD} <channel> [args]");
 }
 
 struct Message gag_msgtab = {

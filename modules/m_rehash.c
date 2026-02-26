@@ -42,6 +42,7 @@
 #include "cache.h"
 #include "op_radixtree.h"
 #include "sslproc.h"
+#include "authproc.h"
 
 static const char rehash_desc[] =
 	"Provides the REHASH command to reload configuration and other files";
@@ -84,6 +85,18 @@ rehash_dns(struct Client *source_p)
 		remote_rehash_oper_p = source_p;
 
 	reload_nameservers();
+}
+
+static void
+rehash_rdns(struct Client *source_p)
+{
+	sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s is flushing the rDNS cache",
+			     get_oper_name(source_p));
+	if (!MyConnect(source_p))
+		remote_rehash_oper_p = source_p;
+
+	flush_rdns_cache();
+	sendto_one_notice(source_p, ":rDNS cache flushed");
 }
 
 static void
@@ -267,6 +280,34 @@ rehash_help(struct Client *source_p)
 }
 
 static void
+rehash_flood(struct Client *source_p)
+{
+	op_dlink_node *ptr;
+	int count = 0;
+
+	sendto_realops_snomask(SNO_GENERAL, L_ALL,
+			     "%s is clearing all channel flood throttles",
+			     get_oper_name(source_p));
+	if (!MyConnect(source_p))
+		remote_rehash_oper_p = source_p;
+
+	OP_DLINK_FOREACH(ptr, global_channel_list.head)
+	{
+		struct Channel *chptr = ptr->data;
+		if (chptr->flood_noticed)
+		{
+			chptr->flood_noticed = 0;
+			chptr->received_number_of_privmsgs = 0;
+			chptr->first_received_message_time = 0;
+			count++;
+		}
+	}
+
+	sendto_one_notice(source_p, ":Cleared flood throttles on %d channel%s",
+		count, count == 1 ? "" : "s");
+}
+
+static void
 rehash_nickdelay(struct Client *source_p)
 {
 	struct nd_entry *nd;
@@ -303,6 +344,8 @@ static struct hash_commands rehash_commands[] =
 	{"THROTTLES",	rehash_throttles	},
 	{"HELP", 	rehash_help		},
 	{"NICKDELAY",	rehash_nickdelay        },
+	{"RDNS",	rehash_rdns		},
+	{"FLOOD",	rehash_flood		},
 	{NULL, 		NULL 			}
 };
 /* *INDENT-ON* */
