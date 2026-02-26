@@ -1354,6 +1354,186 @@ def test_mode_limit_blocks_join():
 
 
 # ---------------------------------------------------------------------------
+# CAP-aware registration helper
+# ---------------------------------------------------------------------------
+
+def _register_with_caps(s, nick, caps):
+    """
+    Negotiate *caps* (list of cap names), then register.
+
+    CAP flow:
+      CAP LS 302  →  server lists caps
+      CAP REQ :cap1 cap2 …  →  server ACKs
+      CAP END
+      NICK + USER  →  server sends 001 burst
+    """
+    _send(s, "CAP LS 302")
+    # Drain until we see the LS reply (may come in multiple 005-style chunks)
+    buf = []
+    deadline = time.time() + 5.0
+    while time.time() < deadline:
+        chunk = _recv_lines(s, timeout=0.5)
+        buf.extend(chunk)
+        if any("CAP" in l and "LS" in l for l in chunk):
+            break
+
+    cap_line = " ".join(caps)
+    _send(s, f"CAP REQ :{cap_line}")
+    # Wait for ACK
+    deadline = time.time() + 5.0
+    while time.time() < deadline:
+        chunk = _recv_lines(s, timeout=0.5)
+        buf.extend(chunk)
+        if any("ACK" in l for l in chunk):
+            break
+
+    _send(s, "CAP END")
+    _send(s, f"NICK {nick}")
+    _send(s, f"USER {nick[:8]} 0 * :Test User")
+    time.sleep(0.1)
+    token = "cap" + _uid()
+    _send(s, f"PING :{token}")
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        chunk = _recv_lines(s, timeout=0.5)
+        if any("PONG" in l and token in l for l in chunk):
+            break
+
+
+def connect_and_register_with_caps(caps, nick=None):
+    """Open a connection, negotiate *caps*, register, return (socket, nick)."""
+    if nick is None:
+        nick = "t" + _uid()
+    s = _make_sock()
+    _register_with_caps(s, nick, caps)
+    return s, nick
+
+
+def _parse_tags(line):
+    """
+    Return a dict of {tag: value} for an IRC message that starts with '@'.
+    Non-value tags map to True.
+    """
+    if not line.startswith("@"):
+        return {}
+    tag_str, _, _ = line[1:].partition(" ")
+    tags = {}
+    for part in tag_str.split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            tags[k] = v
+        else:
+            tags[part] = True
+    return tags
+
+
+# ---------------------------------------------------------------------------
+# Channel messaging tests
+# ---------------------------------------------------------------------------
+
+def test_channel_echo_message_cap():
+    """
+    Sender with echo-message receives their own channel PRIVMSG echoed back.
+    """
+    s, nick = connect_and_register_with_caps(["echo-message"])
+    chan = "#echo" + _uid()
+    try:
+        _send(s, f"JOIN {chan}")
+        _drain(s, 0.5)
+        msg = "echotest_" + _uid()
+        _send(s, f"PRIVMSG {chan} :{msg}")
+        lines = _recv_lines(s, timeout=1.5)
+        # Server should echo back: :<nick>!<user>@<host> PRIVMSG <chan> :<msg>
+        got = any(
+            "PRIVMSG" in l and chan.lower() in l.lower() and msg in l
+            for l in lines
+        )
+        _report("channel_echo_message_sender_receives_echo", got,
+                f"lines={lines[:4]}")
+    finally:
+        close_gracefully(s)
+
+
+def test_channel_echo_message_labeled_response():
+    """
+    Sender with echo-message + labeled-response receives the echo with the
+    same label tag that was attached to the outgoing PRIVMSG.
+    """
+    s, nick = connect_and_register_with_caps(["echo-message", "labeled-response",
+                                              "message-tags"])
+    chan = "#lr" + _uid()
+    label = "lbl" + _uid()
+    try:
+        _send(s, f"JOIN {chan}")
+        _drain(s, 0.5)
+        msg = "lrtest_" + _uid()
+        _send(s, f"@label={label} PRIVMSG {chan} :{msg}")
+        lines = _recv_lines(s, timeout=1.5)
+        # Find lines that carry both the PRIVMSG and the original label
+        echo_lines = [
+            l for l in lines
+            if "PRIVMSG" in l and chan.lower() in l.lower() and msg in l
+        ]
+        label_present = any(
+            _parse_tags(l).get("label") == label
+            for l in echo_lines
+        )
+        _report("channel_echo_message_label_in_echo",
+                bool(echo_lines) and label_present,
+                f"echo_lines={echo_lines[:2]}")
+    finally:
+        close_gracefully(s)
+
+
+def test_channel_message_no_echo_without_cap():
+    """
+    Sender WITHOUT echo-message does NOT receive a server copy of their
+    channel message (they display it locally; server copy would double it).
+    """
+    s, nick = connect_and_register()   # no echo-message
+    chan = "#noecho" + _uid()
+    try:
+        _send(s, f"JOIN {chan}")
+        _drain(s, 0.5)
+        msg = "noechotest_" + _uid()
+        _send(s, f"PRIVMSG {chan} :{msg}")
+        lines = _recv_lines(s, timeout=1.0)
+        # Should NOT get back a PRIVMSG echo
+        got_echo = any(
+            "PRIVMSG" in l and chan.lower() in l.lower() and msg in l
+            for l in lines
+        )
+        _report("channel_no_echo_without_cap", not got_echo,
+                f"lines={lines[:4]}")
+    finally:
+        close_gracefully(s)
+
+
+def test_channel_message_delivered_to_second_member():
+    """
+    Channel PRIVMSG is delivered to a second member who does not have
+    echo-message (regression: sender-skip must not affect other members).
+    """
+    s1, n1 = connect_and_register_with_caps(["echo-message"])
+    s2, n2 = connect_and_register()
+    chan = "#del2" + _uid()
+    try:
+        _send(s1, f"JOIN {chan}")
+        _send(s2, f"JOIN {chan}")
+        _drain(s1, 0.5)
+        _drain(s2, 0.5)
+        msg = "deltest_" + _uid()
+        _send(s1, f"PRIVMSG {chan} :{msg}")
+        lines = _recv_lines(s2, timeout=1.5)
+        ok = any(msg in l for l in lines)
+        _report("channel_message_delivered_to_second_member", ok,
+                f"lines={lines[:3]}")
+    finally:
+        close_gracefully(s1)
+        close_gracefully(s2)
+
+
+# ---------------------------------------------------------------------------
 # Main runner
 # ---------------------------------------------------------------------------
 
@@ -1439,6 +1619,11 @@ ALL_TESTS = [
     test_channel_message_delivered,
     test_nick_change_notified_to_channel,
     test_mode_limit_blocks_join,
+    # Channel echo-message
+    test_channel_echo_message_cap,
+    test_channel_echo_message_labeled_response,
+    test_channel_message_no_echo_without_cap,
+    test_channel_message_delivered_to_second_member,
 ]
 
 
