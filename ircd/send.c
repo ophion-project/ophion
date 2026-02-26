@@ -601,11 +601,16 @@ sendto_server(struct Client *one, struct Channel *chptr,
  * ---------------------------------------------------------------------- */
 
 /*
- * sendto_channel_flags - send to all channel members matching `type` flags.
+ * sendto_channel_flags - send a channel message to all matching members.
  *
- * Local members receive a tagged local-prefix copy; remote servers receive a
- * single shared linebuf (deduplicated via current_serial).  When the source
- * is local and has echo-message, the originating client also gets a copy.
+ * For each member in chptr->members:
+ *   - Remote source: skip members whose uplink is the incoming server (loop prevention).
+ *   - Local source: skip the sender unless they negotiated echo-message, in which
+ *     case they are included in the normal delivery path and receive a tagged copy.
+ *     Clients without echo-message show their own message locally in the IRC client.
+ *
+ * Local members get a per-capability tagged linebuf via msgbuf_cache.
+ * Remote servers get a single shared TS6 linebuf, deduplicated via current_serial.
  */
 void
 sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
@@ -623,10 +628,10 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 
 	op_strf_t strings = { .format = buf, .format_args = NULL, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;
-	buf_head_t op_linebuf_remote;
+	buf_head_t linebuf_remote;
 
-	op_linebuf_newbuf(&op_linebuf_remote);
-	linebuf_put_msgf(&op_linebuf_remote, NULL, ":%s %s", use_id(source_p), buf);
+	op_linebuf_newbuf(&linebuf_remote);
+	linebuf_put_msgf(&linebuf_remote, NULL, ":%s %s", use_id(source_p), buf);
 
 	msgbuf_cache_initf(&msgbuf_cache, &msgbuf, &strings,
 			   IsPerson(source_p) ? ":%1$s!%2$s@%3$s " : ":%1$s ",
@@ -639,22 +644,26 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 		struct membership *msptr = ptr->data;
 		struct Client *target_p = msptr->client_p;
 
-		if(!MyClient(source_p) && (IsIOError(target_p->from) || target_p->from == one))
-			continue;
-		/* Do not skip sender: classic IRC expects sender to receive their own
-		 * channel messages; echo-message should not be required for that. */
+		if(!MyClient(source_p)) {
+			/* Remote source: avoid routing back to the incoming server. */
+			if(IsIOError(target_p->from) || target_p->from == one)
+				continue;
+		} else if(target_p == one) {
+			/* Local source: skip the sender unless they want a server echo. */
+			if(!IsCapable(one, CLICAP_ECHO_MESSAGE))
+				continue;
+		}
+
 		if(type && (msptr->flags & type) == 0)
 			continue;
 		if(IsDeaf(target_p))
 			continue;
 
 		if(!MyClient(target_p)) {
-			/* type-restricted messages need CHW on the uplink */
 			if(type && NotCapable(target_p->from, CAP_CHW))
 				continue;
-
 			if(target_p->from->serial != current_serial) {
-				send_linebuf_remote(target_p, source_p, &op_linebuf_remote);
+				send_linebuf_remote(target_p, source_p, &linebuf_remote);
 				target_p->from->serial = current_serial;
 			}
 		} else {
@@ -664,7 +673,7 @@ sendto_channel_flags(struct Client *one, int type, struct Client *source_p,
 		}
 	}
 
-	op_linebuf_donebuf(&op_linebuf_remote);
+	op_linebuf_donebuf(&linebuf_remote);
 	msgbuf_cache_free(&msgbuf_cache);
 }
 
