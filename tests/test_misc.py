@@ -1485,6 +1485,47 @@ def test_channel_echo_message_labeled_response():
         close_gracefully(s)
 
 
+def test_channel_echo_message_labeled_response_oper():
+    """
+    IRC operator with echo-message + labeled-response still receives the echo
+    with the correct @label tag after gaining oper status.
+
+    Regression test for the bug where the oper's labeled channel PRIVMSG
+    echo was sent without the label tag (the shared msgbuf_cache was reused
+    for the echo, skipping maybe_inject_label).
+    """
+    s, nick = connect_and_register_with_caps(["echo-message", "labeled-response",
+                                              "message-tags"])
+    chan = "#oplr" + _uid()
+    label = "oplbl" + _uid()
+    try:
+        _send(s, "OPER testoper testpass123")
+        lines = _recv_lines(s, timeout=2.0)
+        if not _has_numeric(lines, "381"):
+            _skip("channel_echo_message_label_in_oper_echo",
+                  "OPER failed — testoper block not present in server config")
+            return
+
+        _send(s, f"JOIN {chan}")
+        _drain(s, 0.5)
+        msg = "oplrtest_" + _uid()
+        _send(s, f"@label={label} PRIVMSG {chan} :{msg}")
+        lines = _recv_lines(s, timeout=1.5)
+        echo_lines = [
+            l for l in lines
+            if "PRIVMSG" in l and chan.lower() in l.lower() and msg in l
+        ]
+        label_present = any(
+            _parse_tags(l).get("label") == label
+            for l in echo_lines
+        )
+        _report("channel_echo_message_label_in_oper_echo",
+                bool(echo_lines) and label_present,
+                f"echo_lines={echo_lines[:2]}")
+    finally:
+        close_gracefully(s)
+
+
 def test_channel_message_no_echo_without_cap():
     """
     Sender WITHOUT echo-message does NOT receive a server copy of their
@@ -1622,6 +1663,7 @@ ALL_TESTS = [
     # Channel echo-message
     test_channel_echo_message_cap,
     test_channel_echo_message_labeled_response,
+    test_channel_echo_message_labeled_response_oper,
     test_channel_message_no_echo_without_cap,
     test_channel_message_delivered_to_second_member,
 ]
