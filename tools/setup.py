@@ -551,7 +551,7 @@ def setup_keepalive_crontab(conf_path, run_as="daemon"):
     line = (
         f"* * * * * pgrep -x ophion > /dev/null || "
         f"su -s /bin/sh {run_as} -c "
-        f"'nohup {binary} -foreground -configfile {conf_path} "
+        f"'nohup {binary} -configfile {conf_path} "
         f">> {logfile} 2>&1 &'"
     )
     _add_crontab_line(line, "ophion-keepalive")
@@ -1582,6 +1582,25 @@ def menu_general(conf, mode):
                 default=75, min_val=0, max_val=100)
             conf.upsert_general_key("server_sendq_warn_percent", str(warn_pct))
 
+        subsection("Oper Channel Privileges")
+        info("oper_auto_op — automatically promote IRC operators on channel join.")
+        info("  Promotion level is controlled per-oper via privset:")
+        info("    oper:auto_admin  → joins with +q (channel owner); full access")
+        info("    oper:auto_op     → joins with +o (chanop); access capped")
+        info("    (neither set)    → joins with +q when oper_auto_op = yes")
+        conf.upsert_general_key(
+            "oper_auto_op",
+            "yes" if prompt_yn("Enable oper_auto_op?", default="yes") else "no"
+        )
+        info("")
+        info("oper_kick_protection — prevent non-operators from kicking, deopping,")
+        info("or silencing IRC operators.  Opers can still kick each other.")
+        info("Also lets all O-lined users speak in +m/+n channels regardless of voice.")
+        conf.upsert_general_key(
+            "oper_kick_protection",
+            "yes" if prompt_yn("Enable oper_kick_protection?", default="yes") else "no"
+        )
+
         subsection("CAP_MSEQ — Mode-Sequence Incremental Resync")
         info("CAP_MSEQ assigns a sequence counter to every channel mode change.")
         info("When a server misses a mode change it requests only the missing deltas")
@@ -2036,17 +2055,18 @@ def menu_servers(conf):
         print()
         print("  Server capabilities are negotiated automatically during link setup.")
         print("  Both servers must load the same optional modules to use them:")
-        print("    CAP_MSEQ     — incremental mode-change resync (load m_mseq)")
-        print("    CAP_HASHCHECK— periodic channel-state hash verification (built-in)")
-        print("    CAP_MSGPACK  — binary MessagePack framing (load m_startmsgpack)")
-        print("    CAP_ZSTD     — zstd link compression  (load m_startcompress)")
+        print("    CAP_MSEQ      — incremental mode-change resync (load m_mseq)")
+        print("    CAP_HASHCHECK — periodic channel-state hash verification (built-in)")
+        print("    CAP_MSGPACK   — binary MessagePack framing (load m_startmsgpack)")
+        print("    CAP_ZSTD      — zstd link compression  (load m_startcompress)")
         print()
         print("  1) Add server link")
         print("  2) Remove server link")
         print("  3) List server links")
+        print("  4) Configure server-link transport modules")
         print("  0) Back")
 
-        choice = prompt("Choice", default="0", choices=["0","1","2","3"])
+        choice = prompt("Choice", default="0", choices=["0","1","2","3","4"])
         if choice == "0": break
 
         elif choice == "1":
@@ -2132,6 +2152,37 @@ def menu_servers(conf):
             if not conf.list_servers():
                 info("None defined.")
 
+        elif choice == "4":
+            subsection("Server-Link Transport Modules")
+            info("These modules add optional transport upgrades to S2S links.")
+            info("Both ends of the link must load the same modules for a capability")
+            info("to be negotiated — it is safe to load them even if the remote")
+            info("server does not; the handshake simply won't activate that feature.")
+            print()
+            info("m_startmsgpack (CAP_MSGPACK): replaces \\r\\n-delimited IRC text with")
+            info("  compact 4-byte-length-prefixed binary MessagePack frames.")
+            info("  Reduces per-message overhead; no external library required.")
+            if prompt_yn("Load m_startmsgpack (MessagePack framing)?", default="yes"):
+                conf.ensure_loadmodule("m_startmsgpack")
+                ok("m_startmsgpack enabled")
+            print()
+            info("m_startcompress (CAP_ZSTD): wraps the S2S byte stream in zstd")
+            info("  frames for bandwidth savings during server bursts.")
+            info("  Requires libzstd at build time and 'compressed;' in connect{}.")
+            info("  Mutually exclusive with MessagePack on the same link.")
+            if prompt_yn("Load m_startcompress (zstd S2S compression)?", default="no"):
+                conf.ensure_loadmodule("m_startcompress")
+                ok("m_startcompress enabled")
+                info("Remember to add 'compressed;' to each connect{} block that")
+                info("should use compression.")
+            print()
+            info("m_mseq (CAP_MSEQ): incremental mode-change resync — servers")
+            info("  request only missing mode deltas after a netsplit instead of")
+            info("  a full channel reburst.  Saves bandwidth on recovery.")
+            if prompt_yn("Load m_mseq (mode-sequence resync)?", default="yes"):
+                conf.ensure_loadmodule("m_mseq")
+                ok("m_mseq enabled")
+
 
 # ---------------------------------------------------------------------------
 # Services menu
@@ -2196,6 +2247,250 @@ def menu_services(conf, mode):
     info("  Channel PROP keys (max_prop in channel{}) and user PROP flood limits")
     info("  (prop_flood_count in general{}) govern the full PROP system.")
     info("  Configure those limits via option 9 (Channel limits & PROP) in the main menu.")
+
+
+# ---------------------------------------------------------------------------
+# IRCX Modules menu
+# ---------------------------------------------------------------------------
+
+def menu_ircx_modules(conf):
+    """Configure which IRCX modules are loaded in ircd.conf."""
+    section("IRCX Modules")
+    info("IRCX extends IRC with channel modes, user modes, properties, and commands")
+    info("from the IRCX draft specification (draft-pfenning-irc-extensions-04).")
+    info("All IRCX features are optional loadable modules — enable only what you need.")
+    print()
+
+    # ── Quick option ────────────────────────────────────────────────────────
+    subsection("Quick Load")
+    info("You can load ALL recommended IRCX modules in one step, or configure")
+    info("each one individually.")
+    load_all = prompt_yn("Load ALL recommended IRCX modules now (skip per-module prompts)?",
+                         default="no")
+    if load_all:
+        for mod in [
+            "m_ircx_base",
+            "m_ircx_modes",
+            "m_ircx_auditorium",
+            "m_ircx_whisper",
+            "m_ircx_auth",
+            "m_ircx_create",
+            "m_ircx_listx",
+            "m_ircx_modex",
+            "m_ircx_oper",
+            "m_ircx_oper_godmode",
+            "m_ircx_prop",
+            "m_ircx_prop_channel_builtins",
+            "m_ircx_prop_user_profile",
+            "m_ircx_prop_entity_account",
+            "m_ircx_prop_entity_channel",
+            "m_ircx_prop_entity_user",
+            "m_ircx_prop_ownerkey",
+            "m_ircx_prop_opkey",
+            "m_ircx_prop_onjoin",
+            "m_ircx_prop_onpart",
+            "m_ircx_prop_member_of",
+            "m_ircx_access",
+            "m_ircx_event",
+            "extensions/sno_whois",
+        ]:
+            conf.ensure_loadmodule(mod)
+            ok(f"  {mod}")
+        if prompt_yn("Also load m_ircx_comic (Microsoft Comic Chat support)?",
+                     default="no"):
+            conf.ensure_loadmodule("m_ircx_comic")
+            ok("  m_ircx_comic")
+        conf.upsert_general_key("oper_auto_op", "yes")
+        conf.upsert_general_key("oper_kick_protection", "yes")
+        ok("All recommended IRCX modules loaded")
+        ok("oper_auto_op = yes, oper_kick_protection = yes")
+        return
+
+    # ── Core ────────────────────────────────────────────────────────────────
+    subsection("Core IRCX Protocol")
+    info("m_ircx_base provides the base IRCX protocol negotiation (RPL_IRCX 800,")
+    info("ISIRCX probe, IRCX server capability advertisement).  Required by all")
+    info("other IRCX modules.")
+    if prompt_yn("Load m_ircx_base (required for any IRCX feature)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_base")
+        ok("m_ircx_base enabled")
+
+    # ── Channel modes ────────────────────────────────────────────────────────
+    subsection("IRCX Channel Modes (m_ircx_modes)")
+    info("Provides: +u KNOCK, +h HIDDEN, +a AUTHONLY, +d CLONEABLE, +E CLONE,")
+    info("          +f NOFORMAT, +z SERVICE")
+    info("Also adds the IRCX visibility model (PUBLIC/PRIVATE/HIDDEN/SECRET).")
+    if prompt_yn("Load m_ircx_modes (core IRCX channel modes)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_modes")
+        ok("m_ircx_modes enabled")
+
+    subsection("Auditorium Mode (m_ircx_auditorium)")
+    info("Provides: +x AUDITORIUM — only channel operators visible to non-ops;")
+    info("JOIN/PART/QUIT from non-ops suppressed for non-ops.  Ideal for large")
+    info("announcement channels, lectures, or events.")
+    if prompt_yn("Load m_ircx_auditorium (+x mode)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_auditorium")
+        ok("m_ircx_auditorium enabled")
+
+    subsection("WHISPER Command (m_ircx_whisper)")
+    info("Provides: WHISPER command (private message to a channel member via the")
+    info("channel context) and +w NOWHISPER channel mode.")
+    if prompt_yn("Load m_ircx_whisper (WHISPER command + +w mode)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_whisper")
+        ok("m_ircx_whisper enabled")
+
+    # ── Commands ─────────────────────────────────────────────────────────────
+    subsection("IRCX Commands")
+
+    if prompt_yn("Load m_ircx_auth (AUTH command — SASL alternative)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_auth")
+        ok("m_ircx_auth enabled")
+
+    if prompt_yn("Load m_ircx_create (CREATE command — atomic channel creation)?",
+                 default="yes"):
+        conf.ensure_loadmodule("m_ircx_create")
+        ok("m_ircx_create enabled")
+
+    if prompt_yn("Load m_ircx_listx (LISTX command — extended channel listing with filters)?",
+                 default="yes"):
+        conf.ensure_loadmodule("m_ircx_listx")
+        ok("m_ircx_listx enabled")
+
+    if prompt_yn("Load m_ircx_modex (MODEX command — query/set modes by IRCX name)?",
+                 default="yes"):
+        conf.ensure_loadmodule("m_ircx_modex")
+        ok("m_ircx_modex enabled")
+
+    # ── Oper tools ────────────────────────────────────────────────────────────
+    subsection("Oper Tools")
+    info("m_ircx_oper provides:")
+    info("  +z GAG user mode — globally silences a user (oper-only set/unset)")
+    info("  GAG command — toggle/set/unset GAG on a user")
+    info("  OPFORCE command — force join/op/kick/mode as an oper (requires oper:admin)")
+    if prompt_yn("Load m_ircx_oper (GAG + OPFORCE)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_oper")
+        ok("m_ircx_oper enabled")
+
+    subsection("Oper God Mode & Auto-Promote (m_ircx_oper_godmode)")
+    info("Provides:")
+    info("  +G god mode umode — bypasses all channel restrictions (requires oper:god)")
+    info("  oper_auto_op — auto-promote opers to chanop/owner on channel join")
+    info("  oper_kick_protection — prevent non-opers from kicking/deopping opers")
+    if prompt_yn("Load m_ircx_oper_godmode (god mode + auto-op)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_oper_godmode")
+        ok("m_ircx_oper_godmode enabled")
+        if prompt_yn("Enable oper_auto_op (auto-promote opers on channel join)?",
+                     default="yes"):
+            conf.upsert_general_key("oper_auto_op", "yes")
+            ok("oper_auto_op = yes")
+        else:
+            conf.upsert_general_key("oper_auto_op", "no")
+        if prompt_yn("Enable oper_kick_protection (block non-opers from kicking opers)?",
+                     default="yes"):
+            conf.upsert_general_key("oper_kick_protection", "yes")
+            ok("oper_kick_protection = yes")
+        else:
+            conf.upsert_general_key("oper_kick_protection", "no")
+
+    # ── PROP system ────────────────────────────────────────────────────────────
+    subsection("PROP System (key/value properties)")
+    info("PROP provides a key/value property system for channels, users, and accounts.")
+    info("m_ircx_prop is the core — required for all PROP sub-modules.")
+    if prompt_yn("Load m_ircx_prop (PROP command core)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_prop")
+        ok("m_ircx_prop enabled")
+
+        if prompt_yn("  Load m_ircx_prop_channel_builtins (OID/NAME/CREATION/TOPIC/MEMBERCOUNT/"
+                     "MEMBERKEY/MEMBERLIMIT/PICS/LAG/CLIENT properties)?", default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_channel_builtins")
+            ok("  m_ircx_prop_channel_builtins enabled")
+
+        if prompt_yn("  Load m_ircx_prop_user_profile (URL/GENDER/PICTURE/LOCATION/BIO/"
+                     "REALNAME/EMAIL user properties)?", default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_user_profile")
+            ok("  m_ircx_prop_user_profile enabled")
+
+        if prompt_yn("  Load m_ircx_prop_entity_account (account entity properties — "
+                     "persistent across sessions)?", default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_entity_account")
+            ok("  m_ircx_prop_entity_account enabled")
+
+        if prompt_yn("  Load m_ircx_prop_entity_channel (channel entity properties)?",
+                     default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_entity_channel")
+            ok("  m_ircx_prop_entity_channel enabled")
+
+        if prompt_yn("  Load m_ircx_prop_entity_user (user entity properties)?",
+                     default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_entity_user")
+            ok("  m_ircx_prop_entity_user enabled")
+
+        if prompt_yn("  Load m_ircx_prop_ownerkey (OWNERKEY — grants +q on join with key)?",
+                     default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_ownerkey")
+            ok("  m_ircx_prop_ownerkey enabled")
+
+        if prompt_yn("  Load m_ircx_prop_opkey (OPKEY/HOSTKEY — grants +o on join with key)?",
+                     default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_opkey")
+            ok("  m_ircx_prop_opkey enabled")
+
+        if prompt_yn("  Load m_ircx_prop_onjoin (ONJOIN channel property)?", default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_onjoin")
+            ok("  m_ircx_prop_onjoin enabled")
+
+        if prompt_yn("  Load m_ircx_prop_onpart (ONPART channel property)?", default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_onpart")
+            ok("  m_ircx_prop_onpart enabled")
+
+        if prompt_yn("  Load m_ircx_prop_member_of (MEMBER_OF channel property)?",
+                     default="yes"):
+            conf.ensure_loadmodule("m_ircx_prop_member_of")
+            ok("  m_ircx_prop_member_of enabled")
+
+    # ── ACCESS system ─────────────────────────────────────────────────────────
+    subsection("Channel Access Lists (m_ircx_access)")
+    info("Provides the ACCESS command: persistent OWNER/HOST/VOICE/DENY/GRANT/QUIET")
+    info("entries per channel.  For registered channels, entries are synced to the")
+    info("services database and survive server restarts.")
+    if prompt_yn("Load m_ircx_access (ACCESS command + channel access lists)?",
+                 default="yes"):
+        conf.ensure_loadmodule("m_ircx_access")
+        ok("m_ircx_access enabled")
+
+    # ── EVENT monitoring ──────────────────────────────────────────────────────
+    subsection("Oper Event Monitoring (m_ircx_event)")
+    info("Provides the EVENT command: opers subscribe to real-time notifications")
+    info("for CHANNEL, MEMBER, USER, SERVER, OPERSPY, and OPERWALL events.")
+    if prompt_yn("Load m_ircx_event (EVENT command)?", default="yes"):
+        conf.ensure_loadmodule("m_ircx_event")
+        ok("m_ircx_event enabled")
+
+    # ── Microsoft Comic Chat ───────────────────────────────────────────────────
+    subsection("Microsoft Comic Chat Support (m_ircx_comic)")
+    info("Provides MCC, MCCGUID, MCCEX PROP keys for Microsoft Chat/Comic Chat")
+    info("character metadata.  Advertised via ISUPPORT COMICCHAT.")
+    info("Only needed if you want to support legacy Microsoft Chat clients.")
+    if prompt_yn("Load m_ircx_comic (Microsoft Comic Chat support)?", default="no"):
+        conf.ensure_loadmodule("m_ircx_comic")
+        ok("m_ircx_comic enabled")
+
+    # ── Extensions ────────────────────────────────────────────────────────────
+    subsection("IRCX-related Extensions")
+    if prompt_yn("Load sno_whois extension (+W snomask — notify on non-oper WHOIS)?",
+                 default="yes"):
+        conf.ensure_loadmodule("extensions/sno_whois")
+        ok("sno_whois enabled")
+
+    if prompt_yn("Load sno_farconnect extension (+F snomask — notify on remote connects)?",
+                 default="no"):
+        conf.ensure_loadmodule("extensions/sno_farconnect")
+        ok("sno_farconnect enabled")
+
+    ok("IRCX module configuration complete")
+    print()
+    info("Flood limits for PROP and MODE operations are configured under")
+    info("option 3 (Flood & general limits) or option 8 (Channel limits & IRCX PROP).")
 
 
 # ---------------------------------------------------------------------------
@@ -2337,7 +2632,7 @@ def menu_build_install(prefix=None):
     ok(f"  Modules : {prefix}/lib/ophion/modules/")
     print()
     info(f"Start the server:")
-    info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf -foreground")
+    info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf")
 
 
 # ---------------------------------------------------------------------------
@@ -2811,7 +3106,7 @@ def menu_rebuild():
     print()
     info("To apply the update, restart the server:")
     if prefix:
-        info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf -foreground")
+        info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf")
 
 
 # ---------------------------------------------------------------------------
@@ -3004,7 +3299,7 @@ def menu_nuke_rebuild():
     ok(f"  Modules : {prefix}/modules/")
     print()
     info("To start the server:")
-    info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf -foreground")
+    info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf")
 
 
 # ---------------------------------------------------------------------------
@@ -3026,14 +3321,15 @@ def menu_main(conf):
         print("   2) Listen ports        (add/remove/edit ports, TLS, PROXY, SNI)")
         print("   3) Flood & general limits")
         print("   4) Operators / admins")
-        print("   5) Server links        (connect blocks)")
+        print("   5) Server links        (connect blocks + transport modules)")
         print("   6) SSL / TLS           (self-signed or Let's Encrypt)")
         print("   7) Services            (nick/channel registration, memos)")
         print("   8) Channel limits & IRCX PROP / ACCESS")
-        print("   9) Keep-alive crontab")
+        print("   9) IRCX Modules        (channel modes, commands, property system)")
+        print("  10) Keep-alive crontab  (auto-restart if server stops)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
-        print("  10) Other setups")
+        print("  11) Other setups")
         print("      (load balancer / PROXY v2, and more)")
         print()
         if not from_install:
@@ -3041,24 +3337,24 @@ def menu_main(conf):
             has_build = src_root and os.path.exists(
                 os.path.join(src_root, "build", "build.ninja"))
             print("  ── Build & Install ─────────────────────────────────────")
-            print("  11) Build & install Ophion from source")
+            print("  12) Build & install Ophion from source")
             print("      (detects dependencies, compiles, installs to home or /usr/local)")
             if has_build:
-                print("  14) Rebuild after git pull")
+                print("  15) Rebuild after git pull")
                 print("      (incremental recompile + install using existing build dir)")
             print()
         print("  ── File ────────────────────────────────────────────────")
-        print("  13) Repair paths      (fix stale paths to match install prefix)")
-        print("  12) Save configuration & exit")
+        print("  14) Repair paths      (fix stale paths to match install prefix)")
+        print("  13) Save configuration & exit")
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","12","13"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14"]
         if not from_install:
-            valid.append("11")
+            valid.append("12")
             if has_build:
-                valid.append("14")
-        choice = prompt("Choice", default="12", choices=valid)
+                valid.append("15")
+        choice = prompt("Choice", default="13", choices=valid)
         if choice == "0":
             if prompt_yn("Exit WITHOUT saving?", default="no"):
                 sys.exit(0)
@@ -3070,12 +3366,13 @@ def menu_main(conf):
         elif choice == "6":  menu_tls(conf, "advanced")
         elif choice == "7":  menu_services(conf, "advanced")
         elif choice == "8":  menu_channel_prop(conf, "advanced")
-        elif choice == "9":  menu_keepalive(conf)
-        elif choice == "10": menu_other_setups(conf)
-        elif choice == "11" and not from_install: menu_build_install()
-        elif choice == "14" and not from_install: menu_rebuild()
-        elif choice == "13": menu_repair_paths(conf)
-        elif choice == "12":
+        elif choice == "9":  menu_ircx_modules(conf)
+        elif choice == "10": menu_keepalive(conf)
+        elif choice == "11": menu_other_setups(conf)
+        elif choice == "12" and not from_install: menu_build_install()
+        elif choice == "15" and not from_install: menu_rebuild()
+        elif choice == "14": menu_repair_paths(conf)
+        elif choice == "13":
             print()
             info(f"Current save path: {conf.path}")
             if prompt_yn("Save to a different location?", default="no"):
@@ -3194,10 +3491,26 @@ def wizard_new(conf, mode):
         if prompt_yn("Add a server link (connect block)?", default="no"):
             menu_servers(conf)
 
-    section("Keep-Alive")
-    if prompt_yn("Install a crontab to auto-restart the server if it stops?",
-                 default="no"):
-        menu_keepalive(conf)
+    section("IRCX Modules")
+    if mode == "simple":
+        info("Loading all recommended IRCX modules for a fully-featured server.")
+        for mod in [
+            "m_ircx_base", "m_ircx_modes", "m_ircx_auditorium", "m_ircx_whisper",
+            "m_ircx_auth", "m_ircx_create", "m_ircx_listx", "m_ircx_modex",
+            "m_ircx_oper", "m_ircx_oper_godmode", "m_ircx_prop",
+            "m_ircx_prop_channel_builtins", "m_ircx_prop_user_profile",
+            "m_ircx_prop_entity_account", "m_ircx_prop_entity_channel",
+            "m_ircx_prop_entity_user", "m_ircx_prop_ownerkey", "m_ircx_prop_opkey",
+            "m_ircx_prop_onjoin", "m_ircx_prop_onpart", "m_ircx_prop_member_of",
+            "m_ircx_access", "m_ircx_event", "extensions/sno_whois",
+        ]:
+            conf.ensure_loadmodule(mod)
+        conf.upsert_general_key("oper_auto_op", "yes")
+        conf.upsert_general_key("oper_kick_protection", "yes")
+        ok("All recommended IRCX modules loaded")
+    else:
+        if prompt_yn("Configure IRCX modules now?", default="yes"):
+            menu_ircx_modules(conf)
 
     section("Save Configuration")
     conf.save()
