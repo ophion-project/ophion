@@ -18,7 +18,7 @@ charybdis and extended with:
    an existing user nickname,
  * built-in services runtime pause (`SVCPAUSE` / `SVCRESUME`) that
    suspends channel enforcement without touching `ircd.conf`, and
- * an interactive setup and configuration manager (`tools/setup.py`).
+ * an interactive setup and configuration manager (`setup.py` — run from the repo root).
 
 ## IRCv3 Support
 
@@ -684,19 +684,22 @@ connect "hub.example.com" {
 
 ## Configuration Tool
 
-`tools/setup.py` is an interactive setup and configuration manager.
-It edits `ircd.conf` without destroying comments or custom formatting,
-and covers every day-to-day admin task without requiring manual config
-file editing.
+**Start here:** `setup.py` in the root of the repository is the main entry
+point for setting up and managing your Ophion server.  It edits `ircd.conf`
+without destroying comments or custom formatting, and covers every day-to-day
+admin task without requiring manual config file editing.
 
 ### Quick start
 
 ```sh
-# First-time setup wizard
-python3 tools/setup.py --config /usr/local/etc/ircd.conf
+# First-time setup wizard (run from the repo root)
+python3 setup.py
 
 # Manage an existing configuration
-python3 tools/setup.py --config /usr/local/etc/ircd.conf --manage
+python3 setup.py --manage
+
+# Full control — every available option
+python3 setup.py --mode advanced
 ```
 
 ### Wizard modes
@@ -718,13 +721,20 @@ python3 tools/setup.py --config /usr/local/etc/ircd.conf --manage
    fingerprint authentication.
  * **Server links** — add, remove, list connect blocks.  Supports
    encrypted password, plaintext password, CertFP-only, and
-   CertFP + password authentication.
+   CertFP + password authentication.  Includes server-link transport
+   module configuration (MessagePack framing, zstd compression, MSEQ).
  * **TLS / SSL** — generate self-signed certificates or obtain a free
    certificate from Let's Encrypt (certbot is auto-installed if absent
    on apt/yum/dnf/pacman/apk/zypper/brew/pkg systems).  DH parameters
    are generated automatically.
+ * **IRCX Modules** — configure every IRCX module in one place: channel
+   modes (`+u`/`+h`/`+a`/`+d`/`+E`/`+f`/`+z`/`+x`/`+w`), commands
+   (`AUTH`, `CREATE`, `LISTX`, `MODEX`, `PROP`, `WHISPER`, `ACCESS`,
+   `EVENT`, `GAG`, `OPFORCE`), the full PROP property system and all
+   sub-modules, oper auto-op/kick-protection, god mode, and more.
+   Includes a "Load all recommended modules" one-step option.
  * **Keep-alive crontab** — installs a one-liner cron job that restarts
-   Ophion every minute if it is not running.
+   Ophion every minute if it is not running (main menu only).
  * **Password hashing** — SHA-512 crypt is computed in-process using
    the Python standard library, `mkpasswd`, or `openssl passwd -6` as
    available.  No external tools are required.
@@ -1088,28 +1098,30 @@ meson setup build --prefix=/opt/ophion -Db_lto=true -Db_ndebug=true
 ```sh
 ninja -C build
 # Launch directly from the build tree:
-./build/ircd/ophion -configfile ircd/ircd.conf.example -foreground
+./build/ircd/ophion -configfile ircd/ircd.conf.example
 ```
 
 ---
 
 ## Configuration Tool
 
-`ophion-setup` (installed to `bin/ophion-setup` after `ninja install`) is an
-interactive setup and configuration manager.  It edits `ircd.conf` in-place
-without destroying comments or custom formatting.
+**Start here:** run `python3 setup.py` from the repository root.  It covers
+the full setup lifecycle — from first-time configuration to managing an
+existing installation.  After installing, `ophion-setup` (installed to
+`bin/ophion-setup`) is also available and delegates to the same tool.
 
 ### Running the Tool
 
 ```sh
-# First-time setup wizard (after install)
-ophion-setup
+# First-time setup wizard (from the repository root)
+python3 setup.py
 
 # Manage an existing installation
-ophion-setup --config /usr/local/etc/ircd.conf --manage
+python3 setup.py --manage
 
-# Run directly from the source tree (uses build-tree paths)
-python3 tools/setup.py --config /path/to/ircd.conf
+# After install, you can also use the installed binary:
+ophion-setup
+ophion-setup --manage
 ```
 
 When run from the installed location, `ophion-setup` automatically uses the
