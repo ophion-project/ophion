@@ -1220,6 +1220,18 @@ chm_op(struct Client *source_p, struct Channel *chptr,
 		if(targ_p == source_p && mstptr->flags & CHFL_CHANOP)
 			return;
 
+		/* IRCX: +o on an owner demotes from owner to chanop.
+		 * Emit -q before +o so the downgrade is visible. */
+		if(mstptr->flags & CHFL_OWNER)
+		{
+			mode_changes[mode_count].letter = 'q';
+			mode_changes[mode_count].dir = MODE_DEL;
+			mode_changes[mode_count].mems = ALL_MEMBERS;
+			mode_changes[mode_count].id = targ_p->id;
+			mode_changes[mode_count++].arg = targ_p->name;
+			mstptr->flags &= ~CHFL_OWNER;
+		}
+
 		mode_changes[mode_count].letter = c;
 		mode_changes[mode_count].dir = MODE_ADD;
 		mode_changes[mode_count].mems = ALL_MEMBERS;
