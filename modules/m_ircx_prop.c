@@ -79,12 +79,14 @@ static int h_prop_show;
 static int h_prop_change;
 static int h_prop_match;
 static int h_prop_list_append;
+static int h_prop_key_exists;
 
 mapi_hlist_av1 ircx_prop_hlist[] = {
 	{ "prop_show", &h_prop_show },
 	{ "prop_change", &h_prop_change },
 	{ "prop_match", &h_prop_match },
 	{ "prop_list_append", &h_prop_list_append },
+	{ "prop_key_exists", &h_prop_key_exists },
 	{ NULL, NULL }
 };
 
@@ -122,10 +124,31 @@ handle_prop_list(const struct PropMatch *prop_match, struct Client *source_p, co
 	{
 		if (propertyset_find(prop_match->prop_list, keys) == NULL)
 		{
-			sendto_one_numeric(source_p, ERR_PROP_MISSING,
-				form_str(ERR_PROP_MISSING),
-				prop_match->target_name, keys);
-			return;
+			/*
+			 * The key is not in prop_list.  Before returning
+			 * ERR_PROP_MISSING, ask modules whether they synthesize
+			 * this key (e.g. OID/NAME/CREATION/TOPIC/MEMBERCOUNT are
+			 * computed from channel state, not stored).  If any
+			 * module sets approved=1, proceed to h_prop_list_append
+			 * which will emit the synthesized value.
+			 */
+			hook_data_prop_activity exist_chk;
+			memset(&exist_chk, 0, sizeof exist_chk);
+			exist_chk.client = source_p;
+			exist_chk.target = prop_match->target_name;
+			exist_chk.key    = keys;
+			exist_chk.alevel = alevel;
+			exist_chk.target_ptr = prop_match->target;
+			exist_chk.approved   = 0;
+			call_hook(h_prop_key_exists, &exist_chk);
+
+			if (!exist_chk.approved)
+			{
+				sendto_one_numeric(source_p, ERR_PROP_MISSING,
+					form_str(ERR_PROP_MISSING),
+					prop_match->target_name, keys);
+				return;
+			}
 		}
 	}
 

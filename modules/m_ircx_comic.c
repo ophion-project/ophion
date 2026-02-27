@@ -80,8 +80,12 @@ static const char *mcc_prop_keys[] = {
 	NULL
 };
 
-/* Valid DATA tags from Comic Chat protocol */
-static const char *valid_data_tags[] = {
+/*
+ * Comic Chat DATA tags — used only for +Y (NOCOMICDATA) detection.
+ * The DATA command itself accepts any application-defined tag per the
+ * IRCX spec; this list is not used to gate relay.
+ */
+static const char *comic_data_tags[] = {
 	"#c",		/* character selection */
 	"#e",		/* expression/emotion */
 	"#g",		/* gesture */
@@ -104,15 +108,37 @@ is_mcc_key(const char *key)
 	return false;
 }
 
+/* Is this a Comic Chat protocol tag (used for +Y filtering)? */
 static bool
-is_valid_data_tag(const char *tag)
+is_comic_data_tag(const char *tag)
 {
-	for (const char **t = valid_data_tags; *t != NULL; t++)
+	for (const char **t = comic_data_tags; *t != NULL; t++)
 	{
 		if (!op_strcasecmp(tag, *t))
 			return true;
 	}
 	return false;
+}
+
+/*
+ * is_safe_data_tag - validate that a DATA tag is safe to relay
+ *
+ * Per IRCX spec, the tag is application-defined.  We accept any tag
+ * that does not contain whitespace, colons, or control characters,
+ * since those would corrupt the wire format.
+ */
+static bool
+is_safe_data_tag(const char *tag)
+{
+	if (tag == NULL || *tag == '\0')
+		return false;
+	for (const char *p = tag; *p; p++)
+	{
+		unsigned char c = (unsigned char)*p;
+		if (c < 0x21 || c == ':' || c == 0x7f)
+			return false;
+	}
+	return true;
 }
 
 /*
@@ -322,8 +348,8 @@ h_comic_privmsg_channel(void *vdata)
 			if (*p == '#')
 			{
 				/* block this message - Comic Chat data in +Y channel */
-				sendto_one_numeric(data->source_p, 531,
-					"%s :Comic Chat data is not allowed in this channel (+Y)",
+				sendto_one_numeric(data->source_p, ERR_NOCOMICDATA,
+					form_str(ERR_NOCOMICDATA),
 					chptr->chname);
 				data->approved = ERR_CANNOTSENDTOCHAN;
 				return;
@@ -368,10 +394,11 @@ m_data(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	if (IsGagged(source_p))
 		return;
 
-	/* validate tag - must be a known Comic Chat data tag */
-	if (!is_valid_data_tag(tag))
+	/* validate the tag is wire-safe (no whitespace, colons, controls) */
+	if (!is_safe_data_tag(tag))
 	{
-		sendto_one_notice(source_p, ":Unknown DATA tag '%s'", tag);
+		sendto_one(source_p, form_str(ERR_NEEDMOREPARAMS),
+			me.name, source_p->name, "DATA");
 		return;
 	}
 
@@ -429,11 +456,12 @@ m_data(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		/* check +Y (NOCOMICDATA) */
-		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA))
+		/* check +Y (NOCOMICDATA): block Comic Chat-tagged DATA only */
+		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA)
+		    && is_comic_data_tag(tag))
 		{
-			sendto_one_numeric(source_p, 531,
-				"%s :Comic Chat data is not allowed in this channel (+Y)",
+			sendto_one_numeric(source_p, ERR_NOCOMICDATA,
+				form_str(ERR_NOCOMICDATA),
 				chptr->chname);
 			return;
 		}
@@ -491,8 +519,9 @@ ms_data(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if (chptr == NULL)
 			return;
 
-		/* check +Y on receiving end too */
-		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA))
+		/* check +Y on receiving end too: block Comic Chat-tagged DATA only */
+		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA)
+		    && is_comic_data_tag(tag))
 			return;
 
 		/* relay to local members and propagate to other servers */

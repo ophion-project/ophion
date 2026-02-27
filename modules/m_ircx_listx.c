@@ -57,6 +57,8 @@
 #include "inline/stringops.h"
 #include "op_radixtree.h"
 #include "chmode.h"
+#include "match.h"
+#include "propertyset.h"
 
 static const char ircx_listx_desc[] = "Provides IRCX LISTX command for extended channel listing";
 
@@ -82,6 +84,8 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	int users_max = INT_MAX;
 	int count = 0;
 	int max_entries = ConfigChannel.max_listx;
+	char *chan_pattern = NULL;
+	char filter_buf[CHANNELLEN + 1];
 
 	/* parse filters */
 	if (parc > 1 && !EmptyString(parv[1]))
@@ -101,6 +105,12 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			else if (*tok == '>' && IsDigit(*(tok + 1)))
 			{
 				users_min = atoi(tok + 1) + 1;
+			}
+			else if (IsChanPrefix(*tok) || strchr(tok, '*') || strchr(tok, '?'))
+			{
+				/* channel name / glob pattern filter */
+				op_strlcpy(filter_buf, tok, sizeof filter_buf);
+				chan_pattern = filter_buf;
 			}
 		}
 	}
@@ -124,6 +134,9 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if (!visible)
 			continue;
 
+		if (chan_pattern && !match(chan_pattern, chptr->chname))
+			continue;
+
 		if ((int)op_dlink_list_length(&chptr->members) < users_min ||
 		    (int)op_dlink_list_length(&chptr->members) > users_max)
 			continue;
@@ -141,6 +154,14 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			   (unsigned long)op_dlink_list_length(&chptr->members),
 			   (unsigned long)chptr->channelts,
 			   topic);
+
+		{
+			struct Property *pics_p = propertyset_find(&chptr->prop_list, "PICS");
+			if (pics_p && pics_p->value)
+				sendto_one(source_p, form_str(RPL_LISTXPICS),
+					   me.name, source_p->name,
+					   chptr->chname, pics_p->value);
+		}
 
 		if (++count >= max_entries)
 		{

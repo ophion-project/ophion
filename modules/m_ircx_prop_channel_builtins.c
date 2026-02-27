@@ -52,12 +52,14 @@ static void h_prop_list_append(void *);
 static void h_prop_chan_write(void *);
 static void h_prop_show(void *);
 static void h_prop_change(void *);
+static void h_prop_key_exists_cb(void *);
 
 mapi_hfn_list_av1 ircx_prop_channel_builtins_hfnlist[] = {
 	{ "prop_list_append", (hookfn) h_prop_list_append },
 	{ "prop_chan_write", (hookfn) h_prop_chan_write },
 	{ "prop_show", (hookfn) h_prop_show },
 	{ "prop_change", (hookfn) h_prop_change },
+	{ "prop_key_exists", (hookfn) h_prop_key_exists_cb },
 	{ NULL, NULL }
 };
 
@@ -301,6 +303,14 @@ h_prop_show(void *vdata)
 	if (!op_strcasecmp(data->key, "MEMBERKEY"))
 		data->approved = 0;
 
+	/*
+	 * TOPIC is synthesized by h_prop_list_append from chptr->topic so
+	 * that it always reflects the live channel topic.  Hide any stale
+	 * stored copy in prop_list to avoid duplicate RPL_PROPLIST lines.
+	 */
+	if (!op_strcasecmp(data->key, "TOPIC"))
+		data->approved = 0;
+
 	/* CLIENT is visible only to channel operators */
 	if (!op_strcasecmp(data->key, "CLIENT"))
 	{
@@ -352,6 +362,10 @@ h_prop_change(void *vdata)
 			":%s TOPIC %s :%s",
 			prefix, chptr->chname,
 			chptr->topic ? chptr->topic : "");
+
+		/* TOPIC is the live channel state; don't keep a stale copy in
+		 * prop_list (h_prop_list_append always reads from chptr->topic). */
+		propertyset_delete((op_dlink_list *)data->prop_list, "TOPIC");
 		return;
 	}
 
@@ -391,5 +405,38 @@ h_prop_change(void *vdata)
 		/* remove from prop_list since this is stored as a mode */
 		propertyset_delete((op_dlink_list *)data->prop_list, "MEMBERLIMIT");
 		return;
+	}
+}
+
+/*
+ * h_prop_key_exists_cb - tell the prop core which channel keys are synthesized
+ *
+ * OID, NAME, CREATION, MEMBERCOUNT, and TOPIC are computed from channel
+ * state, never stored in prop_list.  Without this hook, a specific-key
+ * PROP query for these would return ERR_PROP_MISSING (919) before
+ * h_prop_list_append ever gets to emit the synthesized value.
+ *
+ * MEMBERKEY is mode-backed; MEMBERLIMIT is mode-backed — both are handled
+ * separately (they appear in prop_list only while being written and are
+ * immediately deleted by h_prop_change, so reading them requires this hook too
+ * when no mode is currently set).
+ */
+static void
+h_prop_key_exists_cb(void *vdata)
+{
+	hook_data_prop_activity *data = vdata;
+
+	if (!IsChanPrefix(*data->target))
+		return;
+
+	if (!op_strcasecmp(data->key, "OID")         ||
+	    !op_strcasecmp(data->key, "NAME")         ||
+	    !op_strcasecmp(data->key, "CREATION")     ||
+	    !op_strcasecmp(data->key, "TOPIC")        ||
+	    !op_strcasecmp(data->key, "MEMBERCOUNT")  ||
+	    !op_strcasecmp(data->key, "MEMBERKEY")    ||
+	    !op_strcasecmp(data->key, "MEMBERLIMIT"))
+	{
+		data->approved = 1;
 	}
 }

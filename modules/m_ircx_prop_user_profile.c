@@ -150,9 +150,32 @@ h_prop_list_append(void *vdata)
 	}
 }
 
+/*
+ * Hook into prop_key_exists: claim NICK as a synthesized user property.
+ *
+ * Without this, a specific-key query "PROP <nick> NICK" returns
+ * ERR_PROP_MISSING (919) because NICK is never stored in prop_list —
+ * it is synthesized from client->name by h_prop_list_append.
+ */
+static void
+h_prop_key_exists_cb(void *vdata)
+{
+	hook_data_prop_activity *data = vdata;
+
+	/* only for user targets (not channels or account: prefixed names) */
+	if (IsChanPrefix(*data->target))
+		return;
+	if (strncmp(data->target, "account:", 8) == 0)
+		return;
+
+	if (!op_strcasecmp(data->key, "NICK"))
+		data->approved = 1;
+}
+
 mapi_hfn_list_av1 ircx_prop_user_profile_hfnlist[] = {
 	{ "prop_user_write", (hookfn) h_prop_user_write },
 	{ "prop_list_append", (hookfn) h_prop_list_append },
+	{ "prop_key_exists", (hookfn) h_prop_key_exists_cb },
 	{ NULL, NULL }
 };
 
