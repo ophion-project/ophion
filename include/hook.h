@@ -49,6 +49,7 @@ extern int h_operspy;
 extern int h_operwall;
 extern int h_tagmsg_channel;
 extern int h_account_login;
+extern int h_channel_modes_set;
 
 void init_hook(void);
 int register_hook(const char *name);

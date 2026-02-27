@@ -72,6 +72,8 @@ op_radixtree *svc_certfp_dict  = NULL;  /* fp    → struct svc_account *  */
 static void h_services_can_join(hook_data_channel *hdata);
 /* channel_join fires AFTER the client is added; hook_data_channel_activity */
 static void h_services_post_join(hook_data_channel_activity *hdata);
+/* channel_modes_set fires after any MODE is applied; re-enforces mlock */
+static void h_services_channel_modes_set(hook_data_channel *hdata);
 
 /* -------------------------------------------------------------------------
  * Lifecycle: init / shutdown / rehash
@@ -108,8 +110,9 @@ services_init(void)
 	 *   can_join    — access control and founder key bypass (pre-join)
 	 *   channel_join — auto-mode grants (post-join)
 	 */
-	add_hook("can_join",     (hookfn)h_services_can_join);
-	add_hook("channel_join", (hookfn)h_services_post_join);
+	add_hook("can_join",          (hookfn)h_services_can_join);
+	add_hook("channel_join",      (hookfn)h_services_post_join);
+	add_hook("channel_modes_set", (hookfn)h_services_channel_modes_set);
 
 	ilog(L_MAIN, "services: initialised (mode: %s, db: %s)",
 	     services_mode_name(services.mode), services.db_path);
@@ -121,8 +124,9 @@ services_shutdown(void)
 	if(!services.enabled)
 		return;
 
-	remove_hook("can_join",     (hookfn)h_services_can_join);
-	remove_hook("channel_join", (hookfn)h_services_post_join);
+	remove_hook("can_join",          (hookfn)h_services_can_join);
+	remove_hook("channel_join",      (hookfn)h_services_post_join);
+	remove_hook("channel_modes_set", (hookfn)h_services_channel_modes_set);
 
 	svc_sync_shutdown();
 	svc_db_shutdown();
@@ -908,6 +912,28 @@ h_services_post_join(hook_data_channel_activity *hdata)
 /* -------------------------------------------------------------------------
  * MODELOCK enforcement
  * ---------------------------------------------------------------------- */
+
+/*
+ * h_services_channel_modes_set — "channel_modes_set" hook.
+ *
+ * Fired at the end of set_channel_mode() after every MODE is applied.
+ * Re-enforces MODELOCK so that locked modes are corrected immediately
+ * rather than waiting for the next join.
+ */
+static void
+h_services_channel_modes_set(hook_data_channel *hdata)
+{
+	if(!services.enabled || services.paused)
+		return;
+	if(hdata == NULL || hdata->chptr == NULL)
+		return;
+
+	struct svc_chanreg *reg = svc_chanreg_find(hdata->chptr->chname);
+	if(reg == NULL)
+		return;
+
+	svc_modelock_enforce(hdata->chptr, reg);
+}
 
 /*
  * svc_modelock_enforce — build a corrective MODE string from the chanreg's

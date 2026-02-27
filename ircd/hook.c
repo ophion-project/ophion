@@ -75,6 +75,7 @@ int h_operspy;
 int h_operwall;
 int h_tagmsg_channel;
 int h_account_login;
+int h_channel_modes_set;
 
 void
 init_hook(void)
@@ -103,6 +104,7 @@ init_hook(void)
 	h_operwall = register_hook("operwall");
 	h_tagmsg_channel = register_hook("tagmsg_channel");
 	h_account_login = register_hook("account_login");
+	h_channel_modes_set = register_hook("channel_modes_set");
 }
 
 /* grow_hooktable()
