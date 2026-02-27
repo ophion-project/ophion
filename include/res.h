@@ -1,37 +1,66 @@
 /*
- * res.h for referencing functions in res.c, reslib.c
+ * include/res.h — async DNS resolver public interface
  *
+ * Copyright (C) 2024-2026 Ophion IRC development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * This is the only resolver header external callers need.  All legacy
+ * reslib.h wire-format internals are now private to res.c.
  */
 
-#ifndef _CHARYBDIS_RES_H
-#define _CHARYBDIS_RES_H
+#ifndef OPHION_RES_H
+#define OPHION_RES_H
 
-/* Maximum number of nameservers in /etc/resolv.conf we care about
- * In hybrid, this was 2 -- but in Charybdis, we want to track
- * a few more than that ;) --nenolod
- */
+#include "ircd_defs.h"   /* IRCD_RES_HOSTLEN, op_sockaddr_storage */
+
+/* Maximum number of nameservers read from /etc/resolv.conf */
 #define IRCD_MAXNS 10
-#define RESOLVER_HOSTLEN 255
 
-struct DNSReply
-{
-  char *h_name;
-  struct op_sockaddr_storage addr;
+/* DNS record types — used by gethost_byname_type callers */
+#define T_A     1
+#define T_AAAA  28
+#define T_PTR   12
+
+/* ---- resolver callback types ------------------------------------------- */
+
+struct DNSReply {
+	char                         *h_name;  /* hostname (PTR result, or NULL) */
+	struct op_sockaddr_storage    addr;    /* resolved address */
 };
 
-struct DNSQuery
-{
-  void *ptr; /* pointer used by callback to identify request */
-  void (*callback)(void* vptr, struct DNSReply *reply); /* callback to call */
+struct DNSQuery {
+	void  *ptr;
+	void (*callback)(void *ptr, struct DNSReply *reply);
 };
 
-extern struct op_sockaddr_storage irc_nsaddr_list[];
+/* ---- nameserver list (exported for STATS d) ----------------------------- */
+
+extern struct op_sockaddr_storage irc_nsaddr_list[IRCD_MAXNS];
 extern int irc_nscount;
 
-extern void init_resolver(void);
-extern void restart_resolver(void);
-extern void gethost_byname_type(const char *, struct DNSQuery *, int);
-extern void gethost_byaddr(const struct op_sockaddr_storage *, struct DNSQuery *);
-extern void build_rdns(char *, size_t, const struct op_sockaddr_storage *, const char *);
+/* ---- public resolver API ------------------------------------------------ */
 
-#endif
+void init_resolver(void);
+void restart_resolver(void);
+
+/* Forward lookup (hostname → address).  type must be T_A or T_AAAA. */
+void gethost_byname_type(const char *name, struct DNSQuery *query, int type);
+
+/* Reverse lookup (address → hostname).  Performs fcrdns verification. */
+void gethost_byaddr(const struct op_sockaddr_storage *addr,
+                    struct DNSQuery *query);
+
+/* Build a reverse-DNS query name (PTR / DNSBL suffix). */
+void build_rdns(char *buf, size_t size,
+                const struct op_sockaddr_storage *addr, const char *suffix);
+
+#endif /* OPHION_RES_H */

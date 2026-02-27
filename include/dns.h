@@ -20,7 +20,6 @@
 
 #include "stdinc.h"
 #include "res.h"
-#include "reslib.h"
 
 /* ---- callbacks ---------------------------------------------------------- */
 
