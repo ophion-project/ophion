@@ -252,6 +252,9 @@
 #define NUMERIC_STR_816      ":%s 816 %s :Truncated channel list"
 #define NUMERIC_STR_817      ":%s 817 %s :End of channel list"
 
+#define NUMERIC_STR_806      "%s :%s"
+#define NUMERIC_STR_807      "%s :End of modes"
+
 #define NUMERIC_STR_808      "%s %s :Event added"
 #define NUMERIC_STR_809      "%s %s :Event subscription"
 #define NUMERIC_STR_810      ":End of event list"

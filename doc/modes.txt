@@ -39,12 +39,61 @@ IRCX Commands
   AUTH     - IRCX authentication (m_ircx_auth)
   CREATE   - Create channel with initial modes (m_ircx_create)
   LISTX    - Extended channel listing (m_ircx_listx)
+  MODEX    - Query/set extended (named) channel and member modes (m_ircx_modex)
   PROP     - Get/set/list properties on channels and users (m_ircx_prop)
   WHISPER  - Private message to channel member (m_ircx_whisper)
   ACCESS   - Channel access list management (m_ircx_access)
   EVENT    - Oper event subscription system (m_ircx_event)
   GAG      - Silence a user globally, oper-only (m_ircx_oper)
   OPFORCE  - Unified oper channel force commands (m_ircx_oper)
+
+MODEX Command
+--------------
+
+  MODEX <channel> [+|-<MODENAME> ...]
+  MODEX <channel>,<nick> [+|-<MODENAME> ...]
+
+  MODEX queries or sets channel/member modes by their IRCX name rather than
+  single IRC2 letters.  Mode changes are applied via the core channel mode
+  engine and propagated to the network as ordinary MODE messages.
+
+  Channel mode names:
+    PUBLIC      - channel is publicly visible (no visibility flag set)
+    PRIVATE     - +p: channel is private
+    HIDDEN      - +h: not listed but queryable by name (requires m_ircx_modes)
+    SECRET      - +s: not visible to non-members
+    MODERATED   - +m: only voiced/ops may speak
+    TOPICOP     - +t: only ops may set topic
+    INVITEONLY  - +i: invite-only channel
+    NOEXTERN    - +n: no external messages
+    KNOCK       - +u: KNOCK notifications to ops (requires m_ircx_modes)
+    AUTHONLY    - +a: only authenticated users may join (requires m_ircx_modes)
+    NOFORMAT    - +f: clients should not format messages (requires m_ircx_modes)
+    CLONEABLE   - +d: creates numbered clones when full (requires m_ircx_modes)
+    AUDITORIUM  - +x: only ops visible to non-ops (requires m_ircx_auditorium)
+    NOWHISPER   - +w: disables WHISPER in channel (requires m_ircx_whisper)
+    REGISTERED  - +r: oper-only, channel registered with services
+    SERVICE     - +z: oper-only, service monitoring channel
+    CLONE       - +E: oper-only, marks a clone of a CLONEABLE channel
+
+  +PUBLIC removes all visibility flags (PRIVATE/HIDDEN/SECRET) from the channel.
+  PUBLIC/PRIVATE/HIDDEN/SECRET are mutually exclusive per the IRCX spec.
+
+  Member mode names (for <channel>,<nick> targets):
+    OWNER       - +q: channel owner
+    HOST        - +o: channel operator
+    VOICE       - +v: channel voice
+
+  Replies:
+    806 RPL_MODEXLIST  <target> :<space-separated mode names>
+    807 RPL_MODEXEND   <target> :End of modes
+
+  Examples:
+    MODEX #chat                         (list channel modes)
+    MODEX #chat +MODERATED -TOPICOP     (set/unset modes by name)
+    MODEX #chat +PUBLIC                 (make channel public)
+    MODEX #chat,Alice                   (list Alice's member modes)
+    MODEX #chat,Alice +HOST             (op Alice by name)
 
 Microsoft Comic Chat Support (m_ircx_comic module)
 ----------------------------------------------------
@@ -159,6 +208,7 @@ IRCX Module List
   m_ircx_create           - CREATE command
   m_ircx_event            - EVENT command (CHANNEL/MEMBER/USER/SERVER/OPERSPY)
   m_ircx_listx            - LISTX command
+  m_ircx_modex            - MODEX command (named channel/member mode query and set)
   m_ircx_modes            - All IRCX channel modes (+u/+h/+a/+d/+E/+f/+r/+z)
   m_ircx_oper             - GAG mode (+z) and OPFORCE command
   m_ircx_oper_godmode     - God mode (+G), oper auto-promote, kick/ban protection
