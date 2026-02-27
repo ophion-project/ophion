@@ -40,11 +40,8 @@
 #loadmodule "extensions/m_identify";
 #loadmodule "extensions/m_locops";
 #loadmodule "extensions/no_oper_invis";
-#loadmodule "extensions/sno_farconnect";
-#loadmodule "extensions/sno_globalkline";
-#loadmodule "extensions/sno_globalnickchange";
-#loadmodule "extensions/sno_globaloper";
-#loadmodule "extensions/sno_whois";
+/* sno_farconnect/globalkline/globalnickchange/globaloper/whois and all
+ * spy_* modules are superseded by m_ircx_event (loaded automatically). */
 #loadmodule "extensions/override";
 #loadmodule "extensions/no_kill_services";
 
@@ -596,7 +593,7 @@ general {
 	short_motd = no;
 	ping_cookie = no;
 	connect_timeout = 30 seconds;
-	disable_auth = yes;
+	disable_auth = no;
 	rdns_lookups = no;
 	no_oper_flood = yes;
 	max_targets = 4;
