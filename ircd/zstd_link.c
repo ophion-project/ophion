@@ -241,12 +241,16 @@ zstd_recv_decompress(struct Client *client_p,
                       const char *ibuf, int ilen,
                       char *obuf, int obuf_sz)
 {
-	struct LocalUser *lc   = client_p->localClient;
-	ZSTD_inBuffer     in   = { ibuf, (size_t)ilen, 0 };
-	ZSTD_outBuffer    out  = { obuf, (size_t)obuf_sz, 0 };
+	struct LocalUser *lc = client_p->localClient;
+	ZSTD_inBuffer     in = { ibuf, (size_t)ilen, 0 };
+	int total_out = 0;
 
 	while(in.pos < in.size)
 	{
+		/* Write into the remaining space in obuf. */
+		ZSTD_outBuffer out = { obuf + total_out,
+		                       (size_t)(obuf_sz - total_out), 0 };
+
 		size_t rc = ZSTD_decompressStream(lc->zstd_dstream, &out, &in);
 		if(ZSTD_isError(rc))
 		{
@@ -256,14 +260,27 @@ zstd_recv_decompress(struct Client *client_p,
 			return -1;
 		}
 
-		/* Output buffer full — caller must process current data and call
-		 * again.  For simplicity we stop here; the remaining input bytes
-		 * will arrive on the next read since the socket is non-blocking. */
-		if(out.pos >= (size_t)obuf_sz)
-			break;
+		total_out += (int)out.pos;
+
+		/* If the output buffer is exhausted with input still remaining,
+		 * we cannot continue safely — overwriting obuf would corrupt
+		 * already-written decompressed bytes.  This should never happen
+		 * in practice (obuf is sized at 4× the compress input buffer),
+		 * but treat it as a fatal link error rather than silently
+		 * dropping compressed bytes (which would corrupt the decompressor
+		 * state and cause unpredictable crashes later). */
+		if(total_out >= obuf_sz && in.pos < in.size)
+		{
+			ilog(L_SERVER,
+			     "zstd_link: decompress output overflow for %s "
+			     "(in %zu/%zu consumed, out %d/%d) — dropping link",
+			     client_p->name,
+			     in.pos, in.size, total_out, obuf_sz);
+			return -1;
+		}
 	}
 
-	return (int)out.pos;
+	return total_out;
 }
 
 #endif /* HAVE_LIBZSTD */
