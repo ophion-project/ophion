@@ -519,8 +519,9 @@ ms_data(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if (chptr == NULL)
 			return;
 
-		/* check +Y on receiving end too */
-		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA))
+		/* check +Y on receiving end too: block Comic Chat-tagged DATA only */
+		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA)
+		    && is_comic_data_tag(tag))
 			return;
 
 		/* relay to local members and propagate to other servers */
