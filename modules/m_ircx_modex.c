@@ -317,7 +317,12 @@ modex_set_channel(struct Client *source_p, struct Channel *chptr,
 
 	modebuf[mlen] = '\0';
 	mode_parv[0] = modebuf;
-	set_channel_mode(source_p, source_p, chptr, NULL, 1, mode_parv);
+	/* Pass the source's actual channel membership so permission checks
+	 * (e.g. CHFL_OWNER for +q-gated modes) work correctly for channel
+	 * creators and other elevated members.
+	 */
+	set_channel_mode(source_p, source_p, chptr,
+			 find_channel_membership(chptr, source_p), 1, mode_parv);
 }
 
 /*
@@ -374,7 +379,12 @@ modex_set_member(struct Client *source_p, struct Channel *chptr,
 
 	modebuf[mlen] = '\0';
 	mode_parv[0] = modebuf;
-	set_channel_mode(source_p, source_p, chptr, NULL, 1 + nparams, mode_parv);
+	/* Pass the source's actual channel membership so permission checks
+	 * reflect the caller's real channel status (e.g. CHFL_OWNER).
+	 */
+	set_channel_mode(source_p, source_p, chptr,
+			 find_channel_membership(chptr, source_p),
+			 1 + nparams, mode_parv);
 }
 
 /* -------------------------------------------------------------------------

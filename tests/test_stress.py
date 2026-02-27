@@ -45,6 +45,11 @@ Coverage
                                  OPFORCE FLOOD clears single channel, REHASH FLOOD clears all,
                                  REHASH RDNS flushes hostname cache, OPERWALL via event system,
                                  umode +p removed)
+  §27 IRCX owner-mode transitions, MODEX & LISTX
+                                (+q on plain user → no companion +o, +q on chanop → -o+q,
+                                 -q on owner → -q+o; MODEX channel list (806/807),
+                                 MODEX +MODERATED sets +m, MODEX +HOST grants +o;
+                                 LISTX >0 member-count filter, LISTX TOPICONLY filter)
 
 Run:  python3 tests/test_stress.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
@@ -3823,6 +3828,175 @@ def test_umode_p_removed():
 
 
 # ===========================================================================
+# §27  IRCX OWNER-MODE TRANSITIONS, MODEX & LISTX
+# ===========================================================================
+
+def test_owner_grant_plain_no_companion_o():
+    """MODE +q on a plain member (no prior +o) → only +q emitted, no companion +o.
+
+    Before the chm_admin() fix, granting +q to a user who had no +o caused
+    the server to also emit a spurious companion +o.  The fix removes that
+    extra emission.
+    """
+    creator = _connect("oqp0")
+    plain   = _connect("oqp1")
+    ch = _chan()
+    # First joiner gets CHFL_OWNER as channel creator.
+    creator.send(f"JOIN {ch}")
+    creator.drain(0.5)
+    plain.send(f"JOIN {ch}")
+    plain.drain(0.4)
+    # Channel creator (CHFL_OWNER) grants +q to the plain (non-op) member.
+    creator.send(f"MODE {ch} +q {plain.nick}")
+    lines = creator.collect(2.0)
+    mode_lines = [l for l in lines if " MODE " in l and ch in l]
+    got_q = any("q" in l and plain.nick in l for l in mode_lines)
+    # The bug was an extra +o emission after +q.  Must not appear.
+    got_spurious_o = any("+o" in l and plain.nick in l for l in mode_lines)
+    _check("owner-grant-plain: +q emitted",             got_q)
+    _check("owner-grant-plain: no spurious +o emitted", not got_spurious_o)
+    creator.close()
+    plain.close()
+
+
+def test_owner_grant_chanop_emits_minus_o_plus_q():
+    """+q granted to an existing chanop (+o) → MODE shows -o and +q (HOST→OWNER)."""
+    creator = _connect("oqo0")
+    target  = _connect("oqo1")
+    ch = _chan()
+    creator.send(f"JOIN {ch}")
+    creator.drain(0.5)
+    target.send(f"JOIN {ch}")
+    target.drain(0.4)
+    # Promote target to chanop first.
+    creator.send(f"MODE {ch} +o {target.nick}")
+    creator.drain(0.5)
+    # Now grant +q → HOST→OWNER transition must strip +o and add +q.
+    creator.send(f"MODE {ch} +q {target.nick}")
+    lines = creator.collect(2.0)
+    mode_lines = [l for l in lines if " MODE " in l and ch in l]
+    got_minus_o = any("-o" in l and target.nick in l for l in mode_lines)
+    got_q       = any("q"  in l and target.nick in l for l in mode_lines)
+    _check("owner-grant-chanop: -o emitted (HOST→OWNER transition)", got_minus_o)
+    _check("owner-grant-chanop: +q emitted",                         got_q)
+    creator.close()
+    target.close()
+
+
+def test_owner_revoke_emits_minus_q_plus_o():
+    """-q on a channel owner → MODE shows -q and companion +o (OWNER→HOST demotion)."""
+    creator = _connect("oqr0")
+    target  = _connect("oqr1")
+    ch = _chan()
+    creator.send(f"JOIN {ch}")
+    creator.drain(0.5)
+    target.send(f"JOIN {ch}")
+    target.drain(0.4)
+    # Grant +q to target.
+    creator.send(f"MODE {ch} +q {target.nick}")
+    creator.drain(0.6)
+    # Revoke +q → OWNER→HOST demotion should emit -q then +o.
+    creator.send(f"MODE {ch} -q {target.nick}")
+    lines = creator.collect(2.0)
+    mode_lines = [l for l in lines if " MODE " in l and ch in l]
+    got_minus_q = any("-q" in l and target.nick in l for l in mode_lines)
+    got_plus_o  = any("+o" in l and target.nick in l for l in mode_lines)
+    _check("owner-revoke: -q emitted",           got_minus_q)
+    _check("owner-revoke: companion +o emitted", got_plus_o)
+    creator.close()
+    target.close()
+
+
+def test_modex_list_channel():
+    """MODEX #chan (no mode args) → 806 RPL_MODEXLIST + 807 RPL_MODEXEND."""
+    c  = _connect("mxl")
+    ch = _chan()
+    c.send(f"JOIN {ch}")
+    c.drain(0.4)
+    c.send(f"MODEX {ch}")
+    lines = c.collect(3.0)
+    got806 = any(" 806 " in l for l in lines)
+    got807 = any(" 807 " in l for l in lines)
+    _check("modex-list: 806 RPL_MODEXLIST received", got806)
+    _check("modex-list: 807 RPL_MODEXEND received",  got807)
+    c.close()
+
+
+def test_modex_set_by_name():
+    """MODEX #chan +MODERATED sets channel mode +m; MODE 324 query confirms."""
+    c  = _connect("mxs")
+    ch = _chan()
+    # First joiner gets CHFL_OWNER and can change modes.
+    c.send(f"JOIN {ch}")
+    c.drain(0.5)
+    c.send(f"MODEX {ch} +MODERATED")
+    c.drain(0.5)
+    c.send(f"MODE {ch}")
+    lines = c.collect(2.0)
+    got_m = any(" 324 " in l and "+m" in l for l in lines)
+    _check("modex-set: MODEX +MODERATED → +m reflected in MODE 324", got_m)
+    c.close()
+
+
+def test_modex_member_host():
+    """MODEX #chan,nick +HOST grants channel operator (+o) status by IRCX name."""
+    creator = _connect("mxh0")
+    plain   = _connect("mxh1")
+    ch = _chan()
+    creator.send(f"JOIN {ch}")
+    creator.drain(0.5)
+    plain.send(f"JOIN {ch}")
+    plain.drain(0.4)
+    creator.send(f"MODEX {ch},{plain.nick} +HOST")
+    lines = creator.collect(2.0)
+    # MODEX +HOST translates to MODE +o and broadcasts a mode change.
+    got_o = any("+o" in l and plain.nick in l
+                for l in lines if " MODE " in l)
+    _check("modex-member-host: +HOST grants +o via MODE broadcast", got_o)
+    creator.close()
+    plain.close()
+
+
+def test_listx_filter_member_count():
+    """LISTX >0 returns 811 start, 812 entry for the test channel, 817 end."""
+    c  = _connect("lxm")
+    ch = _chan()
+    c.send(f"JOIN {ch}")
+    c.drain(0.4)
+    c.send(f"LISTX >0")
+    lines = c.collect(5.0)
+    got811 = any(" 811 " in l for l in lines)
+    got817 = any(" 817 " in l for l in lines)
+    got_ch = any(ch in l and " 812 " in l for l in lines)
+    _check("listx->0: 811 RPL_LISTXSTART received",         got811)
+    _check("listx->0: 812 entry for test channel received", got_ch)
+    _check("listx->0: 817 RPL_LISTXEND received",           got817)
+    c.close()
+
+
+def test_listx_filter_topiconly():
+    """LISTX TOPICONLY omits channels without a topic; includes those with one."""
+    c      = _connect("lxt")
+    ch_no  = _chan()   # no topic
+    ch_yes = _chan()   # will have a topic
+    c.send(f"JOIN {ch_no}")
+    c.drain(0.3)
+    c.send(f"JOIN {ch_yes}")
+    c.drain(0.3)
+    c.send(f"TOPIC {ch_yes} :LISTX topiconly stress test")
+    c.drain(0.3)
+    c.send("LISTX TOPICONLY")
+    lines = c.collect(5.0)
+    got817     = any(" 817 " in l for l in lines)
+    listed_no  = any(ch_no  in l and " 812 " in l for l in lines)
+    listed_yes = any(ch_yes in l and " 812 " in l for l in lines)
+    _check("listx-topiconly: 817 end marker received",     got817)
+    _check("listx-topiconly: no-topic channel omitted",    not listed_no)
+    _check("listx-topiconly: topic channel listed (812)",  listed_yes)
+    c.close()
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -3993,6 +4167,15 @@ TESTS = [
     ("rehash-rdns: REHASH RDNS flushes hostname cache",        test_rehash_rdns_flushes_cache),
     ("operwall-event: OPERWALL delivered via event system",    test_operwall_via_event_system),
     ("umode-p-removed: +p no longer valid oper umode",         test_umode_p_removed),
+    # §27 IRCX owner-mode transitions, MODEX & LISTX
+    ("owner-grant-plain: +q on plain user → no companion +o",  test_owner_grant_plain_no_companion_o),
+    ("owner-grant-chanop: +q on +o user → -o+q transition",    test_owner_grant_chanop_emits_minus_o_plus_q),
+    ("owner-revoke: -q on owner → -q+o demotion",              test_owner_revoke_emits_minus_q_plus_o),
+    ("modex-list: MODEX #chan → 806+807",                       test_modex_list_channel),
+    ("modex-set: MODEX +MODERATED → +m confirmed via 324",     test_modex_set_by_name),
+    ("modex-member-host: MODEX +HOST → +o via MODE broadcast", test_modex_member_host),
+    ("listx->0: member-count filter returns 811+812+817",       test_listx_filter_member_count),
+    ("listx-topiconly: omits no-topic, includes topic chan",    test_listx_filter_topiconly),
 ]
 
 
