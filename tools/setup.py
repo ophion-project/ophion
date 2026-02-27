@@ -72,8 +72,12 @@ PRIVSET_PRESETS = {
     "full": (
         "oper:general, oper:global_kill, oper:local_kill, oper:kline, oper:unkline,\n"
         "\t\toper:rehash, oper:admin, oper:die, oper:spy, oper:operwall,\n"
-        "\t\toper:remoteban, oper:privs, auspex:oper, auspex:hostname,\n"
-        "\t\tusermode:servnotice, oper:god, oper:xline, oper:mass_notice"
+        "\t\toper:remoteban, oper:privs, oper:god, oper:xline, oper:mass_notice,\n"
+        "\t\toper:testline, oper:grant, oper:routing, oper:resv, oper:hidden_admin,\n"
+        "\t\toper:hidden, oper:override, oper:receive_immunity, oper:dehelper,\n"
+        "\t\toper:auto_admin, oper:auto_op, oper:cmodes, oper:anonkill,\n"
+        "\t\tauspex:oper, auspex:hostname, auspex:cmodes, auspex:umodes,\n"
+        "\t\tusermode:servnotice, usermode:helpops, snomask:nick_changes"
     ),
     "standard": (
         "oper:general, oper:global_kill, oper:local_kill, oper:kline, oper:unkline,\n"
