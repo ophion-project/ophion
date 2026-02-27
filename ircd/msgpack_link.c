@@ -326,6 +326,11 @@ msgpack_link_free(struct Client *client_p)
 	lc->msgpack_send_tail     = NULL;
 	lc->msgpack_send_tail_len = 0;
 
+	op_free(lc->msgpack_send_pbuf);
+	lc->msgpack_send_pbuf     = NULL;
+	lc->msgpack_send_pbuf_len = 0;
+	lc->msgpack_send_pbuf_off = 0;
+
 	op_free(lc->msgpack_recv_buf);
 	lc->msgpack_recv_buf = NULL;
 	lc->msgpack_recv_len = 0;
@@ -396,6 +401,16 @@ encode_one_line(char *line, size_t linelen,
  * the socket.  Any partial line at the end of the drained chunk is saved
  * in msgpack_send_tail for the next call.
  *
+ * EAGAIN / partial-write handling
+ * --------------------------------
+ * On EAGAIN or a partial write, encoded frames that could not be sent are
+ * stored in lc->msgpack_send_pbuf (lazily allocated).  On the next call we
+ * flush that buffer FIRST before encoding anything new.  This is critical:
+ * writing encoded msgpack frames back into the raw IRC sendbuf (the old
+ * approach) caused them to be scanned for \n boundaries and re-encoded as
+ * if they were IRC text, silently dropping every frame and corrupting the
+ * link.
+ *
  * Returns total raw bytes consumed from the sendbuf (> 0) on progress,
  * 0 on clean EOF, or -1 with errno on error / EAGAIN.
  */
@@ -405,6 +420,44 @@ msgpack_send_queued(struct Client *client_p)
 	struct LocalUser *lc = client_p->localClient;
 	op_fde_t         *F  = lc->F;
 	op_sendbuf_t     *sb = &lc->buf_sendq;
+
+	/* ---- (1) Flush any encoded frames left over from a previous EAGAIN. */
+	if(lc->msgpack_send_pbuf != NULL)
+	{
+		size_t  remaining = lc->msgpack_send_pbuf_len - lc->msgpack_send_pbuf_off;
+		ssize_t sent = op_write(F,
+		                        lc->msgpack_send_pbuf + lc->msgpack_send_pbuf_off,
+		                        remaining);
+		if(sent > 0)
+		{
+			lc->msgpack_send_pbuf_off += (size_t)sent;
+			if(lc->msgpack_send_pbuf_off < lc->msgpack_send_pbuf_len)
+			{
+				/* Partial flush — still blocked. */
+				errno = EAGAIN;
+				return -1;
+			}
+			/* Fully flushed — release the pending buffer. */
+			op_free(lc->msgpack_send_pbuf);
+			lc->msgpack_send_pbuf     = NULL;
+			lc->msgpack_send_pbuf_len = 0;
+			lc->msgpack_send_pbuf_off = 0;
+			/* Fall through to encode and send more. */
+		}
+		else if(sent == 0)
+		{
+			return 0;  /* EOF */
+		}
+		else /* sent < 0 */
+		{
+			if(op_ignore_errno(errno))
+			{
+				errno = EAGAIN;
+				return -1;
+			}
+			return sent;  /* fatal error */
+		}
+	}
 
 	if(op_sendbuf_len(sb) == 0 && lc->msgpack_send_tail_len == 0)
 	{
@@ -488,21 +541,32 @@ msgpack_send_queued(struct Client *client_p)
 		return -1;
 	}
 
-	/* Write all encoded frames to the socket in one call. */
+	/* ---- (2) Write all encoded frames to the socket. */
 	ssize_t written = op_write(F, obuf, opos);
 	if(written <= 0)
 	{
 		if(written < 0 && op_ignore_errno(errno))
 		{
-			/*
-			 * EAGAIN: re-queue the already-encoded frames as raw bytes
-			 * so they are retried next tick.  The raw IRC bytes are
-			 * already consumed from the sendbuf, so we must not lose them.
-			 */
-			op_sendbuf_write(sb, obuf, opos);
+			/* EAGAIN: store encoded frames in the pending buffer.
+			 * Do NOT put them back into the raw IRC sendbuf — that
+			 * would feed them through the encoder again next tick. */
+			lc->msgpack_send_pbuf = op_malloc(opos);
+			memcpy(lc->msgpack_send_pbuf, obuf, opos);
+			lc->msgpack_send_pbuf_len = opos;
+			lc->msgpack_send_pbuf_off = 0;
 			errno = EAGAIN;
 		}
 		return written;
+	}
+
+	if((size_t)written < opos)
+	{
+		/* Partial write: save the unsent tail in the pending buffer. */
+		size_t unsent = opos - (size_t)written;
+		lc->msgpack_send_pbuf = op_malloc(unsent);
+		memcpy(lc->msgpack_send_pbuf, obuf + written, unsent);
+		lc->msgpack_send_pbuf_len = unsent;
+		lc->msgpack_send_pbuf_off = 0;
 	}
 
 	return (ssize_t)(drained + tail);
