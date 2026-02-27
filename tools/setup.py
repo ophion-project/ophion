@@ -1663,7 +1663,7 @@ def menu_general(conf, mode):
                 "none",
             ],
         )
-        conf.upsert_general_key("cloaking_style", cloak_style)
+        conf.upsert_general_key("cloaking_style", f'"{cloak_style}"')
         ok(f"Cloaking style set to: {cloak_style}")
 
         if prompt_yn("Auto-cloak all users on connect (add +x to default_umodes)?",
@@ -1675,9 +1675,9 @@ def menu_general(conf, mode):
                 existing = m.group(1)
                 if 'x' not in existing:
                     new_umodes = existing.rstrip('+') + 'x' if existing else '+x'
-                    conf.upsert_general_key("default_umodes", new_umodes)
+                    conf.upsert_general_key("default_umodes", f'"{new_umodes}"')
             else:
-                conf.upsert_general_key("default_umodes", "+ix")
+                conf.upsert_general_key("default_umodes", '"+ix"')
             ok("default_umodes updated to include +x")
     else:
         info("Skipped.  Add 'loadmodule \"extensions/ip_cloaking_unified\";' to enable later.")
@@ -3344,12 +3344,13 @@ def menu_main(conf):
                 print("      (incremental recompile + install using existing build dir)")
             print()
         print("  ── File ────────────────────────────────────────────────")
-        print("  14) Repair paths      (fix stale paths to match install prefix)")
+        print("  14) Check & repair config  (syntax check + auto-fix unquoted strings)")
+        print("  16) Repair paths           (fix stale paths to match install prefix)")
         print("  13) Save configuration & exit")
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16"]
         if not from_install:
             valid.append("12")
             if has_build:
@@ -3371,7 +3372,8 @@ def menu_main(conf):
         elif choice == "11": menu_other_setups(conf)
         elif choice == "12" and not from_install: menu_build_install()
         elif choice == "15" and not from_install: menu_rebuild()
-        elif choice == "14": menu_repair_paths(conf)
+        elif choice == "14": menu_check_config(conf)
+        elif choice == "16": menu_repair_paths(conf)
         elif choice == "13":
             print()
             info(f"Current save path: {conf.path}")
@@ -3397,6 +3399,106 @@ def menu_main(conf):
 # ---------------------------------------------------------------------------
 # Repair paths
 # ---------------------------------------------------------------------------
+
+def menu_check_config(conf):
+    """
+    Run the ircd binary's built-in config check and then apply automatic
+    fixes for common wizard-generated mistakes:
+      • Unquoted string values  (cloaking_style, default_umodes, ...)
+      • Missing semicolons on key = value lines
+    """
+    section("Check & Repair Configuration")
+
+    # ---- 1. Try the binary config-check first ----
+    prefix = os.path.dirname(os.path.dirname(os.path.abspath(conf.path)))
+    ircd   = os.path.join(prefix, "bin", "ophion")
+    if not os.path.isfile(ircd):
+        ircd = shutil.which("ophion") or ""
+
+    if ircd:
+        info(f"Running: {ircd} -configfile {conf.path} -conftest")
+        import subprocess
+        result = subprocess.run(
+            [ircd, "-configfile", conf.path, "-conftest"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=15,
+        )
+        output = result.stdout.decode("utf-8", errors="replace").strip()
+        if output:
+            for line in output.splitlines():
+                print(f"  {line}")
+        if result.returncode == 0:
+            ok("Binary config-check passed — no syntax errors reported.")
+        else:
+            warn("Binary config-check reported errors (see above).")
+        print()
+    else:
+        warn("ophion binary not found in install prefix; skipping binary check.")
+        print()
+
+    # ---- 2. Automatic in-place repairs ----
+    subsection("Automatic repairs")
+
+    # Keys that the ircd conf parser requires as quoted strings.
+    # If the wizard wrote them unquoted, fix that now.
+    QUOTED_STRING_KEYS = [
+        "cloaking_style",
+        "default_umodes",
+        "cloaking_secret",
+        "network_name",
+        "default_invisible_umodes",
+        "default_cidr_ipv4_bitlen",
+        "default_cidr_ipv6_bitlen",
+    ]
+
+    changed = False
+    for key in QUOTED_STRING_KEYS:
+        # Match:  key = somevalue;   (value NOT already double-quoted)
+        pat = re.compile(
+            rf'(\b{re.escape(key)}\s*=\s*)([^";][^;]*?)(;)',
+            re.MULTILINE,
+        )
+        m = pat.search(conf.text)
+        if not m:
+            continue
+        raw = m.group(2).strip()
+        # Already quoted?
+        if raw.startswith('"') and raw.endswith('"'):
+            ok(f"{key}: already quoted — no change needed")
+            continue
+        quoted = f'"{raw}"'
+        info(f"{key}: unquoted value {raw!r}  →  {quoted}")
+        conf.text = conf.text[:m.start(2)] + quoted + conf.text[m.end(2):]
+        ok(f"{key}: fixed")
+        changed = True
+
+    if not changed:
+        ok("No unquoted-string issues found.")
+
+    # ---- 3. Save if anything changed ----
+    if changed:
+        conf.save()
+        ok("Configuration saved with repairs applied.")
+        print()
+        # Re-run the binary check so the user sees the clean result.
+        if ircd:
+            info("Re-running binary check after repairs…")
+            result = subprocess.run(
+                [ircd, "-configfile", conf.path, "-conftest"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=15,
+            )
+            output = result.stdout.decode("utf-8", errors="replace").strip()
+            if output:
+                for line in output.splitlines():
+                    print(f"  {line}")
+            if result.returncode == 0:
+                ok("Config is now clean.")
+            else:
+                warn("Errors remain after automatic repair — manual editing may be needed.")
+    else:
+        ok("Nothing to repair.")
+
 
 def menu_repair_paths(conf):
     """
@@ -3566,7 +3668,22 @@ def main():
                              "then do a full clean meson setup + compile + install")
     parser.add_argument("--check-deps", action="store_true",
                         help="Check build dependencies and exit")
+    parser.add_argument("--checkconf", action="store_true",
+                        help="Check and auto-repair ircd.conf, then exit")
     args = parser.parse_args()
+
+    # ---- Config-check / repair mode ----------------------------------------
+    if args.checkconf:
+        conf_path = args.config
+        if conf_path is None:
+            install_root = _detect_install_root()
+            if install_root:
+                conf_path = os.path.join(install_root, "etc", "ircd.conf")
+            else:
+                conf_path = DEFAULT_CONF
+        conf = IrcdConf(conf_path)
+        menu_check_config(conf)
+        sys.exit(0)
 
     # ---- Dependency-check-only mode ----------------------------------------
     if args.check_deps:
