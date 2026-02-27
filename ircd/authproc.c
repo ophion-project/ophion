@@ -21,6 +21,7 @@
 
 #include "stdinc.h"
 #include "op_dictionary.h"
+#include "op_event.h"
 #include "client.h"
 #include "authproc.h"
 #include "dns.h"
@@ -167,6 +168,7 @@ struct OPMListener opm_listeners[LISTEN_LAST];
 
 static void check_auth_complete(struct client_auth_state *state);
 static void client_auth_free(struct client_auth_state *state);
+static void expire_auth_timeout(void *unused);
 
 /* =========================================================================
  * Cache helpers
@@ -874,6 +876,47 @@ configure_authd(void)
 }
 
 /*
+ * expire_auth_timeout — periodic event (every 5 s) that force-accepts any
+ * client whose auth has been pending longer than connect_timeout + 10 s.
+ *
+ * Without this, unreachable IPs (e.g. spoofed PROXY header addresses) would
+ * hang indefinitely waiting for a DNS reply that never arrives.
+ */
+static void
+expire_auth_timeout(void *unused)
+{
+	(void)unused;
+
+	if(pending_auth == NULL)
+		return;
+
+	/* Collect timed-out clients first to avoid mutating the dict while
+	 * iterating over it (authd_accept_client deletes the entry). */
+	op_dlink_list expired;
+	memset(&expired, 0, sizeof(expired));
+
+	op_dictionary_iter iter;
+	struct client_auth_state *state;
+	OP_DICTIONARY_FOREACH(state, &iter, pending_auth)
+	{
+		if(state->client_p->preClient == NULL)
+			continue;
+		if(op_current_time() >= state->client_p->preClient->auth.timeout)
+			op_dlinkAddAlloc(state->client_p, &expired);
+	}
+
+	op_dlink_node *ptr, *nptr;
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, expired.head)
+	{
+		struct Client *client_p = ptr->data;
+		op_dlinkDestroy(ptr, &expired);
+		/* Only accept if still pending (guard against double-fire) */
+		if(client_p->preClient != NULL && client_p->preClient->auth.cid != 0)
+			authd_accept_client(client_p, "*", client_p->sockhost);
+	}
+}
+
+/*
  * init_authd is no longer needed (no subprocess to start).
  * Kept as a no-op so existing call sites compile without changes.
  */
@@ -884,6 +927,8 @@ init_authd(void)
 	pending_auth     = op_dictionary_create("pending auth", ptrcmp);
 	rdns_cache       = op_dictionary_create("rdns cache",   op_dict_strcasecmp);
 	dnsbl_cache      = op_dictionary_create("dnsbl cache",  op_dict_strcasecmp);
+
+	op_event_addish("expire_auth_timeout", expire_auth_timeout, NULL, 5);
 
 	configure_authd();
 }
