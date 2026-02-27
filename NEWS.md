@@ -1,7 +1,7 @@
 # News
 
 Ophion is a fork of charybdis. Copyright (c) 2024-2026 Ophion development team.
-See LICENSE for licensing details (GPL v2).
+See LICENSE for licensing details (GPL-2.0-or-later).
 
 ## Ophion
 
@@ -34,6 +34,54 @@ See LICENSE for licensing details (GPL v2).
   `ircd/chmode.c`): `uint64_t mode_seq` added to `struct Channel` and
   incremented on every mode change.  Groundwork for future `CAP_MSEQ`
   ordered-mode protocol.
+
+#### DNS resolver (2026)
+
+- **In-house async DNS resolver** (`ircd/res.c`): the BSD-heritage DNS
+  resolver (`ircd/reslib.c` — a verbatim fork of 4.3BSD libresolv from 1985,
+  plus a thin wrapper layer in the old `ircd/res.c`) has been completely
+  rewritten as a single self-contained implementation.  No external resolver
+  library is required.
+
+  The legacy code carried unsafe C bitfield structs for DNS header parsing
+  (layout is implementation-defined), exported internal wire-format functions
+  (`irc_dn_*`, `irc_ns_*`, `IRC_NS_GET16/32`) as public headers, and had no
+  forward-confirmed reverse DNS support.  All of these issues are resolved in
+  the new implementation.
+
+  Key properties of the new resolver:
+  - **Architecture-safe DNS header parsing** — byte-level `hdr_u16` /
+    `hdr_put_u16` accessors replace bitfield structs and the
+    `IRC_NS_GET16/PUT16` macro hacks.
+  - **Self-contained label codec** — `dns_name_encode`, `dns_name_decode`,
+    `dns_name_skip` replace the three-layer `irc_res_mkquery` →
+    `irc_ns_name_compress` → `irc_dn_expand` call chains; the decoder
+    includes a compression-pointer loop guard (max 16 hops).
+  - **Forward-confirmed reverse DNS (FcRDNS)** — a PTR reply automatically
+    triggers an A/AAAA forward query for the resolved hostname; the hostname
+    is only accepted if the forward query resolves back to the original IP.
+    This prevents hostname spoofing during client connection.
+  - **Nameserver health tracking** — `ns_failures[]` per server; `choose_ns`
+    prefers servers with no recent failures, falling back to rotating.
+  - **Exponential-backoff retry** — initial timeout 4 s, doubles each retry
+    (4 → 8 → 16 s), then fires a NULL callback.
+  - **Reads `/etc/resolv.conf`** — `nameserver`, `domain`, and `search`
+    keywords are honoured; falls back to `127.0.0.1` if the file is absent.
+  - **Public API unchanged** — `gethost_byname_type`, `gethost_byaddr`,
+    `build_rdns`, `init_resolver`, `restart_resolver` and the
+    `DNSQuery`/`DNSReply` callback protocol are identical to before.
+    `dns.c`, `authproc.c`, and `s_newconf.c` required no changes.
+
+  Removed: `ircd/reslib.c` (1212 lines), `include/reslib.h`.
+  Net change: −2091 lines, +806 lines.  License: GPL-2.0-or-later.
+
+- **`doc/reference.conf` refreshed for Ophion/IRCX** — the connect{} block
+  flags table now documents `compressed` (enables CAP_ZSTD / STARTCOMPRESS
+  zstd stream compression) and `sctp` (experimental SCTP transport).  Notes
+  clarify that `msgpack` framing is auto-negotiated and needs no connect flag.
+  The dead `compression_level` directive (old charybdis zlib; not parsed in
+  Ophion) has been replaced with an explanatory comment about zstd's
+  compile-time level setting.
 
 #### ban persistence (2026)
 

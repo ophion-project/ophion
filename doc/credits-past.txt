@@ -282,7 +282,10 @@ Ophion is a websocket-first IRC server forked from Charybdis, implementing
 IRCv3.2, parts of the IRCv3 living standard, and relevant patent-unencumbered
 parts of the IRCX specification (draft-pfenning-irc-extensions-04).
 
-Key additions in Ophion beyond Charybdis:
+Ophion is licensed under the GNU General Public License, version 2 or any
+later version (GPL-2.0-or-later).  See the LICENSE file for the full text.
+
+Key additions in Ophion beyond Charybdis (2024-2026):
 
 - IRCX protocol extensions: AUTH, CREATE, LISTX, PROP, WHISPER, ACCESS,
   EVENT, GAG, OPFORCE commands; channel modes +u/+h/+a/+d/+E/+f/+z/+x/+w;
@@ -298,6 +301,19 @@ Key additions in Ophion beyond Charybdis:
 - Oper event subscription system (EVENT command)
 - New IRCv3 capabilities: draft/read-marker, draft/multiline,
   ophion/prop-notify, draft/account-registration
+- In-house async DNS resolver (ircd/res.c): complete rewrite of the 1985
+  BSD libresolv heritage (reslib.c); forward-confirmed reverse DNS, nameserver
+  health tracking, exponential-backoff retry; no external resolver dependency
+- In-process SQLite ban persistence (ircd/bans_db.c): replaces the legacy
+  bandb helper subprocess and letter-coded IPC protocol
+- Built-in NickServ/ChanServ/MemoServ/HostServ/OperServ services layer
+  (ircd/services_core.c, ircd/services_db.c); no external services daemon
+- MessagePack binary framing for S2S links (ircd/msgpack_link.c)
+- zstd stream compression for S2S links (ircd/zstd_link.c)
+- SASL PLAIN and SASL EXTERNAL oper authentication (modules/sasl_plain.c,
+  modules/sasl_external.c); OPER command replaced by SASL auth flow
+- Eliminated patricia trie library from libop; open-addressing hash tables
+  for reject/throttle; op_radixtree for target-change tracking
 
 The Ophion development team, 2024-2026:
 See the project repository for a full list of contributors.

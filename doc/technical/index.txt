@@ -15,3 +15,24 @@ mseq-resync.txt                 - CAP_MSEQ mode-sequence counter and incremental
 services.txt                    - Services subsystem: architecture, schema, API reference
 prop-persistence.txt            - IRCX PROP persistence: svc_account_props, PROP PERSIST verb
 bans-db.md                      - In-process ban persistence: bans_db.c, schema, API, lifecycle
+
+DNS resolver (ircd/res.c):
+
+  The async DNS resolver is self-contained in ircd/res.c (GPL-2.0-or-later).
+  The legacy ircd/reslib.c (1985 BSD libresolv fork, ~1200 lines) and the
+  old split res.c wrapper have been consolidated into a single modern file.
+
+  Architecture overview:
+  - Single non-blocking UDP socket registered with the libop event loop.
+  - In-flight queries are tracked in a doubly-linked list (op_dlink_list).
+  - A recurring 1-second timer drives timeout and exponential-backoff retry.
+  - Forward-confirmed reverse DNS (FcRDNS): PTR reply spawns an A/AAAA
+    forward query; hostname accepted only if forward result matches the
+    original IP.  Implemented via DNS_FLAG_FCRDNS (0x8000) high-bit marker
+    on dns_req.type — no separate request structure needed.
+  - Nameserver failure tracking: ns_failures[] per server; choose_ns()
+    prefers healthy servers, falls back to round-robin.
+  - /etc/resolv.conf parsed at startup and on restart_resolver().
+  - Public API (res.h): gethost_byname_type, gethost_byaddr, build_rdns,
+    init_resolver, restart_resolver.  DNSQuery/DNSReply callback protocol
+    is unchanged — dns.c and callers required no modifications.
