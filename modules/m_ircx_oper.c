@@ -892,6 +892,67 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	sendto_one_notice(source_p, ":Usage: OPFORCE {JOIN|OP|KICK|MODE|CLOSE|FLOOD} <channel> [args]");
 }
 
+/*
+ * SVSJOIN <nick> <channel>
+ *
+ * Force-join a local user into a channel, bypassing all access checks.
+ * The user is added as a normal member (no auto-op).  If the target is
+ * not on this server the command is silently dropped; oper must use the
+ * server the target is on.
+ *
+ * Requires: admin oper (+a).
+ */
+static void
+m_svsjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+{
+	if (!IsOper(source_p) || !IsOperAdmin(source_p))
+	{
+		sendto_one_numeric(source_p, ERR_NOPRIVILEGES, form_str(ERR_NOPRIVILEGES));
+		return;
+	}
+
+	struct Client *target_p = find_person(parv[1]);
+	if (target_p == NULL)
+	{
+		sendto_one_numeric(source_p, ERR_NOSUCHNICK,
+			form_str(ERR_NOSUCHNICK), parv[1]);
+		return;
+	}
+
+	if (!MyClient(target_p))
+	{
+		sendto_one_notice(source_p, ":SVSJOIN: %s is not on this server",
+			target_p->name);
+		return;
+	}
+
+	struct Channel *chptr = find_channel(parv[2]);
+	if (chptr == NULL)
+	{
+		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
+			form_str(ERR_NOSUCHCHANNEL), parv[2]);
+		return;
+	}
+
+	if (IsMember(target_p, chptr))
+	{
+		sendto_one_notice(source_p, ":SVSJOIN: %s is already in %s",
+			target_p->name, chptr->chname);
+		return;
+	}
+
+	add_user_to_channel(chptr, target_p, CHFL_PEON);
+	send_channel_join(chptr, target_p);
+	sendto_server(NULL, chptr, CAP_TS6, NOCAPS,
+		":%s SJOIN %ld %s + :%s",
+		me.id, (long)chptr->channelts,
+		chptr->chname, use_id(target_p));
+
+	sendto_wallops_flags(UMODE_WALLOP, &me,
+		"SVSJOIN: %s force-joined %s into %s",
+		get_oper_name(source_p), target_p->name, chptr->chname);
+}
+
 struct Message gag_msgtab = {
 	"GAG", 0, 0, 0, 0,
 	{mg_unreg, {m_gag, 2}, mg_ignore, mg_ignore, {me_gag, 3}, {m_gag, 2}}
@@ -917,7 +978,12 @@ struct Message opforce_msgtab = {
 	{mg_unreg, {m_opforce, 3}, mg_ignore, mg_ignore, mg_ignore, {m_opforce, 3}}
 };
 
-mapi_clist_av1 ircx_oper_clist[] = { &gag_msgtab, &gag_clear_msgtab, &gag_add_msgtab, &gag_del_msgtab, &opforce_msgtab, NULL };
+struct Message svsjoin_msgtab = {
+	"SVSJOIN", 0, 0, 0, 0,
+	{mg_unreg, mg_not_oper, mg_ignore, mg_ignore, mg_ignore, {m_svsjoin, 3}}
+};
+
+mapi_clist_av1 ircx_oper_clist[] = { &gag_msgtab, &gag_clear_msgtab, &gag_add_msgtab, &gag_del_msgtab, &opforce_msgtab, &svsjoin_msgtab, NULL };
 
 static int
 ircx_oper_init(void)
