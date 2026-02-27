@@ -1,0 +1,46 @@
+PROP <target> [key [value]]
+PROP <target> *
+
+IRCX property system.  Get, set, or list string properties on channels,
+users, and accounts.  <target> is a channel name or nick.
+
+USAGE:
+  PROP <target>               - List all properties on the target
+  PROP <target> *             - List all properties (explicit wildcard)
+  PROP <target> <key>         - Get a single property value
+  PROP <target> <key> :value  - Set a property (chanop required for channels)
+  PROP <target> <key> :       - Delete a property (empty value)
+
+CHANNEL READ-ONLY PROPERTIES:
+  OID         - Object ID (channel name)
+  NAME        - Channel name
+  CREATION    - Channel creation timestamp (Unix epoch)
+  TOPIC       - Current channel topic
+  MEMBERCOUNT - Current member count
+
+CHANNEL OPERATOR PROPERTIES:
+  MEMBERKEY   - Channel key (+k).  Set to change, clear to remove.
+  MEMBERLIMIT - Member limit (+l).  Set to change, clear to remove.
+  PICS        - Content-rating string (e.g. "GA", "PG", "R", "X").
+  LAG         - Per-channel fake-lag in seconds (0-2).
+  OWNERKEY    - Key granting +q (owner) on join.
+  OPKEY       - Key granting +o (chanop) on join.
+
+USER PROFILE PROPERTIES (each user can only set their own):
+  URL, GENDER, PICTURE, LOCATION, BIO, REALNAME, EMAIL
+
+EXAMPLES:
+  PROP #chat                   list all channel properties
+  PROP #chat TOPIC             get the channel topic via PROP
+  PROP #chat MEMBERCOUNT       get number of members
+  PROP #chat PICS :PG          set the PICS rating to PG
+  PROP #chat LAG :1            add 1 second fake-lag to the channel
+  PROP Alice URL               get Alice's profile URL
+  PROP Alice URL :https://...  set your own profile URL
+
+REPLIES:
+  818 RPL_PROPLIST   <target> <key> :<value>
+  819 RPL_PROPEND    <target> :End of props
+  919 ERR_NOPROP     <key> :No such property
+
+See also: HELP ACCESS, HELP CMODE

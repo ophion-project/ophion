@@ -1,14 +1,16 @@
 Help topics available to users:
 
-ACCEPT          ADMIN           AWAY            CHALLENGE
-CHANTRACE       CHATHISTORY     CMODE           CREDITS
-ERROR           EXTBAN          HELP            INDEX
-INFO            INVITE          ISON            JOIN
-KICK            KNOCK           LINKS           LIST
-LUSERS          MAP             MONITOR         MOTD
-NAMES           NICK            NOTICE          OPER
-PART            PASS            PING            PONG
-PRIVMSG         QUIT            SETNAME         STATS
-TAGMSG          TIME            TOPIC           TRACE
-UMODE           USER            USERHOST        USERS
-VERSION         WHO             WHOIS           WHOWAS
+ACCEPT          ACCESS          ADMIN           AUTH
+AWAY            CHALLENGE       CHANTRACE       CHATHISTORY
+CMODE           CREATE          CREDITS         ERROR
+EXTBAN          HELP            INDEX           INFO
+INVITE          ISON            JOIN            KICK
+KNOCK           LINKS           LIST            LISTX
+LUSERS          MAP             MODEX           MONITOR
+MOTD            NAMES           NICK            NOTICE
+OPER            PART            PASS            PING
+PONG            PRIVMSG         PROP            QUIT
+SETNAME         STATS           TAGMSG          TIME
+TOPIC           TRACE           UMODE           USER
+USERHOST        USERS           VERSION         WHISPER
+WHO             WHOIS           WHOWAS

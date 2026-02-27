@@ -1,0 +1,51 @@
+MODEX <channel> [+|-<MODENAME> ...]
+MODEX <channel>,<nick> [+|-<MODENAME> ...]
+
+Queries or sets channel and member modes using human-readable IRCX mode
+names instead of single-letter IRC mode characters.  Mode changes are
+applied as ordinary MODE messages and propagated across the network.
+
+With no mode argument, lists the currently active modes by name.
+
+CHANNEL MODE NAMES:
+  PUBLIC      - Clear all visibility flags (PRIVATE/HIDDEN/SECRET)
+  PRIVATE     - +p: channel is private (listed but restricted)
+  HIDDEN      - +h: not listed but queryable by name (m_ircx_modes)
+  SECRET      - +s: invisible to non-members
+  MODERATED   - +m: only ops/voices may speak
+  TOPICOP     - +t: only ops may set topic
+  INVITEONLY  - +i: invite-only channel
+  NOEXTERN    - +n: no external messages
+  KNOCK       - +u: enable KNOCK notifications to ops (m_ircx_modes)
+  AUTHONLY    - +a: only authenticated users may join (m_ircx_modes)
+  NOFORMAT    - +f: clients should not format messages (m_ircx_modes)
+  CLONEABLE   - +d: create numbered clones when full (m_ircx_modes)
+  AUDITORIUM  - +x: only ops visible to non-ops (m_ircx_auditorium)
+  NOWHISPER   - +w: disable WHISPER in channel (m_ircx_whisper)
+  REGISTERED  - +r: oper-only, channel registered with services
+  SERVICE     - +z: oper-only, service monitoring this channel
+  CLONE       - +E: oper-only, marks a clone of a CLONEABLE channel
+
+  PUBLIC/PRIVATE/HIDDEN/SECRET are mutually exclusive per IRCX spec.
+  +PUBLIC removes all visibility flags from the channel.
+
+MEMBER MODE NAMES (channel,nick form):
+  OWNER       - +q: channel owner
+  HOST        - +o: channel operator
+  VOICE       - +v: channel voice
+
+EXAMPLES:
+  MODEX #chat                         list active channel modes by name
+  MODEX #chat +MODERATED -TOPICOP     set +m, unset +t
+  MODEX #chat +PUBLIC                 clear all visibility flags
+  MODEX #chat +HIDDEN                 hide channel from LIST
+  MODEX #chat,Alice                   list Alice's member modes
+  MODEX #chat,Alice +HOST             give Alice chanop (+o) by name
+  MODEX #chat,Alice +VOICE            give Alice voice (+v) by name
+
+REPLIES:
+  806 RPL_MODEXLIST  <target> :<space-separated mode names>
+  807 RPL_MODEXEND   <target> :End of modes
+
+Module: m_ircx_modex
+See also: HELP CMODE, HELP LISTX

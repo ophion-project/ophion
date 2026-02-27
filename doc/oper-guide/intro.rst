@@ -39,7 +39,7 @@ draft-pfenning-irc-extensions-04:
     ``+z`` (GAG) -- global user silencing, oper-only
 
 **Commands:**
-    ``AUTH``, ``CREATE``, ``LISTX``, ``PROP``, ``WHISPER``,
+    ``AUTH``, ``CREATE``, ``LISTX``, ``MODEX``, ``PROP``, ``WHISPER``,
     ``ACCESS``, ``EVENT``, ``GAG``, ``OPFORCE``
 
 **Property system (PROP):**
@@ -49,6 +49,11 @@ draft-pfenning-irc-extensions-04:
 **Access control (ACCESS):**
     Structured channel access lists with OWNER, HOST, VOICE, DENY,
     and GRANT levels
+
+**Extended mode query (MODEX):**
+    Query and set channel modes and member modes using human-readable
+    IRCX names (e.g. ``MODEX #chan +MODERATED``) instead of
+    single-letter IRC mode characters
 
 See the channel modes, user modes, and commands chapters for detailed
 documentation of each feature.

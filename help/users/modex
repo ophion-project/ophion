@@ -1,0 +1,44 @@
+MODEX <channel> [+|-<MODENAME> ...]
+MODEX <channel>,<nick> [+|-<MODENAME> ...]
+
+Queries or sets channel and member modes using human-readable IRCX mode
+names instead of single-letter IRC mode characters.
+
+With no mode argument, lists the currently active modes by name.
+
+CHANNEL MODE NAMES:
+  PUBLIC      - Clear all visibility flags (PRIVATE/HIDDEN/SECRET)
+  PRIVATE     - +p: channel is private (listed but restricted)
+  HIDDEN      - +h: not listed but queryable by name
+  SECRET      - +s: invisible to non-members
+  MODERATED   - +m: only ops/voices may speak
+  TOPICOP     - +t: only ops may set topic
+  INVITEONLY  - +i: invite-only channel
+  NOEXTERN    - +n: no external messages
+  KNOCK       - +u: enable KNOCK notifications to ops
+  AUTHONLY    - +a: only authenticated users may join
+  NOFORMAT    - +f: clients should not format messages
+  CLONEABLE   - +d: create numbered clones when full
+  AUDITORIUM  - +x: only ops visible to non-ops
+  NOWHISPER   - +w: disable WHISPER in channel
+
+  PUBLIC/PRIVATE/HIDDEN/SECRET are mutually exclusive.
+  +PUBLIC removes all visibility flags.
+
+MEMBER MODE NAMES (channel,nick form):
+  OWNER       - +q: channel owner
+  HOST        - +o: channel operator
+  VOICE       - +v: channel voice
+
+EXAMPLES:
+  MODEX #chat                         list active channel modes by name
+  MODEX #chat +MODERATED -TOPICOP     set +m, unset +t
+  MODEX #chat +PUBLIC                 clear all visibility flags
+  MODEX #chat,Alice                   list Alice's member modes
+  MODEX #chat,Alice +VOICE            give Alice voice (+v) by name
+
+REPLIES:
+  806 RPL_MODEXLIST  <target> :<space-separated mode names>
+  807 RPL_MODEXEND   <target> :End of modes
+
+See also: HELP CMODE, HELP LISTX

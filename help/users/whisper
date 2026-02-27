@@ -1,0 +1,25 @@
+WHISPER <channel> <nick> :<message>
+
+Sends a private message to a specific member of <channel>, routed
+through the channel context.  The message is visible only to the target
+user.  Both sender and target must be members of <channel>.
+
+WHISPER is the IRCX equivalent of a channel-context private message.
+Your IRC client may display it inside the channel window rather than in
+a separate private message window, keeping the conversation context clear.
+
+RESTRICTIONS:
+  - You must be a member of <channel>.
+  - <nick> must be a member of <channel>.
+  - If the channel has +w (NOWHISPER) set, WHISPER is disabled and you
+    will receive ERR_NOWHISPER (923).
+
+ERROR REPLIES:
+  401 ERR_NOSUCHNICK       - Target nick not found
+  441 ERR_USERNOTINCHANNEL - Target is not in the channel
+  923 ERR_NOWHISPER        - WHISPER disabled for this channel (+w)
+
+EXAMPLE:
+  WHISPER #support Bob :Can you look at my issue?
+
+See also: HELP PRIVMSG, HELP CMODE

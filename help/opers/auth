@@ -1,0 +1,34 @@
+AUTH <mechanism> <sequence> [token]
+
+IRCX authentication command.  Provides an alternative authentication
+mechanism to the standard PASS command, supporting extensible
+authentication via named mechanisms.
+
+This command is primarily used for authenticating as an IRC operator
+during connection registration without needing a separate CAP REQ :sasl
+exchange.  It supports the same SASL mechanisms as the IRCv3 SASL
+extension.
+
+PARAMETERS:
+  <mechanism>  - Authentication mechanism name (e.g. PLAIN, EXTERNAL)
+  <sequence>   - Sequence indicator:
+                   I  = Initiate (first step)
+                   C  = Continue (subsequent steps)
+                   A  = Abort
+  [token]      - Base64-encoded credential (for PLAIN: \0user\0password)
+
+PLAIN MECHANISM (single step):
+  AUTH PLAIN I :<base64(\0blockname\0password)>
+
+EXTERNAL MECHANISM (TLS certificate; no credential needed):
+  AUTH EXTERNAL I
+
+NOTES:
+  - AUTH can be used before completing IRC registration (pre-001).
+  - Successful operator authentication via AUTH applies the oper block
+    and sets operator status, equivalent to CAP REQ :sasl + AUTHENTICATE.
+  - AUTH is the IRCX shorthand; standard IRCv3 SASL (CAP REQ :sasl) also
+    works and is preferred for most modern clients.
+
+Module: m_ircx_auth
+See also: HELP OPER, HELP CHALLENGE, HELP IDENTIFY

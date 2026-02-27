@@ -1,0 +1,34 @@
+ACCESS <channel> ADD <level> <mask> [ttl]
+ACCESS <channel> DELETE <mask>
+ACCESS <channel> LIST [level]
+ACCESS <channel> CLEAR <level>
+
+IRCX channel access list management.  Provides a persistent access control
+system for channels.  Channel operators (HOST level or above) can manage
+access entries.
+
+ACCESS LEVELS:
+  OWNER    - Channel owner: full control, overrides all join restrictions.
+  HOST     - Channel host (operator): manage the channel, kick, set modes.
+  VOICE    - Auto-voiced on join.  Overrides +b (ban) on join.
+  DENY     - Cannot join the channel (linked to ban list +b).
+  GRANT    - Can bypass join restrictions (linked to invex list +I).
+  QUIET    - Can join but cannot send to the channel (linked to +Z).
+
+SUBCOMMANDS:
+  ADD <level> <mask> [ttl]  - Add an entry.  ttl = expiry in seconds.
+  DELETE <mask>             - Remove entry matching mask.
+  LIST [level]              - List entries, optionally filtered by level.
+  CLEAR <level>             - Remove all entries at the given level.
+
+MASK FORMAT:
+  nick!user@host, with * and ? wildcards supported.
+
+EXAMPLES:
+  ACCESS #chan ADD VOICE Alice!*@*       auto-voice Alice
+  ACCESS #chan ADD DENY *!*@spam.net     ban all users from spam.net
+  ACCESS #chan LIST                       show all entries
+  ACCESS #chan DELETE Alice!*@*          remove Alice's entry
+  ACCESS #chan CLEAR DENY                remove all DENY entries
+
+See also: HELP PROP, HELP CMODE

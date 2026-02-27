@@ -385,11 +385,12 @@ are mutually exclusive per the IRCX draft.
 |---------|--------|-------------|
 | `AUTH` | m_ircx_auth | IRCX authentication mechanism |
 | `CREATE` | m_ircx_create | Create channel with initial modes (fails if channel exists) |
-| `LISTX` | m_ircx_listx | Extended channel listing with properties and modes |
+| `LISTX` | m_ircx_listx | Extended channel listing with filters (`>N`, `<N`, `C>N`, `C<N`, `T>N`, `T<N`, `TOPICONLY`, glob) |
+| `MODEX` | m_ircx_modex | Query or set channel/member modes by IRCX name instead of single-letter IRC codes |
 | `PROP` | m_ircx_prop | Get/set/list properties on channels, users, and accounts |
 | `WHISPER` | m_ircx_whisper | Private message to a specific channel member |
 | `ACCESS` | m_ircx_access | Channel access list management (OWNER/HOST/VOICE/DENY/GRANT); persists to services DB for registered channels |
-| `EVENT` | m_ircx_event | Oper event subscription system (CHANNEL/MEMBER/USER/SERVER) |
+| `EVENT` | m_ircx_event | Oper event subscription system (CHANNEL/MEMBER/USER/SERVER/OPERSPY) |
 | `GAG` | m_ircx_oper | Toggle or set GAG mode on a user (oper-only) |
 | `OPFORCE` | m_ircx_oper | Unified oper channel force: JOIN/OP/KICK/MODE (oper+admin) |
 
@@ -443,6 +444,87 @@ m_ircx_prop_entity_user.
 `MCC` (character data), `MCCGUID` (character GUID), `MCCEX` (expression/gesture data).
 Advertised via ISUPPORT `COMICCHAT`. Enables full Microsoft Chat/Comic Chat
 character metadata support.
+
+### LISTX Filters
+
+The `LISTX` command accepts a comma-separated list of filters. All filters
+must match for a channel to appear in the output.
+
+| Filter | Description |
+|--------|-------------|
+| `>N` | Channels with more than N members |
+| `<N` | Channels with fewer than N members |
+| `C>N` | Channel created more than N seconds ago |
+| `C<N` | Channel created less than N seconds ago |
+| `T>N` | Topic set more than N seconds ago |
+| `T<N` | Topic set less than N seconds ago |
+| `TOPICONLY` | Only channels that currently have a topic |
+| `#pattern` | Channel name matches a glob pattern (e.g. `#chat*`) |
+
+Example:
+
+```
+LISTX >5,TOPICONLY,#dev*
+```
+
+Returns channels with more than 5 members that have a topic and whose name
+matches `#dev*`.
+
+Replies use numerics 811 (LISTXSTART), 812 (LISTXENTRY), 813 (LISTXPICS),
+816 (LISTXTRUNC if truncated), and 817 (LISTXEND).
+
+### MODEX Command
+
+`MODEX` queries or sets channel and member modes using IRCX named modes
+instead of single IRC2 mode letters.
+
+```
+MODEX <channel> [+|-<MODENAME> ...]
+MODEX <channel>,<nick> [+|-<MODENAME> ...]
+```
+
+With no mode argument, lists the currently active modes by name. Channel mode
+names map directly to their IRC mode letter equivalents:
+
+| MODEX name | Mode | Notes |
+|------------|------|-------|
+| `PUBLIC` | (clear visibility flags) | Removes PRIVATE/HIDDEN/SECRET |
+| `PRIVATE` | `+p` | |
+| `HIDDEN` | `+h` | requires m_ircx_modes |
+| `SECRET` | `+s` | |
+| `MODERATED` | `+m` | |
+| `TOPICOP` | `+t` | |
+| `INVITEONLY` | `+i` | |
+| `NOEXTERN` | `+n` | |
+| `KNOCK` | `+u` | requires m_ircx_modes |
+| `AUTHONLY` | `+a` | requires m_ircx_modes |
+| `NOFORMAT` | `+f` | requires m_ircx_modes |
+| `CLONEABLE` | `+d` | requires m_ircx_modes |
+| `AUDITORIUM` | `+x` | requires m_ircx_auditorium |
+| `NOWHISPER` | `+w` | requires m_ircx_whisper |
+| `REGISTERED` | `+r` | oper-only |
+| `SERVICE` | `+z` | oper-only |
+| `CLONE` | `+E` | oper-only |
+
+Member mode names for `<channel>,<nick>` targets:
+
+| MODEX name | Mode |
+|------------|------|
+| `OWNER` | `+q` |
+| `HOST` | `+o` |
+| `VOICE` | `+v` |
+
+Examples:
+
+```
+MODEX #chat                       (list channel modes by name)
+MODEX #chat +MODERATED -TOPICOP   (set/unset modes by name)
+MODEX #chat +PUBLIC               (clear all visibility flags)
+MODEX #chat,Alice                 (list Alice's member modes)
+MODEX #chat,Alice +HOST           (give Alice chanop by name)
+```
+
+Replies: `806 RPL_MODEXLIST` and `807 RPL_MODEXEND`.
 
 ### IRCX Module List
 

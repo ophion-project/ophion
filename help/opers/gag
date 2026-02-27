@@ -1,0 +1,29 @@
+GAG <nick> [ON | OFF]
+
+Toggles or explicitly sets the GAG (+z) user mode on the target user.
+When a user is gagged, all PRIVMSG and NOTICE messages they send to
+channels or other users are silently discarded by the server.  The gagged
+user is NOT notified that their messages are being dropped (per IRCX §7.2).
+
+GAG is propagated to all servers on the network.  Only IRC operators can
+use this command.  IRC operators and server admins are never silenced by
+GAG regardless of whether the +z umode is set on them.
+
+USAGE:
+  GAG <nick>       - Toggle GAG on or off for the target user
+  GAG <nick> ON    - Explicitly gag the target user
+  GAG <nick> OFF   - Explicitly ungag the target user
+
+NOTES:
+  - Users cannot set +z on themselves or remove it once set.
+  - GAG state persists across reconnects via the ban database.
+  - All changes are network-wide.
+
+EXAMPLE:
+  GAG Spammer           toggle gag on Spammer
+  GAG Spammer ON        explicitly enable gag on Spammer
+  GAG Spammer OFF       remove gag from Spammer
+
+Module: m_ircx_oper
+Privilege: IRC operator
+See also: HELP UMODE, HELP OPFORCE, HELP KILL, HELP KLINE

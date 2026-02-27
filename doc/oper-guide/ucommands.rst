@@ -345,17 +345,151 @@ LISTX
 
 ::
 
-   LISTX [pattern]
+   LISTX [filter[,filter...]]
 
 Extended channel listing command per the IRCX specification. Returns
-channel information in an extended format including channel properties,
-modes, and member counts.
+channel information in an extended format including channel modes, member
+count, creation timestamp, topic timestamp, and topic text.
+
+Multiple filters may be combined as a comma-separated list; **all** filters
+must match for a channel to appear in the output.
 
 Channels with ``+h`` (HIDDEN) mode are excluded from ``LISTX`` output for
 non-members. Channels with ``+s`` (SECRET) are excluded as per standard
-IRC behavior.
+IRC behaviour.
+
+**Available filters:**
+
+``>N``
+    Channel has more than N members.
+
+``<N``
+    Channel has fewer than N members.
+
+``C>N``
+    Channel was created more than N seconds ago.
+
+``C<N``
+    Channel was created less than N seconds ago.
+
+``T>N``
+    Topic was set more than N seconds ago.
+
+``T<N``
+    Topic was set less than N seconds ago.
+
+``TOPICONLY``
+    Only list channels that currently have a topic set.
+
+``#pattern``
+    Channel name matches the given glob pattern (e.g. ``#chat*``).
+    Patterns without a ``#`` prefix are also accepted (e.g. ``dev*``).
+
+**Examples:**
+
+::
+
+    LISTX                            list all visible channels
+    LISTX >5                         more than 5 members
+    LISTX >5,TOPICONLY               more than 5 members with a topic
+    LISTX TOPICONLY,#dev*            channels named #dev* with a topic
+    LISTX C>3600,<100                created over an hour ago, under 100 members
+    LISTX T<300                      topic set within the last 5 minutes
+
+**Replies:**
+
+``811 RPL_LISTXSTART``
+    Sent before the first list entry.
+
+``812 RPL_LISTXENTRY`` *channel modes membercount creationts topicts :topic*
+    One reply per matching channel. ``topicts`` is ``0`` if no topic is set.
+
+``813 RPL_LISTXPICS`` *channel :pics-label*
+    Sent immediately after the ``812`` for a channel if that channel has
+    a ``PICS`` content-rating property set.
+
+``816 RPL_LISTXTRUNC``
+    Sent if the result was truncated at the server's ``max_listx`` limit.
+
+``817 RPL_LISTXEND``
+    Sent after all entries have been delivered.
 
 Provided by the ``m_ircx_listx`` module.
+
+MODEX
+------
+
+::
+
+   MODEX <channel> [+|-<MODENAME> ...]
+   MODEX <channel>,<nick> [+|-<MODENAME> ...]
+
+Queries or sets channel and member modes using human-readable IRCX mode
+names instead of single-letter IRC mode characters. Mode changes are
+applied via the core channel mode engine and propagated to the network
+as ordinary ``MODE`` messages.
+
+With no mode argument, lists the currently active modes by name (one
+``806`` reply per active mode name, followed by ``807``).
+
+**Channel mode names:**
+
+=============  ====  =============================================
+Name           Mode  Notes
+=============  ====  =============================================
+PUBLIC         --    Clears all visibility flags (PRIVATE/HIDDEN/SECRET)
+PRIVATE        +p
+HIDDEN         +h    Requires ``m_ircx_modes``
+SECRET         +s
+MODERATED      +m
+TOPICOP        +t
+INVITEONLY     +i
+NOEXTERN       +n
+KNOCK          +u    Requires ``m_ircx_modes``
+AUTHONLY       +a    Requires ``m_ircx_modes``
+NOFORMAT       +f    Requires ``m_ircx_modes``
+CLONEABLE      +d    Requires ``m_ircx_modes``
+AUDITORIUM     +x    Requires ``m_ircx_auditorium``
+NOWHISPER      +w    Requires ``m_ircx_whisper``
+REGISTERED     +r    Oper-only
+SERVICE        +z    Oper-only
+CLONE          +E    Oper-only
+=============  ====  =============================================
+
+``+PUBLIC`` removes all IRCX visibility flags from the channel.
+``PUBLIC``, ``PRIVATE``, ``HIDDEN``, and ``SECRET`` are mutually exclusive
+per the IRCX specification.
+
+**Member mode names** (``<channel>,<nick>`` form):
+
+=======  ====
+Name     Mode
+=======  ====
+OWNER    +q
+HOST     +o
+VOICE    +v
+=======  ====
+
+**Examples:**
+
+::
+
+    MODEX #chat                         list channel modes by name
+    MODEX #chat +MODERATED -TOPICOP     set moderated, unset topic-ops-only
+    MODEX #chat +PUBLIC                 clear all visibility flags
+    MODEX #chat,Alice                   list Alice's member modes
+    MODEX #chat,Alice +HOST             give Alice chanop (+o) by name
+
+**Replies:**
+
+``806 RPL_MODEXLIST`` *<target> :<space-separated mode names>*
+    Lists the active named modes for the target. One reply per mode name
+    when listing; combined into a single reply for mode-set operations.
+
+``807 RPL_MODEXEND`` *<target> :End of modes*
+    Sent after the mode list.
+
+Provided by the ``m_ircx_modex`` module.
 
 PROP
 ----
@@ -448,10 +582,34 @@ exception/invex lists.
     Automatic voice on join.
 
 ``DENY``
-    Denied access. User cannot join the channel (linked to the
-    channel ban list).
+    Denied access. User cannot join the channel. Entry is linked to
+    the channel ban list (``+b``).
 
 ``GRANT``
-    Granted access. User can bypass restrictions to join.
+    Granted access. User can bypass channel join restrictions. Entry
+    is linked to the channel invex list (``+I``).
+
+``QUIET``
+    Muted. User can join and appear in ``/NAMES`` but cannot send to
+    the channel. Entry is linked to the quiet list (``+Z``).
+
+**Override behaviour:**
+
+An access entry overrides the corresponding channel join restriction
+based on the entry's privilege level:
+
+==========  ====================================================
+Level       Restrictions overridden
+==========  ====================================================
+OWNER       ``+b``, ``+k``, ``+i``, ``+l``, ``+j``, ``+r``
+HOST        ``+b``, ``+k``, ``+i``, ``+l``, ``+j``
+VOICE       ``+b``
+==========  ====================================================
+
+**TTL (time-to-live):**
+
+The optional ``ttl`` argument to ``ADD`` specifies an expiry time in seconds.
+When the TTL expires, the entry is automatically removed. Omit ``ttl`` for
+a permanent entry.
 
 Provided by the ``m_ircx_access`` module.

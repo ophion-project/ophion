@@ -1,0 +1,29 @@
+CREATE <channel> [modes]
+
+Creates a new channel with the specified initial modes and joins it.
+Unlike /JOIN, CREATE fails if the channel already exists.  This ensures
+the creator gets the intended initial state and channel ownership.
+
+The creator is automatically granted channel operator status (+o) and,
+if the oper_auto_op setting applies, channel-owner status (+q).
+
+PARAMETERS:
+  <channel>  - Channel name (must begin with #)
+  [modes]    - Optional initial channel modes in IRC mode string format
+               (e.g. +mtn, +k secretkey)
+
+BEHAVIOUR:
+  - If the channel already exists, CREATE fails with ERR_CHANNELEXIST (926).
+  - If the channel does not exist, it is created and the client joins it.
+  - Initial modes are applied atomically at creation time.
+
+EXAMPLES:
+  CREATE #newchan              create #newchan with default modes
+  CREATE #private +mts         create a moderated, secret, topic-locked channel
+  CREATE #keyroom +k password  create a key-protected channel
+
+ERROR REPLIES:
+  926 ERR_CHANNELEXIST  - Channel already exists
+
+Module: m_ircx_create
+See also: HELP JOIN, HELP CMODE, HELP PROP

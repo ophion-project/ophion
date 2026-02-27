@@ -1,0 +1,38 @@
+LISTX [filter[,filter...]]
+
+Extended channel listing command (IRCX specification).  Returns channel
+information including modes, member count, creation time, topic time,
+and topic text.
+
+Multiple filters may be combined with commas; ALL filters must match.
+
+FILTERS:
+  >N          - Channel has more than N members
+  <N          - Channel has fewer than N members
+  C>N         - Channel created more than N seconds ago
+  C<N         - Channel created less than N seconds ago
+  T>N         - Topic set more than N seconds ago
+  T<N         - Topic set less than N seconds ago
+  TOPICONLY   - Only channels that currently have a topic
+  #pattern    - Channel name matches glob pattern (e.g. #chat*, #dev?)
+
+Channels with +h (HIDDEN) are excluded for non-members.
+Channels with +s (SECRET) are excluded entirely.
+
+EXAMPLES:
+  LISTX                        list all visible channels
+  LISTX >5                     more than 5 members
+  LISTX >5,TOPICONLY           more than 5 members with a topic
+  LISTX TOPICONLY,#dev*        channels named #dev* with a topic
+  LISTX C>3600,<50             created over 1 hour ago, under 50 members
+  LISTX T<300                  topic set within the last 5 minutes
+
+REPLIES:
+  811 RPL_LISTXSTART   - Sent before the first entry
+  812 RPL_LISTXENTRY   - channel modes membercount creationts topicts :topic
+  813 RPL_LISTXPICS    - channel :pics-label  (if PICS property is set)
+  816 RPL_LISTXTRUNC   - Sent if output was truncated at max_listx limit
+  817 RPL_LISTXEND     - Sent after all entries
+
+Module: m_ircx_listx
+See also: HELP LIST, HELP MODEX, HELP PROP
