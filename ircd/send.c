@@ -140,6 +140,30 @@ send_linebuf_remote(struct Client *to, struct Client *from, buf_head_t *linebuf)
  */
 #define SEND_MAX_FLUSH_BYTES_PER_TICK (128 * 1024)
 
+/* Returns nonzero if there is any output pending for this client — either in
+ * the raw IRC send buffer or buffered at the transport encoding layer (zstd
+ * compressed bytes or msgpack-encoded frames that were not written to the
+ * socket on a previous call due to EAGAIN or a partial write).
+ *
+ * Must be used in place of bare op_sendbuf_len() checks whenever the result
+ * drives the decision to register a write event, since transport-layer buffers
+ * are invisible to op_sendbuf_len(). */
+static int
+client_output_pending(struct Client *to)
+{
+	struct LocalUser *lc = to->localClient;
+
+	if(op_sendbuf_len(&lc->buf_sendq))
+		return 1;
+#ifdef HAVE_LIBZSTD
+	if(lc->zstd_send_active && lc->zstd_pending > 0)
+		return 1;
+#endif
+	if(lc->msgpack_send_active && lc->msgpack_send_pbuf != NULL)
+		return 1;
+	return 0;
+}
+
 /* Flush the outbound send queue for a locally connected client. */
 void
 send_queued(struct Client *to)
@@ -155,7 +179,7 @@ send_queued(struct Client *to)
 	if(IsFlush(to))
 		return;
 
-	if(op_sendbuf_len(&to->localClient->buf_sendq) == 0)
+	if(!client_output_pending(to))
 		return;
 
 	/* Server-link sendq hard cap.  If a server's outbound queue exceeds
@@ -263,8 +287,11 @@ send_queued(struct Client *to)
 	}
 flush_done:;
 
-	/* Cap hit: queue still has data; re-arm POLLOUT for the next tick. */
-	if(retlen > 0 && op_sendbuf_len(&to->localClient->buf_sendq)) {
+	/* Cap hit: queue still has data; re-arm POLLOUT for the next tick.
+	 * Use client_output_pending() rather than bare op_sendbuf_len() so that
+	 * a transport-layer partial write (zstd_pending / msgpack_send_pbuf) is
+	 * counted even when the raw sendbuf has already been fully drained. */
+	if(retlen > 0 && client_output_pending(to)) {
 		ServerStats.is_sendq_cap++;
 		SetFlush(to);
 		op_setselect(to->localClient->F, OP_SELECT_WRITE,
@@ -280,7 +307,13 @@ flush_done:;
 	/* retlen < 0 && op_ignore_errno: EAGAIN/EWOULDBLOCK */
 	ServerStats.is_sendq_eagain++;
 
-	if(op_sendbuf_len(&to->localClient->buf_sendq)) {
+	/* Must check transport-layer buffers (zstd_pending, msgpack_send_pbuf)
+	 * in addition to the raw sendbuf: after a successful compress/encode
+	 * pass the raw sendbuf may be empty while compressed/encoded bytes are
+	 * still waiting to be written.  Without this check we would call
+	 * ClearFlush and never re-arm the write event, leaving those bytes
+	 * stranded until the link was torn down. */
+	if(client_output_pending(to)) {
 		SetFlush(to);
 		op_setselect(to->localClient->F, OP_SELECT_WRITE,
 			     send_queued_write, to);

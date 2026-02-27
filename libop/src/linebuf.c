@@ -547,9 +547,11 @@ void
 op_linebuf_unref(buf_line_t *line)
 {
 	line->refcount--;
-	if(line->refcount <= 0)
+	lop_assert(line->refcount >= 0);
+	if(line->refcount == 0)
 	{
 		--bufline_count;
+		lop_assert(bufline_count >= 0);
 		op_linebuf_free(line);
 	}
 }

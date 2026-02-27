@@ -129,6 +129,7 @@ zstd_link_free(struct Client *client_p)
 	op_free(lc->zstd_obuf);
 	lc->zstd_obuf      = NULL;
 	lc->zstd_obuf_sz   = 0;
+	lc->zstd_pending   = 0;
 	lc->zstd_send_active = false;
 	lc->zstd_recv_active = false;
 }
@@ -143,6 +144,16 @@ zstd_link_free(struct Client *client_p)
  * produces a complete decodable frame, then write the compressed output
  * to the socket.
  *
+ * EAGAIN / partial-write handling
+ * --------------------------------
+ * Compressed bytes are kept in lc->zstd_obuf[0..lc->zstd_pending).
+ * On EAGAIN or a partial write we set lc->zstd_pending and return without
+ * touching the raw sendbuf.  On the next call we flush those bytes FIRST
+ * before compressing anything new.  This is critical: writing compressed
+ * bytes back into the raw sendbuf (the old approach) caused them to be fed
+ * through the compressor again on the next tick, producing garbage the
+ * remote end cannot decompress.
+ *
  * Returns total uncompressed bytes consumed (> 0) on progress,
  * 0 on clean EOF, or -1 with errno on error / EAGAIN.
  */
@@ -155,22 +166,58 @@ zstd_send_queued(struct Client *client_p)
 
 	static char inbuf[ZSTD_LINK_INBUF_SIZE];
 
+	/* ---- (1) Flush any compressed bytes left over from a previous EAGAIN. */
+	if(lc->zstd_pending > 0)
+	{
+		ssize_t flushed = op_write(F, lc->zstd_obuf, lc->zstd_pending);
+		if(flushed > 0)
+		{
+			ServerStats.is_zstd_bytes_comp += (unsigned long long)flushed;
+			if((size_t)flushed < lc->zstd_pending)
+			{
+				/* Partial flush: shift remaining bytes to the front. */
+				size_t remaining = lc->zstd_pending - (size_t)flushed;
+				memmove(lc->zstd_obuf,
+				        (char *)lc->zstd_obuf + flushed,
+				        remaining);
+				lc->zstd_pending = remaining;
+				errno = EAGAIN;
+				return -1;
+			}
+			lc->zstd_pending = 0;
+			/* Fall through to compress and send more. */
+		}
+		else if(flushed == 0)
+		{
+			return 0;  /* EOF */
+		}
+		else /* flushed < 0 */
+		{
+			if(op_ignore_errno(errno))
+			{
+				errno = EAGAIN;
+				return -1;
+			}
+			return flushed;  /* fatal error */
+		}
+	}
+
 	if(op_sendbuf_len(sb) == 0)
 	{
 		errno = EWOULDBLOCK;
 		return -1;
 	}
 
-	/* Drain raw IRC text from the sendbuf. */
-	size_t  inlen = op_sendbuf_drain_to_buf(sb, inbuf, sizeof(inbuf));
+	/* ---- (2) Drain raw IRC text from the sendbuf. */
+	size_t inlen = op_sendbuf_drain_to_buf(sb, inbuf, sizeof(inbuf));
 	if(inlen == 0)
 	{
 		errno = EWOULDBLOCK;
 		return -1;
 	}
 
-	/* Compress into the per-client output buffer. */
-	ZSTD_inBuffer  in  = { inbuf,         inlen,          0 };
+	/* ---- (3) Compress into the per-client output buffer. */
+	ZSTD_inBuffer  in  = { inbuf,         inlen,           0 };
 	ZSTD_outBuffer out = { lc->zstd_obuf, lc->zstd_obuf_sz, 0 };
 
 	size_t rc = ZSTD_compressStream2(lc->zstd_cstream, &out, &in,
@@ -185,44 +232,39 @@ zstd_send_queued(struct Client *client_p)
 
 	if(out.pos == 0)
 	{
-		/* No compressed output yet (shouldn't happen with e_flush, but safe). */
-		ServerStats.is_zstd_bytes_raw  += (unsigned long long)inlen;
+		/* No compressed output (shouldn't happen with e_flush, but safe). */
+		ServerStats.is_zstd_bytes_raw += (unsigned long long)inlen;
 		return (ssize_t)inlen;
 	}
 
-	/* Write compressed bytes to socket. */
+	/* ---- (4) Write compressed bytes to socket. */
 	ssize_t written = op_write(F, lc->zstd_obuf, out.pos);
 	if(written <= 0)
 	{
-		/* Put the raw bytes back — we must not lose them on EAGAIN.
-		 * Write them to the FRONT of the sendbuf via a block prepend.
-		 * Simplest: use op_sendbuf_write and rely on EAGAIN being
-		 * transient; the compressor state is already advanced so we
-		 * store the compressed output instead.
-		 *
-		 * Strategy: store the compressed output that we couldn't write
-		 * in a fresh op_sendbuf_write so it gets sent next tick.
-		 * The raw inbuf bytes have already been consumed from sb so
-		 * we must not re-compress them.
-		 */
 		if(written < 0 && op_ignore_errno(errno))
 		{
-			/* Re-queue the already-compressed bytes. */
-			op_sendbuf_write(sb, lc->zstd_obuf, out.pos);
-			/* Adjust len by subtracting the raw bytes we drained
-			 * (they're gone) and adding back the compressed bytes
-			 * we just re-queued — net effect: queue shrinks by
-			 * (inlen - out.pos) bytes.  sb->len was already
-			 * decremented by drain_to_buf, and op_sendbuf_write
-			 * added out.pos back, so the accounting is correct. */
+			/* EAGAIN: stash compressed bytes in zstd_obuf in-place.
+			 * Do NOT put them back into the raw sendbuf — that would
+			 * feed them through the compressor again next tick. */
+			lc->zstd_pending = out.pos;
 			errno = EAGAIN;
+			return -1;
 		}
-		return written;
+		return written;  /* EOF or fatal error */
 	}
 
-	/* Update compression statistics. */
 	ServerStats.is_zstd_bytes_raw  += (unsigned long long)inlen;
 	ServerStats.is_zstd_bytes_comp += (unsigned long long)written;
+
+	if((size_t)written < out.pos)
+	{
+		/* Partial write: keep the unsent tail for the next tick. */
+		size_t remaining = out.pos - (size_t)written;
+		memmove(lc->zstd_obuf,
+		        (char *)lc->zstd_obuf + written,
+		        remaining);
+		lc->zstd_pending = remaining;
+	}
 
 	return (ssize_t)inlen;
 }
@@ -241,12 +283,16 @@ zstd_recv_decompress(struct Client *client_p,
                       const char *ibuf, int ilen,
                       char *obuf, int obuf_sz)
 {
-	struct LocalUser *lc   = client_p->localClient;
-	ZSTD_inBuffer     in   = { ibuf, (size_t)ilen, 0 };
-	ZSTD_outBuffer    out  = { obuf, (size_t)obuf_sz, 0 };
+	struct LocalUser *lc = client_p->localClient;
+	ZSTD_inBuffer     in = { ibuf, (size_t)ilen, 0 };
+	int total_out = 0;
 
 	while(in.pos < in.size)
 	{
+		/* Write into the remaining space in obuf. */
+		ZSTD_outBuffer out = { obuf + total_out,
+		                       (size_t)(obuf_sz - total_out), 0 };
+
 		size_t rc = ZSTD_decompressStream(lc->zstd_dstream, &out, &in);
 		if(ZSTD_isError(rc))
 		{
@@ -256,14 +302,27 @@ zstd_recv_decompress(struct Client *client_p,
 			return -1;
 		}
 
-		/* Output buffer full — caller must process current data and call
-		 * again.  For simplicity we stop here; the remaining input bytes
-		 * will arrive on the next read since the socket is non-blocking. */
-		if(out.pos >= (size_t)obuf_sz)
-			break;
+		total_out += (int)out.pos;
+
+		/* If the output buffer is exhausted with input still remaining,
+		 * we cannot continue safely — overwriting obuf would corrupt
+		 * already-written decompressed bytes.  This should never happen
+		 * in practice (obuf is sized at 4× the compress input buffer),
+		 * but treat it as a fatal link error rather than silently
+		 * dropping compressed bytes (which would corrupt the decompressor
+		 * state and cause unpredictable crashes later). */
+		if(total_out >= obuf_sz && in.pos < in.size)
+		{
+			ilog(L_SERVER,
+			     "zstd_link: decompress output overflow for %s "
+			     "(in %zu/%zu consumed, out %d/%d) — dropping link",
+			     client_p->name,
+			     in.pos, in.size, total_out, obuf_sz);
+			return -1;
+		}
 	}
 
-	return (int)out.pos;
+	return total_out;
 }
 
 #endif /* HAVE_LIBZSTD */

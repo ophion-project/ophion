@@ -271,6 +271,8 @@ struct LocalUser
 	struct ZSTD_DStream_s *zstd_dstream;   /* recv-side decompressor */
 	void                  *zstd_obuf;      /* compressed output buf  */
 	size_t                 zstd_obuf_sz;   /* size of zstd_obuf      */
+	size_t                 zstd_pending;   /* bytes in zstd_obuf[0..zstd_pending)
+	                                        * awaiting socket write after EAGAIN */
 	bool                   zstd_send_active; /* send compression on  */
 	bool                   zstd_recv_active; /* recv decompression on */
 #endif
@@ -278,13 +280,17 @@ struct LocalUser
 	/* msgpack framing (server-to-server only).
 	 * Activated via STARTMSGPACK; replaces \r\n text lines with
 	 * length-prefixed MessagePack frames on the wire. */
-	bool   msgpack_send_active;   /* send side: emit msgpack frames    */
-	bool   msgpack_recv_active;   /* recv side: consume msgpack frames */
-	char  *msgpack_send_tail;     /* partial IRC line from last drain  */
-	size_t msgpack_send_tail_len; /* bytes in msgpack_send_tail        */
-	char  *msgpack_recv_buf;      /* frame reassembly buffer           */
-	size_t msgpack_recv_len;      /* bytes currently in recv buffer    */
-	size_t msgpack_recv_cap;      /* allocated capacity of recv buffer */
+	bool     msgpack_send_active;     /* send side: emit msgpack frames    */
+	bool     msgpack_recv_active;     /* recv side: consume msgpack frames */
+	char    *msgpack_send_tail;       /* partial IRC line from last drain  */
+	size_t   msgpack_send_tail_len;   /* bytes in msgpack_send_tail        */
+	uint8_t *msgpack_send_pbuf;       /* encoded frames pending socket write
+	                                   * after EAGAIN (lazily allocated)   */
+	size_t   msgpack_send_pbuf_len;   /* total bytes in pending buffer     */
+	size_t   msgpack_send_pbuf_off;   /* bytes already flushed from pbuf   */
+	char    *msgpack_recv_buf;        /* frame reassembly buffer           */
+	size_t   msgpack_recv_len;        /* bytes currently in recv buffer    */
+	size_t   msgpack_recv_cap;        /* allocated capacity of recv buffer */
 };
 
 /* Authentication state during connection registration. */

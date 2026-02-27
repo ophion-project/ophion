@@ -250,12 +250,16 @@ remove_hook(const char *name, hookfn fn)
 void
 call_hook(int id, void *arg)
 {
-	op_dlink_node *ptr;
+	op_dlink_node *ptr, *next;
 
 	/* The ID we were passed is the position in the hook table of this
-	 * hook
-	 */
-	OP_DLINK_FOREACH(ptr, hooks[id].hooks.head)
+	 * hook.
+	 *
+	 * Use the SAFE variant: a hook handler may trigger remove_hook() (e.g.
+	 * via /MODUNLOAD), which calls op_dlinkDelete on the current node.
+	 * OP_DLINK_FOREACH would then dereference a freed node on the next
+	 * iteration, causing a use-after-free crash. */
+	OP_DLINK_FOREACH_SAFE(ptr, next, hooks[id].hooks.head)
 	{
 		struct hook_entry *entry = ptr->data;
 		entry->fn(arg);

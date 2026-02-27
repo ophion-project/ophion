@@ -98,13 +98,16 @@ allocate_ws_daemon(op_fde_t * F, op_fde_t * P, int pid)
 static void
 free_ws_daemon(ws_ctl_t * ctl)
 {
-	op_dlink_node *ptr;
+	op_dlink_node *ptr, *next;
 	ws_ctl_buf_t *ctl_buf;
 	int x;
 	if(ctl->cli_count)
 		return;
 
-	OP_DLINK_FOREACH(ptr, ctl->readq.head)
+	/* op_dlink_node is embedded inside ws_ctl_buf_t; op_free(ctl_buf) frees
+	 * the node itself.  Must use the SAFE variant so that ptr->next is
+	 * captured before the body frees the node it lives in. */
+	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
 	{
 		ctl_buf = ptr->data;
 		for(x = 0; x < ctl_buf->nfds; x++)
@@ -114,7 +117,7 @@ free_ws_daemon(ws_ctl_t * ctl)
 		op_free(ctl_buf);
 	}
 
-	OP_DLINK_FOREACH(ptr, ctl->writeq.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->writeq.head)
 	{
 		ctl_buf = ptr->data;
 		for(x = 0; x < ctl_buf->nfds; x++)

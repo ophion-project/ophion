@@ -456,10 +456,16 @@ do_numeric(int numeric, struct Client *client_p, struct Client *source_p,
 	char params[1024] = "";
 	if (parc > 1)
 	{
-		char *t = params;
+		char *t   = params;
+		char *end = params + sizeof(params);
 		for (int i = 2; i < parc - 1; i++)
-			t += sprintf(t, " %s", parv[i]);
-		sprintf(t, " :%s", parv[parc - 1]);
+		{
+			int n = snprintf(t, (size_t)(end - t), " %s", parv[i]);
+			if (n < 0 || n >= end - t)
+				break;
+			t += n;
+		}
+		snprintf(t, (size_t)(end - t), " :%s", parv[parc - 1]);
 	}
 
 	struct Client  *target_p;
