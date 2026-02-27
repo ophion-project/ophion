@@ -47,4 +47,8 @@ per-line limit and the excess was discarded.
 
 The helper API (`op_helper_*`) spawns and manages child processes that
 communicate with the parent over a socket pair.  Used by the TLS helper
-(`ssld`) and DNS resolver.
+(`ssld`) and the WebSocket upgrade daemon (`wsockd`).
+
+The DNS resolver is **not** a helper process — it runs entirely in-process
+inside the ircd (`ircd/res.c`) using a single UDP socket registered with the
+libop event loop via `op_socket` / `op_setselect` / `op_event_add`.

@@ -9,6 +9,8 @@ charybdis and extended with:
  * automatic SID generation and SVSSID collision negotiation for
    zero-config server linking,
  * reverse-DNS toggle (`rdns_lookups = yes|no`) for fast deployments,
+ * self-contained async DNS resolver with forward-confirmed reverse DNS
+   (no external resolver library required — replaces the 1985 BSD libresolv heritage),
  * websocket transport support,
  * per-operation flood controls (KICK, MODE, PROP) with per-channel
    overrides via channel PROP keys, and oper/god-mode bypass,
@@ -1237,7 +1239,7 @@ services {
 | `meson_options.txt` | User-configurable build options (`-Doption=value`) |
 | `README.md` | This file |
 | `NEWS.md` | Changelog and release notes |
-| `LICENSE` | BSD 3-Clause license |
+| `LICENSE` | GPL-2.0-or-later license text and copyright notices |
 | `CREDITS` | Author and contributor credits |
 | `CODE_OF_CONDUCT.md` | Community conduct guidelines |
 | `.gitignore` | Ignored files (build trees, editor temps, logs, runtime files) |
@@ -1272,6 +1274,7 @@ include/          Public C headers for the ircd core
   services_db.h     Services SQLite persistence API
   … (all other ircd headers)
 ircd/             ircd core C sources (~80 files)
+  res.c             Self-contained async DNS resolver (replaces res.c + reslib.c BSD heritage)
   bans_db.c         In-process SQLite ban storage (replaces bandb subprocess)
   services_db.c     In-process SQLite services storage
   services_core.c   NickServ/ChanServ/MemoServ/HostServ in-memory engine
