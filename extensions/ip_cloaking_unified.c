@@ -1331,6 +1331,8 @@ check_new_user(void *vdata)
 		cloak_host(source_p->orighost, source_p->localClient->mangledhost, source_p);
 	if (IsDynSpoof(source_p))
 		source_p->umodes &= ~user_modes['x'];
+	else
+		source_p->umodes |= user_modes['x'];
 	if (source_p->umodes & user_modes['x'])
 	{
 		op_strlcpy(source_p->host, source_p->localClient->mangledhost, sizeof(source_p->host));
