@@ -1,884 +1,910 @@
 /*
- * A rewrite of Darren Reeds original res.c As there is nothing
- * left of Darrens original code, this is now licensed by the hybrid group.
- * (Well, some of the function names are the same, and bits of the structs..)
- * You can use it where it is useful, free even. Buy us a beer and stuff.
+ * ircd/res.c — lightweight async DNS resolver
  *
- * The authors takes no responsibility for any damage or loss
- * of property which results from the use of this software.
+ * Copyright (C) 2024-2026 Ophion IRC development team
  *
- * July 1999 - Rewrote a bunch of stuff here. Change hostent builder code,
- *     added callbacks and reference counting of returned hostents.
- *     --Bleep (Thomas Helvey <tomh@inxpress.net>)
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * This was all needlessly complicated for irc. Simplified. No more hostent
- * All we really care about is the IP -> hostname mappings. Thats all.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * Apr 28, 2003 --cryogen and Dianora
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  *
- * DNS server flooding lessened, AAAA-or-A lookup removed, ip6.int support
- * removed, various robustness fixes
+ * Replaces the legacy res.c + reslib.c (1985 BSD libresolv heritage) with
+ * a clean, self-contained implementation.  The public interface in res.h
+ * and the DNSQuery/DNSReply callback protocol are preserved so dns.c and
+ * its callers (authproc.c, s_newconf.c) need no changes.
  *
- * 2006 --jilles and nenolod
+ * Design overview:
+ *   - Single non-blocking UDP socket for all DNS queries.
+ *   - Each in-flight query is a `struct dns_req` on a doubly-linked list.
+ *   - A recurring timer event drives timeout / exponential-backoff retry.
+ *   - Forward-confirmed reverse DNS: a PTR reply triggers an A/AAAA forward
+ *     query; only if the address matches the original IP is the hostname
+ *     accepted.
+ *   - /etc/resolv.conf is parsed at startup and on restart_resolver().
+ *     Nameservers with repeated failures are temporarily deprioritised.
  *
- * Resend queries to other servers if the DNS server replies with an error or
- * an invalid response. Also, avoid servers that return errors or invalid
- * responses.
- *
- * October 2012 --mr_flea
- *
- * ircd-ratbox changes for random IDs merged back in.
- *
- * January 2016 --kaniini
+ * DNS wire format refs: RFC 1035 §3, RFC 3596 (AAAA), RFC 1886 (ip6.arpa).
  */
 
+#define _GNU_SOURCE 1
 #include "stdinc.h"
 #include "res.h"
-#include "reslib.h"
+#include "ircd_defs.h"
+#include "ircd.h"
+#include "logger.h"
+#include "s_assert.h"
 
-#if (CHAR_BIT != 8)
-#error this code needs to be able to address individual octets
-#endif
+#include <netdb.h>
+#include <ctype.h>
 
-static PF res_readreply;
+/* =========================================================================
+ * DNS wire-format constants
+ * ====================================================================== */
 
-#define MAXPACKET      1024	/* rfc sez 512 but we expand names so ... */
-#define AR_TTL         600	/* TTL in seconds for dns cache entries */
+#define DNS_HDR_SIZE     12     /* fixed header size                       */
+#define DNS_MAXPKT       512    /* RFC 1035 §2.3.4 UDP limit without EDNS0 */
+#define DNS_MAXLABEL     63     /* max label length                        */
+#define DNS_PTR_HI       0xC0  /* top 2 bits set → compression pointer    */
+#define DNS_CLASS_IN     1
 
-/* RFC 1104/1105 wasn't very helpful about what these fields
- * should be named, so for now, we'll just name them this way.
- * we probably should look at what named calls them or something.
- */
-#define TYPE_SIZE         (size_t)2
-#define CLASS_SIZE        (size_t)2
-#define TTL_SIZE          (size_t)4
-#define RDLENGTH_SIZE     (size_t)2
-#define ANSWER_FIXED_SIZE (TYPE_SIZE + CLASS_SIZE + TTL_SIZE + RDLENGTH_SIZE)
+/* Record types — numeric values match the IANA registry */
+#define DNS_TYPE_A       1
+#define DNS_TYPE_CNAME   5
+#define DNS_TYPE_PTR     12
+#define DNS_TYPE_AAAA    28
 
-struct in6_addr ipv6_addr;
-struct in_addr ipv4_addr;
+/* Response codes */
+#define DNS_RC_NOERR     0
+#define DNS_RC_SERVFAIL  2
+#define DNS_RC_NXDOMAIN  3
+#define DNS_RC_NOTIMP    4
+#define DNS_RC_REFUSED   5
 
-struct reslist
-{
-	op_dlink_node node;
-	int id;
-	time_t ttl;
-	char type;
-	char queryname[IRCD_RES_HOSTLEN + 1]; /* name currently being queried */
-	char retries;		/* retry counter */
-	char sends;		/* number of sends (>1 means resent) */
-	time_t sentat;
-	time_t timeout;
-	int lastns;	/* index of last server sent to */
-	struct op_sockaddr_storage addr;
-	char *name;
-	struct DNSQuery *query;	/* query callback for this request */
-};
-
-static op_fde_t *res_fd;
-static op_dlink_list request_list = { NULL, NULL, 0 };
-static int ns_failure_count[IRCD_MAXNS]; /* timeouts and invalid/failed replies */
-
-static void rem_request(struct reslist *request);
-static struct reslist *make_request(struct DNSQuery *query);
-static void gethost_byname_type_fqdn(const char *name, struct DNSQuery *query,
-		int type);
-static void do_query_name(struct DNSQuery *query, const char *name, struct reslist *request, int);
-static void do_query_number(struct DNSQuery *query, const struct op_sockaddr_storage *,
-			    struct reslist *request);
-static void query_name(struct reslist *request);
-static int send_res_msg(const char *buf, int len, int count);
-static void resend_query(struct reslist *request);
-static int check_question(struct reslist *request, HEADER * header, char *buf, char *eob);
-static int proc_answer(struct reslist *request, HEADER * header, char *, char *);
-static struct reslist *find_id(int id);
-static struct DNSReply *make_dnsreply(struct reslist *request);
-static uint16_t generate_random_id(void);
+/* Query lifecycle */
+#define DNS_INITIAL_TIMEOUT  4   /* seconds before first retry        */
+#define DNS_MAX_RETRIES      3   /* retries before giving up          */
+#define DNS_TIMER_INTERVAL   1   /* seconds between timeout-loop runs */
 
 /*
- * int
- * res_ourserver(inp)
- *      looks up "inp" in irc_nsaddr_list[]
- * returns:
- *      server ID or -1 for not found
- * author:
- *      paul vixie, 29may94
- *      revised for ircd, cryogen(stu) may03
- *      slightly modified for charybdis, mr_flea oct12
+ * High bit of dns_req.type is used internally to mark a forward-confirmation
+ * query that was spawned after a PTR reply.  Not a real DNS type.
+ */
+#define DNS_FLAG_FCRDNS  0x8000
+
+/* =========================================================================
+ * DNS header field accessors (byte-level; safe on all arches)
+ * ====================================================================== */
+
+static inline uint16_t
+hdr_u16(const unsigned char *p)
+{
+	return ((uint16_t)p[0] << 8) | p[1];
+}
+
+static inline void
+hdr_put_u16(unsigned char *p, uint16_t v)
+{
+	p[0] = (unsigned char)(v >> 8);
+	p[1] = (unsigned char)v;
+}
+
+#define HDR_ID(pkt)      hdr_u16((const unsigned char *)(pkt))
+#define HDR_FLAGS(pkt)   hdr_u16((const unsigned char *)(pkt) + 2)
+#define HDR_QDCOUNT(pkt) hdr_u16((const unsigned char *)(pkt) + 4)
+#define HDR_ANCOUNT(pkt) hdr_u16((const unsigned char *)(pkt) + 6)
+#define HDR_QR(pkt)      (HDR_FLAGS(pkt) >> 15)
+#define HDR_RCODE(pkt)   (HDR_FLAGS(pkt) & 0xf)
+
+/* =========================================================================
+ * Global resolver state (exported via res.h)
+ * ====================================================================== */
+
+struct op_sockaddr_storage irc_nsaddr_list[IRCD_MAXNS];
+int irc_nscount = 0;
+
+/* Search domain from resolv.conf (static — not exported) */
+static char irc_domain[IRCD_RES_HOSTLEN + 1];
+
+/* =========================================================================
+ * DNS name codec
+ * ====================================================================== */
+
+/*
+ * dns_name_encode — encode a dotted hostname into DNS wire-format labels.
+ *
+ * Writes a sequence of (length, octets) label pairs followed by a NUL root
+ * label into dst[0..dstlen-1].  Returns the number of bytes written, or -1
+ * if the name is malformed or dst is too small.
  */
 static int
-res_ourserver(const struct op_sockaddr_storage *inp)
+dns_name_encode(unsigned char *dst, size_t dstlen, const char *name)
 {
-	const struct sockaddr_in6 *v6;
-	const struct sockaddr_in6 *v6in = (const struct sockaddr_in6 *)inp;
-	const struct sockaddr_in *v4;
-	const struct sockaddr_in *v4in = (const struct sockaddr_in *)inp;
-	int ns;
+	unsigned char *p   = dst;
+	unsigned char *end = dst + dstlen;
+	const char    *src = name;
 
-	for(ns = 0; ns < irc_nscount; ns++)
-	{
-		const struct op_sockaddr_storage *srv = &irc_nsaddr_list[ns];
-		v6 = (const struct sockaddr_in6 *)srv;
-		v4 = (const struct sockaddr_in *)srv;
+	while (*src) {
+		const char *dot    = src;
+		while (*dot && *dot != '.')
+			dot++;
 
-		/* could probably just memcmp(srv, inp, srv.ss_len) here
-		 * but we'll air on the side of caution - stu
-		 */
-		switch (GET_SS_FAMILY(srv))
-		{
-		case AF_INET6:
-			if(GET_SS_FAMILY(srv) == GET_SS_FAMILY(inp))
-				if(v6->sin6_port == v6in->sin6_port)
-					if((memcmp(&v6->sin6_addr.s6_addr, &v6in->sin6_addr.s6_addr,
-						   sizeof(struct in6_addr)) == 0) ||
-					   (memcmp(&v6->sin6_addr.s6_addr, &in6addr_any,
-						   sizeof(struct in6_addr)) == 0))
-						return 1;
-			break;
-		case AF_INET:
-			if(GET_SS_FAMILY(srv) == GET_SS_FAMILY(inp))
-				if(v4->sin_port == v4in->sin_port)
-					if((v4->sin_addr.s_addr == INADDR_ANY)
-					   || (v4->sin_addr.s_addr == v4in->sin_addr.s_addr))
-						return 1;
-			break;
-		default:
-			break;
+		size_t lablen = (size_t)(dot - src);
+
+		if (lablen == 0) {
+			/* trailing dot or consecutive dots — skip */
+			src = dot + (*dot == '.' ? 1 : 0);
+			continue;
 		}
+		if (lablen > DNS_MAXLABEL)
+			return -1;
+		if (p + 1 + lablen >= end)   /* need room for len byte + data + NUL */
+			return -1;
+
+		*p++ = (unsigned char)lablen;
+		memcpy(p, src, lablen);
+		p  += lablen;
+		src = dot + (*dot == '.' ? 1 : 0);
 	}
 
-	return 0;
+	if (p >= end)
+		return -1;
+	*p++ = 0;   /* root label */
+	return (int)(p - dst);
 }
 
 /*
- * timeout_query_list - Remove queries from the list which have been
- * there too long without being resolved.
- */
-static time_t timeout_query_list(time_t now)
-{
-	op_dlink_node *ptr;
-	op_dlink_node *next_ptr;
-	struct reslist *request;
-	time_t next_time = 0;
-	time_t timeout = 0;
-
-	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, request_list.head)
-	{
-		request = ptr->data;
-		timeout = request->sentat + request->timeout;
-
-		if (now >= timeout)
-		{
-			ns_failure_count[request->lastns]++;
-			request->sentat = now;
-			request->timeout += request->timeout;
-			resend_query(request);
-		}
-
-		if ((next_time == 0) || timeout < next_time)
-		{
-			next_time = timeout;
-		}
-	}
-
-	return (next_time > now) ? next_time : (now + AR_TTL);
-}
-
-/*
- * timeout_resolver - check request list
- */
-static void timeout_resolver(void *notused)
-{
-	timeout_query_list(op_current_time());
-}
-
-static struct ev_entry *timeout_resolver_ev = NULL;
-
-/*
- * start_resolver - do everything we need to read the resolv.conf file
- * and initialize the resolver file descriptor if needed
- */
-static void start_resolver(void)
-{
-	int i;
-
-	irc_res_init();
-	for (i = 0; i < irc_nscount; i++)
-		ns_failure_count[i] = 0;
-
-	if (res_fd == NULL)
-	{
-		if ((res_fd = op_socket(GET_SS_FAMILY(&irc_nsaddr_list[0]), SOCK_DGRAM, 0,
-			       "UDP resolver socket")) == NULL)
-			return;
-
-		/* At the moment, the resolver FD data is global .. */
-		op_setselect(res_fd, OP_SELECT_READ, res_readreply, NULL);
-		timeout_resolver_ev = op_event_add("timeout_resolver", timeout_resolver, NULL, 1);
-	}
-}
-
-/*
- * init_resolver - initialize resolver and resolver library
- */
-void init_resolver(void)
-{
-#ifdef HAVE_SRAND48
-	srand48(op_current_time());
-#endif
-	start_resolver();
-}
-
-/*
- * restart_resolver - reread resolv.conf, reopen socket
- */
-void restart_resolver(void)
-{
-	op_close(res_fd);
-	res_fd = NULL;
-	op_event_delete(timeout_resolver_ev);	/* -ddosen */
-	start_resolver();
-}
-
-/*
- * add_local_domain - Add the domain to hostname, if it is missing
- * (as suggested by eps@TOASTER.SFSU.EDU)
- */
-static void add_local_domain(char *hname, size_t size)
-{
-	/* try to fix up unqualified names */
-	if (strchr(hname, '.') == NULL)
-	{
-		if (irc_domain[0])
-		{
-			size_t len = strlen(hname);
-
-			if ((strlen(irc_domain) + len + 2) < size)
-			{
-				hname[len++] = '.';
-				strcpy(hname + len, irc_domain);
-			}
-		}
-	}
-}
-
-/*
- * rem_request - remove a request from the list.
- * This must also free any memory that has been allocated for
- * temporary storage of DNS results.
- */
-static void rem_request(struct reslist *request)
-{
-	op_dlinkDelete(&request->node, &request_list);
-	op_free(request->name);
-	op_free(request);
-}
-
-/*
- * make_request - Create a DNS request record for the server.
- */
-static struct reslist *make_request(struct DNSQuery *query)
-{
-	struct reslist *request = op_malloc(sizeof(struct reslist));
-
-	request->sentat = op_current_time();
-	request->retries = 3;
-	request->timeout = 4;	/* start at 4 and exponential inc. */
-	request->query = query;
-
-	/*
-	 * generate a unique id
-	 * NOTE: we don't have to worry about converting this to and from
-	 * network byte order, the nameserver does not interpret this value
-	 * and returns it unchanged
-	 *
-	 * we generate an id per request now (instead of per send) to allow
-	 * late replies to be used.
-	 */
-	request->id = generate_random_id();
-
-	op_dlinkAdd(request, &request->node, &request_list);
-
-	return request;
-}
-
-/*
- * retryfreq - determine how many queries to wait before resending
- * if there have been that many consecutive timeouts
+ * dns_name_decode — decode a (possibly compressed) DNS name from a packet.
  *
- * This is a cubic backoff btw, if anyone didn't pick up on it. --Elizafox
+ * msg/msglen: the full DNS message buffer.
+ * off:        byte offset within msg where the name starts.
+ * dst/dstlen: output buffer for the dotted-label ASCII name.
+ *
+ * Returns the number of bytes consumed at position off (not counting pointer
+ * chain length), or -1 on malformed input.  dst is NUL-terminated on success.
  */
-static int retryfreq(int timeouts)
+static int
+dns_name_decode(const unsigned char *msg, size_t msglen,
+                size_t off, char *dst, size_t dstlen)
 {
-	switch (timeouts)
-	{
-	case 1:
-		return 3;
-	case 2:
-		return 9;
-	case 3:
-		return 27;
-	case 4:
-		return 81;
-	default:
-		return 243;
+	const unsigned char *p        = msg + off;
+	const unsigned char *msg_end  = msg + msglen;
+	char                *d        = dst;
+	char                *d_end    = dst + dstlen;
+	int                  jumped   = 0;
+	size_t               consumed = 0;
+	int                  hops     = 0;   /* loop guard */
+
+	while (p < msg_end) {
+		unsigned int n = (unsigned int)*p;
+
+		if ((n & DNS_PTR_HI) == DNS_PTR_HI) {
+			/* Compression pointer: 2-byte offset */
+			if (p + 1 >= msg_end)
+				return -1;
+			if (!jumped)
+				consumed = (size_t)(p - (msg + off)) + 2;
+			size_t new_off = ((n & 0x3F) << 8) | (unsigned int)p[1];
+			if (new_off >= msglen)
+				return -1;
+			p      = msg + new_off;
+			jumped = 1;
+			if (++hops > 16)
+				return -1;   /* pointer loop */
+
+		} else if ((n & DNS_PTR_HI) == 0) {
+			/* Ordinary label */
+			p++;
+			if (n == 0)
+				break;   /* root label — done */
+			if (p + n > msg_end)
+				return -1;
+			/* dot separator between labels */
+			if (d != dst) {
+				if (d >= d_end - 1)
+					return -1;
+				*d++ = '.';
+			}
+			if ((size_t)(d_end - d) <= n)
+				return -1;
+			for (unsigned int i = 0; i < n; i++)
+				*d++ = (char)tolower((unsigned char)*p++);
+
+		} else {
+			return -1;   /* unknown label type */
+		}
 	}
+
+	if (d >= d_end)
+		return -1;
+	*d = '\0';
+
+	if (!jumped)
+		consumed = (size_t)(p - (msg + off));
+	return (int)consumed;
 }
 
 /*
- * send_res_msg - sends msg to a nameserver.
- * This should reflect /etc/resolv.conf.
- * Returns number of nameserver successfully sent to
- * or -1 if no successful sends.
+ * dns_name_skip — return the number of bytes consumed by a DNS name at
+ * position off in the message without decoding it.  Returns -1 on error.
  */
-static int send_res_msg(const char *msg, int len, int rcount)
+static int
+dns_name_skip(const unsigned char *msg, size_t msglen, size_t off)
 {
-	int i;
-	int ns;
-	static int retrycnt;
+	const unsigned char *p     = msg + off;
+	const unsigned char *end   = msg + msglen;
+	const unsigned char *start = p;
 
-	retrycnt++;
-	/* First try a nameserver that seems to work.
-	 * Every once in a while, try a possibly broken one to check
-	 * if it is working again.
-	 */
-	for (i = 0; i < irc_nscount; i++)
-	{
-		ns = (i + rcount - 1) % irc_nscount;
-		if (ns_failure_count[ns] && retrycnt % retryfreq(ns_failure_count[ns]))
-			continue;
-		if (sendto(op_get_fd(res_fd), msg, len, 0,
-		     (struct sockaddr *)&(irc_nsaddr_list[ns]),
-				GET_SS_LEN(&irc_nsaddr_list[ns])) == len)
-			return ns;
+	while (p < end) {
+		unsigned int n = (unsigned int)*p;
+		if ((n & DNS_PTR_HI) == DNS_PTR_HI) {
+			if (p + 1 >= end)
+				return -1;
+			return (int)((p - start) + 2);   /* pointer: 2 bytes */
+		} else if ((n & DNS_PTR_HI) == 0) {
+			p++;
+			if (n == 0)
+				return (int)(p - start);
+			if (p + n > end)
+				return -1;
+			p += n;
+		} else {
+			return -1;
+		}
 	}
-
-	/* No known working nameservers, try some broken one. */
-	for (i = 0; i < irc_nscount; i++)
-	{
-		ns = (i + rcount - 1) % irc_nscount;
-		if (!ns_failure_count[ns])
-			continue;
-		if (sendto(op_get_fd(res_fd), msg, len, 0,
-		     (struct sockaddr *)&(irc_nsaddr_list[ns]),
-				GET_SS_LEN(&irc_nsaddr_list[ns])) == len)
-			return ns;
-	}
-
 	return -1;
 }
 
-/*
- * find_id - find a dns request id (id is determined by dn_mkquery)
- */
-static struct reslist *find_id(int id)
-{
-	op_dlink_node *ptr;
-	struct reslist *request;
-
-	OP_DLINK_FOREACH(ptr, request_list.head)
-	{
-		request = ptr->data;
-
-		if (request->id == id)
-			return (request);
-	}
-
-	return (NULL);
-}
-
-static uint16_t
-generate_random_id(void)
-{
-	uint16_t id;
-
-	do
-	{
-		op_get_random(&id, sizeof(id));
-		if(id == 0xffff)
-			continue;
-	}
-	while(find_id(id));
-	return id;
-}
+/* =========================================================================
+ * DNS query packet builder
+ * ====================================================================== */
 
 /*
- * gethost_byname_type - get host address from name, adding domain if needed
+ * dns_build_query — build a DNS query packet for name/qtype into buf.
+ * Returns the packet length, or -1 if buf is too small.
  */
-void gethost_byname_type(const char *name, struct DNSQuery *query, int type)
+static int
+dns_build_query(unsigned char *buf, size_t buflen,
+                uint16_t id, uint16_t qtype, const char *name)
 {
-	char fqdn[IRCD_RES_HOSTLEN + 1];
-	assert(name != 0);
+	if (buflen < DNS_HDR_SIZE + 4)
+		return -1;
 
-	op_strlcpy(fqdn, name, sizeof fqdn);
-	add_local_domain(fqdn, IRCD_RES_HOSTLEN);
-	gethost_byname_type_fqdn(fqdn, query, type);
+	memset(buf, 0, DNS_HDR_SIZE);
+	hdr_put_u16(buf + 0, id);       /* ID                          */
+	hdr_put_u16(buf + 2, 0x0100);   /* QR=0 OPCODE=QUERY RD=1     */
+	hdr_put_u16(buf + 4, 1);        /* QDCOUNT = 1                 */
+	/* ANCOUNT / NSCOUNT / ARCOUNT = 0 */
+
+	int off = DNS_HDR_SIZE;
+	int n   = dns_name_encode(buf + off, buflen - (size_t)off - 4, name);
+	if (n < 0)
+		return -1;
+	off += n;
+
+	if ((size_t)off + 4 > buflen)
+		return -1;
+
+	hdr_put_u16(buf + off,     qtype);        /* QTYPE  */
+	hdr_put_u16(buf + off + 2, DNS_CLASS_IN); /* QCLASS */
+	off += 4;
+
+	return off;
 }
 
-/*
- * gethost_byname_type_fqdn - get host address from fqdn
- */
-static void gethost_byname_type_fqdn(const char *name, struct DNSQuery *query,
-		int type)
+/* =========================================================================
+ * resolv.conf parser
+ * ====================================================================== */
+
+static void
+add_nameserver(const char *addr_str)
 {
-	assert(name != 0);
-	do_query_name(query, name, NULL, type);
-}
+	struct addrinfo hints, *res;
 
-/*
- * gethost_byaddr - get host name from address
- */
-void gethost_byaddr(const struct op_sockaddr_storage *addr, struct DNSQuery *query)
-{
-	do_query_number(query, addr, NULL);
-}
-
-/*
- * do_query_name - nameserver lookup name
- */
-static void do_query_name(struct DNSQuery *query, const char *name, struct reslist *request,
-			  int type)
-{
-	if (request == NULL)
-	{
-		request = make_request(query);
-		request->name = op_strdup(name);
-	}
-
-	op_strlcpy(request->queryname, name, sizeof(request->queryname));
-	request->type = type;
-	query_name(request);
-}
-
-/* Build an rDNS style query - if suffix is NULL, use the appropriate .arpa zone */
-void build_rdns(char *buf, size_t size, const struct op_sockaddr_storage *addr, const char *suffix)
-{
-	const unsigned char *cp;
-
-	if (GET_SS_FAMILY(addr) == AF_INET)
-	{
-		const struct sockaddr_in *v4 = (const struct sockaddr_in *)addr;
-		cp = (const unsigned char *)&v4->sin_addr.s_addr;
-
-		(void) snprintf(buf, size, "%u.%u.%u.%u.%s",
-			(unsigned int)(cp[3]),
-			(unsigned int)(cp[2]),
-			(unsigned int)(cp[1]),
-			(unsigned int)(cp[0]),
-			suffix == NULL ? "in-addr.arpa" : suffix);
-	}
-	else if (GET_SS_FAMILY(addr) == AF_INET6)
-	{
-		const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)addr;
-		cp = (const unsigned char *)&v6->sin6_addr.s6_addr;
-
-#define HI_NIBBLE(x) (unsigned int)((x) >> 4)
-#define LO_NIBBLE(x) (unsigned int)((x) & 0xf)
-
-		(void) snprintf(buf, size,
-			"%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%s",
-			LO_NIBBLE(cp[15]), HI_NIBBLE(cp[15]),
-			LO_NIBBLE(cp[14]), HI_NIBBLE(cp[14]),
-			LO_NIBBLE(cp[13]), HI_NIBBLE(cp[13]),
-			LO_NIBBLE(cp[12]), HI_NIBBLE(cp[12]),
-			LO_NIBBLE(cp[11]), HI_NIBBLE(cp[11]),
-			LO_NIBBLE(cp[10]), HI_NIBBLE(cp[10]),
-			LO_NIBBLE(cp[9]),  HI_NIBBLE(cp[9]),
-			LO_NIBBLE(cp[8]),  HI_NIBBLE(cp[8]),
-			LO_NIBBLE(cp[7]),  HI_NIBBLE(cp[7]),
-			LO_NIBBLE(cp[6]),  HI_NIBBLE(cp[6]),
-			LO_NIBBLE(cp[5]),  HI_NIBBLE(cp[5]),
-			LO_NIBBLE(cp[4]),  HI_NIBBLE(cp[4]),
-			LO_NIBBLE(cp[3]),  HI_NIBBLE(cp[3]),
-			LO_NIBBLE(cp[2]),  HI_NIBBLE(cp[2]),
-			LO_NIBBLE(cp[1]),  HI_NIBBLE(cp[1]),
-			LO_NIBBLE(cp[0]),  HI_NIBBLE(cp[0]),
-			suffix == NULL ? "ip6.arpa" : suffix);
-	}
-
-#undef HI_NIBBLE
-#undef LO_NIBBLE
-}
-
-/*
- * do_query_number - Use this to do reverse IP# lookups.
- */
-static void do_query_number(struct DNSQuery *query, const struct op_sockaddr_storage *addr,
-			    struct reslist *request)
-{
-	if (request == NULL)
-	{
-		request = make_request(query);
-		memcpy(&request->addr, addr, sizeof(struct op_sockaddr_storage));
-		request->name = (char *)op_malloc(IRCD_RES_HOSTLEN + 1);
-	}
-
-	build_rdns(request->queryname, IRCD_RES_HOSTLEN + 1, addr, NULL);
-
-	request->type = T_PTR;
-	query_name(request);
-}
-
-/*
- * query_name - generate a query based on class, type and name.
- */
-static void query_name(struct reslist *request)
-{
-	char buf[MAXPACKET];
-	int request_len = 0;
-	int ns;
-
-	memset(buf, 0, sizeof(buf));
-
-	if ((request_len =
-	     irc_res_mkquery(request->queryname, C_IN, request->type, (unsigned char *)buf, sizeof(buf))) > 0)
-	{
-		HEADER *header = (HEADER *)(void *)buf;
-		header->id = request->id;
-		++request->sends;
-
-		ns = send_res_msg(buf, request_len, request->sends);
-		if (ns != -1)
-			request->lastns = ns;
-	}
-}
-
-static void resend_query(struct reslist *request)
-{
-	if (--request->retries <= 0)
-	{
-		(*request->query->callback) (request->query->ptr, NULL);
-		rem_request(request);
+	if (irc_nscount >= IRCD_MAXNS)
 		return;
+
+	memset(&hints, 0, sizeof hints);
+	hints.ai_family   = AF_UNSPEC;
+	hints.ai_socktype = SOCK_DGRAM;
+	hints.ai_flags    = AI_NUMERICHOST;
+
+	if (getaddrinfo(addr_str, "53", &hints, &res) != 0 || res == NULL)
+		return;
+	if (res->ai_addrlen <= (socklen_t)sizeof irc_nsaddr_list[0]) {
+		memcpy(&irc_nsaddr_list[irc_nscount], res->ai_addr, res->ai_addrlen);
+		SET_SS_LEN(&irc_nsaddr_list[irc_nscount],
+		           (unsigned int)res->ai_addrlen);
+		irc_nscount++;
 	}
-
-	switch (request->type)
-	{
-	case T_PTR:
-		do_query_number(NULL, &request->addr, request);
-		break;
-	case T_A:
-	case T_AAAA:
-		do_query_name(NULL, request->name, request, request->type);
-		break;
-	default:
-		break;
-	}
-}
-
-/*
- * check_question - check if the reply really belongs to the
- * name we queried (to guard against late replies from previous
- * queries with the same id).
- */
-static int check_question(struct reslist *request, HEADER * header, char *buf, char *eob)
-{
-	char hostbuf[IRCD_RES_HOSTLEN + 1];	/* working buffer */
-	unsigned char *current;	/* current position in buf */
-	int n;			/* temp count */
-
-	current = (unsigned char *)buf + sizeof(HEADER);
-	if (header->qdcount != 1)
-		return 0;
-	n = irc_dn_expand((unsigned char *)buf, (unsigned char *)eob, current, hostbuf,
-			  sizeof(hostbuf));
-	if (n <= 0)
-		return 0;
-	if (op_strcasecmp(hostbuf, request->queryname))
-		return 0;
-	return 1;
-}
-
-/*
- * proc_answer - process name server reply
- */
-static int proc_answer(struct reslist *request, HEADER * header, char *buf, char *eob)
-{
-	char hostbuf[IRCD_RES_HOSTLEN + 100];	/* working buffer */
-	unsigned char *current;	/* current position in buf */
-	int type;		/* answer type */
-	int n;			/* temp count */
-	int rd_length;
-	struct sockaddr_in *v4;	/* conversion */
-	struct sockaddr_in6 *v6;
-	current = (unsigned char *)buf + sizeof(HEADER);
-
-	for (; header->qdcount > 0; --header->qdcount)
-	{
-		if ((n = irc_dn_skipname(current, (unsigned char *)eob)) < 0)
-			return 0;
-
-		current += (size_t) n + QFIXEDSZ;
-	}
-
-	/*
-	 * process each answer sent to us blech.
-	 */
-	while (header->ancount > 0 && (char *)current < eob)
-	{
-		header->ancount--;
-
-		n = irc_dn_expand((unsigned char *)buf, (unsigned char *)eob, current, hostbuf,
-				  sizeof(hostbuf));
-
-		if (n < 0)
-		{
-			/*
-			 * broken message
-			 */
-			return (0);
-		}
-		else if (n == 0)
-		{
-			/*
-			 * no more answers left
-			 */
-			return (0);
-		}
-
-		hostbuf[IRCD_RES_HOSTLEN] = '\0';
-
-		/* With Address arithmetic you have to be very anal
-		 * this code was not working on alpha due to that
-		 * (spotted by rodder/jailbird/dianora)
-		 */
-		current += (size_t) n;
-
-		if (!(((char *)current + ANSWER_FIXED_SIZE) < eob))
-			break;
-
-		type = irc_ns_get16(current);
-		current += TYPE_SIZE;
-
-		(void) irc_ns_get16(current);
-		current += CLASS_SIZE;
-
-		request->ttl = irc_ns_get32(current);
-		current += TTL_SIZE;
-
-		rd_length = irc_ns_get16(current);
-		current += RDLENGTH_SIZE;
-
-		/*
-		 * Wait to set request->type until we verify this structure
-		 */
-		switch (type)
-		{
-		case T_A:
-			if (request->type != T_A)
-				return (0);
-
-			/*
-			 * check for invalid rd_length or too many addresses
-			 */
-			if (rd_length != sizeof(struct in_addr))
-				return (0);
-			v4 = (struct sockaddr_in *)&request->addr;
-			SET_SS_LEN(&request->addr, sizeof(struct sockaddr_in));
-			v4->sin_family = AF_INET;
-			memcpy(&v4->sin_addr, current, sizeof(struct in_addr));
-			return (1);
-		case T_AAAA:
-			if (request->type != T_AAAA)
-				return (0);
-			if (rd_length != sizeof(struct in6_addr))
-				return (0);
-			SET_SS_LEN(&request->addr, sizeof(struct sockaddr_in6));
-			v6 = (struct sockaddr_in6 *)&request->addr;
-			v6->sin6_family = AF_INET6;
-			memcpy(&v6->sin6_addr, current, sizeof(struct in6_addr));
-			return (1);
-		case T_PTR:
-			if (request->type != T_PTR)
-				return (0);
-			n = irc_dn_expand((unsigned char *)buf, (unsigned char *)eob, current,
-				hostbuf, sizeof(hostbuf));
-			if (n < 0)
-				return (0);	/* broken message */
-			else if (n == 0)
-				return (0);	/* no more answers left */
-
-			op_strlcpy(request->name, hostbuf, IRCD_RES_HOSTLEN + 1);
-
-			return (1);
-		}
-		/* skip any other record type e.g. CNAME, DNAME; real answer should follow */
-		current += rd_length;
-	}
-
-	return (1);
-}
-
-/*
- * res_read_single_reply - read a dns reply from the nameserver and process it.
- * Return value: 1 if a packet was read, 0 otherwise
- */
-static int res_read_single_reply(op_fde_t *F, void *data)
-{
-	char buf[sizeof(HEADER) + MAXPACKET]
-		/* Sparc and alpha need 16bit-alignment for accessing header->id
-		 * (which is uint16_t). Because of the header = (HEADER*) buf;
-		 * lateron, this is neeeded. --FaUl
-		 */
-#if defined(__sparc__) || defined(__alpha__)
-		__attribute__ ((aligned(16)))
-#endif
-		;
-	HEADER *header;
-	struct reslist *request = NULL;
-	struct DNSReply *reply = NULL;
-	int rc;
-	int answer_count;
-	socklen_t len = sizeof(struct op_sockaddr_storage);
-	struct op_sockaddr_storage lsin;
-	int ns;
-
-	rc = recvfrom(op_get_fd(F), buf, sizeof(buf), 0, (struct sockaddr *)&lsin, &len);
-
-	/* No packet */
-	if (rc == 0 || rc == -1)
-		return 0;
-
-	/* Too small */
-	if (rc <= (int)(sizeof(HEADER)))
-		return 1;
-
-	/*
-	 * convert DNS reply reader from Network byte order to CPU byte order.
-	 */
-	header = (HEADER *)(void *)buf;
-	header->ancount = ntohs(header->ancount);
-	header->qdcount = ntohs(header->qdcount);
-	header->nscount = ntohs(header->nscount);
-	header->arcount = ntohs(header->arcount);
-
-	/*
-	 * response for an id which we have already received an answer for
-	 * just ignore this response.
-	 */
-	if (0 == (request = find_id(header->id)))
-		return 1;
-
-	/*
-	 * check against possibly fake replies
-	 */
-	ns = res_ourserver(&lsin);
-	if (ns == -1)
-		return 1;
-
-	if (ns != request->lastns)
-	{
-		/*
-		 * We'll accept the late reply, but penalize it a little more to make
-		 * sure a laggy server doesn't end up favored.
-		 */
-		ns_failure_count[ns] += 3;
-	}
-
-
-	if (!check_question(request, header, buf, buf + rc))
-		return 1;
-
-	if ((header->rcode != NO_ERRORS) || (header->ancount == 0))
-	{
-		/*
-		 * RFC 2136 states that in the event of a server returning SERVFAIL
-		 * or NOTIMP, the request should be resent to the next server.
-		 * Additionally, if the server refuses our query, resend it as well.
-		 * -- mr_flea
-		 */
-		if (SERVFAIL == header->rcode || NOTIMP == header->rcode ||
-				REFUSED == header->rcode)
-		{
-			ns_failure_count[ns]++;
-			resend_query(request);
-		}
-		else
-		{
-			/*
-			 * Either a fatal error was returned or no answer. Cancel the
-			 * request.
-			 */
-			if (NXDOMAIN == header->rcode)
-			{
-				/* If the rcode is NXDOMAIN, treat it as a good response. */
-				ns_failure_count[ns] /= 4;
-			}
-			(*request->query->callback) (request->query->ptr, NULL);
-			rem_request(request);
-		}
-		return 1;
-	}
-	/*
-	 * If this fails there was an error decoding the received packet.
-	 * -- jilles
-	 */
-	answer_count = proc_answer(request, header, buf, buf + rc);
-
-	if (answer_count)
-	{
-		if (request->type == T_PTR)
-		{
-			if (request->name == NULL)
-			{
-				/*
-				 * Got a PTR response with no name, something strange is
-				 * happening. Try another DNS server.
-				 */
-				ns_failure_count[ns]++;
-				resend_query(request);
-				return 1;
-			}
-
-			/*
-			 * Lookup the 'authoritative' name that we were given for the
-			 * ip#.
-			 */
-			if (GET_SS_FAMILY(&request->addr) == AF_INET6)
-				gethost_byname_type_fqdn(request->name, request->query, T_AAAA);
-			else
-				gethost_byname_type_fqdn(request->name, request->query, T_A);
-			rem_request(request);
-		}
-		else
-		{
-			/*
-			 * got a name and address response, client resolved
-			 */
-			reply = make_dnsreply(request);
-			(*request->query->callback) (request->query->ptr, reply);
-			op_free(reply);
-			rem_request(request);
-		}
-
-		ns_failure_count[ns] /= 4;
-	}
-	else
-	{
-		/* Invalid or corrupt reply - try another resolver. */
-		ns_failure_count[ns]++;
-		resend_query(request);
-	}
-	return 1;
+	freeaddrinfo(res);
 }
 
 static void
-res_readreply(op_fde_t *F, void *data)
+parse_resolv_conf(void)
 {
-	while (res_read_single_reply(F, data))
-		;
-	op_setselect(F, OP_SELECT_READ, res_readreply, NULL);
+	FILE *f = fopen("/etc/resolv.conf", "r");
+	if (f == NULL) {
+		add_nameserver("127.0.0.1");
+		return;
+	}
+
+	char line[256];
+	while (fgets(line, sizeof line, f)) {
+		/* Strip newline */
+		char *nl = strpbrk(line, "\r\n");
+		if (nl) *nl = '\0';
+
+		/* Skip leading whitespace and empty/comment lines */
+		char *p = line;
+		while (isspace((unsigned char)*p))
+			p++;
+		if (*p == '#' || *p == ';' || *p == '\0')
+			continue;
+
+		/* Keyword */
+		char *kw = p;
+		while (*p && !isspace((unsigned char)*p))
+			p++;
+		if (!*p)
+			continue;
+		*p++ = '\0';
+
+		/* Value */
+		while (isspace((unsigned char)*p))
+			p++;
+		char *val = p;
+		char *ve  = val + strlen(val);
+		while (ve > val && isspace((unsigned char)ve[-1]))
+			ve--;
+		*ve = '\0';
+
+		if (op_strcasecmp(kw, "nameserver") == 0) {
+			add_nameserver(val);
+		} else if (op_strcasecmp(kw, "domain") == 0 ||
+		           op_strcasecmp(kw, "search") == 0) {
+			/* Take first word only; keep the first seen. */
+			if (irc_domain[0] == '\0') {
+				char *sp = val;
+				while (*sp && !isspace((unsigned char)*sp))
+					sp++;
+				*sp = '\0';
+				op_strlcpy(irc_domain, val, sizeof irc_domain);
+			}
+		}
+	}
+	fclose(f);
+
+	if (irc_nscount == 0)
+		add_nameserver("127.0.0.1");
 }
 
-static struct DNSReply *
-make_dnsreply(struct reslist *request)
+/* =========================================================================
+ * In-flight query tracking
+ * ====================================================================== */
+
+struct dns_req {
+	op_dlink_node               node;
+	uint16_t                    id;
+	int                         type;       /* DNS_TYPE_* | DNS_FLAG_FCRDNS */
+	int                         retries;
+	time_t                      sent_at;
+	int                         timeout;    /* current timeout in seconds */
+	int                         last_ns;    /* index of last NS tried */
+	char                        qname[IRCD_RES_HOSTLEN + 1];
+	struct op_sockaddr_storage  orig_addr;  /* PTR: original IP to verify */
+	char                        hostname[IRCD_RES_HOSTLEN + 1]; /* PTR result */
+	struct DNSQuery            *query;
+};
+
+static op_dlink_list        req_list = { NULL, NULL, 0 };
+static int                  ns_failures[IRCD_MAXNS];
+static op_fde_t            *res_fd       = NULL;
+static struct ev_entry     *timeout_ev   = NULL;
+
+static struct dns_req *
+find_req_by_id(uint16_t id)
 {
-	struct DNSReply *cp;
-	lop_assert(request != 0);
+	op_dlink_node *n;
+	OP_DLINK_FOREACH(n, req_list.head) {
+		struct dns_req *r = n->data;
+		if (r->id == id)
+			return r;
+	}
+	return NULL;
+}
 
-	cp = (struct DNSReply *)op_malloc(sizeof(struct DNSReply));
+static uint16_t
+next_query_id(void)
+{
+	uint16_t id;
+	do {
+		op_get_random(&id, sizeof id);
+	} while (id == 0 || find_req_by_id(id));
+	return id;
+}
 
-	cp->h_name = request->name;
-	memcpy(&cp->addr, &request->addr, sizeof(cp->addr));
-	return (cp);
+/* Forward declarations */
+static void send_dns_query(struct dns_req *req);
+static void res_read_reply(op_fde_t *F, void *data);
+
+static struct dns_req *
+make_req(struct DNSQuery *query, int type)
+{
+	struct dns_req *req = op_malloc(sizeof *req);
+	memset(req, 0, sizeof *req);
+	req->id      = next_query_id();
+	req->type    = type;
+	req->retries = DNS_MAX_RETRIES;
+	req->sent_at = op_current_time();
+	req->timeout = DNS_INITIAL_TIMEOUT;
+	req->last_ns = -1;
+	req->query   = query;
+	op_dlinkAdd(req, &req->node, &req_list);
+	return req;
+}
+
+static void
+free_req(struct dns_req *req)
+{
+	op_dlinkDelete(&req->node, &req_list);
+	op_free(req);
+}
+
+/* =========================================================================
+ * Nameserver selection
+ * ====================================================================== */
+
+/*
+ * choose_ns — pick a nameserver index to try, preferring healthy servers.
+ * attempt is the send count (0 = first send).
+ */
+static int
+choose_ns(int attempt)
+{
+	for (int i = 0; i < irc_nscount; i++) {
+		int ns = (i + attempt) % irc_nscount;
+		if (ns_failures[ns] == 0)
+			return ns;
+	}
+	/* All servers have failures — just rotate */
+	return attempt % irc_nscount;
+}
+
+static void
+send_dns_query(struct dns_req *req)
+{
+	unsigned char buf[DNS_MAXPKT];
+	uint16_t      qtype = (uint16_t)(req->type & ~DNS_FLAG_FCRDNS);
+
+	int pktlen = dns_build_query(buf, sizeof buf, req->id, qtype, req->qname);
+	if (pktlen < 0) {
+		idebug("res: dns_build_query failed for %s", req->qname);
+		return;
+	}
+
+	/* attempt = how many sends have been made already */
+	int attempt    = DNS_MAX_RETRIES - req->retries;
+	int ns         = choose_ns(attempt);
+	if (ns < 0 || ns >= irc_nscount)
+		return;
+
+	const struct op_sockaddr_storage *sa = &irc_nsaddr_list[ns];
+	ssize_t sent = sendto(op_get_fd(res_fd), buf, (size_t)pktlen, 0,
+	                      (const struct sockaddr *)sa,
+	                      (socklen_t)GET_SS_LEN(sa));
+	if (sent == (ssize_t)pktlen)
+		req->last_ns = ns;
+}
+
+/* =========================================================================
+ * Response parser
+ * ====================================================================== */
+
+static void handle_req_done(struct dns_req *req, struct DNSReply *reply);
+static void start_fcrdns_check(struct dns_req *ptr_req);
+
+/*
+ * process_answer — parse a DNS reply packet for req.
+ * Returns 1 if the packet belonged to this req (processed), 0 if ignored.
+ */
+static int
+process_answer(struct dns_req *req,
+               const unsigned char *pkt, size_t pktlen)
+{
+	if (pktlen < DNS_HDR_SIZE)
+		return 0;
+	if (HDR_ID(pkt) != req->id)
+		return 0;
+	if (HDR_QR(pkt) != 1)
+		return 0;   /* not a reply */
+
+	int rcode = HDR_RCODE(pkt);
+
+	if (rcode == DNS_RC_SERVFAIL || rcode == DNS_RC_NOTIMP ||
+	    rcode == DNS_RC_REFUSED) {
+		if (req->last_ns >= 0 && req->last_ns < IRCD_MAXNS)
+			ns_failures[req->last_ns]++;
+		/* timeout loop will retry */
+		return 1;
+	}
+	if (rcode == DNS_RC_NXDOMAIN) {
+		if (req->last_ns >= 0 && req->last_ns < IRCD_MAXNS)
+			ns_failures[req->last_ns] /= 4;
+		handle_req_done(req, NULL);
+		return 1;
+	}
+	if (rcode != DNS_RC_NOERR || HDR_ANCOUNT(pkt) == 0) {
+		handle_req_done(req, NULL);
+		return 1;
+	}
+
+	/* Skip question section */
+	size_t   off     = DNS_HDR_SIZE;
+	uint16_t qdcount = HDR_QDCOUNT(pkt);
+
+	for (uint16_t qi = 0; qi < qdcount; qi++) {
+		int n = dns_name_skip(pkt, pktlen, off);
+		if (n < 0)
+			return 0;
+		off += (size_t)n;
+		if (off + 4 > pktlen)
+			return 0;
+		off += 4;   /* QTYPE + QCLASS */
+	}
+
+	/* Process answer RRs */
+	uint16_t ancount = HDR_ANCOUNT(pkt);
+	int      base_type = req->type & ~DNS_FLAG_FCRDNS;
+
+	for (uint16_t ai = 0; ai < ancount; ai++) {
+		int n = dns_name_skip(pkt, pktlen, off);
+		if (n < 0)
+			break;
+		off += (size_t)n;
+
+		/* TYPE(2) CLASS(2) TTL(4) RDLENGTH(2) = 10 bytes */
+		if (off + 10 > pktlen)
+			break;
+
+		uint16_t rrtype = hdr_u16(pkt + off);
+		uint16_t rdlen  = hdr_u16(pkt + off + 8);
+		off += 10;
+
+		if (off + rdlen > pktlen)
+			break;
+
+		if (rrtype == DNS_TYPE_CNAME) {
+			off += rdlen;   /* skip; real answer should follow */
+			continue;
+		}
+
+		if (rrtype == DNS_TYPE_A && base_type == DNS_TYPE_A) {
+			if (rdlen != 4) { off += rdlen; continue; }
+
+			struct DNSReply reply;
+			memset(&reply, 0, sizeof reply);
+			struct sockaddr_in *v4 = (struct sockaddr_in *)&reply.addr;
+			v4->sin_family = AF_INET;
+			SET_SS_LEN(&reply.addr, sizeof *v4);
+			memcpy(&v4->sin_addr, pkt + off, 4);
+
+			if (req->last_ns >= 0 && req->last_ns < IRCD_MAXNS)
+				ns_failures[req->last_ns] /= 4;
+			handle_req_done(req, &reply);
+			return 1;
+		}
+
+		if (rrtype == DNS_TYPE_AAAA && base_type == DNS_TYPE_AAAA) {
+			if (rdlen != 16) { off += rdlen; continue; }
+
+			struct DNSReply reply;
+			memset(&reply, 0, sizeof reply);
+			struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)&reply.addr;
+			v6->sin6_family = AF_INET6;
+			SET_SS_LEN(&reply.addr, sizeof *v6);
+			memcpy(&v6->sin6_addr, pkt + off, 16);
+
+			if (req->last_ns >= 0 && req->last_ns < IRCD_MAXNS)
+				ns_failures[req->last_ns] /= 4;
+			handle_req_done(req, &reply);
+			return 1;
+		}
+
+		if (rrtype == DNS_TYPE_PTR && base_type == DNS_TYPE_PTR) {
+			char hostname[IRCD_RES_HOSTLEN + 1];
+			int nc = dns_name_decode(pkt, pktlen, off,
+			                        hostname, sizeof hostname);
+			if (nc < 0 || hostname[0] == '\0') {
+				off += rdlen;
+				continue;
+			}
+			op_strlcpy(req->hostname, hostname, sizeof req->hostname);
+
+			if (req->last_ns >= 0 && req->last_ns < IRCD_MAXNS)
+				ns_failures[req->last_ns] /= 4;
+			start_fcrdns_check(req);   /* req is consumed here */
+			return 1;
+		}
+
+		off += rdlen;
+	}
+
+	/* No useful RR found — treat as NXDOMAIN */
+	handle_req_done(req, NULL);
+	return 1;
+}
+
+/*
+ * start_fcrdns_check — after a PTR reply, start an A/AAAA forward lookup of
+ * the resolved hostname to verify it maps back to the original IP.
+ *
+ * Ownership of ptr_req is transferred; it is freed here.
+ */
+static void
+start_fcrdns_check(struct dns_req *ptr_req)
+{
+	int fwd_type = (GET_SS_FAMILY(&ptr_req->orig_addr) == AF_INET6)
+	               ? DNS_TYPE_AAAA : DNS_TYPE_A;
+
+	struct dns_req *fwd = make_req(ptr_req->query,
+	                               fwd_type | DNS_FLAG_FCRDNS);
+	op_strlcpy(fwd->qname,    ptr_req->hostname, sizeof fwd->qname);
+	op_strlcpy(fwd->hostname, ptr_req->hostname, sizeof fwd->hostname);
+	memcpy(&fwd->orig_addr, &ptr_req->orig_addr, sizeof fwd->orig_addr);
+
+	free_req(ptr_req);
+	send_dns_query(fwd);
+}
+
+/*
+ * handle_req_done — deliver the final result to the DNSQuery callback and
+ * release the request.
+ *
+ * For FCRDNS forward queries, reply->h_name is set to the stored hostname
+ * so dns.c's handle_reverse_reply can compare reply->addr against the
+ * original IP.
+ *
+ * reply may be NULL on failure / NXDOMAIN.
+ */
+static void
+handle_req_done(struct dns_req *req, struct DNSReply *reply)
+{
+	if ((req->type & DNS_FLAG_FCRDNS) && reply != NULL)
+		reply->h_name = req->hostname;
+
+	(*req->query->callback)(req->query->ptr, reply);
+	free_req(req);
+}
+
+/* =========================================================================
+ * I/O callback
+ * ====================================================================== */
+
+static void
+res_read_reply(op_fde_t *F, void *data)
+{
+	unsigned char                buf[DNS_HDR_SIZE + DNS_MAXPKT];
+	struct op_sockaddr_storage   from;
+	socklen_t                    fromlen = sizeof from;
+
+	for (;;) {
+		ssize_t rc = recvfrom(op_get_fd(F), buf, sizeof buf, 0,
+		                      (struct sockaddr *)&from, &fromlen);
+		if (rc <= 0)
+			break;
+		if ((size_t)rc <= DNS_HDR_SIZE)
+			continue;
+
+		/* Accept only replies from configured nameservers */
+		bool trusted = false;
+		for (int i = 0; i < irc_nscount && !trusted; i++) {
+			const struct op_sockaddr_storage *ns = &irc_nsaddr_list[i];
+			if (GET_SS_FAMILY(ns) != GET_SS_FAMILY(&from))
+				continue;
+			if (GET_SS_FAMILY(ns) == AF_INET) {
+				const struct sockaddr_in *a =
+				    (const struct sockaddr_in *)ns;
+				const struct sockaddr_in *b =
+				    (const struct sockaddr_in *)&from;
+				trusted = (a->sin_addr.s_addr == b->sin_addr.s_addr
+				           && a->sin_port == b->sin_port);
+			} else {
+				const struct sockaddr_in6 *a =
+				    (const struct sockaddr_in6 *)ns;
+				const struct sockaddr_in6 *b =
+				    (const struct sockaddr_in6 *)&from;
+				trusted = (memcmp(&a->sin6_addr, &b->sin6_addr,
+				                  sizeof a->sin6_addr) == 0
+				           && a->sin6_port == b->sin6_port);
+			}
+		}
+		if (!trusted)
+			continue;
+
+		uint16_t id = HDR_ID(buf);
+		struct dns_req *req = find_req_by_id(id);
+		if (req == NULL)
+			continue;   /* late or duplicate reply */
+
+		process_answer(req, buf, (size_t)rc);
+	}
+
+	/* Re-arm */
+	op_setselect(F, OP_SELECT_READ, res_read_reply, NULL);
+	(void)data;
+}
+
+/* =========================================================================
+ * Timeout / retry event
+ * ====================================================================== */
+
+static void
+timeout_resolver(void *unused)
+{
+	time_t         now = op_current_time();
+	op_dlink_node *n, *nt;
+
+	OP_DLINK_FOREACH_SAFE(n, nt, req_list.head) {
+		struct dns_req *req = n->data;
+
+		if (now < req->sent_at + req->timeout)
+			continue;
+
+		if (req->last_ns >= 0 && req->last_ns < IRCD_MAXNS)
+			ns_failures[req->last_ns]++;
+
+		if (--req->retries <= 0) {
+			(*req->query->callback)(req->query->ptr, NULL);
+			free_req(req);
+			continue;
+		}
+
+		/* Exponential backoff */
+		req->timeout *= 2;
+		req->sent_at  = now;
+		send_dns_query(req);
+	}
+	(void)unused;
+}
+
+/* =========================================================================
+ * Public API — init / restart
+ * ====================================================================== */
+
+static void
+start_resolver(void)
+{
+	irc_nscount   = 0;
+	irc_domain[0] = '\0';
+	memset(ns_failures, 0, sizeof ns_failures);
+	parse_resolv_conf();
+
+	if (res_fd == NULL) {
+		int family = (irc_nscount > 0)
+		             ? GET_SS_FAMILY(&irc_nsaddr_list[0])
+		             : AF_INET;
+
+		res_fd = op_socket(family, SOCK_DGRAM, 0,
+		                   "DNS resolver socket");
+		if (res_fd == NULL) {
+			iwarn("res: could not create DNS UDP socket");
+			return;
+		}
+		op_setselect(res_fd, OP_SELECT_READ, res_read_reply, NULL);
+		timeout_ev = op_event_add("dns_timeout", timeout_resolver,
+		                          NULL, DNS_TIMER_INTERVAL);
+	}
+}
+
+void
+init_resolver(void)
+{
+	start_resolver();
+}
+
+void
+restart_resolver(void)
+{
+	/* Cancel all pending queries */
+	op_dlink_node *n, *nt;
+	OP_DLINK_FOREACH_SAFE(n, nt, req_list.head) {
+		struct dns_req *req = n->data;
+		(*req->query->callback)(req->query->ptr, NULL);
+		free_req(req);
+	}
+
+	if (res_fd) {
+		op_close(res_fd);
+		res_fd = NULL;
+	}
+	if (timeout_ev) {
+		op_event_delete(timeout_ev);
+		timeout_ev = NULL;
+	}
+
+	start_resolver();
+}
+
+/* =========================================================================
+ * Public API — forward / reverse lookups
+ * ====================================================================== */
+
+void
+gethost_byname_type(const char *name, struct DNSQuery *query, int type)
+{
+	s_assert(name != NULL);
+	s_assert(query != NULL);
+
+	struct dns_req *req = make_req(query, type);
+
+	/* Qualify unqualified single-label names with the search domain */
+	char fqdn[IRCD_RES_HOSTLEN + 1];
+	op_strlcpy(fqdn, name, sizeof fqdn);
+	if (irc_domain[0] && strchr(fqdn, '.') == NULL) {
+		size_t nl = strlen(fqdn);
+		if (nl + 1 + strlen(irc_domain) < sizeof fqdn) {
+			fqdn[nl++] = '.';
+			op_strlcpy(fqdn + nl, irc_domain, sizeof fqdn - nl);
+		}
+	}
+
+	op_strlcpy(req->qname, fqdn, sizeof req->qname);
+	send_dns_query(req);
+}
+
+void
+gethost_byaddr(const struct op_sockaddr_storage *addr,
+               struct DNSQuery *query)
+{
+	s_assert(addr != NULL);
+	s_assert(query != NULL);
+
+	struct dns_req *req = make_req(query, DNS_TYPE_PTR);
+	memcpy(&req->orig_addr, addr, sizeof req->orig_addr);
+	build_rdns(req->qname, sizeof req->qname, addr, NULL);
+	send_dns_query(req);
+}
+
+void
+build_rdns(char *buf, size_t size,
+           const struct op_sockaddr_storage *addr, const char *suffix)
+{
+	const unsigned char *cp;
+
+	if (GET_SS_FAMILY(addr) == AF_INET) {
+		const struct sockaddr_in *v4 = (const struct sockaddr_in *)addr;
+		cp = (const unsigned char *)&v4->sin_addr.s_addr;
+		snprintf(buf, size, "%u.%u.%u.%u.%s",
+		         (unsigned)cp[3], (unsigned)cp[2],
+		         (unsigned)cp[1], (unsigned)cp[0],
+		         suffix ? suffix : "in-addr.arpa");
+
+	} else if (GET_SS_FAMILY(addr) == AF_INET6) {
+		const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)addr;
+		cp = (const unsigned char *)&v6->sin6_addr.s6_addr;
+		snprintf(buf, size,
+		    "%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x."
+		    "%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%x.%s",
+		    cp[15] & 0xf, cp[15] >> 4,  cp[14] & 0xf, cp[14] >> 4,
+		    cp[13] & 0xf, cp[13] >> 4,  cp[12] & 0xf, cp[12] >> 4,
+		    cp[11] & 0xf, cp[11] >> 4,  cp[10] & 0xf, cp[10] >> 4,
+		    cp[9]  & 0xf, cp[9]  >> 4,  cp[8]  & 0xf, cp[8]  >> 4,
+		    cp[7]  & 0xf, cp[7]  >> 4,  cp[6]  & 0xf, cp[6]  >> 4,
+		    cp[5]  & 0xf, cp[5]  >> 4,  cp[4]  & 0xf, cp[4]  >> 4,
+		    cp[3]  & 0xf, cp[3]  >> 4,  cp[2]  & 0xf, cp[2]  >> 4,
+		    cp[1]  & 0xf, cp[1]  >> 4,  cp[0]  & 0xf, cp[0]  >> 4,
+		    suffix ? suffix : "ip6.arpa");
+
+	} else {
+		if (size > 0) buf[0] = '\0';
+	}
 }

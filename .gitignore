@@ -28,6 +28,10 @@ Thumbs.db
 core
 core.*
 
+# Generated config headers (produced by meson setup)
+include/setup.h
+libop/include/libop-config.h
+
 # Logs and runtime files
 logs/
 *.log

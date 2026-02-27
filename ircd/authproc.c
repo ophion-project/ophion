@@ -305,8 +305,10 @@ unref_dnsbl(dnsbl_entry_t *bl)
 		OP_DLINK_FOREACH_SAFE(ptr, nptr, bl->filters.head)
 		{
 			op_dlinkDelete(ptr, &bl->filters);
+			/* op_dlink_node is embedded inside dnsbl_filter_t; freeing
+			 * ptr->data (the struct) also frees the embedded node.
+			 * Do NOT call op_free(ptr) — it is an interior pointer. */
 			op_free(ptr->data);
-			op_free(ptr);
 		}
 
 		op_dlinkFindDestroy(bl, &dnsbl_list);
@@ -804,6 +806,12 @@ del_dnsbl_entry(const char *host)
 		bl->deleted = true;
 	else
 	{
+		op_dlink_node *fptr, *fnptr;
+		OP_DLINK_FOREACH_SAFE(fptr, fnptr, bl->filters.head)
+		{
+			op_dlinkDelete(fptr, &bl->filters);
+			op_free(fptr->data);
+		}
 		op_dlinkFindDestroy(bl, &dnsbl_list);
 		op_free(bl);
 	}
@@ -836,6 +844,12 @@ del_dnsbl_entry_all(void)
 			bl->deleted = true;
 		else
 		{
+			op_dlink_node *fptr, *fnptr;
+			OP_DLINK_FOREACH_SAFE(fptr, fnptr, bl->filters.head)
+			{
+				op_dlinkDelete(fptr, &bl->filters);
+				op_free(fptr->data);
+			}
 			op_dlinkDelete(ptr, &dnsbl_list);
 			op_free(bl);
 		}
