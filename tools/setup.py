@@ -1530,12 +1530,9 @@ def menu_general(conf, mode):
     conf.upsert_general_key("no_oper_flood", "yes")
 
     if mode == "simple":
-        conf.upsert_general_key("disable_auth", "yes")
         conf.upsert_general_key("rdns_lookups", "no")
         ok("Basic general settings applied")
         return
-
-    conf.upsert_general_key("disable_auth", "yes")
 
     info("")
     info("rDNS lookups resolve each connecting IP to a hostname before the client")
