@@ -57,6 +57,7 @@
 #include "inline/stringops.h"
 #include "op_radixtree.h"
 #include "chmode.h"
+#include "match.h"
 #include "propertyset.h"
 
 static const char ircx_listx_desc[] = "Provides IRCX LISTX command for extended channel listing";
@@ -83,6 +84,8 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	int users_max = INT_MAX;
 	int count = 0;
 	int max_entries = ConfigChannel.max_listx;
+	char *chan_pattern = NULL;
+	char filter_buf[CHANNELLEN + 1];
 
 	/* parse filters */
 	if (parc > 1 && !EmptyString(parv[1]))
@@ -102,6 +105,12 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			else if (*tok == '>' && IsDigit(*(tok + 1)))
 			{
 				users_min = atoi(tok + 1) + 1;
+			}
+			else if (IsChanPrefix(*tok) || strchr(tok, '*') || strchr(tok, '?'))
+			{
+				/* channel name / glob pattern filter */
+				op_strlcpy(filter_buf, tok, sizeof filter_buf);
+				chan_pattern = filter_buf;
 			}
 		}
 	}
@@ -123,6 +132,9 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			visible = 0;
 
 		if (!visible)
+			continue;
+
+		if (chan_pattern && !match(chan_pattern, chptr->chname))
 			continue;
 
 		if ((int)op_dlink_list_length(&chptr->members) < users_min ||
