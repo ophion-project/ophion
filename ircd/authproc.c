@@ -551,9 +551,6 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	if(client_p->preClient == NULL || client_p->preClient->auth.cid != 0)
 		return;
 
-	ilog(L_MAIN, "authd_initiate_client: %s auth_disabled=%d rdns_enabled=%d",
-	     client_p->sockhost, (int)auth_disabled, (int)rdns_enabled);
-
 	if(auth_disabled)
 	{
 		if(defer)
@@ -878,9 +875,6 @@ configure_authd(void)
 {
 	rdns_check_enable(ConfigFileEntry.rdns_lookups);
 	auth_disabled = (bool)ConfigFileEntry.disable_auth;
-	ilog(L_MAIN, "configure_authd: disable_auth=%d rdns_lookups=%d → auth_disabled=%d rdns_enabled=%d",
-	     ConfigFileEntry.disable_auth, ConfigFileEntry.rdns_lookups,
-	     (int)auth_disabled, (int)rdns_enabled);
 }
 
 /*
