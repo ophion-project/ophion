@@ -40,11 +40,8 @@
 #loadmodule "extensions/m_identify";
 #loadmodule "extensions/m_locops";
 #loadmodule "extensions/no_oper_invis";
-#loadmodule "extensions/sno_farconnect";
-#loadmodule "extensions/sno_globalkline";
-#loadmodule "extensions/sno_globalnickchange";
-#loadmodule "extensions/sno_globaloper";
-#loadmodule "extensions/sno_whois";
+/* sno_farconnect/globalkline/globalnickchange/globaloper/whois and all
+ * spy_* modules are superseded by m_ircx_event (loaded automatically). */
 #loadmodule "extensions/override";
 #loadmodule "extensions/no_kill_services";
 
@@ -52,7 +49,7 @@
  * IP cloaking extension: ip_cloaking_unified provides umode +x and supports
  * multiple cloaking styles.  See the cloaking_style option in general{}.
  */
-#loadmodule "extensions/ip_cloaking_unified";
+loadmodule "extensions/ip_cloaking_unified";
 
 serverinfo {
 	name = "irc.example.net";
@@ -530,7 +527,7 @@ general {
 	 * here so all users get a cloaked host on connect:
 	 *      default_umodes = "+ix";
 	 */
-	default_umodes = "+i";
+	default_umodes = "+ix";
 
 	/*
 	 * cloaking_style: algorithm used by ip_cloaking_unified for umode +x.
@@ -596,7 +593,7 @@ general {
 	short_motd = no;
 	ping_cookie = no;
 	connect_timeout = 30 seconds;
-	disable_auth = yes;
+	disable_auth = no;
 	rdns_lookups = no;
 	no_oper_flood = yes;
 	max_targets = 4;

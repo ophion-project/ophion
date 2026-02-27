@@ -124,7 +124,6 @@ modules = [
   'm_whois',
   'm_whowas',
   'm_xline',
-  'sno_routing',
   'm_hashcheck',
   'm_startmsgpack',
   'm_mseq'

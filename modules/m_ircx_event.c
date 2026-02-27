@@ -22,8 +22,9 @@
  *
  * This replaces legacy oper monitoring tools: sno_channelcreate,
  * sno_farconnect, sno_globalkline, sno_globalnickchange, sno_globaloper,
- * sno_whois, spy_admin_notice, spy_info_notice, spy_links_notice,
- * spy_motd_notice, spy_stats_notice, spy_stats_p_notice, spy_trace_notice.
+ * sno_routing (netjoin/netsplit), sno_whois, spy_admin_notice,
+ * spy_info_notice, spy_links_notice, spy_motd_notice, spy_stats_notice,
+ * spy_stats_p_notice, spy_trace_notice.
  */
 
 #include "stdinc.h"
@@ -104,6 +105,23 @@ struct event_sub {
 };
 
 static op_dlink_list event_subscribers = { NULL, NULL, 0 };
+
+/* Count servers and users reachable through server_p (recursive).
+ * Sets FloodDone on each visited server to prevent double-counting.
+ * Mirrors the helper in the old sno_routing module. */
+static void
+count_mark_downlinks(struct Client *server_p, int *pservcount, int *pusercount)
+{
+	op_dlink_node *ptr;
+
+	SetFloodDone(server_p);
+	(*pservcount)++;
+	*pusercount += op_dlink_list_length(&server_p->serv->users);
+	OP_DLINK_FOREACH(ptr, server_p->serv->servers.head)
+	{
+		count_mark_downlinks(ptr->data, pservcount, pusercount);
+	}
+}
 
 static struct event_sub *
 find_event_sub(struct Client *client_p)
@@ -314,6 +332,30 @@ h_event_client_exit(void *vdata)
 	struct Client *target = data->target;
 	const char *comment = data->comment ? data->comment : "";
 
+	/* Netsplit: server disconnected.  Replaces sno_routing. */
+	if (IsServer(target))
+	{
+		int s = 0, u = 0;
+		const char *from = (data->from && IsClient(data->from))
+				   ? data->from->name : NULL;
+		count_mark_downlinks(target, &s, &u);
+		if (HasSentEob(target))
+			dispatch_event_subj(EVENT_SERVER, target->name,
+				"NETSPLIT %s <-> %s (%dS %dC) %s%s%s%s",
+				target->servptr ? target->servptr->name : "?",
+				target->name, s, u,
+				from ? "by " : "", from ? from : "",
+				from ? ": " : "", comment);
+		else
+			dispatch_event_subj(EVENT_SERVER, target->name,
+				"NETSPLIT %s <-> %s (during burst) %s%s%s%s",
+				target->servptr ? target->servptr->name : "?",
+				target->name,
+				from ? "by " : "", from ? from : "",
+				from ? ": " : "", comment);
+		return;
+	}
+
 	if (!IsPerson(target))
 		return;
 
@@ -403,15 +445,27 @@ h_event_server_introduced(void *vdata)
 		source_p->name, source_p->info);
 }
 
-/* SERVER event: server end-of-burst */
+/* SERVER event: server end-of-burst / netjoin.
+ * Replaces sno_routing: emits a NETJOIN event with server/user counts.
+ * FloodDone guards against duplicate counts when EOB fires more than once. */
 static void
 h_event_server_eob(void *vdata)
 {
 	struct Client *source_p = vdata;
+	int s = 0, u = 0;
 
+	if (IsFloodDone(source_p))
+	{
+		dispatch_event_subj(EVENT_SERVER, source_p->name,
+			"EOB %s", source_p->name);
+		return;
+	}
+
+	count_mark_downlinks(source_p, &s, &u);
 	dispatch_event_subj(EVENT_SERVER, source_p->name,
-		"EOB %s",
-		source_p->name);
+		"NETJOIN %s <-> %s (%dS %dC)",
+		source_p->servptr ? source_p->servptr->name : "?",
+		source_p->name, s, u);
 }
 
 /* USER event: local nick change */

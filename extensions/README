@@ -48,29 +48,24 @@ example_module.c - An example module to be used for creating your own.
                    Syntax: TEST
 
 
-Spy Modules
------------
+Oper Event Monitoring
+---------------------
 
-The following are the 'spy' parts, accessible via the +y snomask
+The following legacy spy and snomask modules have all been consolidated into
+modules/m_ircx_event.c, which is loaded automatically:
 
-spy_admin_notice.c   - Spy on clients doing ADMIN
-spy_info_notice.c    - Spy on clients doing INFO
-spy_links_notice.c   - Spy on clients doing LINKS
-spy_motd_notice.c    - Spy on clients doing MOTD
-spy_stats_notice.c   - Spy on clients doing all STATS
-spy_stats_p_notice.c - Spy on clients doing STATS p only
-spy_trace_notice.c   - Spy on clients doing TRACE
+  spy_admin_notice   spy_info_notice   spy_links_notice  spy_motd_notice
+  spy_stats_notice   spy_stats_p_notice  spy_trace_notice
+  sno_farconnect     sno_globalkline   sno_globalnickchange
+  sno_globaloper     sno_whois         sno_routing (netjoin/netsplit)
 
-Note: if you have both spy_stats_notice.c and spy_stats_p_notice.c loaded
-you will get two messages.
+Use "EVENT ADD <type> [mask]" (opers only) to subscribe:
 
-Snomask Modules
----------------
-
-sno_farconnect.c  - Remote client connect/exit notices (snomask +F)
-sno_globalkline.c - Global K/D/X-line activation notices
-sno_globaloper.c  - Global oper-up notices
-sno_whois.c       - Spy on clients who WHOIS you seeing idle time (snomask +W).
+  EVENT ADD USER     *      -- connects, quits, nick/mode changes, klines
+  EVENT ADD CHANNEL  #chan  -- topic/mode/membership changes
+  EVENT ADD SERVER   *      -- server netjoins and netsplits
+  EVENT ADD OPERSPY  *      -- admin/info/links/stats/trace/whois
+  EVENT ADD OPERWALL *      -- operwall messages
 
 Extban Modules
 --------------
