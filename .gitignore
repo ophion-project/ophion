@@ -1,5 +1,6 @@
 # Build trees
 build/
+install/
 build_*/logs/
 build_*/run/
 build_*/etc/*.db
