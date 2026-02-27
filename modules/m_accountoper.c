@@ -15,6 +15,7 @@
 
 #include "stdinc.h"
 #include "client.h"
+#include "hook.h"
 #include "services.h"
 #include "services_db.h"
 #include "services_sync.h"
@@ -289,6 +290,9 @@ mo_setaccount(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 		sendto_one(target_p, form_str(RPL_LOGGEDOUT),
 			me.name, target_p->name,
 			target_p->name, target_p->username, target_p->host);
+		sendto_common_channels_local_butone(target_p, CLICAP_ACCOUNT_NOTIFY, NOCAPS,
+			":%s!%s@%s ACCOUNT *",
+			target_p->name, target_p->username, target_p->host);
 		svc_notice(source_p, "OperServ",
 			"Cleared account for \2%s\2.", nick);
 		invalidate_bancache_user(target_p);
@@ -306,10 +310,22 @@ mo_setaccount(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 		op_strlcpy(target_p->user->suser, acct->name, sizeof(target_p->user->suser));
 		propagate_account_login(target_p, acct->name);
 
+		/* Fire hook so consumers react to the forced login */
+		{
+			hook_data_account_login hdata_al;
+			hdata_al.source_p     = target_p;
+			hdata_al.account_name = target_p->user->suser;
+			call_hook(h_account_login, &hdata_al);
+		}
+
 		sendto_one(target_p, form_str(RPL_LOGGEDIN),
 			me.name, target_p->name,
 			target_p->name, target_p->username, target_p->host,
 			acct->name, acct->name);
+		sendto_common_channels_local_butone(target_p, CLICAP_ACCOUNT_NOTIFY, NOCAPS,
+			":%s!%s@%s ACCOUNT %s",
+			target_p->name, target_p->username, target_p->host,
+			target_p->user->suser);
 
 		svc_notice(target_p, "OperServ",
 			"You have been force-identified to account \2%s\2 by an IRC operator.",
