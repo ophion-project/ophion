@@ -341,6 +341,7 @@ static struct hash_commands rehash_commands[] =
 	{"TXLINES",	rehash_txlines		},
 	{"TRESVS",	rehash_tresvs		},
 	{"REJECTCACHE",	rehash_rejectcache	},
+	{"THROTTLE",	rehash_throttles	},
 	{"THROTTLES",	rehash_throttles	},
 	{"HELP", 	rehash_help		},
 	{"NICKDELAY",	rehash_nickdelay        },
@@ -394,6 +395,7 @@ do_rehash(struct Client *source_p, const char *type)
 		ilog(L_MAIN, "REHASH From %s[%s]", get_oper_name(source_p),
 		     source_p->sockhost);
 		rehash(false);
+		flush_throttle();
 		remote_rehash_oper_p = NULL;
 	}
 }

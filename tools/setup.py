@@ -2293,7 +2293,6 @@ def menu_ircx_modules(conf):
             "m_ircx_prop_member_of",
             "m_ircx_access",
             "m_ircx_event",
-            "extensions/sno_whois",
         ]:
             conf.ensure_loadmodule(mod)
             ok(f"  {mod}")
@@ -2475,18 +2474,6 @@ def menu_ircx_modules(conf):
     if prompt_yn("Load m_ircx_comic (Microsoft Comic Chat support)?", default="no"):
         conf.ensure_loadmodule("m_ircx_comic")
         ok("m_ircx_comic enabled")
-
-    # ── Extensions ────────────────────────────────────────────────────────────
-    subsection("IRCX-related Extensions")
-    if prompt_yn("Load sno_whois extension (+W snomask — notify on non-oper WHOIS)?",
-                 default="yes"):
-        conf.ensure_loadmodule("extensions/sno_whois")
-        ok("sno_whois enabled")
-
-    if prompt_yn("Load sno_farconnect extension (+F snomask — notify on remote connects)?",
-                 default="no"):
-        conf.ensure_loadmodule("extensions/sno_farconnect")
-        ok("sno_farconnect enabled")
 
     ok("IRCX module configuration complete")
     print()
@@ -3605,7 +3592,7 @@ def wizard_new(conf, mode):
             "m_ircx_prop_entity_account", "m_ircx_prop_entity_channel",
             "m_ircx_prop_entity_user", "m_ircx_prop_ownerkey", "m_ircx_prop_opkey",
             "m_ircx_prop_onjoin", "m_ircx_prop_onpart", "m_ircx_prop_member_of",
-            "m_ircx_access", "m_ircx_event", "extensions/sno_whois",
+            "m_ircx_access", "m_ircx_event",
         ]:
             conf.ensure_loadmodule(mod)
         conf.upsert_general_key("oper_auto_op", "yes")
