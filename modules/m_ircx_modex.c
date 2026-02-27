@@ -411,8 +411,10 @@ m_modex(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	const char    *comma;
 
 	if (parc < 2 || EmptyString(parv[1])) {
-		sendto_one_numeric(source_p, ERR_NEEDMOREPARAMS,
-				   form_str(ERR_NEEDMOREPARAMS), "MODEX");
+		sendto_one(source_p, form_str(ERR_NEEDMOREPARAMS),
+			   me.name,
+			   EmptyString(source_p->name) ? "*" : source_p->name,
+			   "MODEX");
 		return;
 	}
 
