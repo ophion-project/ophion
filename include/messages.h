@@ -249,6 +249,7 @@
 #define NUMERIC_STR_805      "%s :End of access entries"
 #define NUMERIC_STR_811      ":%s 811 %s :Start of channel list"
 #define NUMERIC_STR_812      ":%s 812 %s %s %s %lu %lu :%s"
+#define NUMERIC_STR_813      ":%s 813 %s %s :%s"
 #define NUMERIC_STR_816      ":%s 816 %s :Truncated channel list"
 #define NUMERIC_STR_817      ":%s 817 %s :End of channel list"
 
@@ -282,6 +283,9 @@
 #define NUMERIC_STR_918      "%s :You cannot edit properties on this object"
 #define NUMERIC_STR_919      "%s %s :No such property"
 #define NUMERIC_STR_921      "%s :Channel is not registered"
+
+#define NUMERIC_STR_923      "%s :Whisper not allowed in this channel"
+#define NUMERIC_STR_926      "%s :Channel already exists"
 
 #define NUMERIC_STR_920      "%s :Account created"
 #define NUMERIC_STR_927      "%s %s :A verification token was sent"

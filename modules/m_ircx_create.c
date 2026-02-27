@@ -86,8 +86,8 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	chptr = find_channel(name);
 	if (chptr != NULL)
 	{
-		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
-				   form_str(ERR_NOSUCHCHANNEL), name);
+		sendto_one_numeric(source_p, ERR_CHANNELEXIST,
+				   form_str(ERR_CHANNELEXIST), name);
 		return;
 	}
 

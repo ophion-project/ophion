@@ -57,6 +57,7 @@
 #include "inline/stringops.h"
 #include "op_radixtree.h"
 #include "chmode.h"
+#include "propertyset.h"
 
 static const char ircx_listx_desc[] = "Provides IRCX LISTX command for extended channel listing";
 
@@ -141,6 +142,14 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			   (unsigned long)op_dlink_list_length(&chptr->members),
 			   (unsigned long)chptr->channelts,
 			   topic);
+
+		{
+			struct Property *pics_p = propertyset_find(&chptr->prop_list, "PICS");
+			if (pics_p && pics_p->value)
+				sendto_one(source_p, form_str(RPL_LISTXPICS),
+					   me.name, source_p->name,
+					   chptr->chname, pics_p->value);
+		}
 
 		if (++count >= max_entries)
 		{

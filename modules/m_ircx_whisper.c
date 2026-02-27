@@ -152,8 +152,8 @@ m_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	/* channel must not have +w (NOWHISPER) */
 	if (chptr->mode.mode & MODE_NOWHISPER)
 	{
-		sendto_one_numeric(source_p, ERR_CANNOTSENDTOCHAN,
-				   form_str(ERR_CANNOTSENDTOCHAN), chptr->chname);
+		sendto_one_numeric(source_p, ERR_NOWHISPER,
+				   form_str(ERR_NOWHISPER), chptr->chname);
 		return;
 	}
 
