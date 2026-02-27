@@ -910,6 +910,61 @@ h_services_post_join(hook_data_channel_activity *hdata)
 }
 
 /* -------------------------------------------------------------------------
+ * AKICK enforcement for existing members
+ * ---------------------------------------------------------------------- */
+
+/*
+ * svc_akick_enforce_channel — scan current channel members and kick any
+ * that match an AKICK access entry.  Called after ACCESS ADD akick so
+ * that users already in the channel are removed immediately rather than
+ * waiting until they part and rejoin.
+ */
+void
+svc_akick_enforce_channel(struct Channel *chptr, struct svc_chanreg *reg)
+{
+	if(chptr == NULL || reg == NULL)
+		return;
+	if(!services.enabled || services.paused)
+		return;
+
+	op_dlink_node *mptr, *mnext;
+	OP_DLINK_FOREACH_SAFE(mptr, mnext, chptr->members.head)
+	{
+		struct membership *msptr = mptr->data;
+		struct Client *target_p  = msptr->client_p;
+
+		/* Only kick local clients — remote servers handle their own */
+		if(!MyClient(target_p))
+			continue;
+
+		/* Founders and opers are immune */
+		if(IsOper(target_p))
+			continue;
+		if(target_p->user && irccmp(reg->founder, target_p->user->suser) == 0)
+			continue;
+
+		op_dlink_node *aptr;
+		OP_DLINK_FOREACH(aptr, reg->access.head)
+		{
+			struct svc_chanaccess *ca = aptr->data;
+			if(!(ca->flags & CA_AKICK))
+				continue;
+			if(!match_entity(target_p, ca->entity))
+				continue;
+
+			sendto_channel_local(NULL, ALL_MEMBERS, chptr,
+			    ":%s KICK %s %s :Auto-kicked by ChanServ",
+			    me.name, chptr->chname, target_p->name);
+			sendto_server(NULL, chptr, CAP_TS6, NOCAPS,
+			    ":%s KICK %s %s :Auto-kicked by ChanServ",
+			    me.id, chptr->chname, use_id(target_p));
+			remove_user_from_channel(msptr);
+			break;
+		}
+	}
+}
+
+/* -------------------------------------------------------------------------
  * MODELOCK enforcement
  * ---------------------------------------------------------------------- */
 

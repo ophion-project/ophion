@@ -345,6 +345,9 @@ void svc_chanaccess_on_join(struct Client *client_p, struct Channel *chptr);
 /* Apply MODELOCK for a channel (called on MODE change and JOIN) */
 void svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg);
 
+/* Scan current channel members and kick any that match an AKICK entry */
+void svc_akick_enforce_channel(struct Channel *chptr, struct svc_chanreg *reg);
+
 /* Apply registered topic (called on JOIN when KEEPTOPIC is set) */
 void svc_topic_restore(struct Channel *chptr, struct svc_chanreg *reg);
 
