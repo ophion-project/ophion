@@ -1097,8 +1097,19 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 		if(targ_p == source_p && mstptr->flags & CHFL_OWNER)
 			return;
 
-		/* IRCX: +q (owner) implies +o (chanop); track prior chanop state */
-		bool was_chanop = !!(mstptr->flags & CHFL_CHANOP);
+		/* IRCX: promote HOST→OWNER cleanly.  If the target already holds
+		 * +o (chanop) but not +q, emit -o before +q so the transition is
+		 * visible as a single atomic upgrade rather than leaving both flags
+		 * displayed simultaneously.  If the target has neither flag, just
+		 * emit +q on its own (no spurious companion +o). */
+		if((mstptr->flags & CHFL_CHANOP) && !(mstptr->flags & CHFL_OWNER))
+		{
+			mode_changes[mode_count].letter = 'o';
+			mode_changes[mode_count].dir = MODE_DEL;
+			mode_changes[mode_count].mems = ALL_MEMBERS;
+			mode_changes[mode_count].id = targ_p->id;
+			mode_changes[mode_count++].arg = targ_p->name;
+		}
 
 		mode_changes[mode_count].letter = c;
 		mode_changes[mode_count].dir = MODE_ADD;
@@ -1108,16 +1119,6 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 
 		mstptr->flags |= CHFL_OWNER | CHFL_CHANOP;
 		channel_recompute_membership(mstptr);
-
-		/* +o companion: emit separately if target wasn't already a chanop */
-		if(!was_chanop)
-		{
-			mode_changes[mode_count].letter = 'o';
-			mode_changes[mode_count].dir = MODE_ADD;
-			mode_changes[mode_count].mems = ALL_MEMBERS;
-			mode_changes[mode_count].id = targ_p->id;
-			mode_changes[mode_count++].arg = targ_p->name;
-		}
 	}
 	else
 	{
