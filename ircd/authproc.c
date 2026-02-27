@@ -122,6 +122,7 @@ static op_dictionary *rdns_cache;
 static op_dlink_list  rdns_cache_list;
 
 static bool rdns_enabled = true;
+static bool auth_disabled = false;
 
 /* =========================================================================
  * Per-client in-flight auth state
@@ -550,7 +551,7 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	if(client_p->preClient == NULL || client_p->preClient->auth.cid != 0)
 		return;
 
-	if(ConfigFileEntry.disable_auth)
+	if(auth_disabled)
 	{
 		if(defer)
 			client_p->preClient->auth.flags |= AUTHC_F_DEFERRED;
@@ -873,6 +874,7 @@ void
 configure_authd(void)
 {
 	rdns_check_enable(ConfigFileEntry.rdns_lookups);
+	auth_disabled = (bool)ConfigFileEntry.disable_auth;
 }
 
 /*
