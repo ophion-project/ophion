@@ -30,6 +30,7 @@ core.*
 
 # Generated config headers (produced by meson setup)
 include/setup.h
+include/serno.h
 libop/include/libop-config.h
 
 # Logs and runtime files
