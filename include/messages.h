@@ -200,6 +200,9 @@
 #define NUMERIC_STR_513      ":%s 513 %s :To connect type /QUOTE PONG %08X"
 #define NUMERIC_STR_517      "%s :This command has been administratively disabled"
 #define NUMERIC_STR_524      ":%s 524 %s %s :Help not found"
+#define NUMERIC_STR_468      "%s :Your username is not valid"
+#define NUMERIC_STR_525      "%s :Key is not well-formed"
+#define NUMERIC_STR_531      "%s :Comic Chat data is not allowed in this channel (+Y)"
 #define NUMERIC_STR_670      ":STARTTLS successful, proceed with TLS handshake"
 #define NUMERIC_STR_671      "%s :%s"
 #define NUMERIC_STR_691      ":%s"
@@ -277,17 +280,28 @@
 #define NUMERIC_STR_907      ":%s 907 %s :You have already completed SASL authentication"
 #define NUMERIC_STR_908      ":%s 908 %s %s :are available SASL mechanisms"
 
+#define NUMERIC_STR_910      "%s :Authentication failed"
+#define NUMERIC_STR_911      "%s :You must authenticate first"
+#define NUMERIC_STR_912      "%s :Credential format is invalid"
+#define NUMERIC_STR_913      "%s :Authentication provider not available"
+
 #define NUMERIC_STR_915      "%s %s :Missing access entry"
 #define NUMERIC_STR_916      "%s :Too many access entries"
 #define NUMERIC_STR_917      "%s :Too many properties"
 #define NUMERIC_STR_918      "%s :You cannot edit properties on this object"
 #define NUMERIC_STR_919      "%s %s :No such property"
 #define NUMERIC_STR_921      "%s :Channel is not registered"
+#define NUMERIC_STR_922      "%s :A registration request is already pending for this nick"
 
 #define NUMERIC_STR_923      "%s :Whisper not allowed in this channel"
+#define NUMERIC_STR_924      "%s :Verification token is incorrect"
+#define NUMERIC_STR_925      "%s :Verification token has expired"
 #define NUMERIC_STR_926      "%s :Channel already exists"
 
 #define NUMERIC_STR_920      "%s :Account created"
 #define NUMERIC_STR_927      "%s %s :A verification token was sent"
+#define NUMERIC_STR_928      "%s :That name is already registered"
+#define NUMERIC_STR_929      "%s :Password does not meet requirements (minimum 6 characters, no spaces)"
+#define NUMERIC_STR_930      "%s :Passwords do not match"
 
 #endif

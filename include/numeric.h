@@ -313,6 +313,15 @@
 
 #define ERR_HELPNOTFOUND     524
 
+/* Standard IRC: username/ident contains invalid characters */
+#define ERR_INVALIDUSERNAME  468
+
+/* Standard IRC: key is syntactically invalid (contains spaces, NUL, etc.) */
+#define ERR_INVALIDKEY       525
+
+/* IRCX DATA: Comic Chat data blocked by channel +Y mode */
+#define ERR_NOCOMICDATA      531
+
 #define RPL_STARTTLS         670 /* ircv3.atheme.org tls-3.1 */
 #define RPL_WHOISSECURE      671 /* Unreal3.2 --nenolod */
 
@@ -412,6 +421,15 @@
 #define ERR_SASLALREADY		907
 #define RPL_SASLMECHS		908
 
+/* IRCX AUTH: authentication against the IRCX AUTH command failed */
+#define ERR_AUTHFAIL         910
+/* IRCX AUTH: this operation requires authentication first */
+#define ERR_NOTAUTHENTICATED 911
+/* IRCX AUTH: authentication credentials are malformed */
+#define ERR_BADCREDFORMAT    912
+/* IRCX AUTH: authentication provider/method is not available */
+#define ERR_NOPROVIDER       913
+
 #define ERR_ACCESS_MISSING	915
 #define ERR_ACCESS_TOOMANY	916
 #define ERR_PROP_TOOMANY	917
@@ -419,11 +437,27 @@
 #define ERR_PROP_MISSING	919
 #define ERR_NOREG		921
 
+/* IRCX REG: another registration request is already pending for this nick */
+#define ERR_REGPENDING       922
+
 #define ERR_NOWHISPER		923
+
+/* IRCX REG: the supplied verification token is incorrect */
+#define ERR_BADTOKEN         924
+/* IRCX REG: the verification token has expired */
+#define ERR_TOKENEXPIRED     925
+
 #define ERR_CHANNELEXIST	926
 
 #define RPL_REG_SUCCESS		920
 #define RPL_REG_VERIFICATION_REQUIRED	927
+
+/* IRCX REG: the nick or channel name is already registered */
+#define ERR_ALREADYREGISTERED 928
+/* IRCX REG: the supplied password does not meet requirements */
+#define ERR_BADPASSFORMAT    929
+/* IRCX REG: password mismatch during registration or nick reclaim */
+#define ERR_PASSMISMATCH     930
 
 #define ERR_LAST_ERR_MSG     999
 

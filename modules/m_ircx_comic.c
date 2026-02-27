@@ -348,8 +348,8 @@ h_comic_privmsg_channel(void *vdata)
 			if (*p == '#')
 			{
 				/* block this message - Comic Chat data in +Y channel */
-				sendto_one_numeric(data->source_p, 531,
-					"%s :Comic Chat data is not allowed in this channel (+Y)",
+				sendto_one_numeric(data->source_p, ERR_NOCOMICDATA,
+					form_str(ERR_NOCOMICDATA),
 					chptr->chname);
 				data->approved = ERR_CANNOTSENDTOCHAN;
 				return;
@@ -460,8 +460,8 @@ m_data(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if (MODE_NOCOMICDATA && (chptr->mode.mode & MODE_NOCOMICDATA)
 		    && is_comic_data_tag(tag))
 		{
-			sendto_one_numeric(source_p, 531,
-				"%s :Comic Chat data is not allowed in this channel (+Y)",
+			sendto_one_numeric(source_p, ERR_NOCOMICDATA,
+				form_str(ERR_NOCOMICDATA),
 				chptr->chname);
 			return;
 		}
