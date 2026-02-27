@@ -1,0 +1,43 @@
+OPFORCE JOIN <channel>
+OPFORCE OP <channel>
+OPFORCE KICK <channel> <nick> [reason]
+OPFORCE MODE <channel> <modes> [params]
+
+Unified operator channel force command.  All OPFORCE actions bypass normal
+channel permission checks and generate a WALLOPS notice to alert all
+operators with +w.
+
+Requires IRC operator and admin (oper:admin) privileges.
+
+SUBCOMMANDS:
+  OPFORCE JOIN <channel>
+      Force-join the channel as a channel operator.  The operator is
+      added immediately with +o status.
+
+  OPFORCE OP <channel>
+      Grant yourself channel operator status on a channel you are
+      already a member of, without being granted by another op.
+
+  OPFORCE KICK <channel> <nick> [reason]
+      Force-kick a user from a channel, bypassing kick protection and
+      normal permission checks.  If no reason is given, the operator's
+      nick is used as the reason.
+
+  OPFORCE MODE <channel> <modes> [params]
+      Force-set channel modes, bypassing normal permission checks.
+      All standard IRC mode syntax applies (e.g. +kb key, -m+v nick).
+
+NOTES:
+  - OPFORCE actions are logged via WALLOPS to all opers with +w.
+  - For persistent channel management, use ACCESS lists instead.
+  - OPFORCE JOIN is preferred over /JOIN with god mode for audit clarity.
+
+EXAMPLES:
+  OPFORCE JOIN #staffchat          join #staffchat as chanop
+  OPFORCE OP #general              grant yourself op in #general
+  OPFORCE KICK #help Troll :spam   kick Troll for spam
+  OPFORCE MODE #chan +b *!*@spam.net  force-set a ban
+
+Module: m_ircx_oper
+Privilege: oper:admin
+See also: HELP GAG, HELP KILL, HELP KICK

@@ -1,0 +1,15 @@
+AUTH <mechanism> <sequence> [token]
+
+IRCX authentication command.  Alternative to the standard PASS command,
+supporting extensible SASL-like authentication mechanisms.
+
+PLAIN MECHANISM (password-based):
+  AUTH PLAIN I :<base64(\0username\0password)>
+
+EXTERNAL MECHANISM (TLS certificate):
+  AUTH EXTERNAL I
+
+AUTH can be used before completing IRC registration, making it a
+convenient single-line alternative to the full CAP REQ :sasl exchange.
+
+See also: HELP IDENTIFY, HELP OPER

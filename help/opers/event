@@ -1,0 +1,45 @@
+EVENT ADD <type> [mask]
+EVENT DELETE <type>
+EVENT LIST [type]
+
+IRCX event subscription system for oper monitoring.  Allows operators to
+subscribe to real-time event notifications about server activity.  The
+EVENT system provides a unified framework that subsumes many legacy server
+notice (snomask) functions.
+
+Requires IRC operator status.
+
+EVENT TYPES:
+  CHANNEL  - Channel creation, destruction, topic changes, mode changes.
+             Replaces the +l (sno_channelcreate) snomask function.
+  MEMBER   - Channel join, part, kick, and membership mode changes.
+  USER     - User connections, disconnections, nick changes, mode changes.
+             Replaces the +n (sno_globalnickchange) snomask for nick events.
+  SERVER   - Server connections, disconnections, and end-of-burst.
+  OPERSPY  - Logs when operators use operspy commands (! prefix on WHO/WHOIS/
+             MODE etc).  Requires oper:spy privilege to subscribe.
+  OPERWALL - Operator broadcast messages.  Requires oper:operwall privilege.
+
+SUBCOMMANDS:
+  EVENT ADD <type> [mask]  - Subscribe to events of the given type.
+                             The optional mask filters which events are
+                             received (e.g. a channel glob for CHANNEL events).
+                             Default mask if omitted: *!*@*$*
+  EVENT DELETE <type>      - Unsubscribe from events of the given type.
+  EVENT LIST [type]        - List current subscriptions.  If <type> is given,
+                             show only that subscription.
+
+REPLY NUMERICS:
+  806 RPL_EVENTADD   - Subscription confirmed
+  809 RPL_EVENTLIST  - Event list entry
+  810 RPL_EVENTEND   - End of event list
+
+EXAMPLES:
+  EVENT ADD CHANNEL        subscribe to all channel events
+  EVENT ADD USER *!*@*.example.com   user events for example.com only
+  EVENT ADD OPERSPY        monitor all operspy usage on the network
+  EVENT LIST               show all current subscriptions
+  EVENT DELETE MEMBER      cancel membership event subscription
+
+Module: m_ircx_event
+See also: HELP SNOMASK, HELP OPERSPY

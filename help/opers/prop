@@ -1,0 +1,58 @@
+PROP <target> [key [value]]
+PROP <target> *
+
+IRCX property system.  Get, set, or list string properties on channels,
+users, and accounts.  <target> is a channel name or nick.
+
+USAGE:
+  PROP <target>           - List all properties on the target
+  PROP <target> *         - List all properties (explicit wildcard)
+  PROP <target> <key>     - Get a single property value
+  PROP <target> <key> *   - List all properties matching a prefix wildcard
+  PROP <target> <key> :value  - Set a property value (chanop or owner required)
+  PROP <target> <key> :   - Delete a property (empty value)
+
+CHANNEL BUILT-IN PROPERTIES (read-only):
+  OID         - Object ID (channel name)
+  NAME        - Channel name
+  CREATION    - Channel creation timestamp (Unix epoch)
+  TOPIC       - Current channel topic (mirrors /TOPIC)
+  MEMBERCOUNT - Current member count
+
+CHANNEL OPERATOR PROPERTIES (chanop read/write):
+  MEMBERKEY   - Mirrors +k channel key.  Set to change the key.
+  MEMBERLIMIT - Mirrors +l member limit.  Set to change/clear the limit.
+  PICS        - PICS content-rating string (e.g. "GA", "PG", "R", "X").
+                Shown in LISTX output as a 813 RPL_LISTXPICS line.
+  LAG         - Per-channel fake-lag in seconds (0, 1, or 2).
+                Adds send delay for channel messages beyond normal flood control.
+  CLIENT      - Arbitrary metadata string for client software.
+                Hidden from non-operators.
+
+CHANNEL ACCESS KEY PROPERTIES (owner-level):
+  OWNERKEY    - Key that grants +q (channel owner) on join to anyone who
+                supplies it.  Set via: PROP #chan OWNERKEY :secretkey
+  OPKEY       - Key that grants +o (chanop) on join.  Also known as HOSTKEY.
+                Set via: PROP #chan OPKEY :secretkey
+
+USER PROFILE PROPERTIES (users set their own; read by anyone):
+  URL         - Website URL
+  GENDER      - Self-described gender
+  PICTURE     - URL to a profile picture
+  LOCATION    - Location string
+  BIO         - Short biography
+  REALNAME    - Display name
+  EMAIL       - Contact email
+
+MICROSOFT COMIC CHAT PROPERTIES (m_ircx_comic):
+  MCC         - Comic Chat character data (max 1024 chars)
+  MCCGUID     - Comic Chat character GUID (max 64 chars)
+  MCCEX       - Comic Chat expression/gesture data
+
+REPLIES:
+  818 RPL_PROPLIST   <target> <key> :<value>   - Property value
+  819 RPL_PROPEND    <target> :End of props    - End of property list
+  919 ERR_NOPROP     <key> :No such property   - Property not found
+
+Module: m_ircx_prop and sub-modules
+See also: HELP ACCESS, HELP MODEX

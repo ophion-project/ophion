@@ -1,0 +1,21 @@
+CREATE <channel> [modes]
+
+Creates a new channel with optional initial modes and joins it.
+Unlike /JOIN, CREATE fails if the channel already exists, ensuring
+the creator gets ownership and the intended initial configuration.
+
+The creator is automatically granted channel operator status.
+
+PARAMETERS:
+  <channel>  - Channel name (must begin with #)
+  [modes]    - Optional initial channel modes (e.g. +mts, +k key)
+
+EXAMPLES:
+  CREATE #newchan              create #newchan with default modes
+  CREATE #private +mts         create a moderated, secret, topic-locked channel
+  CREATE #keyroom +k password  create a key-protected channel
+
+ERROR REPLIES:
+  926 ERR_CHANNELEXIST  - Channel already exists
+
+See also: HELP JOIN, HELP CMODE, HELP PROP

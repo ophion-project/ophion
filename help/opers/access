@@ -1,0 +1,45 @@
+ACCESS <channel> ADD <level> <mask> [ttl]
+ACCESS <channel> DELETE <mask>
+ACCESS <channel> LIST [level]
+ACCESS <channel> CLEAR <level>
+
+IRCX channel access list management.  Provides a persistent, structured
+access control system for channels, separate from ban/exception/invex lists.
+For registered channels, entries are synced to the services database.
+
+ACCESS LEVELS:
+  OWNER    - Channel owner: full control, can manage other owners.
+             Overrides +b, +k, +i, +l, +j, +r on join.
+  HOST     - Channel host (operator): can manage the channel, kick users,
+             set modes.  Overrides +b, +k, +i, +l, +j on join.
+  VOICE    - Auto-voice on join.  Overrides +b on join.
+  DENY     - Denied access.  User cannot join (linked to ban list +b).
+  GRANT    - Granted access.  User can bypass join restrictions (linked to
+             invex list +I).
+  QUIET    - Muted.  User can join but cannot send to the channel (linked
+             to quiet list +Z).
+
+SUBCOMMANDS:
+  ADD <level> <mask> [ttl]  - Add an entry.  ttl is an expiry in seconds;
+                               omit for permanent.
+  DELETE <mask>             - Remove entry matching mask.
+  LIST [level]              - List all entries, or only those at <level>.
+  CLEAR <level>             - Remove all entries at the given level.
+
+MASK FORMAT:
+  nick!user@host, nick!user@ip/cidr, or *!*@host.example.com
+  Standard glob wildcards (* ?) are supported.
+
+EXAMPLES:
+  ACCESS #chan ADD OWNER Alice!*@*          give Alice owner access
+  ACCESS #chan ADD HOST *!alice@corp.com    auto-op any user from corp.com
+  ACCESS #chan ADD VOICE Bob!*@* 3600      voice Bob for 1 hour
+  ACCESS #chan ADD DENY *!*@spam.net       ban all users from spam.net
+  ACCESS #chan ADD QUIET TrollBot!*@*      mute TrollBot
+  ACCESS #chan LIST                         list all entries
+  ACCESS #chan LIST HOST                    list only HOST entries
+  ACCESS #chan DELETE Alice!*@*            remove Alice's entry
+  ACCESS #chan CLEAR DENY                   remove all DENY entries
+
+Module: m_ircx_access
+See also: HELP PROP, HELP MODEX

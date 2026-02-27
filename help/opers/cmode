@@ -68,6 +68,48 @@ WITH PARAMETERS:
               they are banned (+b) or quieted (+Z), based on a nick!ident@host
               match.
               PARAMS: /mode #channel +e nick!user@host
-     +I     - Invite Exempt.  Allows a user to join a +i channel without an 
+     +I     - Invite Exempt.  Allows a user to join a +i channel without an
               invite, based on a nick!user@host match.
               PARAMS: /mode #channel +I nick!user@host
+
+IRCX CHANNEL MODES (m_ircx_modes module):
+------------------------------------------------------------------------
+NO PARAMETERS:
+  *  +a  AUTHONLY   - Only authenticated (services-identified) users may join.
+                      Unauthenticated users receive ERR_NEEDREGGEDNICK (477).
+  *  +E  CLONE      - Marks channel as a numbered clone of a CLONEABLE (+d)
+                      channel.  Set automatically by the server on overflow;
+                      do not set manually.
+  *  +f  NOFORMAT   - Clients should not apply text formatting (colors, bold,
+                      underline) to messages in this channel.
+  *  +h  HIDDEN     - Channel is not listed in LIST/LISTX but is queryable
+                      by name.  Mutually exclusive with +p and +s.
+     +u  KNOCK      - Enables KNOCK notifications for this channel.  Channel
+                      hosts and owners receive a notice when a user runs
+                      /KNOCK.  Without +u, KNOCK is rejected for the channel.
+  *  +z  SERVICE    - Indicates a service (bot, monitor) is watching this
+                      channel.  Oper-only.
+
+WITH PARAMETERS:
+  *  +d  CLONEABLE  - Channel creates numbered clones when its member limit
+                      (+l) is reached.  New joiners are redirected to the
+                      clone.  The server broadcasts CLONE #parent #clone
+                      to all current members on overflow.
+                      PARAMS: /mode #channel +d (no parameter required)
+
+OTHER IRCX MODES (separate modules):
+     +w  NOWHISPER  - Disables the WHISPER command for this channel.
+                      All WHISPER attempts return ERR_NOWHISPER. (m_ircx_whisper)
+     +x  AUDITORIUM - Only channel operators are visible to non-operators in
+                      NAMES and WHO.  JOIN, PART, and QUIT messages from
+                      non-operators are suppressed for non-operators. (m_ircx_auditorium)
+
+IRCX VISIBILITY MODEL (mutually exclusive):
+  PUBLIC   (no flag)  Default.  Visible in LIST; all data queryable.
+  PRIVATE  +p         Listed but topic and member list restricted.
+  HIDDEN   +h         Not in LIST but queryable if channel name is known.
+  SECRET   +s         Invisible to non-members entirely.
+
+Setting +h clears +p and +s automatically.
+
+See also: HELP MODEX (query/set modes by IRCX name)

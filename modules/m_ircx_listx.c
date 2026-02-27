@@ -30,14 +30,25 @@
 /*
  * IRCX LISTX command
  *
- * LISTX [filter]
+ * LISTX [filter[,filter...]]
  *
- * Extended channel listing with property data.
- * Filters: <N (member count less than N), >N (member count greater than N)
+ * Extended channel listing with property data.  Multiple filters may be
+ * combined with commas (all must match).
+ *
+ * Filters:
+ *   <N          - member count less than N
+ *   >N          - member count greater than N
+ *   #pattern    - channel name / glob pattern (e.g. #test*, #chat)
+ *   C>N         - channel created more than N seconds ago
+ *   C<N         - channel created less than N seconds ago
+ *   T>N         - topic set more than N seconds ago
+ *   T<N         - topic set less than N seconds ago
+ *   TOPICONLY   - only channels that currently have a topic set
  *
  * Replies:
  *   811 - RPL_LISTXSTART
- *   812 - RPL_LISTXENTRY  channel modes membercount creationts :topic
+ *   812 - RPL_LISTXENTRY  channel modes membercount creationts topicts :topic
+ *   813 - RPL_LISTXPICS   channel :pics-label  (if PICS property is set)
  *   816 - RPL_LISTXTRUNC  (if output is truncated)
  *   817 - RPL_LISTXEND
  */
@@ -82,10 +93,18 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	op_dlink_node *ptr;
 	int users_min = 0;
 	int users_max = INT_MAX;
+	/* C>N / C<N: creation time filters (in seconds from now) */
+	long created_older_than = -1;	/* channel must be at least this many seconds old */
+	long created_newer_than = -1;	/* channel must be at most this many seconds old */
+	/* T>N / T<N: topic age filters (in seconds from now) */
+	long topic_older_than = -1;	/* topic must have been set at least this many seconds ago */
+	long topic_newer_than = -1;	/* topic must have been set at most this many seconds ago */
+	int topiconly = 0;		/* if set, skip channels without a topic */
 	int count = 0;
 	int max_entries = ConfigChannel.max_listx;
 	char *chan_pattern = NULL;
 	char filter_buf[CHANNELLEN + 1];
+	time_t now = time(NULL);
 
 	/* parse filters */
 	if (parc > 1 && !EmptyString(parv[1]))
@@ -98,13 +117,43 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		{
 			if (*tok == '<' && IsDigit(*(tok + 1)))
 			{
+				/* <N: maximum member count */
 				users_max = atoi(tok + 1);
 				if (users_max > 0)
 					users_max--;
 			}
 			else if (*tok == '>' && IsDigit(*(tok + 1)))
 			{
+				/* >N: minimum member count */
 				users_min = atoi(tok + 1) + 1;
+			}
+			else if ((*tok == 'C' || *tok == 'c') &&
+			         (*(tok + 1) == '>' || *(tok + 1) == '<') &&
+			         IsDigit(*(tok + 2)))
+			{
+				/* C>N: channel created more than N seconds ago
+				 * C<N: channel created less than N seconds ago */
+				long secs = atol(tok + 2);
+				if (*(tok + 1) == '>')
+					created_older_than = secs;
+				else
+					created_newer_than = secs;
+			}
+			else if ((*tok == 'T' || *tok == 't') &&
+			         (*(tok + 1) == '>' || *(tok + 1) == '<') &&
+			         IsDigit(*(tok + 2)))
+			{
+				/* T>N: topic set more than N seconds ago
+				 * T<N: topic set less than N seconds ago */
+				long secs = atol(tok + 2);
+				if (*(tok + 1) == '>')
+					topic_older_than = secs;
+				else
+					topic_newer_than = secs;
+			}
+			else if (!op_strcasecmp(tok, "TOPICONLY"))
+			{
+				topiconly = 1;
 			}
 			else if (IsChanPrefix(*tok) || strchr(tok, '*') || strchr(tok, '?'))
 			{
@@ -134,12 +183,45 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		if (!visible)
 			continue;
 
+		/* channel name pattern filter */
 		if (chan_pattern && !match(chan_pattern, chptr->chname))
 			continue;
 
+		/* member count filters */
 		if ((int)op_dlink_list_length(&chptr->members) < users_min ||
 		    (int)op_dlink_list_length(&chptr->members) > users_max)
 			continue;
+
+		/* creation time filters */
+		if (created_older_than >= 0)
+		{
+			/* channel must have been created at least this many seconds ago */
+			if ((now - (time_t)chptr->channelts) < created_older_than)
+				continue;
+		}
+		if (created_newer_than >= 0)
+		{
+			/* channel must have been created at most this many seconds ago */
+			if ((now - (time_t)chptr->channelts) > created_newer_than)
+				continue;
+		}
+
+		/* topic age filters */
+		if (topiconly && (chptr->topic == NULL || !*chptr->topic))
+			continue;
+
+		if (topic_older_than >= 0 || topic_newer_than >= 0)
+		{
+			/* if a topic age filter is set and there is no topic, skip */
+			if (chptr->topic == NULL || !*chptr->topic || chptr->topic_time == 0)
+				continue;
+			if (topic_older_than >= 0 &&
+			    (now - (time_t)chptr->topic_time) < topic_older_than)
+				continue;
+			if (topic_newer_than >= 0 &&
+			    (now - (time_t)chptr->topic_time) > topic_newer_than)
+				continue;
+		}
 
 		if (chptr->topic != NULL)
 			op_strlcpy(topic, chptr->topic, sizeof topic);
@@ -153,6 +235,7 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			   channel_modes(chptr, source_p),
 			   (unsigned long)op_dlink_list_length(&chptr->members),
 			   (unsigned long)chptr->channelts,
+			   (unsigned long)chptr->topic_time,
 			   topic);
 
 		{
