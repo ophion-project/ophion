@@ -1532,6 +1532,7 @@ def menu_classes_auth(conf, _mode):
 def menu_general(conf, mode):
     section("General Settings")
     conf.upsert_general_key("no_oper_flood", "yes")
+    conf.upsert_general_key("disable_auth", "no")
 
     if mode == "simple":
         conf.upsert_general_key("rdns_lookups", "no")
