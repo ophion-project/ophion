@@ -30,6 +30,7 @@
 #include "channel.h"
 #include "client.h"
 #include "hash.h"
+#include "hook.h"
 #include "modules.h"
 #include "msg.h"
 #include "numeric.h"
@@ -245,6 +246,29 @@ m_identify_account(struct Client *source_p, const char *account,
 	/* Mark client as identified */
 	op_strlcpy(source_p->user->suser, acct->name,
 	           sizeof(source_p->user->suser));
+
+	/* Fire hook so consumers (property restore, Discord bridge, etc.) react */
+	{
+		hook_data_account_login hdata_al;
+		hdata_al.source_p    = source_p;
+		hdata_al.account_name = source_p->user->suser;
+		call_hook(h_account_login, &hdata_al);
+	}
+
+	/* Notify clients with ACCOUNT-NOTIFY cap */
+	sendto_common_channels_local_butone(source_p, CLICAP_ACCOUNT_NOTIFY, NOCAPS,
+	    ":%s!%s@%s ACCOUNT %s",
+	    source_p->name, source_p->username, source_p->host,
+	    source_p->user->suser);
+	invalidate_bancache_user(source_p);
+
+	/* Update last-seen metadata in the services DB */
+	acct->last_seen_ts = op_current_time();
+	op_strlcpy(acct->last_seen_nick, source_p->name,
+	           sizeof(acct->last_seen_nick));
+	op_strlcpy(acct->last_seen_host, source_p->orighost,
+	           sizeof(acct->last_seen_host));
+	svc_db_account_update_lastseen(acct);
 
 	/* Propagate to other servers */
 	sendto_server(NULL, NULL, CAP_ENCAP, NOCAPS,

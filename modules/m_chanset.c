@@ -255,6 +255,13 @@ chanset_access_add(struct Client *source_p, struct svc_chanreg *reg,
 			svc_notice(source_p, "ChanServ",
 				"Updated access for \2%s\2 on %s to 0x%08x.",
 				entity, reg->channel, flags);
+			/* If updated to AKICK, enforce immediately */
+			if(flags & CA_AKICK)
+			{
+				struct Channel *chptr = find_channel(reg->channel);
+				if(chptr != NULL)
+					svc_akick_enforce_channel(chptr, reg);
+			}
 			return;
 		}
 	}
@@ -275,6 +282,14 @@ chanset_access_add(struct Client *source_p, struct svc_chanreg *reg,
 	svc_notice(source_p, "ChanServ",
 		"Added \2%s\2 to access list of %s with flags 0x%08x.",
 		entity, reg->channel, flags);
+
+	/* If this is an AKICK, kick any matching members already in the channel */
+	if(flags & CA_AKICK)
+	{
+		struct Channel *chptr = find_channel(reg->channel);
+		if(chptr != NULL)
+			svc_akick_enforce_channel(chptr, reg);
+	}
 }
 
 /* -------------------------------------------------------------------------
