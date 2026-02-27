@@ -8,15 +8,15 @@ clients and verifying the server's WELCOME (001) sequence.
 The authd subprocess has been removed.  DNS/rDNS and DNSBL checks now
 run directly inside the ircd process.  This suite exercises:
 
-  §1  Basic accept          (disable_auth=yes → instant welcome)
+  §1  Basic accept          (rdns_lookups=no → auth completes immediately)
   §2  Concurrent accept     (N connections in parallel, all welcomed)
   §3  Rapid reconnect       (auth cleans up per-client state on disconnect)
-  §4  IPv4 client addresses (various IPs, all accepted with disable_auth)
+  §4  IPv4 client addresses (various IPs, all accepted)
   §5  Cancel / abort        (disconnect before welcome; server survives)
   §6  Auth throughput       (500 connections serialised; all welcomed)
   §7  Server liveness       (probe connection after each stress section)
 
-Server: 127.0.0.1:16667 (build_test config — disable_auth=yes, rdns_lookups=no)
+Server: 127.0.0.1:16667 (build_test config — disable_auth=no, rdns_lookups=no)
 
 Run:
   python3 tests/test_authd.py
