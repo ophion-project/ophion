@@ -23,6 +23,16 @@
  *   account     - Uses SASL account name when available
  *   truncated   - Short compact hash (3f7a2b.cloak.network)
  *   stellar     - Constellation-themed (lyra-vega-42.network)
+ *   base32      - RFC 4648 base32-encoded segments (mfra.oqfb.network)
+ *   forest      - Forest/nature word pairs (cedar-brook-42.network)
+ *   matrix      - Cyberpunk 0x-prefixed hex (0xdeadbeef.0xcafef00d.matrix.network)
+ *   phonetic    - NATO phonetic alphabet (alpha-bravo-07.network)
+ *   fullhex     - Full 64-bit hex block (aabbccdd11223344.network)
+ *   tiered      - Domain-structure-preserving (a3f7bc82.example.com)
+ *   animals     - Color + animal pairs (red-fox-42.network)
+ *   greek       - Greek letter pairs (alpha-omega-07.network)
+ *   elements    - Chemical element pairs (helium-neon-07.network)
+ *   rainbow     - Color spectrum pairs (crimson-azure-07.network)
  *   none/off    - Disable cloaking entirely (+x does nothing)
  *
  * Redistribution and use in source and binary forms, with or without
@@ -78,6 +88,16 @@ enum cloak_style {
 	CLOAK_ACCOUNT,
 	CLOAK_TRUNCATED,
 	CLOAK_STELLAR,
+	CLOAK_BASE32,
+	CLOAK_FOREST,
+	CLOAK_MATRIX,
+	CLOAK_PHONETIC,
+	CLOAK_FULLHEX,
+	CLOAK_TIERED,
+	CLOAK_ANIMALS,
+	CLOAK_GREEK,
+	CLOAK_ELEMENTS,
+	CLOAK_RAINBOW,
 	CLOAK_NONE,
 };
 
@@ -152,6 +172,26 @@ update_style_from_config(void)
 		active_style = CLOAK_TRUNCATED;
 	else if (!op_strcasecmp(style, "stellar") || !op_strcasecmp(style, "constellation"))
 		active_style = CLOAK_STELLAR;
+	else if (!op_strcasecmp(style, "base32"))
+		active_style = CLOAK_BASE32;
+	else if (!op_strcasecmp(style, "forest"))
+		active_style = CLOAK_FOREST;
+	else if (!op_strcasecmp(style, "matrix"))
+		active_style = CLOAK_MATRIX;
+	else if (!op_strcasecmp(style, "phonetic") || !op_strcasecmp(style, "nato"))
+		active_style = CLOAK_PHONETIC;
+	else if (!op_strcasecmp(style, "fullhex") || !op_strcasecmp(style, "full"))
+		active_style = CLOAK_FULLHEX;
+	else if (!op_strcasecmp(style, "tiered") || !op_strcasecmp(style, "domain"))
+		active_style = CLOAK_TIERED;
+	else if (!op_strcasecmp(style, "animals"))
+		active_style = CLOAK_ANIMALS;
+	else if (!op_strcasecmp(style, "greek"))
+		active_style = CLOAK_GREEK;
+	else if (!op_strcasecmp(style, "elements") || !op_strcasecmp(style, "chemistry"))
+		active_style = CLOAK_ELEMENTS;
+	else if (!op_strcasecmp(style, "rainbow") || !op_strcasecmp(style, "colors"))
+		active_style = CLOAK_RAINBOW;
 	else if (!op_strcasecmp(style, "none") || !op_strcasecmp(style, "off") || !op_strcasecmp(style, "disabled"))
 		active_style = CLOAK_NONE;
 	else
@@ -705,6 +745,381 @@ stellar_cloak(const char *inbuf, char *outbuf, int is_ip)
 }
 
 /* ============================================================
+ * STYLE: BASE32 - RFC 4648 base32-encoded hash segments
+ *
+ * Produces: mfra.oqfb.network
+ * Two 4-character segments using lowercase base32 alphabet
+ * (a-z plus digits 2-7), derived from hash values.
+ * ============================================================ */
+
+static const char base32_alphabet[] = "abcdefghijklmnopqrstuvwxyz234567";
+
+static void
+base32_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	/* encode each 20-bit chunk as 4 base32 characters */
+	uint32_t v1 = h1 & 0xfffff;
+	uint32_t v2 = h2 & 0xfffff;
+
+	char seg1[5], seg2[5];
+	seg1[0] = base32_alphabet[(v1 >> 15) & 31];
+	seg1[1] = base32_alphabet[(v1 >> 10) & 31];
+	seg1[2] = base32_alphabet[(v1 >>  5) & 31];
+	seg1[3] = base32_alphabet[(v1      ) & 31];
+	seg1[4] = '\0';
+
+	seg2[0] = base32_alphabet[(v2 >> 15) & 31];
+	seg2[1] = base32_alphabet[(v2 >> 10) & 31];
+	seg2[2] = base32_alphabet[(v2 >>  5) & 31];
+	seg2[3] = base32_alphabet[(v2      ) & 31];
+	seg2[4] = '\0';
+
+	snprintf(outbuf, HOSTLEN, "%s.%s.%s", seg1, seg2, suffix);
+}
+
+/* ============================================================
+ * STYLE: FOREST - Forest and nature themed word cloaking
+ *
+ * Produces: cedar-brook-42.network
+ * Uses tree and landscape words, distinct from the 'words'
+ * and 'stellar' styles.
+ * ============================================================ */
+
+static const char *forest_trees[] = {
+	"cedar",    "maple",    "birch",    "aspen",    "elder",
+	"larch",    "alder",    "beech",    "hazel",    "rowan",
+	"willow",   "spruce",   "fir",      "yew",      "holly",
+	"pine",     "oak",      "elm",      "ash",      "lime",
+	"cherry",   "plum",     "apple",    "pear",     "quince",
+	"walnut",   "chestnut", "laurel",   "myrtle",   "olive",
+	"poplar",   "acacia",
+};
+
+static const char *forest_features[] = {
+	"brook",    "grove",    "glade",    "knoll",    "hollow",
+	"ridge",    "heath",    "moor",     "fen",      "vale",
+	"copse",    "spinney",  "thicket",  "clearing", "meadow",
+	"dell",     "glen",     "coppice",  "chase",    "shaw",
+	"holt",     "hurst",    "lea",      "ley",      "lough",
+	"mere",     "pool",     "tarn",     "weald",    "wold",
+	"wood",     "bluff",
+};
+
+#define NUM_FOREST_TREES    (sizeof(forest_trees)    / sizeof(forest_trees[0]))
+#define NUM_FOREST_FEATURES (sizeof(forest_features) / sizeof(forest_features[0]))
+
+static void
+forest_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *tree    = forest_trees[h1 % NUM_FOREST_TREES];
+	const char *feature = forest_features[h2 % NUM_FOREST_FEATURES];
+	unsigned int num    = (h1 ^ h2) % 100;
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	snprintf(outbuf, HOSTLEN, "%s-%s-%02u.%s", tree, feature, num, suffix);
+}
+
+/* ============================================================
+ * STYLE: MATRIX - Cyberpunk 0x-prefixed hex cloaking
+ *
+ * Produces: 0xdeadbeef.0xcafef00d.matrix.network
+ * Two 32-bit hashes with 0x prefix and a "matrix" label,
+ * giving a distinctly cyberpunk aesthetic.
+ * ============================================================ */
+
+static void
+matrix_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	snprintf(outbuf, HOSTLEN, "0x%08x.0x%08x.matrix.%s", h1, h2, suffix);
+}
+
+/* ============================================================
+ * STYLE: PHONETIC - NATO phonetic alphabet cloaking
+ *
+ * Produces: alpha-bravo-07.network
+ * Two NATO phonetic alphabet words with a numeric suffix.
+ * ============================================================ */
+
+static const char *phonetic_words[] = {
+	"alpha",    "bravo",    "charlie",  "delta",    "echo",
+	"foxtrot",  "golf",     "hotel",    "india",    "juliet",
+	"kilo",     "lima",     "mike",     "november", "oscar",
+	"papa",     "quebec",   "romeo",    "sierra",   "tango",
+	"uniform",  "victor",   "whiskey",  "xray",     "yankee",
+	"zulu",
+};
+
+#define NUM_PHONETIC_WORDS (sizeof(phonetic_words) / sizeof(phonetic_words[0]))
+
+static void
+phonetic_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *word1 = phonetic_words[h1 % NUM_PHONETIC_WORDS];
+	const char *word2 = phonetic_words[h2 % NUM_PHONETIC_WORDS];
+	unsigned int num  = (h1 ^ h2) % 100;
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	snprintf(outbuf, HOSTLEN, "%s-%s-%02u.%s", word1, word2, num, suffix);
+}
+
+/* ============================================================
+ * STYLE: FULLHEX - Full 64-bit hex hash cloaking
+ *
+ * Produces: aabbccdd11223344.network
+ * A single 16-character hex block combining two 32-bit
+ * hashes, providing more visual entropy than 'truncated'.
+ * ============================================================ */
+
+static void
+fullhex_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	snprintf(outbuf, HOSTLEN, "%08x%08x.%s", h1, h2, suffix);
+}
+
+/* ============================================================
+ * STYLE: TIERED - Domain-structure-preserving cloaking
+ *
+ * Produces: a3f7bc82.example.com   (hostname input)
+ *           a7f3.b2c1.d4e5.network (IP input, hex fallback)
+ *
+ * For hostname targets the TLD+SLD labels are preserved while
+ * all preceding labels are replaced with a single hash block.
+ * This makes cloaked hostnames look like real hostnames.
+ * ============================================================ */
+
+static void
+tiered_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	if (is_ip)
+	{
+		hex_cloak(inbuf, outbuf, 1);
+		return;
+	}
+
+	/* Find the last two domain labels (TLD + SLD) to preserve */
+	const char *tld_dot = strrchr(inbuf, '.');
+	const char *domain_suffix = NULL;
+
+	if (tld_dot != NULL && tld_dot > inbuf)
+	{
+		const char *q = tld_dot - 1;
+		while (q > inbuf && *q != '.')
+			q--;
+		domain_suffix = (*q == '.') ? q + 1 : NULL;
+	}
+
+	if (domain_suffix == NULL || domain_suffix == inbuf)
+	{
+		/* Single-label or no-dot host: hash the whole thing */
+		uint32_t h = fnv1a_hash(inbuf) ^ djb2_hash(inbuf);
+		const char *suffix = ServerInfo.network_name;
+		if (suffix == NULL || !*suffix)
+			suffix = "network";
+		snprintf(outbuf, HOSTLEN, "%08x.%s", h, suffix);
+		return;
+	}
+
+	/* Hash the prefix labels (everything before domain_suffix) */
+	char prefix[HOSTLEN + 1];
+	size_t prefix_len = (size_t)(domain_suffix - inbuf);
+	/* strip trailing dot */
+	if (prefix_len > 0 && inbuf[prefix_len - 1] == '.')
+		prefix_len--;
+	if (prefix_len >= HOSTLEN)
+		prefix_len = HOSTLEN - 1;
+	strncpy(prefix, inbuf, prefix_len);
+	prefix[prefix_len] = '\0';
+
+	uint32_t h = fnv1a_hash(prefix) ^ djb2_hash(prefix);
+	snprintf(outbuf, HOSTLEN, "%08x.%s", h, domain_suffix);
+}
+
+/* ============================================================
+ * STYLE: ANIMALS - Color and animal themed cloaking
+ *
+ * Produces: red-fox-42.network
+ * Maps hash values to color-animal pairs with a numeric
+ * suffix for additional uniqueness.
+ * ============================================================ */
+
+static const char *animals_colors[] = {
+	"red",    "blue",   "green",  "gold",   "gray",
+	"brown",  "black",  "white",  "silver", "crimson",
+	"amber",  "jade",   "azure",  "coral",  "indigo",
+	"teal",   "olive",  "sand",   "rose",   "sky",
+};
+
+static const char *animals_list[] = {
+	"fox",    "wolf",    "bear",    "hawk",    "deer",
+	"crane",  "lynx",    "otter",   "raven",   "swan",
+	"owl",    "elk",     "boar",    "vole",    "hare",
+	"mink",   "kite",    "jay",     "wren",    "dove",
+	"badger", "stoat",   "polecat", "weasel",  "ferret",
+	"marten", "bison",   "aurochs", "moose",   "caribou",
+	"marmot", "newt",
+};
+
+#define NUM_ANIMALS_COLORS (sizeof(animals_colors) / sizeof(animals_colors[0]))
+#define NUM_ANIMALS_LIST   (sizeof(animals_list)   / sizeof(animals_list[0]))
+
+static void
+animals_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *color  = animals_colors[h1 % NUM_ANIMALS_COLORS];
+	const char *animal = animals_list[h2 % NUM_ANIMALS_LIST];
+	unsigned int num   = (h1 ^ h2) % 100;
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	snprintf(outbuf, HOSTLEN, "%s-%s-%02u.%s", color, animal, num, suffix);
+}
+
+/* ============================================================
+ * STYLE: GREEK - Greek letter themed cloaking
+ *
+ * Produces: alpha-omega-07.network
+ * Maps hash values to pairs of Greek letter names with a
+ * numeric suffix.
+ * ============================================================ */
+
+static const char *greek_letters[] = {
+	"alpha",   "beta",    "gamma",   "delta",   "epsilon",
+	"zeta",    "eta",     "theta",   "iota",    "kappa",
+	"lambda",  "mu",      "nu",      "xi",      "omicron",
+	"pi",      "rho",     "sigma",   "tau",     "upsilon",
+	"phi",     "chi",     "psi",     "omega",
+};
+
+#define NUM_GREEK_LETTERS (sizeof(greek_letters) / sizeof(greek_letters[0]))
+
+static void
+greek_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *letter1 = greek_letters[h1 % NUM_GREEK_LETTERS];
+	const char *letter2 = greek_letters[h2 % NUM_GREEK_LETTERS];
+	unsigned int num    = (h1 ^ h2) % 100;
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	snprintf(outbuf, HOSTLEN, "%s-%s-%02u.%s", letter1, letter2, num, suffix);
+}
+
+/* ============================================================
+ * STYLE: ELEMENTS - Chemical element themed cloaking
+ *
+ * Produces: helium-neon-07.network
+ * Maps hash values to pairs of chemical element names with
+ * a numeric suffix.
+ * ============================================================ */
+
+static const char *elements_list[] = {
+	"hydrogen",  "helium",   "lithium",  "beryllium", "boron",
+	"carbon",    "nitrogen", "oxygen",   "fluorine",  "neon",
+	"sodium",    "magnesium","aluminum", "silicon",   "phosphorus",
+	"sulfur",    "chlorine", "argon",    "potassium", "calcium",
+	"iron",      "copper",   "zinc",     "silver",    "gold",
+	"mercury",   "lead",     "tin",      "nickel",    "cobalt",
+	"chromium",  "titanium",
+};
+
+#define NUM_ELEMENTS (sizeof(elements_list) / sizeof(elements_list[0]))
+
+static void
+elements_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *elem1 = elements_list[h1 % NUM_ELEMENTS];
+	const char *elem2 = elements_list[h2 % NUM_ELEMENTS];
+	unsigned int num  = (h1 ^ h2) % 100;
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	snprintf(outbuf, HOSTLEN, "%s-%s-%02u.%s", elem1, elem2, num, suffix);
+}
+
+/* ============================================================
+ * STYLE: RAINBOW - Color spectrum themed cloaking
+ *
+ * Produces: crimson-azure-07.network
+ * Maps hash values to pairs of color names with a numeric
+ * suffix, providing a vibrant visual style.
+ * ============================================================ */
+
+static const char *rainbow_colors[] = {
+	"red",     "orange",  "yellow",  "green",   "blue",
+	"indigo",  "violet",  "crimson", "amber",   "gold",
+	"jade",    "azure",   "coral",   "teal",    "silver",
+	"ivory",   "ebony",   "scarlet", "cyan",    "magenta",
+	"maroon",  "navy",    "olive",   "tan",
+};
+
+#define NUM_RAINBOW_COLORS (sizeof(rainbow_colors) / sizeof(rainbow_colors[0]))
+
+static void
+rainbow_cloak(const char *inbuf, char *outbuf, int is_ip)
+{
+	uint32_t h1 = fnv1a_hash(inbuf);
+	uint32_t h2 = djb2_hash(inbuf);
+
+	const char *color1 = rainbow_colors[h1 % NUM_RAINBOW_COLORS];
+	const char *color2 = rainbow_colors[h2 % NUM_RAINBOW_COLORS];
+	unsigned int num   = (h1 ^ h2) % 100;
+
+	const char *suffix = ServerInfo.network_name;
+	if (suffix == NULL || !*suffix)
+		suffix = "network";
+
+	snprintf(outbuf, HOSTLEN, "%s-%s-%02u.%s", color1, color2, num, suffix);
+}
+
+/* ============================================================
  * STYLE DISPATCHER
  * ============================================================ */
 
@@ -742,6 +1157,36 @@ cloak_ip(const char *inbuf, char *outbuf, struct Client *client_p)
 		break;
 	case CLOAK_STELLAR:
 		stellar_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_BASE32:
+		base32_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_FOREST:
+		forest_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_MATRIX:
+		matrix_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_PHONETIC:
+		phonetic_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_FULLHEX:
+		fullhex_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_TIERED:
+		tiered_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_ANIMALS:
+		animals_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_GREEK:
+		greek_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_ELEMENTS:
+		elements_cloak(inbuf, outbuf, 1);
+		break;
+	case CLOAK_RAINBOW:
+		rainbow_cloak(inbuf, outbuf, 1);
 		break;
 	case CLOAK_NONE:
 		op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
@@ -783,6 +1228,36 @@ cloak_host(const char *inbuf, char *outbuf, struct Client *client_p)
 		break;
 	case CLOAK_STELLAR:
 		stellar_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_BASE32:
+		base32_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_FOREST:
+		forest_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_MATRIX:
+		matrix_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_PHONETIC:
+		phonetic_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_FULLHEX:
+		fullhex_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_TIERED:
+		tiered_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_ANIMALS:
+		animals_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_GREEK:
+		greek_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_ELEMENTS:
+		elements_cloak(inbuf, outbuf, 0);
+		break;
+	case CLOAK_RAINBOW:
+		rainbow_cloak(inbuf, outbuf, 0);
 		break;
 	case CLOAK_NONE:
 		op_strlcpy(outbuf, inbuf, HOSTLEN + 1);

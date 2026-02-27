@@ -1601,6 +1601,68 @@ def menu_general(conf, mode):
         else:
             info("Skipped.  Add 'loadmodule \"m_mseq\";' to ircd.conf to enable later.")
 
+    # --- Host cloaking (+x umode) ---
+    subsection("Host Cloaking (+x umode)")
+    info("ip_cloaking_unified provides the +x user mode that hides real hostnames.")
+    info("Users set +x to cloak their IP or hostname from other users.")
+    info("")
+    if prompt_yn("Enable host cloaking (+x umode)?", default="yes"):
+        conf.ensure_loadmodule("extensions/ip_cloaking_unified")
+
+        info("")
+        info("Available cloaking styles:")
+        info("  charybdis  - FNV-based scrambling, e.g. ghijkl.mnopqr.network (default)")
+        info("  legacy     - Old custom hash, e.g. DEADBEEF12AB.network")
+        info("  entropy    - Weighted entropy hash (charybdis variant)")
+        info("  hex        - Hex segments: a7f3.b2c1.d4e5.network")
+        info("  unrealircd - UnrealIRCd-style: DEADBEEF.IP.network")
+        info("  words      - Adjective-noun: brave-tiger-42.network")
+        info("  geo        - Cloud/CDN fake region: us-east-7a3f.cdn.network")
+        info("  account    - SASL account name: alice.users.network")
+        info("  truncated  - Short hash: 3f7a2b.cloak.network")
+        info("  stellar    - Constellation-themed: lyra-vega-42.network")
+        info("  base32     - Base32 segments: mfra.oqfb.network")
+        info("  forest     - Forest/nature words: cedar-brook-42.network")
+        info("  matrix     - Cyberpunk 0x-hex: 0xdeadbeef.0xcafef00d.matrix.network")
+        info("  phonetic   - NATO phonetic: alpha-bravo-07.network")
+        info("  fullhex    - 64-bit hex block: aabbccdd11223344.network")
+        info("  tiered     - Domain-preserving: a3f7bc82.example.com")
+        info("  animals    - Color+animal: red-fox-42.network")
+        info("  greek      - Greek letters: alpha-omega-07.network")
+        info("  elements   - Chemistry: helium-neon-07.network")
+        info("  rainbow    - Color pairs: crimson-azure-07.network")
+        info("  none       - Disable (+x accepted but does nothing)")
+        info("")
+        cloak_style = prompt(
+            "Choose cloaking style",
+            default="charybdis",
+            choices=[
+                "charybdis", "legacy", "entropy", "hex", "unrealircd",
+                "words", "geo", "account", "truncated", "stellar",
+                "base32", "forest", "matrix", "phonetic", "fullhex",
+                "tiered", "animals", "greek", "elements", "rainbow",
+                "none",
+            ],
+        )
+        conf.upsert_general_key("cloaking_style", cloak_style)
+        ok(f"Cloaking style set to: {cloak_style}")
+
+        if prompt_yn("Auto-cloak all users on connect (add +x to default_umodes)?",
+                     default="yes"):
+            # Read existing default_umodes and add +x if not present
+            import re as _re
+            m = _re.search(r'default_umodes\s*=\s*"([^"]*)"', conf.text)
+            if m:
+                existing = m.group(1)
+                if 'x' not in existing:
+                    new_umodes = existing.rstrip('+') + 'x' if existing else '+x'
+                    conf.upsert_general_key("default_umodes", new_umodes)
+            else:
+                conf.upsert_general_key("default_umodes", "+ix")
+            ok("default_umodes updated to include +x")
+    else:
+        info("Skipped.  Add 'loadmodule \"extensions/ip_cloaking_unified\";' to enable later.")
+
     ok("General settings saved")
 
 
