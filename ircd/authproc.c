@@ -919,8 +919,16 @@ expire_auth_timeout(void *unused)
 }
 
 /*
- * init_authd is no longer needed (no subprocess to start).
- * Kept as a no-op so existing call sites compile without changes.
+ * init_authd — initialise the in-process auth subsystem.
+ *
+ * Note: configure_authd() is intentionally NOT called here.
+ * At this point in the startup sequence (ircd.c:init_authd → ircd.c:867)
+ * the config has not been parsed yet, so ConfigFileEntry values are still
+ * at their zero-init defaults.  configure_authd() is called explicitly by
+ * ircd.c after read_conf_files(true) completes (ircd.c:962), and by
+ * rehash() after read_conf_files(false) completes (s_conf.c:802).
+ * Calling it here with stale values would latch the wrong rdns_enabled /
+ * auth_disabled state for the startup window.
  */
 void
 init_authd(void)
@@ -931,8 +939,6 @@ init_authd(void)
 	dnsbl_cache      = op_dictionary_create("dnsbl cache",  op_dict_strcasecmp);
 
 	op_event_addish("expire_auth_timeout", expire_auth_timeout, NULL, 5);
-
-	configure_authd();
 }
 
 /* =========================================================================
