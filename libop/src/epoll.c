@@ -467,6 +467,8 @@ op_epoll_sched_event_signalfd(struct ev_entry *event, int when)
 	if(timer_create(CLOCK_REALTIME, &ev, id) < 0)
 	{
 		op_lib_log("timer_create: %s\n", strerror(errno));
+		op_free(event->comm_ptr);
+		event->comm_ptr = NULL;
 		return 0;
 	}
 	memset(&ts, 0, sizeof(ts));
@@ -478,6 +480,9 @@ op_epoll_sched_event_signalfd(struct ev_entry *event, int when)
 	if(timer_settime(*id, 0, &ts, NULL) < 0)
 	{
 		op_lib_log("timer_settime: %s\n", strerror(errno));
+		timer_delete(*id);
+		op_free(event->comm_ptr);
+		event->comm_ptr = NULL;
 		return 0;
 	}
 	return 1;
@@ -566,11 +571,18 @@ op_epoll_unsched_event(struct ev_entry *event)
 #ifdef HAVE_TIMERFD_CREATE
 	if(can_do_timerfd)
 	{
-		op_close((op_fde_t *)event->comm_ptr);
-		event->comm_ptr = NULL;
+		if(event->comm_ptr != NULL)
+		{
+			op_close((op_fde_t *)event->comm_ptr);
+			event->comm_ptr = NULL;
+		}
 		return;
 	}
 #endif
+	/* Guard against double-unschedule or a scheduling failure that left
+	 * comm_ptr NULL (e.g. timer_create returned an error). */
+	if(event->comm_ptr == NULL)
+		return;
 	timer_delete(*((timer_t *) event->comm_ptr));
 	op_free(event->comm_ptr);
 	event->comm_ptr = NULL;

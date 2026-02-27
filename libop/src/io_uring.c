@@ -47,7 +47,13 @@ op_init_netio_uring(void)
 	return 0;
 }
 
-/* Submit a POLL_ADD for F if it has any read/write interest. */
+/* Submit a POLL_ADD for F if it has any read/write interest.
+ *
+ * user_data layout: upper 32 bits = fd number, lower 32 bits = uring_gen.
+ * The generation is incremented on every submission so that a CQE arriving
+ * after the op_fde_t has been freed and its memory reused for a different
+ * client (same fd number, same address) can be recognised and discarded in
+ * op_select_uring. */
 static void
 op_arm_uring(op_fde_t *F)
 {
@@ -71,7 +77,9 @@ op_arm_uring(op_fde_t *F)
 	}
 
 	io_uring_prep_poll_add(sqe, F->fd, mask);
-	io_uring_sqe_set_data(sqe, F);
+	F->uring_gen++;
+	io_uring_sqe_set_data64(sqe,
+	    ((uint64_t)(uint32_t)F->fd << 32) | (uint64_t)F->uring_gen);
 	F->pflags |= URING_F_PENDING;
 }
 
@@ -121,10 +129,19 @@ op_select_uring(long delay)
 	/* Drain all available CQEs. */
 	io_uring_for_each_cqe(&uring, head, cqe)
 	{
-		op_fde_t *F = io_uring_cqe_get_data(cqe);
+		/* Decode the (fd, generation) tag stored by op_arm_uring. */
+		uint64_t tag     = io_uring_cqe_get_data64(cqe);
+		int      cqe_fd  = (int)(uint32_t)(tag >> 32);
+		uint32_t cqe_gen = (uint32_t)tag;
 		count++;
 
-		if(F == NULL || !IsFDOpen(F))
+		/* Look up the fd by number, not by raw pointer.  If the fd was
+		 * closed and its op_fde_t freed (possibly reallocated for a new
+		 * client at the same address), op_find_fd returns the current
+		 * owner of that fd.  The generation check then rejects any CQE
+		 * whose generation predates the current arm cycle. */
+		op_fde_t *F = op_find_fd(cqe_fd);
+		if(F == NULL || !IsFDOpen(F) || F->uring_gen != cqe_gen)
 			continue;
 
 		F->pflags &= ~URING_F_PENDING;

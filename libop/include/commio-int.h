@@ -114,6 +114,9 @@ struct _fde
 	void *ssl;
 	unsigned int handshake_count;
 	unsigned long ssl_errno;
+	/* Incremented on each io_uring POLL_ADD submission; packed into sqe
+	 * user_data so stale CQEs for a recycled op_fde_t can be discarded. */
+	uint32_t uring_gen;
 };
 
 typedef void (*comm_event_cb_t) (void *);
