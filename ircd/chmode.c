@@ -1906,6 +1906,15 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 	sendto_server(client_p, chptr, CAP_MSEQ, NOCAPS,
 		      ":%s MSEQ %s %llu",
 		      use_id(&me), chptr->chname, (unsigned long long)chptr->mode_seq);
+
+	/* Notify services so MODELOCK can be re-enforced if needed. */
+	{
+		hook_data_channel hdata;
+		hdata.client   = source_p;
+		hdata.chptr    = chptr;
+		hdata.approved = 0;
+		call_hook(h_channel_modes_set, &hdata);
+	}
 }
 
 /* set_channel_mlock()

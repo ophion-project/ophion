@@ -507,6 +507,12 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 			reg->mlock_key[0] = '\0';
 			svc_db_chanreg_save(reg);
 			svc_sync_chanreg(reg);
+			/* Clear chptr->mode_lock so allow_mode_change() stops blocking */
+			{
+				struct Channel *ch = find_channel(reg->channel);
+				if (ch != NULL)
+					set_channel_mlock(NULL, source_p, ch, NULL, false);
+			}
 			svc_notice(source_p, "ChanServ",
 				"Mode lock for %s has been cleared.", chname);
 			return;
@@ -575,10 +581,14 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		svc_notice(source_p, "ChanServ",
 			"Mode lock for %s set to \2%s\2.", chname, value);
 
-		/* Apply to the live channel if it exists */
+		/* Apply to the live channel if it exists, and update
+		 * chptr->mode_lock so allow_mode_change() can block attempts. */
 		chptr = find_channel(reg->channel);
 		if (chptr != NULL)
+		{
 			svc_modelock_enforce(chptr, reg);
+			set_channel_mlock(NULL, source_p, chptr, value, false);
+		}
 
 		return;
 	}
