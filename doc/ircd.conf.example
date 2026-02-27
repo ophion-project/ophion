@@ -52,7 +52,7 @@
  * IP cloaking extension: ip_cloaking_unified provides umode +x and supports
  * multiple cloaking styles.  See the cloaking_style option in general{}.
  */
-#loadmodule "extensions/ip_cloaking_unified";
+loadmodule "extensions/ip_cloaking_unified";
 
 serverinfo {
 	name = "irc.example.net";
@@ -530,7 +530,7 @@ general {
 	 * here so all users get a cloaked host on connect:
 	 *      default_umodes = "+ix";
 	 */
-	default_umodes = "+i";
+	default_umodes = "+ix";
 
 	/*
 	 * cloaking_style: algorithm used by ip_cloaking_unified for umode +x.
