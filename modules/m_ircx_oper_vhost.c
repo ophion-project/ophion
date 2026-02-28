@@ -6,7 +6,7 @@
  * When an operator successfully /OPERs up, this module:
  *   1. Changes their visible hostname to the vhost configured in their
  *      operator{} block (if set), making them appear as a normal user.
- *   2. Works with the existing oper:hidden privilege to fully conceal
+ *   2. Works with the existing mode:hidden privilege to fully conceal
  *      oper status from WHOIS for non-opers.
  *
  * Before /OPER, the user appears with their cloaked address.
@@ -21,7 +21,7 @@
  *   };
  *
  *   privset "admin" {
- *       privs = oper:admin, oper:hidden;
+ *       privs = oper:admin, mode:hidden;
  *   };
  */
 

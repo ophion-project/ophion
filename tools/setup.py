@@ -70,24 +70,30 @@ DEFAULT_TLS_DIR = "@ETC_DIR@/tls"
 # Built-in privset definitions (shown as suggestions)
 # ---------------------------------------------------------------------------
 PRIVSET_PRESETS = {
+    # full: every privilege — suitable for a server owner/head admin.
+    # Includes mode:admin (visible +a badge) and all extension privs.
     "full": (
-        "oper:general, oper:global_kill, oper:local_kill, oper:kline, oper:unkline,\n"
+        "oper:general, oper:kill_global, oper:kill_local, oper:ban_host,\n"
+        "\t\toper:ban_remove, oper:ban_name, oper:ban_global,\n"
         "\t\toper:rehash, oper:admin, oper:die, oper:spy, oper:operwall,\n"
-        "\t\toper:remoteban, oper:privs, oper:god, oper:xline, oper:mass_notice,\n"
-        "\t\toper:testline, oper:grant, oper:routing, oper:resv, oper:hidden_admin,\n"
-        "\t\toper:hidden, oper:override, oper:receive_immunity, oper:dehelper,\n"
-        "\t\toper:auto_admin, oper:auto_op, oper:cmodes, oper:anonkill,\n"
+        "\t\toper:privs, oper:mass_notice, oper:testline, oper:grant,\n"
+        "\t\toper:routing, oper:resv, oper:cmodes, oper:dehelper,\n"
         "\t\tauspex:oper, auspex:hostname, auspex:cmodes, auspex:umodes,\n"
-        "\t\tusermode:servnotice, usermode:helpops, snomask:nick_changes"
+        "\t\tmode:admin, mode:hidden, mode:god, mode:auto_admin,\n"
+        "\t\tmode:override, mode:anonkill, mode:operpeace,\n"
+        "\t\tmode:servnotice, mode:helpops, snomask:nick_changes"
     ),
+    # standard: global operator — kill, ban, rehash, routing, remote bans.
     "standard": (
-        "oper:general, oper:global_kill, oper:local_kill, oper:kline, oper:unkline,\n"
-        "\t\toper:rehash, oper:operwall, oper:remoteban, oper:privs,\n"
-        "\t\tauspex:oper, auspex:hostname, usermode:servnotice"
+        "oper:general, oper:kill_global, oper:kill_local, oper:ban_host,\n"
+        "\t\toper:ban_remove, oper:ban_global,\n"
+        "\t\toper:rehash, oper:operwall, oper:privs,\n"
+        "\t\tauspex:oper, auspex:hostname, mode:servnotice"
     ),
+    # helpop: minimal — local kill and visibility only.
     "helpop": (
-        "oper:general, oper:local_kill, auspex:oper, auspex:hostname,\n"
-        "\t\tusermode:servnotice"
+        "oper:general, oper:kill_local, auspex:oper, auspex:hostname,\n"
+        "\t\tmode:servnotice"
     ),
 }
 
@@ -1572,7 +1578,7 @@ def menu_general(conf, mode):
         subsection("KICK / MODE / PROP Flood Controls")
         info("PROP is the IRCX key/value property system (channels, users, accounts).")
         info("prop_flood_count limits how quickly a client may SET properties.")
-        info("Set count to 0 to disable.  Opers with oper:god or no_oper_flood are exempt.")
+        info("Set count to 0 to disable.  Opers with mode:god or no_oper_flood are exempt.")
         for op in ("kick", "mode", "prop"):
             count = prompt_int(f"{op}_flood_count (0=off)", default=0, min_val=0)
             conf.upsert_general_key(f"{op}_flood_count", str(count))
@@ -1602,8 +1608,8 @@ def menu_general(conf, mode):
         subsection("Oper Channel Privileges")
         info("oper_auto_op — automatically promote IRC operators on channel join.")
         info("  Promotion level is controlled per-oper via privset:")
-        info("    oper:auto_admin  → joins with +q (channel owner); full access")
-        info("    oper:auto_op     → joins with +o (chanop); access capped")
+        info("    mode:auto_admin  → joins with +q (channel owner); full access")
+        info("    mode:auto_op     → joins with +o (chanop); access capped")
         info("    (neither set)    → joins with +q when oper_auto_op = yes")
         conf.upsert_general_key(
             "oper_auto_op",
@@ -2042,11 +2048,14 @@ def menu_privsets(conf):
         elif choice == "1":
             name = prompt("Privset name")
             print()
-            print("  Available privileges:")
-            print("  oper:general  oper:global_kill  oper:local_kill  oper:kline")
-            print("  oper:unkline  oper:rehash  oper:admin  oper:die  oper:spy")
-            print("  oper:operwall oper:remoteban  oper:privs  oper:god  oper:xline")
-            print("  auspex:oper   auspex:hostname   usermode:servnotice")
+            print("  Available privileges (see doc/oper-guide/oprivs.rst for full list):")
+            print("  oper:general    oper:kill_global  oper:kill_local")
+            print("  oper:ban_host   oper:ban_remove   oper:ban_name  oper:ban_global")
+            print("  oper:rehash     oper:admin        oper:die       oper:spy")
+            print("  oper:operwall   oper:privs        oper:cmodes")
+            print("  auspex:oper     auspex:hostname   auspex:umodes  auspex:cmodes")
+            print("  mode:admin      mode:hidden       mode:god       mode:servnotice")
+            print("  mode:auto_op    mode:auto_admin   snomask:nick_changes")
             privs = prompt("Privs (comma-separated)")
             conf.add_privset(name, privs)
             ok(f"Privset '{name}' saved")
@@ -2389,7 +2398,7 @@ def menu_ircx_modules(conf):
 
     subsection("Oper God Mode & Auto-Promote (m_ircx_oper_godmode)")
     info("Provides:")
-    info("  +G god mode umode — bypasses all channel restrictions (requires oper:god)")
+    info("  +G god mode umode — bypasses all channel restrictions (requires mode:god)")
     info("  oper_auto_op — auto-promote opers to chanop/owner on channel join")
     info("  oper_kick_protection — prevent non-opers from kicking/deopping opers")
     if prompt_yn("Load m_ircx_oper_godmode (god mode + auto-op)?", default="yes"):

@@ -228,8 +228,8 @@ privset privileges:
 
 | Privilege | Effect |
 |---|---|
-| `oper:auto_admin` | Auto-join with +q (channel-owner); full access. Overrides `oper:auto_op`. |
-| `oper:auto_op` (without `oper:auto_admin`) | Auto-join with +o (chanop); access capped — cannot grant/receive +q. |
+| `mode:auto_admin` | Auto-join with +q (channel-owner); full access. Overrides `mode:auto_op`. |
+| `mode:auto_op` (without `mode:auto_admin`) | Auto-join with +o (chanop); access capped — cannot grant/receive +q. |
 | Neither set + `oper_auto_op = yes` | Auto-join with +q; full access (default when no per-oper privilege is set). |
 
 IRC server admins (`IsAdmin`) always receive +q regardless of the above.
@@ -238,11 +238,11 @@ IRC server admins (`IsAdmin`) always receive +q regardless of the above.
 
 ```
 privset "admin" {
-    privs = oper:god;   /* allows setting umode +G */
+    privs = mode:god;   /* allows setting umode +G */
 };
 ```
 
-`oper:god` enables umode `+G`.  While active, the oper:
+`mode:god` enables umode `+G`.  While active, the oper:
 - Joins any channel ignoring bans, keys, invite-only, and limits.
 - Changes any channel mode without being a member or op.
 - Kicks any user from any channel, overriding `oper_kick_protection`.
@@ -272,22 +272,30 @@ general {
 All available privset privilege tokens are documented in `doc/reference.conf`
 under the `privset {}` block comment, including:
 
+Privileges are organised into four namespaces — `oper:` (actions), `auspex:`
+(visibility), `mode:` (self-applicable modes/behaviors), and `snomask:`.
+See `doc/oper-guide/oprivs.rst` for the full reference.  Quick overview:
+
 | Privilege | Purpose |
 |---|---|
-| `oper:general` | Most general oper abilities; required for SVCPAUSE/SVCRESUME |
-| `oper:kline` / `oper:unkline` | Set/remove K-lines and D-lines |
-| `oper:xline` / `oper:resv` | Set/remove X-lines and RESVs |
-| `oper:global_kill` | Kill remote users |
+| `oper:general` | Baseline oper abilities; required for SVCPAUSE/SVCRESUME |
+| `oper:ban_host` / `oper:ban_remove` | Set/remove K-lines and D-lines |
+| `oper:ban_name` / `oper:resv` | Set/remove X-lines and RESVs |
+| `oper:kill_global` / `oper:kill_local` | Kill remote / local users |
+| `oper:ban_global` | Remote KLINE/XLINE (requires shared{}) |
 | `oper:routing` | Remote SQUIT / CONNECT |
 | `oper:rehash` | REHASH config |
 | `oper:die` | DIE and RESTART |
-| `oper:admin` | Load/unload modules; server admin status |
+| `oper:admin` | Load/unload modules; server admin powers |
 | `oper:spy` | Operspy — see through `+s` channels |
-| `oper:remoteban` | Remote KLINE/XLINE |
 | `oper:mass_notice` | WALLOPS and mass notices |
-| `oper:god` | Enable umode `+G` (god mode) |
-| `oper:auto_op` | Auto-join with +o; cap at chanop level |
-| `oper:auto_admin` | Auto-join with +q; full owner access |
+| `auspex:oper` / `auspex:hostname` | See hidden opers / real hostnames |
+| `mode:admin` | Set umode `+a` (visible admin badge) |
+| `mode:hidden` | Hide from `/stats p` |
+| `mode:god` | Enable umode `+G` (god mode) |
+| `mode:auto_op` | Auto-join with +o; cap at chanop level |
+| `mode:auto_admin` | Auto-join with +q; full owner access |
+| `mode:servnotice` | Set umode `+s` (server notices) |
 
 ## User Modes
 
@@ -593,7 +601,7 @@ and per-channel limits.
 
 ### Oper bypass
 
- * Clients with the `oper:god` privilege are always exempt.
+ * Clients with the `mode:god` privilege are always exempt.
  * General IRC operators are exempt when `no_oper_flood = yes` is set in
    `general{}`.
 
@@ -813,7 +821,7 @@ general {
 
 privset "admin" {
     /* oper:resv must be present to allow RESV bans. */
-    privs = oper:kline, oper:unkline, oper:xline, oper:resv, ...;
+    privs = oper:ban_host, oper:ban_remove, oper:ban_name, oper:resv, ...;
 };
 ```
 

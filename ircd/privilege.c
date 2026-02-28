@@ -34,10 +34,27 @@ static op_dlink_list privilegeset_list = {NULL, NULL, 0};
 int
 privilegeset_in_set(struct PrivilegeSet *set, const char *priv)
 {
+	const char *p;
+	size_t plen;
+
 	s_assert(set != NULL);
 	s_assert(priv != NULL);
 
-	return strstr(set->privs, priv) != NULL;
+	/* Use whole-word matching so that e.g. "oper:ban_host" does not
+	 * accidentally satisfy a check for "oper:ban".  Privileges are
+	 * stored as a space-separated string; a valid match requires that
+	 * the token is bounded by start-of-string or space on the left,
+	 * and end-of-string or space on the right. */
+	plen = strlen(priv);
+	p = set->privs;
+	while ((p = strstr(p, priv)) != NULL)
+	{
+		if ((p == set->privs || p[-1] == ' ') &&
+		    (p[plen] == '\0' || p[plen] == ' '))
+			return 1;
+		p += plen;
+	}
+	return 0;
 }
 
 static struct PrivilegeSet *

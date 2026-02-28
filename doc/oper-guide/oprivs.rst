@@ -1,129 +1,220 @@
 Oper privileges
 ===============
 
-These are specified in privset{}.
+These are specified in ``privset{}`` blocks.  The system uses four namespaces:
 
-oper:admin, server administrator
---------------------------------
+- ``oper:``    — actions the operator may perform
+- ``auspex:``  — information the operator may see or reveal
+- ``mode:``    — modes/behaviors the operator may enable on themselves
+- ``snomask:`` — server-notice masks the operator may set
 
-Various privileges intended for server administrators. Among other
-things, this automatically sets umode +a and allows loading modules.
+See ``doc/reference.conf`` for example ``privset{}`` blocks.
 
-oper:die, die and restart
--------------------------
 
-This grants permission to use ``DIE`` and ``RESTART``, shutting down or
-restarting the server.
+oper: action privileges
+-----------------------
 
-oper:global\_kill, global kill
-------------------------------
+oper:general
+~~~~~~~~~~~~
 
-Allows using ``KILL`` on users on any server.
+Baseline oper abilities — most general commands that historically came with
+``+o``.  Also required for the ``SVCPAUSE`` and ``SVCRESUME`` commands.
 
-oper:hidden, hide from /stats p
--------------------------------
+oper:admin
+~~~~~~~~~~
 
-This privilege currently does nothing, but was designed to hide bots
-from /stats p so users will not message them for help.
+Server administrator.  Grants the ability to load and unload modules and
+access admin-level information.  Does **not** by itself set ``umode +a``
+(the visible admin badge); add ``mode:admin`` to the privset for that.
 
-oper:hidden\_admin, hidden administrator
-----------------------------------------
+To create a *hidden* administrator (all admin powers, no visible ``+a``
+badge), grant ``oper:admin`` without ``mode:admin``.
 
-This grants everything granted to the oper:admin privilege, except the
-ability to set umode +a. If both oper:admin and oper:hidden\_admin are
-possessed, umode +a can still not be used.
+oper:kill_local
+~~~~~~~~~~~~~~~
 
-oper:kline, kline and dline
----------------------------
+Allows using ``KILL`` to disconnect users on this server.
 
-Allows using ``KLINE`` and ``DLINE``, to ban users by user@host mask or IP
-address.
+oper:kill_global
+~~~~~~~~~~~~~~~~
 
-oper:local\_kill, kill local users
-----------------------------------
+Allows using ``KILL`` on users connected to any server on the network.
+Implies ``oper:kill_local``.
 
-This grants permission to use ``KILL`` on users on the same server,
-disconnecting them from the network.
+oper:ban_host
+~~~~~~~~~~~~~
 
-oper:mass\_notice, global notices and wallops
----------------------------------------------
+Allows using ``KLINE`` and ``DLINE`` to ban users by ``user@host`` mask or
+IP address.
 
-Allows using server name ($$mask) and hostname ($#mask) masks in ``NOTICE``
-and ``PRIVMSG`` to send a message to all matching users, and allows using
-the ``WALLOPS`` command to send a message to all users with umode +w set.
+oper:ban_remove
+~~~~~~~~~~~~~~~
 
-oper:operwall, send operwall / subscribe to OPERWALL events
-------------------------------------------------------------
+Allows using ``UNKLINE`` and ``UNDLINE`` to remove host/IP bans.
+
+oper:ban_name
+~~~~~~~~~~~~~
+
+Allows using ``XLINE`` and ``UNXLINE`` to ban users by realname (gecos).
+
+oper:ban_global
+~~~~~~~~~~~~~~~
+
+Grants the ability to use the ``ON <server>`` argument of
+``DLINE``/``KLINE``/``XLINE``/``RESV`` and their ``UN*`` counterparts to
+set and remove bans on remote servers, and to use the server argument of
+``REHASH``.
+
+This is only permitted if the oper may perform the action locally **and** the
+remote server has a matching ``shared{}`` block.
+
+.. note:: If a ``cluster{}`` block is present, bans are sent remotely even
+          if the oper does not have ``oper:ban_global``.
+
+oper:resv
+~~~~~~~~~
+
+Allows using ``RESV``/``UNRESV`` and changing the channel modes ``+L``
+and ``+P``.
+
+oper:routing
+~~~~~~~~~~~~
+
+Allows using the third argument of ``CONNECT`` to instruct another server to
+connect somewhere, and using ``SQUIT`` with a non-locally-connected target.
+
+oper:rehash
+~~~~~~~~~~~
+
+Allows using the ``REHASH`` command to reload configuration files or clear
+certain lists.
+
+oper:die
+~~~~~~~~
+
+Allows using ``DIE`` and ``RESTART`` to shut down or restart the server.
+
+oper:operwall
+~~~~~~~~~~~~~
 
 Allows using the ``OPERWALL`` command to broadcast a message to all opers.
-Also required to subscribe to ``EVENT OPERWALL`` notifications via the
-event system (``EVENT ADD OPERWALL``).
+Also required to subscribe to ``EVENT OPERWALL`` notifications via the event
+system (``EVENT ADD OPERWALL``).
 
 ``OPERWALL`` messages are delivered exclusively through the event system;
 there is no separate umode for receiving them.
 
-oper:rehash, rehash
--------------------
+oper:mass_notice
+~~~~~~~~~~~~~~~~
 
-Allows using the ``REHASH`` command, to rehash various configuration files
-or clear certain lists.
+Allows using server-name (``$$mask``) and hostname (``$#mask``) masks in
+``NOTICE``/``PRIVMSG`` to broadcast to all matching users, and allows using
+the ``WALLOPS`` command.
 
-oper:remoteban, set remote bans
--------------------------------
+oper:spy
+~~~~~~~~
 
-This grants the ability to use the ON argument on ``DLINE``/``KLINE``/``XLINE``/``RESV``
-and ``UNDLINE``/``UNKLINE``/``UNXLINE``/``UNRESV`` to set and unset bans on other
-servers, and the server argument on ``REHASH``. This is only allowed if the
-oper may perform the action locally, and if the remote server has a
-shared{} block.
+Allows using ``/mode !#channel``, ``/whois !nick``, ``/who !#channel``,
+``/chantrace !#channel``, ``/topic !#channel``, ``/who !mask``,
+``/masktrace !user@host :gecos`` and ``/scan umodes +modes-modes global
+list`` to see through secret channels, invisible users, etc.
 
-.. note:: If a cluster{} block is present, bans are sent remotely even
-          if the oper does not have oper:remoteban privilege.
+All operspy usage is dispatched as ``EVENT OPERSPY`` notifications
+(delivered network-wide) and optionally logged.  Opers with ``oper:spy``
+may subscribe to ``EVENT OPERSPY`` to monitor all operspy activity.
 
-oper:resv, channel control
---------------------------
+oper:grant
+~~~~~~~~~~
 
-This allows using /resv, /unresv and changing the channel modes +L and
-+P.
+Allows using the ``GRANT`` command to modify another oper's privilege set.
 
-oper:routing, remote routing
-----------------------------
+oper:privs
+~~~~~~~~~~
 
-This allows using the third argument of the ``CONNECT`` command, to instruct
-another server to connect somewhere, and using ``SQUIT`` with an argument
-that is not locally connected. (In both cases all opers with +w set will
-be notified.)
+Allows using ``/stats o/O`` and shows the privset name in ``/whois`` output.
 
-oper:spy, use operspy
----------------------
+oper:testline
+~~~~~~~~~~~~~
 
-This allows using ``/mode !#channel``, ``/whois !nick``, ``/who !#channel``,
-``/chantrace !#channel``, ``/topic !#channel``, ``/who !mask``, ``/masktrace
-!user@host :gecos`` and ``/scan umodes +modes-modes global list`` to see
-through secret channels, invisible users, etc.
+Allows using the ``/testline`` and ``/testgecos`` commands.
 
-All operspy usage is dispatched through the event system as ``EVENT OPERSPY``
-notifications (delivered network-wide via server linking) and optionally
-logged. Opers with ``oper:spy`` may subscribe to ``EVENT OPERSPY`` to monitor
-all operspy activity across the network. If you grant this privilege to
-anyone, it is a good idea to establish concrete policies describing what
-it is to be used for, and what not.
+oper:cmodes
+~~~~~~~~~~~
 
-oper:unkline, unkline and undline
----------------------------------
+Allows setting channel modes ``+L`` (channel limit propagation) and ``+P``
+(permanent channel), which are otherwise restricted to opers.
 
-Allows using ``UNKLINE`` and ``UNDLINE``.
+oper:dehelper
+~~~~~~~~~~~~~
 
-oper:xline, xline and unxline
------------------------------
+Allows using the ``DEHELPER`` command to remove helpop status from a user.
+Provided by ``extensions/helpops``.
 
-Allows using ``XLINE`` and ``UNXLINE``, to ban/unban users by realname.
+oper:extendchans
+~~~~~~~~~~~~~~~~
 
-oper:god, god mode
-------------------
+Allows using the ``EXTENDCHANS`` command to temporarily raise the channel
+count limit for a user.  Provided by ``extensions/m_extendchans``.
 
-Allows the operator to activate god mode (umode ``+G``).  When god mode is
-enabled the operator can:
+
+auspex: visibility privileges
+------------------------------
+
+auspex:oper
+~~~~~~~~~~~
+
+Allows the oper to see through oper hiding — they see all opers in
+``/stats p`` and the oper's real status in ``/whois``, even if
+``mode:hidden`` is set or ``hide_opers`` is configured.
+
+auspex:hostname
+~~~~~~~~~~~~~~~
+
+Reveals real hostnames and IP addresses that would otherwise be hidden by
+IP cloaking or vhosts.
+
+auspex:umodes
+~~~~~~~~~~~~~
+
+Allows seeing other users' user modes (e.g. in ``/whois``).
+
+auspex:cmodes
+~~~~~~~~~~~~~
+
+Shows privileged channel modes that would otherwise be hidden from
+non-members.
+
+
+mode: self-applicable mode/behavior privileges
+----------------------------------------------
+
+mode:admin
+~~~~~~~~~~
+
+Allows the oper to set ``umode +a``, which marks them as a visible server
+administrator in ``/whois``.  Combine with ``oper:admin`` for a fully
+visible administrator::
+
+    privset "admin" {
+        privs = oper:admin, mode:admin, oper:die, oper:rehash, ...;
+    };
+
+An oper with ``oper:admin`` but **without** ``mode:admin`` has full admin
+powers but does not receive the ``+a`` badge — a *hidden administrator*.
+This replaces the old ``oper:hidden_admin`` privilege.
+
+mode:hidden
+~~~~~~~~~~~
+
+Hides the oper from ``/stats p`` (visible only to opers with
+``auspex:oper``).  Designed for automated bots that should not appear in
+the oper list shown to users.
+
+mode:god
+~~~~~~~~
+
+Allows the oper to activate god mode (``umode +G``).  When god mode is
+enabled the oper can:
 
 - Join any channel regardless of bans, keys, invite-only, limits, or other
   restrictions.
@@ -136,20 +227,20 @@ enabled the operator can:
 
 All god mode actions are logged to the oper snomask (``+s``/``+g``) for
 auditing.  The access level granted by god mode is subject to the oper's
-configured channel ceiling (see ``oper:auto_op`` and ``oper:auto_admin``
+configured channel ceiling (see ``mode:auto_op`` and ``mode:auto_admin``
 below).
 
 Provided by the ``m_ircx_oper_godmode`` module.
 
-oper:auto\_op, channel-operator auto-join level
-------------------------------------------------
+mode:auto_op
+~~~~~~~~~~~~
 
-When this privilege is present in an oper's privset **without**
-``oper:auto_admin``, the oper automatically joins channels with ``+o``
-(channel-operator) when ``oper_auto_op = yes`` in ``ircd.conf``.
+When this privilege is present **without** ``mode:auto_admin``, the oper
+automatically joins channels with ``+o`` (channel-operator) when
+``oper_auto_op = yes`` in ``ircd.conf``.
 
-Crucially, this also sets the oper's **channel access ceiling** to
-``CHFL_CHANOP``.  Even in god mode (``+G``), this oper cannot:
+This also sets the oper's **channel access ceiling** to ``CHFL_CHANOP``.
+Even in god mode (``+G``), this oper cannot:
 
 - Grant or remove ``+q`` (channel-owner) status from any user.
 - Perform any operation requiring owner-level (``CHFL_OWNER``) access.
@@ -158,24 +249,22 @@ Crucially, this also sets the oper's **channel access ceiling** to
 They can still kick users, set ``+o``/``+v``/``+b``, and do all other
 chanop-level operations.
 
-IRC server admins (``IsAdmin``) are **never** subject to this ceiling;
-the privilege is only meaningful for non-admin IRC operators.
+IRC server admins (``IsAdmin``) are **never** subject to this ceiling.
 
 Provided by the ``m_ircx_oper_godmode`` module.
 
-oper:auto\_admin, channel-owner auto-join level
-------------------------------------------------
+mode:auto_admin
+~~~~~~~~~~~~~~~
 
 When this privilege is present, the oper automatically joins channels with
 ``+q`` (channel-owner, prefix ``.``) when ``oper_auto_op = yes`` in
 ``ircd.conf``.  This gives full ``CHFL_OWNER`` channel access with no
 ceiling.
 
-``oper:auto_admin`` overrides ``oper:auto_op`` if both are present in the
-same privset.
+``mode:auto_admin`` overrides ``mode:auto_op`` if both are present.
 
 Not required if the global ``oper_auto_op = yes`` and the oper does not
-have ``oper:auto_op`` (the default level without any per-oper override is
+have ``mode:auto_op`` (the default level without any per-oper override is
 already ``+q``).
 
 Provided by the ``m_ircx_oper_godmode`` module.
@@ -183,16 +272,61 @@ Provided by the ``m_ircx_oper_godmode`` module.
 Example privset configuration::
 
     privset "chanop_oper" {
-        privs = oper:local_kill, oper:routing, oper:auto_op;
+        privs = oper:kill_local, oper:routing, mode:auto_op;
     };
 
     privset "server_admin" {
         extends = "chanop_oper";
-        privs = oper:god, oper:auto_admin;
+        privs = mode:god, mode:auto_admin;
     };
 
-snomask:nick\_changes, see nick changes
+mode:override
+~~~~~~~~~~~~~
+
+Allows the oper to set ``umode +p``, enabling channel override — the oper
+can join and speak in channels regardless of restrictions while ``+p`` is
+set.  Override expires after a configured timeout.
+
+Provided by ``extensions/override``.
+
+mode:anonkill
+~~~~~~~~~~~~~
+
+Allows the oper to set ``umode +K``.  While ``+K`` is active, ``KILL``
+quit messages show ``SYSTEM`` instead of the operator's nick, similar to
+Microsoft Exchange Chat / IRCX behavior.
+
+Provided by ``modules/m_ircx_anonkill``.
+
+mode:operpeace
+~~~~~~~~~~~~~~
+
+Confers the benefits of channel mode ``+M`` (operpeace) on this oper — they
+cannot be kicked by non-opers in channels where ``+M`` is set.
+
+Provided by ``extensions/chm_operpeace``.
+
+mode:servnotice
+~~~~~~~~~~~~~~~
+
+Allows the oper to set ``umode +s`` (server notices).  When
+``oper_only_umodes`` includes ``+s``, only opers with this privilege may
+set it.
+
+mode:helpops
+~~~~~~~~~~~~
+
+Allows the oper to set ``umode +H`` (helpops status), listing them in the
+helper roster visible via ``/stats h``.
+
+Provided by ``extensions/helpops``.
+
+
+snomask: server-notice mask privileges
 ---------------------------------------
 
-Allows using snomask ``+n`` to see local client nick changes. This is
+snomask:nick_changes
+~~~~~~~~~~~~~~~~~~~~
+
+Allows using snomask ``+n`` to see local client nick changes.  This is
 designed for monitor bots.

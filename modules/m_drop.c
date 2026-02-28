@@ -73,8 +73,7 @@ oper_conf_is_admin(struct oper_conf *oconf)
 {
 	if (oconf == NULL || oconf->privset == NULL)
 		return false;
-	return (privilegeset_in_set(oconf->privset, "oper:admin") ||
-		privilegeset_in_set(oconf->privset, "oper:hidden_admin"));
+	return privilegeset_in_set(oconf->privset, "oper:admin");
 }
 
 /* -------------------------------------------------------------------------

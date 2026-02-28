@@ -262,24 +262,26 @@ auth {
  * means they must be defined before operator {}.
  */
 privset "local_op" {
-	privs = oper:general, oper:privs, oper:testline, oper:local_kill, oper:operwall, usermode:servnotice,
+	privs = oper:general, oper:privs, oper:testline, oper:kill_local,
+		oper:operwall, mode:servnotice,
 		auspex:oper, auspex:hostname, auspex:umodes, auspex:cmodes;
 };
 
 privset "server_bot" {
 	extends = "local_op";
-	privs = oper:kline, oper:remoteban, snomask:nick_changes;
+	privs = oper:ban_host, oper:ban_global, snomask:nick_changes;
 };
 
 privset "global_op" {
 	extends = "local_op";
-	privs = oper:global_kill, oper:routing, oper:kline, oper:unkline, oper:xline,
-		oper:resv, oper:cmodes, oper:mass_notice, oper:remoteban;
+	privs = oper:kill_global, oper:routing, oper:ban_host, oper:ban_remove,
+		oper:ban_name, oper:resv, oper:cmodes, oper:mass_notice,
+		oper:ban_global;
 };
 
 privset "admin" {
 	extends = "global_op";
-	privs = oper:admin, oper:die, oper:rehash, oper:spy, oper:grant;
+	privs = oper:admin, mode:admin, oper:die, oper:rehash, oper:spy, oper:grant;
 };
 
 /* operator {}: IRC operator blocks.
@@ -639,7 +641,7 @@ general {
 	#mode_broadcast_params = 0;
 
 	/* KICK / MODE / PROP flood limits.
-	 * Set count to 0 to disable.  Opers with oper:god or no_oper_flood
+	 * Set count to 0 to disable.  Opers with mode:god or no_oper_flood
 	 * are always exempt.  Per-channel limits can be set by chanops via
 	 * PROP #channel KICKFLOOD/MODEFLOOD/PROPFLOOD :<count>/<seconds>.
 	 */

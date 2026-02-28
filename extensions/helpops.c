@@ -224,10 +224,10 @@ h_hdl_umode_changed(hook_data_umode_changed *hdata)
 
 	if (source_p->umodes & user_modes[UMODECHAR_HELPOPS])
 	{
-		if (MyClient(source_p) && !HasPrivilege(source_p, "usermode:helpops"))
+		if (MyClient(source_p) && !HasPrivilege(source_p, "mode:helpops"))
 		{
 			source_p->umodes &= ~user_modes[UMODECHAR_HELPOPS];
-			sendto_one(source_p, form_str(ERR_NOPRIVS), me.name, source_p->name, "usermode:helpops");
+			sendto_one(source_p, form_str(ERR_NOPRIVS), me.name, source_p->name, "mode:helpops");
 			/* they didn't ask for +H so we must be removing it */
 			if (!changed)
 				helper_delete(source_p);

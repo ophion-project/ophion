@@ -33,7 +33,7 @@ Tests cover:
 18. TRACE — oper gets full trace, non-oper gets limited
 19. Oper snomask (+s) — set/unset snomask flags
 20. UMODE +o — cannot self-oper without SASL auth
-21. God mode (+G) — oper with oper:god can set +G, non-oper cannot
+21. God mode (+G) — oper with mode:god can set +G, non-oper cannot
 22. oper_kick_protection — opers cannot be kicked by non-opers when enabled
 23. Oper auto-op on channel join (oper gets +q automatically if oper_auto_op = yes)
 24. MODLIST — oper can list loaded modules
@@ -792,7 +792,7 @@ def test_umode_no_self_oper():
 
 
 # ---------------------------------------------------------------------------
-# Test 21: God mode (+G) — oper with oper:god can set +G, non-oper cannot
+# Test 21: God mode (+G) — oper with mode:god can set +G, non-oper cannot
 # ---------------------------------------------------------------------------
 def test_godmode_oper_can_set():
     c = make_oper_client(unique_nick("go"))
@@ -803,7 +803,7 @@ def test_godmode_oper_can_set():
         mode_lines = [l for l in lines if "MODE" in l]
         got_G = any("+G" in l for l in mode_lines)
         got_error = any(re.search(r" 481 | 723 ", l) for l in lines)
-        _record("Oper with oper:god can set +G", got_G and not got_error,
+        _record("Oper with mode:god can set +G", got_G and not got_error,
                 f"mode lines: {mode_lines[:3]}, errors: {got_error}")
     finally:
         c.close()
