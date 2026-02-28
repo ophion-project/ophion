@@ -528,6 +528,11 @@ svc_db_account_load_all(void)
 				time_t set_at   = (time_t)sqlite3_column_int64(ps, 3);
 				const char *stt = (const char *)sqlite3_column_text(ps, 4);
 
+				/* sqlite3_column_text() returns NULL for SQL NULL values;
+				 * guard required keys before passing to tree lookups. */
+				if(an == NULL || pn == NULL)
+					continue;
+
 				bool new_acct = false;
 				struct Account *acct = account_find(an, true, &new_acct);
 				if(acct == NULL)
@@ -1487,6 +1492,9 @@ svc_db_account_props_load_into(const char *account_name, op_dlink_list *prop_lis
 		const char *pv  = (const char *)sqlite3_column_text(stmt, 1);
 		time_t set_at   = (time_t)sqlite3_column_int64(stmt, 2);
 		const char *stt = (const char *)sqlite3_column_text(stmt, 3);
+
+		if(pn == NULL)
+			continue;
 
 		/* Network-synchronised copy takes precedence */
 		if(propertyset_find(prop_list, pn) != NULL)
