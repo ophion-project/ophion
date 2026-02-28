@@ -834,6 +834,30 @@ charybdis_main(int argc, char * const argv[])
 	op_linebuf_init(LINEBUF_HEAP_SIZE);
 	op_sendbuf_init(128);   /* 128 × 4 KB blocks pre-allocated */
 
+	{
+		/* Emit a supplemental startup line listing the active I/O
+		 * backend and any optional protocol/compression features
+		 * compiled in.  op_get_iotype() is valid after op_lib_init(). */
+		char features[128] = "";
+#ifdef HAVE_LIBZSTD
+		op_strlcat(features, " zstd", sizeof(features));
+#endif
+#ifdef HAVE_LIBSCTP
+		op_strlcat(features, " sctp", sizeof(features));
+#endif
+#ifdef HAVE_LIBZ
+		op_strlcat(features, " zlib", sizeof(features));
+#endif
+#ifdef HAVE_WOLFSSL
+		op_strlcat(features, " wolfssl", sizeof(features));
+#elif defined(HAVE_LIBCRYPTO)
+		op_strlcat(features, " openssl", sizeof(features));
+#endif
+		inotice("I/O backend: %s | optional features:%s",
+		        op_get_iotype(),
+		        features[0] ? features : " (none)");
+	}
+
 	op_init_prng(NULL, OP_PRNG_DEFAULT);
 
 	seed_random(NULL);

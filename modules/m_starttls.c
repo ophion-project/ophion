@@ -98,13 +98,20 @@ mr_starttls(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	sendto_one_numeric(client_p, RPL_STARTTLS, form_str(RPL_STARTTLS));
 	send_queued(client_p);
 
-	/* TODO: set localClient->ssl_callback and handle success/failure */
-
 	ctl = start_ssld_accept(client_p->localClient->F, F[1], connid_get(client_p));
-	if (ctl != NULL)
+	if (ctl == NULL)
 	{
-		client_p->localClient->F = F[0];
-		client_p->localClient->ssl_ctl = ctl;
-		SetSSL(client_p);
+		/* ssld vanished between the count-check above and here.
+		 * F[0] and F[1] were created but never handed off — close
+		 * both.  The client already received RPL_STARTTLS so it
+		 * expects a TLS handshake that will never come; drop it. */
+		op_close(F[0]);
+		op_close(F[1]);
+		exit_client(client_p, client_p, &me, "STARTTLS offload failed");
+		return;
 	}
+
+	client_p->localClient->F = F[0];
+	client_p->localClient->ssl_ctl = ctl;
+	SetSSL(client_p);
 }
