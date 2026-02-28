@@ -392,21 +392,18 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	 * rather than initial connection.  */
 	source_p->localClient->firsttime = client_p->localClient->last = op_current_time();
 
-	/* XXX - fixme. we shouldnt have to build a users buffer twice.. */
-	if(!IsGotId(source_p) && (strchr(source_p->username, '[') != NULL))
+	/* Strip ident '[' prefix characters before auth/class lookup.
+	 * (ident responses from some systems include '[' as a separator.) */
+	if(!IsGotId(source_p) && strchr(source_p->username, '[') != NULL)
 	{
-		const char *p;
+		const char *p = source_p->username;
 		int i = 0;
-
-		p = source_p->username;
-
 		while(*p && i < USERLEN)
 		{
 			if(*p != '[')
 				myusername[i++] = *p;
 			p++;
 		}
-
 		myusername[i] = '\0';
 	}
 	else
@@ -461,23 +458,9 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 
 	if(!IsGotId(source_p))
 	{
-		const char *p;
-		int i = 0;
-
-		/* dont replace username if its supposed to be spoofed --fl */
+		/* myusername already has '[' stripped; copy it unless spoofed. */
 		if(!IsConfDoSpoofIp(aconf) || !strchr(aconf->info.name, '@'))
-		{
-			p = myusername;
-
-			while (*p && i < USERLEN)
-			{
-				if(*p != '[')
-					source_p->username[i++] = *p;
-				p++;
-			}
-
-			source_p->username[i] = '\0';
-		}
+			op_strlcpy(source_p->username, myusername, sizeof source_p->username);
 	}
 
 	if(IsNeedSasl(aconf) && !*source_p->user->suser)
@@ -927,10 +910,9 @@ report_and_set_user_flags(struct Client *source_p, struct ConfItem *aconf)
 		sendto_one_notice(source_p, ":*** You are exempt from K/X lines");
 	}
 
-	if(IsConfExemptDNSBL(aconf))
-		/* kline exempt implies this, don't send both */
-		if(!IsConfExemptKline(aconf))
-			sendto_one_notice(source_p, ":*** You are exempt from DNSBL listings");
+	/* kline exempt implies DNSBL exempt; only notify if not already told above */
+	if(IsConfExemptDNSBL(aconf) && !IsConfExemptKline(aconf))
+		sendto_one_notice(source_p, ":*** You are exempt from DNSBL listings");
 
 	/* If this user is exempt from user limits set it F lined" */
 	if(IsConfExemptLimits(aconf))
@@ -1009,19 +991,16 @@ show_other_user_mode(struct Client *source_p, struct Client *target_p)
 int
 user_mode(struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	int flag;
-	int i;
-	char *m;
-	const char *pm;
 	struct Client *target_p;
-	int what, setflags;
-	bool badflag = false;	/* Only send one bad flag notice */
-	bool showsnomask = false;
+	const char *pm;
+	int what = MODE_ADD;
+	int flag;
+	int setflags;
 	unsigned int setsnomask;
+	bool badflag = false;
+	bool showsnomask = false;
 	char buf[BUFSIZE];
 	hook_data_umode_changed hdata;
-
-	what = MODE_ADD;
 
 	if(parc < 2)
 	{
@@ -1059,10 +1038,10 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 
 	if(parc < 3)
 	{
-		m = buf;
+		char *m = buf;
 		*m++ = '+';
 
-		for (i = 0; i < 128; i++) /* >= 127 is extended ascii */
+		for (int i = 0; i < 128; i++) /* >= 127 is extended ascii */
 			if (source_p->umodes & user_modes[i])
 				*m++ = (char) i;
 
@@ -1605,7 +1584,18 @@ change_nick_user_host(struct Client *target_p,	const char *nick, const char *use
 			sendto_one(target_p, ":%s!%s@%s NICK %s",
 					target_p->name, user, host, nick);
 
-		/* TODO: send some snotes to SNO_NCHANGE/SNO_CCONN/SNO_CCONNEXT? */
+		if(MyConnect(target_p))
+		{
+			if(changed)
+				sendto_realops_snomask(SNO_NCHANGE, L_ALL,
+					"Nick change: From %s to %s [%s@%s -> %s@%s]",
+					target_p->name, nick,
+					target_p->username, target_p->host, user, host);
+			else
+				sendto_realops_snomask(SNO_NCHANGE, L_ALL,
+					"Host/ident change: %s [%s@%s -> %s@%s]",
+					nick, target_p->username, target_p->host, user, host);
+		}
 	}
 	else if(changed_case)
 	{

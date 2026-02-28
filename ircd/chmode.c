@@ -43,6 +43,25 @@
 #include "parse.h"
 #include "flood.h"
 
+/*
+ * mc_push - append one entry to the per-call mode_changes[] array.
+ *
+ * Usage:  mc_push(letter, dir, mems, arg, id)
+ *   letter – mode character
+ *   dir    – MODE_ADD or MODE_DEL
+ *   mems   – membership scope (ALL_MEMBERS, ONLY_CHANOPS, ONLY_SERVERS…)
+ *   arg    – parameter string or NULL
+ *   id     – target client id string or NULL
+ */
+#define mc_push(letter_, dir_, mems_, arg_, id_) do {  \
+	mode_changes[mode_count].letter = (letter_);       \
+	mode_changes[mode_count].dir    = (dir_);          \
+	mode_changes[mode_count].mems   = (mems_);         \
+	mode_changes[mode_count].arg    = (arg_);          \
+	mode_changes[mode_count].id     = (id_);           \
+	mode_count++;                                       \
+} while (0)
+
 /* bitmasks for error returns, so we send once per call */
 #define SM_ERR_NOTS             0x00000001	/* No TS on channel */
 #define SM_ERR_NOOPS            0x00000002	/* No chan ops */
@@ -74,57 +93,48 @@ int chmode_flags[256];
 
 extern int h_get_channel_access;
 
-/* OPTIMIZE ME! -- dwr */
 void
 construct_cflags_strings(void)
 {
-	int i;
-        char *ptr = cflagsbuf;
+	char *ptr  = cflagsbuf;
 	char *ptr2 = cflagsmyinfo;
 
-        *ptr = '\0';
+	*ptr  = '\0';
 	*ptr2 = '\0';
 
-	for(i = 0; i < 256; i++)
+	for(int i = 0; i < 256; i++)
 	{
-		if( !(chmode_table[i].set_func == chm_ban) &&
-			!(chmode_table[i].set_func == chm_forward) &&
-			!(chmode_table[i].set_func == chm_throttle) &&
-                        !(chmode_table[i].set_func == chm_key) &&
-                        !(chmode_table[i].set_func == chm_limit) &&
-                        !(chmode_table[i].set_func == chm_op) &&
-                        !(chmode_table[i].set_func == chm_voice))
-		{
+		/* Simple flags are those not handled by a param-consuming function. */
+		ChannelModeFunc fn = chmode_table[i].set_func;
+		if(fn != chm_ban     && fn != chm_forward  &&
+		   fn != chm_throttle && fn != chm_key      &&
+		   fn != chm_limit   && fn != chm_op        &&
+		   fn != chm_voice)
 			chmode_flags[i] = chmode_table[i].mode_type;
-		}
 		else
-		{
 			chmode_flags[i] = 0;
-		}
 
+		/* Build cflagsbuf (used in ISUPPORT CHANMODES= field). */
 		switch (chmode_flags[i])
 		{
-		    case MODE_FREETARGET:
-		    case MODE_DISFORWARD:
+		case MODE_FREETARGET:
+		case MODE_DISFORWARD:
 			if(ConfigChannel.use_forward)
-				*ptr++ = (char) i;
+				*ptr++ = (char)i;
 			break;
-		    default:
+		default:
 			if(chmode_flags[i] != 0)
-			{
-			    *ptr++ = (char) i;
-			}
+				*ptr++ = (char)i;
+			break;
 		}
 
-		/* Should we leave orphaned check here? -- dwr */
-		if(!(chmode_table[i].set_func == chm_nosuch) && !(chmode_table[i].set_func == chm_orphaned))
-		{
-		    *ptr2++ = (char) i;
-		}
+		/* Build cflagsmyinfo (all registered, non-orphaned modes). */
+		if(fn != chm_nosuch && fn != chm_orphaned)
+			*ptr2++ = (char)i;
 	}
 
-        *ptr++ = '\0';
-	*ptr2++ = '\0';
+	*ptr  = '\0';
+	*ptr2 = '\0';
 }
 
 /*
@@ -622,11 +632,7 @@ chm_simple(struct Client *source_p, struct Channel *chptr,
 		if(mode_type == MODE_MODERATED)
 			channel_recompute_all_local(chptr);
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_ADD, ALL_MEMBERS, NULL, NULL);
 	}
 	else if((dir == MODE_DEL) && (chptr->mode.mode & mode_type))
 	{
@@ -639,11 +645,7 @@ chm_simple(struct Client *source_p, struct Channel *chptr,
 		if(mode_type == MODE_MODERATED)
 			channel_recompute_all_local(chptr);
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_DEL, ALL_MEMBERS, NULL, NULL);
 	}
 }
 
@@ -658,22 +660,12 @@ chm_orphaned(struct Client *source_p, struct Channel *chptr,
 	if((dir == MODE_ADD) && !(chptr->mode.mode & mode_type))
 	{
 		chptr->mode.mode |= mode_type;
-
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_ADD, ALL_MEMBERS, NULL, NULL);
 	}
 	else if((dir == MODE_DEL) && (chptr->mode.mode & mode_type))
 	{
 		chptr->mode.mode &= ~mode_type;
-
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_DEL, ALL_MEMBERS, NULL, NULL);
 	}
 }
 
@@ -705,22 +697,12 @@ chm_hidden(struct Client *source_p, struct Channel *chptr,
 	if((dir == MODE_ADD) && !(chptr->mode.mode & mode_type))
 	{
 		chptr->mode.mode |= mode_type;
-
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count].mems = ONLY_OPERS;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_ADD, ONLY_OPERS, NULL, NULL);
 	}
 	else if((dir == MODE_DEL) && (chptr->mode.mode & mode_type))
 	{
 		chptr->mode.mode &= ~mode_type;
-
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ONLY_OPERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_DEL, ONLY_OPERS, NULL, NULL);
 	}
 }
 
@@ -752,22 +734,12 @@ chm_staff(struct Client *source_p, struct Channel *chptr,
 	if((dir == MODE_ADD) && !(chptr->mode.mode & mode_type))
 	{
 		chptr->mode.mode |= mode_type;
-
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_ADD, ALL_MEMBERS, NULL, NULL);
 	}
 	else if((dir == MODE_DEL) && (chptr->mode.mode & mode_type))
 	{
 		chptr->mode.mode &= ~mode_type;
-
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_DEL, ALL_MEMBERS, NULL, NULL);
 	}
 }
 
@@ -1012,11 +984,7 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 		if(forward)
 			forward[-1]= '$';
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems = mems;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = mask;
+		mc_push(c, MODE_ADD, mems, mask, NULL);
 	}
 	else if(dir == MODE_DEL)
 	{
@@ -1040,16 +1008,12 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 			removed = NULL;
 		}
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = mems;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = buf + old_removed_mask_pos;
+		mc_push(c, MODE_DEL, mems, buf + old_removed_mask_pos, NULL);
 	}
 }
 
 void
-chm_admin(struct Client *source_p, struct Channel *chptr,
+chm_owner(struct Client *source_p, struct Channel *chptr,
        int alevel, int parc, int *parn,
        const char **parv, int *errors, int dir, char c, long mode_type)
 {
@@ -1103,19 +1067,9 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 		 * displayed simultaneously.  If the target has neither flag, just
 		 * emit +q on its own (no spurious companion +o). */
 		if((mstptr->flags & CHFL_CHANOP) && !(mstptr->flags & CHFL_OWNER))
-		{
-			mode_changes[mode_count].letter = 'o';
-			mode_changes[mode_count].dir = MODE_DEL;
-			mode_changes[mode_count].mems = ALL_MEMBERS;
-			mode_changes[mode_count].id = targ_p->id;
-			mode_changes[mode_count++].arg = targ_p->name;
-		}
+			mc_push('o', MODE_DEL, ALL_MEMBERS, targ_p->name, targ_p->id);
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = targ_p->id;
-		mode_changes[mode_count++].arg = targ_p->name;
+		mc_push(c, MODE_ADD, ALL_MEMBERS, targ_p->name, targ_p->id);
 
 		mstptr->flags |= CHFL_OWNER | CHFL_CHANOP;
 		channel_recompute_membership(mstptr);
@@ -1147,11 +1101,7 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 			return;
 		}
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = targ_p->id;
-		mode_changes[mode_count++].arg = targ_p->name;
+		mc_push(c, MODE_DEL, ALL_MEMBERS, targ_p->name, targ_p->id);
 
 		mstptr->flags &= ~CHFL_OWNER;
 
@@ -1163,11 +1113,7 @@ chm_admin(struct Client *source_p, struct Channel *chptr,
 		mstptr->flags |= CHFL_CHANOP;
 		channel_recompute_membership(mstptr);
 
-		mode_changes[mode_count].letter = 'o';
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = targ_p->id;
-		mode_changes[mode_count++].arg = targ_p->name;
+		mc_push('o', MODE_ADD, ALL_MEMBERS, targ_p->name, targ_p->id);
 	}
 }
 
@@ -1224,19 +1170,11 @@ chm_op(struct Client *source_p, struct Channel *chptr,
 		 * Emit -q before +o so the downgrade is visible. */
 		if(mstptr->flags & CHFL_OWNER)
 		{
-			mode_changes[mode_count].letter = 'q';
-			mode_changes[mode_count].dir = MODE_DEL;
-			mode_changes[mode_count].mems = ALL_MEMBERS;
-			mode_changes[mode_count].id = targ_p->id;
-			mode_changes[mode_count++].arg = targ_p->name;
+			mc_push('q', MODE_DEL, ALL_MEMBERS, targ_p->name, targ_p->id);
 			mstptr->flags &= ~CHFL_OWNER;
 		}
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = targ_p->id;
-		mode_changes[mode_count++].arg = targ_p->name;
+		mc_push(c, MODE_ADD, ALL_MEMBERS, targ_p->name, targ_p->id);
 
 		mstptr->flags |= CHFL_CHANOP;
 		channel_recompute_membership(mstptr);
@@ -1269,11 +1207,7 @@ chm_op(struct Client *source_p, struct Channel *chptr,
 			return;
 		}
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = targ_p->id;
-		mode_changes[mode_count++].arg = targ_p->name;
+		mc_push(c, MODE_DEL, ALL_MEMBERS, targ_p->name, targ_p->id);
 
 		mstptr->flags &= ~CHFL_CHANOP;
 
@@ -1283,12 +1217,7 @@ chm_op(struct Client *source_p, struct Channel *chptr,
 		 */
 		if(mstptr->flags & CHFL_OWNER)
 		{
-			mode_changes[mode_count].letter = 'q';
-			mode_changes[mode_count].dir = MODE_DEL;
-			mode_changes[mode_count].mems = ALL_MEMBERS;
-			mode_changes[mode_count].id = targ_p->id;
-			mode_changes[mode_count++].arg = targ_p->name;
-
+			mc_push('q', MODE_DEL, ALL_MEMBERS, targ_p->name, targ_p->id);
 			mstptr->flags &= ~CHFL_OWNER;
 		}
 
@@ -1342,12 +1271,7 @@ chm_voice(struct Client *source_p, struct Channel *chptr,
 
 	if(dir == MODE_ADD)
 	{
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = targ_p->id;
-		mode_changes[mode_count++].arg = targ_p->name;
-
+		mc_push(c, MODE_ADD, ALL_MEMBERS, targ_p->name, targ_p->id);
 		mstptr->flags |= CHFL_VOICE;
 		channel_recompute_membership(mstptr);
 	}
@@ -1370,12 +1294,7 @@ chm_voice(struct Client *source_p, struct Channel *chptr,
 			return;
 		}
 
-		mode_changes[mode_count].letter = 'v';
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = targ_p->id;
-		mode_changes[mode_count++].arg = targ_p->name;
-
+		mc_push('v', MODE_DEL, ALL_MEMBERS, targ_p->name, targ_p->id);
 		mstptr->flags &= ~CHFL_VOICE;
 		channel_recompute_membership(mstptr);
 	}
@@ -1409,13 +1328,8 @@ chm_limit(struct Client *source_p, struct Channel *chptr,
 
 		sprintf(limitstr, "%d", limit);
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = limitstr;
-
 		chptr->mode.limit = limit;
+		mc_push(c, MODE_ADD, ALL_MEMBERS, limitstr, NULL);
 	}
 	else if(dir == MODE_DEL)
 	{
@@ -1423,12 +1337,7 @@ chm_limit(struct Client *source_p, struct Channel *chptr,
 			return;
 
 		chptr->mode.limit = 0;
-
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_DEL, ALL_MEMBERS, NULL, NULL);
 	}
 }
 
@@ -1456,12 +1365,7 @@ chm_throttle(struct Client *source_p, struct Channel *chptr,
 		if(joins <= 0 || timeslice <= 0)
 			return;
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = parv[(*parn)];
-
+		mc_push(c, MODE_ADD, ALL_MEMBERS, parv[*parn], NULL);
 		(*parn)++;
 
 		chptr->mode.join_num = joins;
@@ -1477,11 +1381,7 @@ chm_throttle(struct Client *source_p, struct Channel *chptr,
 		chptr->join_count = 0;
 		chptr->join_delta = 0;
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_DEL, ALL_MEMBERS, NULL, NULL);
 	}
 }
 
@@ -1539,12 +1439,9 @@ chm_forward(struct Client *source_p, struct Channel *chptr,
 
 		op_strlcpy(chptr->mode.forward, forward, sizeof(chptr->mode.forward));
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems =
-			ConfigChannel.use_forward ? ALL_MEMBERS : ONLY_SERVERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = forward;
+		mc_push(c, MODE_ADD,
+		        ConfigChannel.use_forward ? ALL_MEMBERS : ONLY_SERVERS,
+		        forward, NULL);
 	}
 	else if(dir == MODE_DEL)
 	{
@@ -1552,12 +1449,7 @@ chm_forward(struct Client *source_p, struct Channel *chptr,
 			return;
 
 		*chptr->mode.forward = '\0';
-
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = NULL;
+		mc_push(c, MODE_DEL, ALL_MEMBERS, NULL, NULL);
 	}
 }
 
@@ -1593,11 +1485,7 @@ chm_key(struct Client *source_p, struct Channel *chptr,
 		s_assert(key[0] != ' ');
 		op_strlcpy(chptr->mode.key, key, sizeof(chptr->mode.key));
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_ADD;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = chptr->mode.key;
+		mc_push(c, MODE_ADD, ALL_MEMBERS, chptr->mode.key, NULL);
 	}
 	else if(dir == MODE_DEL)
 	{
@@ -1622,11 +1510,7 @@ chm_key(struct Client *source_p, struct Channel *chptr,
 
 		*chptr->mode.key = 0;
 
-		mode_changes[mode_count].letter = c;
-		mode_changes[mode_count].dir = MODE_DEL;
-		mode_changes[mode_count].mems = ALL_MEMBERS;
-		mode_changes[mode_count].id = NULL;
-		mode_changes[mode_count++].arg = "*";
+		mc_push(c, MODE_DEL, ALL_MEMBERS, "*", NULL);
 	}
 }
 
@@ -1811,6 +1695,12 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 		paracount = paralen = 0;
 		dir = MODE_QUERY;
 
+		/* For server-sourced changes allow up to MAXMODEPARAMSSERV params
+		 * per line; for client-sourced, use the configurable limit. */
+		int bcast_limit = IsServer(source_p)
+			? MAXMODEPARAMSSERV
+			: ConfigFileEntry.mode_broadcast_params;
+
 		for(i = 0; i < mode_count; i++)
 		{
 			if(mode_changes[i].letter == 0 || mode_changes[i].mems != flags)
@@ -1819,32 +1709,21 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 			if(mode_changes[i].arg != NULL)
 			{
 				arglen = strlen(mode_changes[i].arg);
-
 				if(arglen > MODEBUFLEN - 5)
 					continue;
 			}
 			else
 				arglen = 0;
 
-			/* if we're creeping over the per-line parameter limit, or over
-			 * bufsize (4 == +/-,modechar,two spaces) send now.
-			 * For server-sourced changes use MAXMODEPARAMSSERV (10);
-			 * for client-sourced changes use mode_broadcast_params
-			 * (configurable, default 1 = one mode change per line).
-			 */
-			{
-			int _bcast_limit = IsServer(source_p)
-				? MAXMODEPARAMSSERV
-				: ConfigFileEntry.mode_broadcast_params;
+			/* Flush if we'd exceed the param count or line length. */
 			if(mode_changes[i].arg != NULL &&
-			   ((paracount == _bcast_limit) ||
-			    ((cur_len + paralen + arglen + 4) > (BUFSIZE - 3))))
+			   (paracount == bcast_limit ||
+			    (cur_len + paralen + arglen + 4) > (BUFSIZE - 3)))
 			{
 				*mbuf = '\0';
 
 				if(cur_len > mlen)
 				{
-					/* strip trailing space added by sprintf before flushing */
 					if(paralen > 0 && parabuf[paralen - 1] == ' ')
 						parabuf[paralen - 1] = '\0';
 					sendto_channel_local_priv(IsServer(source_p) ? fakesource_p : source_p,
@@ -1860,7 +1739,6 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 				parabuf[0] = '\0';
 				dir = MODE_QUERY;
 			}
-			} /* end _bcast_limit block */
 
 			if(dir != mode_changes[i].dir)
 			{
