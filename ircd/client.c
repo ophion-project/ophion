@@ -1272,6 +1272,14 @@ exit_aborted_clients(void *unused)
 		s_assert(*((unsigned long *)abt->client) != 0xdeadbeef);
 		op_dlinkDelete(ptr, &abort_list);
 
+		/* Guard against double-exit when the client was already
+		 * processed by another code path (e.g. ssl_process_dead_fd). */
+		if (IsDead(abt->client))
+		{
+			op_free(abt);
+			continue;
+		}
+
 		if (IsAnyServer(abt->client))
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				"Closing link to %s: %s",
@@ -1318,6 +1326,13 @@ exit_generic_client(struct Client *client_p, struct Client *source_p,
 
 	if (IsOper(source_p))
 		op_dlinkFindDestroy(source_p, &oper_list);
+
+	if (source_p->user == NULL)
+	{
+		del_from_client_hash(source_p->name, source_p);
+		remove_client_from_list(source_p);
+		return;
+	}
 
 	/*
 	 * Auditorium mode (+x) QUIT filtering: in +x channels, non-op/voiced

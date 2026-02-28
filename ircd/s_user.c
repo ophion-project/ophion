@@ -209,9 +209,12 @@ authd_check(struct Client *client_p, struct Client *source_p)
 	substitution_append_var(&varlist, "nick", source_p->name);
 	substitution_append_var(&varlist, "ip", source_p->sockhost);
 	substitution_append_var(&varlist, "host", source_p->host);
-	substitution_append_var(&varlist, "dnsbl-host", source_p->preClient->auth.data);
+	substitution_append_var(&varlist, "dnsbl-host",
+		source_p->preClient->auth.data ? source_p->preClient->auth.data : "");
 	substitution_append_var(&varlist, "network-name", ServerInfo.network_name);
-	reason = substitution_parse(source_p->preClient->auth.reason, &varlist);
+	reason = substitution_parse(
+		source_p->preClient->auth.reason ? source_p->preClient->auth.reason : "",
+		&varlist);
 
 	switch(source_p->preClient->auth.cause)
 	{
@@ -250,7 +253,17 @@ authd_check(struct Client *client_p, struct Client *source_p)
 	case 'O':	/* OPM */
 		{
 			char *proxy = source_p->preClient->auth.data;
-			char *port = strrchr(proxy, ':');
+			char *port;
+
+			if(proxy == NULL)
+			{
+				ierror("authd sent us a null OPM data string");
+				sendto_realops_snomask(SNO_GENERAL, L_ALL,
+					"authd sent us a null OPM data string");
+				break;
+			}
+
+			port = strrchr(proxy, ':');
 
 			if(port == NULL)
 			{
