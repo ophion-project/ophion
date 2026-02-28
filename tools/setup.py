@@ -742,7 +742,8 @@ def _wolfssl_ok():
     Mirrors the meson.build detection logic: try pkg-config first, then
     fall back to probing common include prefixes for wolfssl/options.h
     (handles custom source installs without a .pc file, e.g. wolfssl built
-    with --enable-opensslall and installed to /usr/local).
+    from source and installed to /usr/local).  No special build flags such
+    as --enable-opensslextra are required; a plain wolfSSL build suffices.
     """
     if _pkg_config_ok("wolfssl"):
         return True
