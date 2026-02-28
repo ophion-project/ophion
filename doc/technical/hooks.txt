@@ -5,12 +5,25 @@ Documentation on how to actually develop code to use hooks is contained in
 contrib/example_module.c, this document simply describes which hooks are
 available.
 
+Python modules can attach to any hook listed here with the @ophion.hook()
+decorator; the hook name string is identical to the C add_hook() name.
+See doc/technical/pymod.txt for the full Python module bridge reference.
+
 There are various hook structures available that may be passed to hooks:
 hook_data		- struct Client *client; const void *arg1;
 			  const void *arg2;
 hook_data_int		- struct Client *client; const void *arg1; int arg2;
 hook_data_client	- struct Client *client; struct Client *target;
 hook_data_channel	- struct Client *client; struct Channel *chptr;
+hook_data_channel_activity - struct Client *client; struct Channel *chptr;
+			  const char *key;  (used by channel_join)
+hook_data_privmsg_channel  - struct Client *source_p; struct Channel *chptr;
+			  const char *text; int approved;
+hook_data_privmsg_user     - struct Client *source_p; struct Client *target_p;
+			  const char *text; int approved;
+hook_data_account_login    - struct Client *client; const char *account_name;
+hook_data_client_exit      - struct Client *client; struct Client *source;
+			  const char *comment;
 
 
 Spy Hooks
@@ -153,6 +166,39 @@ Channel Hooks
 "invite"                 - Called just before effecting an invite on the
                             target's server
                             hdata = as above
+
+
+Message Hooks
+-------------
+
+"privmsg_channel"        - Called when a PRIVMSG is sent to a channel.
+                            Passes hook_data_privmsg_channel:
+                            hdata->source_p = sending client
+                            hdata->chptr    = destination channel
+                            hdata->text     = message text
+                            hdata->approved = non-zero to block delivery
+
+"privmsg_user"           - Called when a PRIVMSG is sent to a user.
+                            Passes hook_data_privmsg_user:
+                            hdata->source_p = sending client
+                            hdata->target_p = target client
+                            hdata->text     = message text
+                            hdata->approved = non-zero to block delivery
+
+Connection / Account Hooks
+--------------------------
+
+"client_exit"            - Called just before a client is removed.
+                            Passes hook_data_client_exit:
+                            hdata->client  = client being removed
+                            hdata->source  = client initiating exit (or NULL)
+                            hdata->comment = quit/exit reason
+
+"account_login"          - Called when a client logs in to a services account
+                            (via IDENTIFY, SASL, or CERTFP).
+                            Passes hook_data_account_login:
+                            hdata->client       = client logging in
+                            hdata->account_name = account name string
 
 
 The following are for debugging and take struct hook_io_data for arguments.

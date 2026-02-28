@@ -42,6 +42,25 @@ on startup. Extension modules in the ``extensions/`` directory must be
 loaded explicitly via ``loadmodule`` or ``modules { module = ...; }``
 directives to enable optional features.
 
+If Ophion was built with Python 3 support (``-Dpython=auto`` or
+``-Dpython=enabled``), Python modules (``.py`` files) in
+``{prefix}/modules/python/`` can also be loaded:
+
+::
+
+   loadmodule "m_example.py";
+
+Python modules support runtime load/unload/reload via the same oper
+commands as C modules::
+
+   /MODLOAD m_example.py
+   /MODUNLOAD m_example.py
+   /MODRELOAD m_example.py
+
+See ``doc/technical/pymod.txt`` for the Python module bridge architecture
+and the ``python_modules/`` directory in the source tree for a working
+example.
+
 serverinfo {} block
 -------------------
 

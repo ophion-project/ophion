@@ -15,6 +15,7 @@ mseq-resync.txt                 - CAP_MSEQ mode-sequence counter and incremental
 services.txt                    - Services subsystem: architecture, schema, API reference
 prop-persistence.txt            - IRCX PROP persistence: svc_account_props, PROP PERSIST verb
 bans-db.md                      - In-process ban persistence: bans_db.c, schema, API, lifecycle
+pymod.txt                       - Python module bridge: architecture, API reference, lifecycle
 
 DNS resolver (ircd/res.c):
 
