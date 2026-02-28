@@ -122,6 +122,9 @@ pymod_load(path, mod)
     - Allocates a struct pymod_state (stored in mod->address) tracking all
       registered commands and hooks so they can be cleaned up on unload.
     - Sets mod->mapi_version = MAPI_V3, mod->version, mod->description.
+      The version and description fields are read from the module's plain
+      'version' and 'description' attributes (not __version__/__description__).
+      Defaults: "<python>" and "<Python module>" if absent.
 
 pymod_unload(mod)
     Called from unload_one_module() for MAPI_V3 modules (case 3).
@@ -153,8 +156,9 @@ Decorators:
                       "server", "encap", "oper"
         min_params  — minimum parameter count (default 0)
 
-        The decorated function receives (client, parc, parv):
-            client  — Client proxy for the source
+        The decorated function receives (client, source, parc, parv):
+            client  — Client proxy for client_p (connection that sent the line)
+            source  — Client proxy for source_p (effective source after ENCAP etc.)
             parc    — parameter count (int)
             parv    — parameter list (list of str)
 

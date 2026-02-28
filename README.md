@@ -1019,6 +1019,10 @@ package and use the decorator API to register commands and hooks:
 import ophion
 from ophion import me, log
 
+# Shown in MODLIST output — use plain names, not __version__/__description__
+version     = "1.0"
+description = "Hello world demo module"
+
 def modinit():
     log(f"hello_world: loaded on {me.name}")
     return True           # return False to abort load
@@ -1027,7 +1031,7 @@ def moddeinit():
     log("hello_world: unloading")
 
 @ophion.command("HELLO", handlers=["user", "oper"], min_params=0)
-def cmd_hello(client, parc, parv):
+def cmd_hello(client, source, parc, parv):
     """Reply to /HELLO with a greeting."""
     client.notice(f"Hello from {me.name}!")
 
@@ -1036,10 +1040,45 @@ def on_join(data):
     log(f"{data.client.name} joined {data.chptr.name}")
 ```
 
+### Command handler signature
+
+Every function decorated with `@ophion.command` receives **four** positional arguments:
+
+```python
+def my_handler(client, source, parc, parv):
+    #            ^       ^       ^     ^
+    #            |       |       |     list of str params
+    #            |       |       param count (int)
+    #            |       effective source (after ENCAP routing etc.)
+    #            connection that sent the line
+```
+
+Both `client` and `source` are `Client` proxy objects.  For a locally-connected
+user sending a command directly they will be the same object.  Always use
+`source` as the target for replies.
+
 ### Available handlers
 
 `handlers` is a list of one or more of:
 `"unregistered"`, `"user"`, `"rclient"`, `"server"`, `"encap"`, `"oper"`.
+
+### Module metadata and MODLIST
+
+Python modules appear in `MODLIST` (the `MODLIST` oper command) alongside C
+modules, with their name, load address, version, and description.  Set the
+plain `version` and `description` module-level attributes — **not** the dunder
+`__version__`/`__description__` forms — so pymod.c can read them:
+
+```python
+version     = "1.0"
+description = "My IRC module"
+```
+
+If these are absent the entry shows `<python>` / `<Python module>` as
+fallbacks.
+
+Note: `/stats m` shows **command usage counts** (how many times each IRC
+command was invoked), not the module list.
 
 ### `ophion` API reference
 
@@ -1055,7 +1094,7 @@ def on_join(data):
 | `snote(msg)` | Broadcast a server notice (SNO_GENERAL) to opers |
 | `client.send(text)` | Send a raw line to the client |
 | `client.notice(text)` | Send a `NOTICE` to the client |
-| `client.name` / `.host` / `.id` etc. | Client attributes |
+| `client.name` / `.host` / `.id` / `.suser` etc. | Client attributes |
 | `channel.name` / `.topic` / `.member_count` | Channel attributes |
 | `data.client` / `data.chptr` / `data.text` | Hook data fields |
 

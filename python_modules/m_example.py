@@ -20,10 +20,11 @@ import ophion
 from ophion import me, log, find_client, find_channel
 
 # ---------------------------------------------------------------------------
-# Module metadata (optional — shown in /modlist output)
+# Module metadata — read by pymod.c and shown in MODLIST output.
+# Use plain 'version' and 'description', not the dunder forms.
 # ---------------------------------------------------------------------------
-__version__     = "0.1"
-__description__ = "Example Python module for Ophion"
+version     = "0.1"
+description = "Example Python module for Ophion"
 
 
 # ---------------------------------------------------------------------------
@@ -51,7 +52,7 @@ def moddeinit():
 # ---------------------------------------------------------------------------
 
 @ophion.command("PYPING", handlers=["user", "oper"], min_params=0)
-def cmd_pyping(client, parc, parv):
+def cmd_pyping(client, source, parc, parv):
     """Reply to a PYPING with a PONG-style notice."""
     arg = parv[1] if parc > 1 else "pong"
     client.notice(f"PYPING :{arg}")
@@ -70,7 +71,7 @@ def cmd_pyping(client, parc, parv):
 # ---------------------------------------------------------------------------
 
 @ophion.command("PYINFO", handlers=["user", "oper"], min_params=0)
-def cmd_pyinfo(client, parc, parv):
+def cmd_pyinfo(client, source, parc, parv):
     """Send server / Python runtime info; PYINFO MODULES lists loaded py-mods."""
     import sys
     import os
@@ -91,8 +92,8 @@ def cmd_pyinfo(client, parc, parv):
             return
         client.notice(f"--- Ophion Python modules: {len(py_mods)} loaded ---")
         for name, mod in py_mods:
-            ver  = getattr(mod, "__version__",    "?")
-            desc = getattr(mod, "__description__", "(no description)")
+            ver  = getattr(mod, "version",     "?")
+            desc = getattr(mod, "description", "(no description)")
             cmds = sorted(getattr(mod, "_ophion_commands", {}).keys())
             hooks = sorted({h for h, _ in getattr(mod, "_ophion_hooks", [])})
             client.notice(f"  {name} v{ver} — {desc}")
