@@ -272,13 +272,6 @@ free_oper_conf(struct oper_conf *oper_p)
 		op_free(oper_p->passwd);
 	}
 
-#ifdef HAVE_LIBCRYPTO
-	op_free(oper_p->rsa_pubkey_file);
-
-	if(oper_p->rsa_pubkey)
-		RSA_free(oper_p->rsa_pubkey);
-#endif
-
 	op_free(oper_p);
 }
 

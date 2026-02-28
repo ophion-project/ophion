@@ -35,10 +35,6 @@
  * libop/src/openssl.c. */
 #  include <wolfssl/ssl.h>
 #endif
-#ifdef HAVE_LIBCRYPTO
-#include <openssl/rsa.h>
-#endif
-
 #include "ircd_defs.h"
 #include "op_dictionary.h"
 #include "class.h"

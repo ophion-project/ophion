@@ -37,13 +37,6 @@
 #include "privilege.h"
 #include "op_radixtree.h"
 
-#ifdef HAVE_WOLFSSL
-#  include <wolfssl/ssl.h>
-#endif
-#ifdef HAVE_LIBCRYPTO
-#include <openssl/rsa.h>
-#endif
-
 struct ConfItem;
 
 extern op_dlink_list cluster_conf_list;
@@ -124,11 +117,6 @@ struct oper_conf
 	unsigned int snomask;
 
 	struct PrivilegeSet *privset;
-
-#ifdef HAVE_LIBCRYPTO
-	char *rsa_pubkey_file;
-	RSA *rsa_pubkey;
-#endif
 };
 
 extern struct remote_conf *make_remote_conf(void);
