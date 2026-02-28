@@ -549,6 +549,19 @@ as BOPM if open proxy detection is needed.
   honour the same oper-bypass rules as `packet.c`.
 - Server hash-table updated on REHASH rename: `del_from_client_hash` +
   `add_to_client_hash` ensure the server is findable under its new name.
+- **`snprintf` safety pass** (`ircd/match.c`, `ircd/chmode.c`, `ircd/s_user.c`):
+  every remaining bare `sprintf` call replaced with `snprintf` carrying an
+  explicit buffer-size argument, eliminating all potential write-past-end
+  overflows in those files.  The IPv4-from-IPv6 `ntop` call in
+  `matchset_for_client` additionally gains a `(size_t)n` guard so a truncated
+  prefix cannot produce a negative remainder passed to `op_inet_ntop_sock`.
+- **C99 modernisation** (`ircd/match.c`, `ircd/chmode.c`, `ircd/s_user.c`):
+  multi-variable declarations split to one-per-line; loop counters declared at
+  point of use with `for (int i = …)`; pointer zero-initialisers changed from
+  `= 0` to `= NULL`; empty for-loop bodies standardised to a bare `;` on its
+  own indented line; scattered declare-then-assign patterns merged into
+  declare-with-initialiser.  The build now enforces `gnu11` via
+  `default_options : ['c_std=gnu11']` in `meson.build`.
 
 ---
 

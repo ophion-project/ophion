@@ -1,7 +1,8 @@
 project('ophion', 'c',
   version : '0.9',
   license : 'GPL-2.0-or-later',
-  meson_version : '>=0.59')
+  meson_version : '>=0.59',
+  default_options : ['c_std=gnu11'])
 
 cc = meson.get_compiler('c')
 

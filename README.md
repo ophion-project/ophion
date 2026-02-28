@@ -998,12 +998,11 @@ Ophion requires the following tools and libraries at build time:
 
 | Dependency | Minimum version | Purpose |
 |------------|-----------------|---------|
-| [Meson](https://mesonbuild.com/) | 0.56 | Build system |
+| [Meson](https://mesonbuild.com/) | 0.59 | Build system |
 | [Ninja](https://ninja-build.org/) | 1.8 | Build executor |
-| GCC or Clang | GCC 9 / Clang 10 | C compiler (C11 required) |
-| [wolfSSL](https://www.wolfssl.com/) | 5.x | TLS + SASL crypto |
+| GCC or Clang | GCC 9 / Clang 10 | C compiler (C11 required; `gnu11` enforced by build) |
+| [wolfSSL](https://www.wolfssl.com/) | 5.x | TLS + SASL crypto (built with `--enable-opensslall`) |
 | SQLite3 | 3.35 | Services database |
-| libsodium | 1.0.18 | Optional: NaCl-based crypto (for extensions) |
 | Python 3.8+ | — | Setup wizard (`ophion-setup`) |
 
 **Debian/Ubuntu:**
@@ -1086,6 +1085,10 @@ Pass `-D<option>=<value>` to `meson setup`:
 | `prefix` | `/usr/local` | Installation root |
 | `sysconfdir` | `$prefix/etc` | Config file location |
 | `localstatedir` | `$prefix` | Writable runtime data |
+| `io-uring` | `auto` | Enable io_uring async I/O backend (requires liburing; `auto`/`enabled`/`disabled`) |
+| `nicklen` | `32` | Maximum nickname length (sets `MAXNICKLEN` ISUPPORT token) |
+| `topiclen` | `390` | Maximum topic length (sets `TOPICLEN` ISUPPORT token) |
+| `whowas-history-length` | `15000` | Maximum WHOWAS history entries |
 | `b_ndebug` | `false` | Disable debug assertions |
 | `b_lto` | `false` | Link-time optimisation |
 
@@ -1093,6 +1096,8 @@ Example:
 
 ```sh
 meson setup build --prefix=/opt/ophion -Db_lto=true -Db_ndebug=true
+# Longer nicks and a larger WHOWAS ring:
+meson setup build --prefix=/opt/ophion -Dnicklen=50 -Dwhowas-history-length=30000
 ```
 
 ### Running Without Installing
