@@ -12,7 +12,8 @@ Unload with: /modunload m_example.py
 
 Once loaded, any connected client can try:
   /PYPING                → replies with a PONG
-  /PYINFO                → sends build/server info
+  /PYINFO                → server, runtime and Python module overview
+  /PYINFO MODULES        → list loaded Ophion Python modules with commands/hooks
 """
 
 import ophion
@@ -59,18 +60,71 @@ def cmd_pyping(client, parc, parv):
 # ---------------------------------------------------------------------------
 # IRC command: PYINFO
 #
-# Usage:  PYINFO
+# Usage:  PYINFO [MODULES]
 #
-# Sends a few lines of server/build information back to the requesting client.
+# With no argument: prints server identity, Python runtime details, OS
+# platform, process ID, peak RSS, and a count of loaded Ophion Python modules.
+#
+# With argument MODULES: lists every loaded Ophion Python module together
+# with the IRC commands and hook names it has registered.
 # ---------------------------------------------------------------------------
 
 @ophion.command("PYINFO", handlers=["user", "oper"], min_params=0)
 def cmd_pyinfo(client, parc, parv):
-    """Send server name and Python module path info to the client."""
+    """Send server / Python runtime info; PYINFO MODULES lists loaded py-mods."""
     import sys
-    client.notice(f"Server  : {me.name}  (SID {me.id})")
-    client.notice(f"Python  : {sys.version.split()[0]}")
-    client.notice(f"Modpath : {', '.join(sys.path)}")
+    import os
+    import platform
+    import resource
+
+    subcommand = parv[1].upper() if parc > 1 else ""
+
+    if subcommand == "MODULES":
+        # Collect every sys.modules entry that looks like an Ophion Python module.
+        py_mods = sorted(
+            (name, mod)
+            for name, mod in sys.modules.items()
+            if hasattr(mod, "_ophion_commands") or hasattr(mod, "_ophion_hooks")
+        )
+        if not py_mods:
+            client.notice("No Ophion Python modules currently loaded.")
+            return
+        client.notice(f"--- Ophion Python modules: {len(py_mods)} loaded ---")
+        for name, mod in py_mods:
+            ver  = getattr(mod, "__version__",    "?")
+            desc = getattr(mod, "__description__", "(no description)")
+            cmds = sorted(getattr(mod, "_ophion_commands", {}).keys())
+            hooks = sorted({h for h, _ in getattr(mod, "_ophion_hooks", [])})
+            client.notice(f"  {name} v{ver} — {desc}")
+            if cmds:
+                client.notice(f"    Commands : {', '.join(cmds)}")
+            if hooks:
+                client.notice(f"    Hooks    : {', '.join(hooks)}")
+        return
+
+    # --- default: overview ---
+    py_mod_count = sum(
+        1 for mod in sys.modules.values()
+        if hasattr(mod, "_ophion_commands") or hasattr(mod, "_ophion_hooks")
+    )
+    rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+
+    client.notice(f"Server   : {me.name}  (SID {me.id})")
+    client.notice(
+        f"Python   : {sys.version.split()[0]}"
+        f"  [{platform.python_implementation()} {platform.python_version()}]"
+    )
+    client.notice(
+        f"Platform : {platform.system()} {platform.release()}"
+        f"  ({platform.machine()})"
+    )
+    client.notice(f"PID      : {os.getpid()}")
+    client.notice(f"Peak RSS : {rss_kb} KB")
+    client.notice(
+        f"PyMods   : {py_mod_count} loaded"
+        + ("  (PYINFO MODULES for details)" if py_mod_count else "")
+    )
+    client.notice(f"Modpath  : {', '.join(p for p in sys.path if p)}")
 
 
 # ---------------------------------------------------------------------------

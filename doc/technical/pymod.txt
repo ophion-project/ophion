@@ -234,3 +234,43 @@ The install target for the ophion package is:
 
 The modules directory {prefix}/modules/python/ is also created by the
 install_emptydir() call in the top-level meson.build.
+
+
+Example module (python_modules/m_example.py)
+---------------------------------------------
+
+An annotated example is shipped in python_modules/m_example.py.  It
+demonstrates command registration, hook attachment, and lifecycle callbacks.
+
+Load / unload:
+    /MODLOAD m_example.py
+    /MODUNLOAD m_example.py
+
+Commands registered by the example:
+
+    PYPING [text]
+        Echoes text back to the caller as a server NOTICE.  If no argument
+        is given, replies with "pong".
+
+    PYINFO [MODULES]
+        Without argument — sends a runtime overview to the caller:
+            Server   : server name  (SID sid)
+            Python   : version  [implementation]
+            Platform : OS release  (arch)
+            PID      : ircd process id
+            Peak RSS : peak resident set size in KB
+            PyMods   : count of loaded Ophion Python modules
+            Modpath  : Python module search path
+
+        With argument MODULES — lists every currently loaded Ophion
+        Python module (identified by _ophion_commands / _ophion_hooks
+        attributes in sys.modules) with its version, description,
+        registered command names, and registered hook names.
+
+Hooks registered by the example:
+
+    channel_join
+        Writes "m_example: <nick> joined <channel>" to L_MAIN.
+
+    client_exit
+        Writes "m_example: <nick> disconnected" to L_MAIN.
