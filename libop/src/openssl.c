@@ -55,9 +55,10 @@
 #include <openssl/ec.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
-#include <openssl/rand.h>
 
 #include <openssl/opensslv.h>
+
+#include <sys/random.h>
 
 /*
  * A long time ago, in a world far away, OpenSSL had a well-established mechanism for ensuring compatibility with
@@ -753,29 +754,20 @@ op_setup_ssl_server_sni(const char *const hostname,
 int
 op_init_prng(const char *const path, prng_seed_t seed_type)
 {
-	(void) op_ssl_last_err();
-
-	if(seed_type == OP_PRNG_FILE && RAND_load_file(path, -1) < 0)
-		op_lib_log("%s: RAND_load_file: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
-
-	if(RAND_status() != 1)
-	{
-		op_lib_log("%s: RAND_status: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
-		return 0;
-	}
-
-	op_lib_log("%s: PRNG initialised", __func__);
+	(void) path;
+	(void) seed_type;
+	/* getrandom(2) draws directly from the kernel CSPRNG; no explicit
+	 * seeding or status check needed. */
+	op_lib_log("%s: PRNG initialised (getrandom)", __func__);
 	return 1;
 }
 
 int
 op_get_random(void *const buf, const size_t length)
 {
-	(void) op_ssl_last_err();
-
-	if(RAND_bytes(buf, (int) length) != 1)
+	if(getrandom(buf, length, 0) != (ssize_t)length)
 	{
-		op_lib_log("%s: RAND_bytes: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
+		op_lib_log("%s: getrandom: %s", __func__, strerror(errno));
 		return 0;
 	}
 
