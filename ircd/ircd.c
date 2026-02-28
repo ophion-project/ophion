@@ -128,7 +128,15 @@ generate_sid_from_name(const char *name, char sid[4])
 {
 	static const char sid_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 	uint32_t h = 2166136261u;
-	const unsigned char *p = (const unsigned char *)name;
+	const unsigned char *p;
+
+	if(!name || !*name)
+	{
+		memcpy(sid, "0AA", 4);
+		return;
+	}
+
+	p = (const unsigned char *)name;
 
 	while(*p)
 	{
@@ -242,7 +250,8 @@ ircd_shutdown(const char *reason)
 	ilog(L_MAIN, "Server Terminating. %s", reason);
 	close_logfiles();
 
-	unlink(pidFileName);
+	if(pidFileName != NULL)
+		unlink(pidFileName);
 	exit(0);
 }
 
@@ -532,6 +541,8 @@ write_pidfile(const char *filename)
 {
 	FILE *fb;
 	char buff[32];
+	if(!filename)
+		return;
 	if((fb = fopen(filename, "w")))
 	{
 		unsigned int pid = (unsigned int) getpid();
@@ -568,6 +579,8 @@ check_pidfile(const char *filename)
 	pid_t pidfromfile;
 
 	/* Don't do logging here, since we don't have log() initialised */
+	if(!filename)
+		return;
 	if((fb = fopen(filename, "r")) == NULL)
 		return;
 
@@ -669,7 +682,8 @@ ircd_die_cb(const char *str)
 	else
 		inotice("libop has called the die callback..aborting");
 
-	unlink(pidFileName);
+	if(pidFileName != NULL)
+		unlink(pidFileName);
 	exit(EXIT_FAILURE);
 }
 
