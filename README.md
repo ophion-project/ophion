@@ -286,11 +286,11 @@ See `doc/oper-guide/oprivs.rst` for the full reference.  Quick overview:
 | `oper:routing` | Remote SQUIT / CONNECT |
 | `oper:rehash` | REHASH config |
 | `oper:die` | DIE and RESTART |
-| `oper:admin` | Load/unload modules; server admin powers |
+| `oper:admin` | Load/unload modules; server admin powers (does **not** set `+a` by itself — add `mode:admin` for that) |
 | `oper:spy` | Operspy — see through `+s` channels |
 | `oper:mass_notice` | WALLOPS and mass notices |
 | `auspex:oper` / `auspex:hostname` | See hidden opers / real hostnames |
-| `mode:admin` | Set umode `+a` (visible admin badge) |
+| `mode:admin` | Set umode `+a` (visible admin badge in `/whois`); combine with `oper:admin` for a fully visible admin; `oper:admin` **without** `mode:admin` creates a *hidden administrator* (full powers, no `+a` badge) |
 | `mode:hidden` | Hide from `/stats p` |
 | `mode:god` | Enable umode `+G` (god mode) |
 | `mode:auto_op` | Auto-join with +o; cap at chanop level |
@@ -312,7 +312,7 @@ See `doc/oper-guide/oprivs.rst` for the full reference.  Quick overview:
 | `+D` | Deaf | No | Ignore all channel messages |
 | `+Q` | Noforward | No | Unaffected by channel forwarding (`+f`) |
 | `+Z` | SSL | No | Connected via TLS/SSL (set automatically; cannot be toggled) |
-| `+a` | Admin | Yes | Marked as server admin in WHOIS |
+| `+a` | Admin | Yes | Marked as server admin in WHOIS; requires `mode:admin` privilege (see above) |
 | `+l` | Locops | Yes | Receive LOCOPS (local oper notice) messages |
 | `+s` | Servnotice | Yes | Receive server notices (see `/QUOTE HELP SNOMASK`) |
 | `+p` | Operwall | Yes | Receive OPERWALL messages (oper-to-oper broadcast) |
