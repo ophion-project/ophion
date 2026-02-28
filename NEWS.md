@@ -7,6 +7,58 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### stability and crash fixes (2026)
+
+- **STARTTLS socket leak and state corruption** (`modules/m_starttls.c`):
+  when `start_ssld_accept()` returned NULL (ssld exited between the
+  `get_ssld_count()` check and the actual call — a TOCTOU window), both
+  ends of the newly-created socketpair were leaked and the client was left
+  in a broken state: it had already received `RPL_STARTTLS` and expected a
+  TLS handshake that would never arrive.  Fixed by closing both FDs and
+  calling `exit_client()` on the stranded client.
+
+- **Buffer overflow in capability index list** (`ircd/capability.c`):
+  `capability_index_list()` accumulated capability names into a fixed
+  512-byte buffer using unbounded `sprintf()` in a loop.  With up to 32
+  capabilities at ~17 bytes each the buffer could be exceeded.  Replaced
+  with a bounds-checked `memcpy` loop that stops at the buffer limit.
+
+- **`sprintf` → `snprintf` in KILL and RESTART handlers**
+  (`modules/core/m_kill.c`, `modules/m_restart.c`): two `sprintf` calls
+  used unbounded format strings.  In `ms_kill` the remote-server reason
+  was not bounded before being formatted into a 512-byte static buffer.
+  All instances converted to `snprintf`.
+
+- **NULL pointer dereferences from `sqlite3_column_text`**
+  (`ircd/services_db.c`): `sqlite3_column_text()` returns NULL for SQL
+  NULL column values or on OOM; the account and properties loading loops
+  passed these results directly to radixtree lookups (`strlen(NULL)` crash).
+  Added NULL guards in the two affected loops.
+
+- **libop I/O backend crash vectors** (`libop/src/`): use-after-free in
+  `op_linebuf_flush()`, bad-refcount guard in `op_linebuf_unref()`, silent
+  data loss in `zstd_recv_decompress()`, double-compression on transport
+  EAGAIN retry, and two crash paths in the epoll and io_uring backends
+  are all fixed.
+
+- **Heap corruption in DNSBL and SSL/WebSocket daemon teardown**
+  (`ircd/`): use-after-free in `free_ssl_daemon()` / `free_wsockd_daemon()`
+  and heap corruption in `unref_dnsbl()` fixed.  Transport-pending stall
+  and hook use-after-free under module unload also resolved.
+
+#### startup banner (2026)
+
+- **I/O backend and feature summary at startup** (`ircd/ircd.c`): a third
+  line is now printed immediately after `op_lib_init()` when the server
+  starts, listing the active I/O backend (epoll, io_uring, kqueue, …) and
+  any optional features compiled in (zstd, sctp, zlib, openssl/wolfssl):
+
+  ```
+  starting ophion-1.x ...
+  libop version: 20260101 - OpenSSL 3.x.y ...
+  I/O backend: epoll | optional features: zstd openssl
+  ```
+
 #### server-link transport (2026)
 - **MessagePack framing for S2S links** (`ircd/msgpack_link.c`,
   `modules/m_startmsgpack.c`): server-to-server links can now negotiate
