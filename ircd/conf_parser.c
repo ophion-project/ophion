@@ -80,7 +80,8 @@ static int pb_len = 0;
 static int
 rd_getc(void)
 {
-	int c = (pb_len > 0) ? (unsigned char)pushback[--pb_len] : fgetc(cur_fp);
+	int c = (pb_len > 0) ? (unsigned char)pushback[--pb_len]
+	                     : (cur_fp ? fgetc(cur_fp) : EOF);
 	if (c == '\n') {
 		cur_line[cur_line_len] = '\0';
 		op_strlcpy(yy_linebuf, cur_line, sizeof(yy_linebuf));
@@ -96,7 +97,8 @@ rd_getc(void)
 static void
 rd_ungetc(int c)
 {
-	if (c == EOF || pb_len >= (int)(sizeof(pushback)/sizeof(pushback[0])))
+	if (c == EOF || cur_fp == NULL ||
+	    pb_len >= (int)(sizeof(pushback)/sizeof(pushback[0])))
 		return;
 	pushback[pb_len++] = c;
 	if (c == '\n') lineno--;
@@ -250,6 +252,7 @@ static void
 read_raw_token(token *t)
 {
 	int c;
+	t->str[0] = '\0';   /* guarantee NUL-termination on every exit path */
 retry:
 	do { c = rd_getc(); } while (c != EOF && c != '\n' && isspace((unsigned char)c));
 	if (c == '\n') goto retry;
@@ -411,6 +414,10 @@ parse_conf(void)
 			advance();
 			if (cur.type != TOK_QSTRING) {
 				conf_report_error("Expected filename after 'loadmodule'");
+				skip_to_semi(); continue;
+			}
+			if (!cur.str[0]) {
+				conf_report_error("loadmodule requires a non-empty filename");
 				skip_to_semi(); continue;
 			}
 			char *bn = op_basename(cur.str);
