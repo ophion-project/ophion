@@ -175,6 +175,8 @@ extern void cluster_generic(struct Client *, const char *, int cltype,
 #define IsOperInvis(x)          (HasPrivilege((x), "mode:hidden"))
 /* IsOperVisibleAdmin: oper:admin + mode:admin → set umode +a */
 #define IsOperVisibleAdmin(x)   (HasPrivilege((x), "oper:admin") && HasPrivilege((x), "mode:admin"))
+/* IsOperHiddenAdmin: oper:admin but not mode:admin → admin priv without visible +a umode */
+#define IsOperHiddenAdmin(x)    (HasPrivilege((x), "oper:admin") && !HasPrivilege((x), "mode:admin"))
 
 #define SeesOper(target, source)	(IsOper((target)) && ((!ConfigFileEntry.hide_opers && !HasPrivilege((target), "mode:hidden")) || HasPrivilege((source), "auspex:oper")))
 
