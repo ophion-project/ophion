@@ -36,6 +36,15 @@
 void op_outofmemory(void) __attribute__((noreturn));
 
 static inline void *
+op_calloc(size_t nmemb, size_t size)
+{
+	void *ret = calloc(nmemb, size);
+	if(op_unlikely(ret == NULL))
+		op_outofmemory();
+	return (ret);
+}
+
+static inline void *
 op_malloc(size_t size)
 {
 	void *ret = calloc(1, size);
