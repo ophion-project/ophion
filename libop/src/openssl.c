@@ -31,10 +31,16 @@
 #include <commio-int.h>
 #include <commio-ssl.h>
 
+/* wolfssl/options.h must be included before wolfssl/ssl.h so that all
+ * compile-time feature flags (OPENSSL_EXTRA, WOLFSSL_SHA512, etc.) defined
+ * at wolfSSL build time are visible before ssl.h uses them. */
+#include <wolfssl/options.h>
 #include <wolfssl/ssl.h>
 #include <wolfssl/wolfcrypt/sha.h>
 #include <wolfssl/wolfcrypt/sha256.h>
 #include <wolfssl/wolfcrypt/sha512.h>
+#include <wolfssl/wolfcrypt/asn.h>
+#include <wolfssl/wolfcrypt/asn_public.h>
 
 #include <sys/random.h>
 
@@ -328,23 +334,41 @@ make_certfp(WOLFSSL_X509 *const cert, uint8_t certfp[const OP_SSL_CERTFP_LEN], c
 	case OP_SSL_CERTFP_METH_SPKI_SHA256:
 	case OP_SSL_CERTFP_METH_SPKI_SHA512:
 	{
-		int spki_len = 0;
-		if(wolfSSL_X509_get_pubkey_buffer(cert, NULL, &spki_len) != WOLFSSL_SUCCESS || spki_len <= 0)
+		/* Extract the SubjectPublicKeyInfo DER using wolfCrypt's native
+		 * decoded-cert API; this avoids any need for OPENSSL_EXTRA. */
+		int cert_der_len = 0;
+		const unsigned char *cert_der = wolfSSL_X509_get_der(cert, &cert_der_len);
+		if(cert_der == NULL || cert_der_len <= 0)
 		{
-			op_lib_log("%s: wolfSSL_X509_get_pubkey_buffer (size): failed", __func__);
+			op_lib_log("%s: wolfSSL_X509_get_der: failed", __func__);
 			return 0;
 		}
-		spki_buf = op_malloc((size_t)spki_len);
-		if(spki_buf == NULL)
-			return 0;
-		if(wolfSSL_X509_get_pubkey_buffer(cert, spki_buf, &spki_len) != WOLFSSL_SUCCESS)
+		DecodedCert dc;
+		wc_InitDecodedCert(&dc, (const byte *)cert_der, (word32)cert_der_len, NULL);
+		if(wc_ParseCert(&dc, CERT_TYPE, NO_VERIFY, NULL) != 0)
 		{
-			op_lib_log("%s: wolfSSL_X509_get_pubkey_buffer: failed", __func__);
+			op_lib_log("%s: wc_ParseCert: failed", __func__);
+			wc_FreeDecodedCert(&dc);
+			return 0;
+		}
+		/* 2048 bytes is generous: RSA-4096 SPKI ~550 B, EC ~100 B. */
+		spki_buf = op_malloc(2048);
+		if(spki_buf == NULL)
+		{
+			wc_FreeDecodedCert(&dc);
+			return 0;
+		}
+		word32 spki_len = 2048;
+		int wc_ret = wc_GetPubKeyDerFromCert(&dc, spki_buf, &spki_len);
+		wc_FreeDecodedCert(&dc);
+		if(wc_ret != 0)
+		{
+			op_lib_log("%s: wc_GetPubKeyDerFromCert: failed (%d)", __func__, wc_ret);
 			op_free(spki_buf);
 			return 0;
 		}
 		hash_data = spki_buf;
-		hash_data_len = spki_len;
+		hash_data_len = (int)spki_len;
 		break;
 	}
 	default:
@@ -355,7 +379,7 @@ make_certfp(WOLFSSL_X509 *const cert, uint8_t certfp[const OP_SSL_CERTFP_LEN], c
 	switch(method)
 	{
 	case OP_SSL_CERTFP_METH_CERT_SHA1:
-		ret = (wc_Sha1Hash(hash_data, (word32)hash_data_len, certfp) == 0) ? OP_SSL_CERTFP_LEN_SHA1 : 0;
+		ret = (wc_ShaHash(hash_data, (word32)hash_data_len, certfp) == 0) ? OP_SSL_CERTFP_LEN_SHA1 : 0;
 		break;
 	case OP_SSL_CERTFP_METH_CERT_SHA256:
 	case OP_SSL_CERTFP_METH_SPKI_SHA256:
