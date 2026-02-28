@@ -301,6 +301,59 @@ load_one_module(const char *path, int origin, bool coremodule)
 static char unknown_ver[] = "<unknown>";
 static char unknown_description[] = "<none>";
 
+static void
+mod_del_cmds(struct Message **list)
+{
+	struct Message **m;
+	if(list == NULL)
+		return;
+	for(m = list; *m; ++m)
+		mod_del_cmd(*m);
+}
+
+static void
+mod_remove_hooks(mapi_hfn_list_av1 *list)
+{
+	mapi_hfn_list_av1 *m;
+	if(list == NULL)
+		return;
+	for(m = list; m->hapi_name; ++m)
+		remove_hook(m->hapi_name, m->fn);
+}
+
+/*
+ * mod_orphan_caps - orphan all capabilities in a MAPI v2 cap list.
+ * If modname is non-NULL, logs a warning for unknown cap_index values.
+ */
+static void
+mod_orphan_caps(mapi_cap_list_av2 *list, const char *modname)
+{
+	mapi_cap_list_av2 *m;
+	if(list == NULL)
+		return;
+	for(m = list; m->cap_name; ++m)
+	{
+		struct CapabilityIndex *idx;
+		switch(m->cap_index)
+		{
+		case MAPI_CAP_CLIENT:	idx = cli_capindex;  break;
+		case MAPI_CAP_SERVER:	idx = serv_capindex; break;
+		default:
+			if(modname)
+			{
+				sendto_realops_snomask(SNO_GENERAL, L_ALL,
+					"Unknown/unsupported CAP index found of type %d on capability %s when unloading %s",
+					m->cap_index, m->cap_name, modname);
+				ilog(L_MAIN,
+					"Unknown/unsupported CAP index found of type %d on capability %s when unloading %s",
+					m->cap_index, m->cap_name, modname);
+			}
+			continue;
+		}
+		capability_orphan(idx, m->cap_name);
+	}
+}
+
 /* unload_one_module()
  *
  * inputs	- name of module to unload
@@ -332,23 +385,8 @@ unload_one_module(const char *name, bool warn)
 	case 1:
 		{
 			struct mapi_mheader_av1 *mheader = mod->mapi_header;
-			if(mheader->mapi_command_list)
-			{
-				struct Message **m;
-				for (m = mheader->mapi_command_list; *m; ++m)
-					mod_del_cmd(*m);
-			}
-
-			/* hook events are never removed, we simply lose the
-			 * ability to call them --fl
-			 */
-			if(mheader->mapi_hfn_list)
-			{
-				mapi_hfn_list_av1 *m;
-				for (m = mheader->mapi_hfn_list; m->hapi_name; ++m)
-					remove_hook(m->hapi_name, m->fn);
-			}
-
+			mod_del_cmds(mheader->mapi_command_list);
+			mod_remove_hooks(mheader->mapi_hfn_list);
 			if(mheader->mapi_unregister)
 				mheader->mapi_unregister();
 			break;
@@ -356,56 +394,11 @@ unload_one_module(const char *name, bool warn)
 	case 2:
 		{
 			struct mapi_mheader_av2 *mheader = mod->mapi_header;
-
-			/* XXX duplicate code :( */
-			if(mheader->mapi_command_list)
-			{
-				struct Message **m;
-				for (m = mheader->mapi_command_list; *m; ++m)
-					mod_del_cmd(*m);
-			}
-
-			/* hook events are never removed, we simply lose the
-			 * ability to call them --fl
-			 */
-			if(mheader->mapi_hfn_list)
-			{
-				mapi_hfn_list_av1 *m;
-				for (m = mheader->mapi_hfn_list; m->hapi_name; ++m)
-					remove_hook(m->hapi_name, m->fn);
-			}
-
+			mod_del_cmds(mheader->mapi_command_list);
+			mod_remove_hooks(mheader->mapi_hfn_list);
 			if(mheader->mapi_unregister)
 				mheader->mapi_unregister();
-
-			if(mheader->mapi_cap_list)
-			{
-				mapi_cap_list_av2 *m;
-				for (m = mheader->mapi_cap_list; m->cap_name; ++m)
-				{
-					struct CapabilityIndex *idx;
-
-					switch (m->cap_index)
-					{
-					case MAPI_CAP_CLIENT:
-						idx = cli_capindex;
-						break;
-					case MAPI_CAP_SERVER:
-						idx = serv_capindex;
-						break;
-					default:
-						sendto_realops_snomask(SNO_GENERAL, L_ALL,
-							"Unknown/unsupported CAP index found of type %d on capability %s when unloading %s",
-							m->cap_index, m->cap_name, mod->name);
-						ilog(L_MAIN,
-							"Unknown/unsupported CAP index found of type %d on capability %s when unloading %s",
-							m->cap_index, m->cap_name, mod->name);
-						continue;
-					}
-
-					capability_orphan(idx, m->cap_name);
-				}
-			}
+			mod_orphan_caps(mheader->mapi_cap_list, mod->name);
 			break;
 		}
 	default:
@@ -580,7 +573,6 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 				}
 			}
 
-			/* XXX duplicated code :( */
 			if(mheader->mapi_register && (mheader->mapi_register() == -1))
 			{
 				ilog(L_MAIN, "Module %s indicated failure during load.",
@@ -588,26 +580,7 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,
 						     "Module %s indicated failure during load.",
 						     mod_displayname);
-				if(mheader->mapi_cap_list)
-				{
-					mapi_cap_list_av2 *m;
-					for (m = mheader->mapi_cap_list; m->cap_name; ++m)
-					{
-						struct CapabilityIndex *idx;
-						switch (m->cap_index)
-						{
-						case MAPI_CAP_CLIENT:
-							idx = cli_capindex;
-							break;
-						case MAPI_CAP_SERVER:
-							idx = serv_capindex;
-							break;
-						default:
-							continue;
-						}
-						capability_orphan(idx, m->cap_name);
-					}
-				}
+				mod_orphan_caps(mheader->mapi_cap_list, NULL);
 				dlclose(tmpptr);
 				op_free(mod_displayname);
 				return false;
