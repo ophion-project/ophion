@@ -32,6 +32,9 @@
 #include <commio-ssl.h>
 
 #include <wolfssl/ssl.h>
+#include <wolfssl/wolfcrypt/sha.h>
+#include <wolfssl/wolfcrypt/sha256.h>
+#include <wolfssl/wolfcrypt/sha512.h>
 
 #include <sys/random.h>
 
@@ -145,27 +148,14 @@ static void op_ssl_connect_realcb(op_fde_t *, int, struct ssl_connect *);
  * Internal wolfSSL-specific code
  */
 
-static unsigned long
-op_ssl_last_err(void)
-{
-	unsigned long err_saved, err = 0;
-
-	while((err_saved = wolfSSL_ERR_get_error()) != 0)
-		err = err_saved;
-
-	return err;
-}
-
 static void
 op_ssl_init_fd(op_fde_t *const F, const op_fd_tls_direction dir __attribute__((unused)))
 {
-	(void) op_ssl_last_err();
-
 	F->ssl = wolfSSL_new(ssl_ctx);
 
 	if(F->ssl == NULL)
 	{
-		op_lib_log("%s: wolfSSL_new: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
+		op_lib_log("%s: wolfSSL_new: failed", __func__);
 		op_close(F);
 		return;
 	}
@@ -180,8 +170,6 @@ op_ssl_accept_common(op_fde_t *const F, void *const data __attribute__((unused))
 	lop_assert(F->accept != NULL);
 	lop_assert(F->accept->callback != NULL);
 	lop_assert(F->ssl != NULL);
-
-	(void) op_ssl_last_err();
 
 	int ret = wolfSSL_accept(SSL_P(F));
 	int err = wolfSSL_get_error(SSL_P(F), ret);
@@ -222,8 +210,6 @@ op_ssl_connect_common(op_fde_t *const F, void *const data)
 	lop_assert(F != NULL);
 	lop_assert(F->ssl != NULL);
 
-	(void) op_ssl_last_err();
-
 	int ret = wolfSSL_connect(SSL_P(F));
 	int err = wolfSSL_get_error(SSL_P(F), ret);
 
@@ -257,9 +243,9 @@ op_ssl_connect_common(op_fde_t *const F, void *const data)
 static const char *
 op_ssl_strerror(const unsigned long err)
 {
-	static char errbuf[512];
+	static char errbuf[32];
 
-	wolfSSL_ERR_error_string_n(err, errbuf, sizeof errbuf);
+	(void) snprintf(errbuf, sizeof errbuf, "wolfSSL error %ld", (long)err);
 
 	return errbuf;
 }
@@ -276,8 +262,6 @@ op_ssl_read_or_write(const int r_or_w, op_fde_t *const F, void *const rbuf, cons
 	ssize_t ret;
 	unsigned long err;
 
-	(void) op_ssl_last_err();
-
 	if(r_or_w == 0)
 		ret = (ssize_t) wolfSSL_read(SSL_P(F), rbuf, (int)count);
 	else
@@ -285,7 +269,8 @@ op_ssl_read_or_write(const int r_or_w, op_fde_t *const F, void *const rbuf, cons
 
 	if(ret < 0)
 	{
-		switch(wolfSSL_get_error(SSL_P(F), ret))
+		int ssl_err = wolfSSL_get_error(SSL_P(F), (int)ret);
+		switch(ssl_err)
 		{
 		case WOLFSSL_ERROR_WANT_READ:
 			errno = EAGAIN;
@@ -296,15 +281,10 @@ op_ssl_read_or_write(const int r_or_w, op_fde_t *const F, void *const rbuf, cons
 		case WOLFSSL_ERROR_ZERO_RETURN:
 			return 0;
 		case WOLFSSL_ERROR_SYSCALL:
-			err = op_ssl_last_err();
-			if(err == 0)
-			{
-				F->ssl_errno = 0;
-				return OP_RW_IO_ERROR;
-			}
-			break;
+			F->ssl_errno = 0;
+			return OP_RW_IO_ERROR;
 		default:
-			err = op_ssl_last_err();
+			err = (unsigned long)ssl_err;
 			break;
 		}
 
@@ -322,73 +302,73 @@ op_ssl_read_or_write(const int r_or_w, op_fde_t *const F, void *const rbuf, cons
 static int
 make_certfp(WOLFSSL_X509 *const cert, uint8_t certfp[const OP_SSL_CERTFP_LEN], const int method)
 {
-	unsigned int hashlen = 0;
-	const WOLFSSL_EVP_MD *md_type = NULL;
-	bool use_pubkey = false;
+	const unsigned char *hash_data = NULL;
+	int hash_data_len = 0;
+	unsigned char *spki_buf = NULL;
+	int ret = 0;
 
+	/* Get the DER buffer to hash: full cert DER or SubjectPublicKeyInfo DER. */
 	switch(method)
 	{
 	case OP_SSL_CERTFP_METH_CERT_SHA1:
-		hashlen = OP_SSL_CERTFP_LEN_SHA1;
-		md_type = wolfSSL_EVP_sha1();
-		break;
 	case OP_SSL_CERTFP_METH_CERT_SHA256:
-		hashlen = OP_SSL_CERTFP_LEN_SHA256;
-		md_type = wolfSSL_EVP_sha256();
-		break;
 	case OP_SSL_CERTFP_METH_CERT_SHA512:
-		hashlen = OP_SSL_CERTFP_LEN_SHA512;
-		md_type = wolfSSL_EVP_sha512();
+	{
+		int der_len = 0;
+		const unsigned char *der = wolfSSL_X509_get_der(cert, &der_len);
+		if(der == NULL || der_len <= 0)
+		{
+			op_lib_log("%s: wolfSSL_X509_get_der: failed", __func__);
+			return 0;
+		}
+		hash_data = der;
+		hash_data_len = der_len;
 		break;
+	}
 	case OP_SSL_CERTFP_METH_SPKI_SHA256:
-		hashlen = OP_SSL_CERTFP_LEN_SHA256;
-		md_type = wolfSSL_EVP_sha256();
-		use_pubkey = true;
-		break;
 	case OP_SSL_CERTFP_METH_SPKI_SHA512:
-		hashlen = OP_SSL_CERTFP_LEN_SHA512;
-		md_type = wolfSSL_EVP_sha512();
-		use_pubkey = true;
+	{
+		int spki_len = 0;
+		if(wolfSSL_X509_get_pubkey_buffer(cert, NULL, &spki_len) != WOLFSSL_SUCCESS || spki_len <= 0)
+		{
+			op_lib_log("%s: wolfSSL_X509_get_pubkey_buffer (size): failed", __func__);
+			return 0;
+		}
+		spki_buf = op_malloc((size_t)spki_len);
+		if(spki_buf == NULL)
+			return 0;
+		if(wolfSSL_X509_get_pubkey_buffer(cert, spki_buf, &spki_len) != WOLFSSL_SUCCESS)
+		{
+			op_lib_log("%s: wolfSSL_X509_get_pubkey_buffer: failed", __func__);
+			op_free(spki_buf);
+			return 0;
+		}
+		hash_data = spki_buf;
+		hash_data_len = spki_len;
 		break;
+	}
 	default:
 		return 0;
 	}
 
-	/* DER-encode the cert or SPKI, then hash the result. */
-	unsigned char *der = NULL;
-	int der_len;
-
-	if(use_pubkey)
+	/* Hash the DER buffer with the appropriate algorithm. */
+	switch(method)
 	{
-		WOLFSSL_EVP_PKEY *pkey = wolfSSL_X509_get_pubkey(cert);
-		if(pkey == NULL)
-		{
-			op_lib_log("%s: wolfSSL_X509_get_pubkey: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
-			return 0;
-		}
-		der_len = wolfSSL_i2d_PUBKEY(pkey, &der);
-		wolfSSL_EVP_PKEY_free(pkey);
-	}
-	else
-	{
-		der_len = wolfSSL_i2d_X509(cert, &der);
+	case OP_SSL_CERTFP_METH_CERT_SHA1:
+		ret = (wc_Sha1Hash(hash_data, (word32)hash_data_len, certfp) == 0) ? OP_SSL_CERTFP_LEN_SHA1 : 0;
+		break;
+	case OP_SSL_CERTFP_METH_CERT_SHA256:
+	case OP_SSL_CERTFP_METH_SPKI_SHA256:
+		ret = (wc_Sha256Hash(hash_data, (word32)hash_data_len, certfp) == 0) ? OP_SSL_CERTFP_LEN_SHA256 : 0;
+		break;
+	case OP_SSL_CERTFP_METH_CERT_SHA512:
+	case OP_SSL_CERTFP_METH_SPKI_SHA512:
+		ret = (wc_Sha512Hash(hash_data, (word32)hash_data_len, certfp) == 0) ? OP_SSL_CERTFP_LEN_SHA512 : 0;
+		break;
 	}
 
-	if(der_len <= 0 || der == NULL)
-	{
-		op_lib_log("%s: i2d encode failed: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
-		return 0;
-	}
-
-	if(wolfSSL_EVP_Digest(der, (size_t)der_len, certfp, &hashlen, md_type, NULL) != 1)
-	{
-		op_lib_log("%s: wolfSSL_EVP_Digest: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
-		wolfSSL_OPENSSL_free(der);
-		return 0;
-	}
-
-	wolfSSL_OPENSSL_free(der);
-	return (int)hashlen;
+	op_free(spki_buf);
+	return ret;
 }
 
 
@@ -402,8 +382,6 @@ op_ssl_shutdown(op_fde_t *const F)
 {
 	if(F == NULL || F->ssl == NULL)
 		return;
-
-	(void) op_ssl_last_err();
 
 	for(int i = 0; i < 4; i++)
 	{
@@ -422,7 +400,6 @@ int
 op_init_ssl(void)
 {
 	(void) wolfSSL_library_init();
-	wolfSSL_load_error_strings();
 
 	op_lib_log("%s: wolfSSL backend initialised", __func__);
 	return 1;
@@ -447,36 +424,31 @@ build_ssl_ctx(const char *certfile, const char *keyfile,
 	if(cipherlist == NULL)
 		cipherlist = op_default_ciphers;
 
-	(void) op_ssl_last_err();
-
 	WOLFSSL_CTX *const ctx = wolfSSL_CTX_new(wolfTLS_method());
 
 	if(ctx == NULL)
 	{
-		op_lib_log("%s: wolfSSL_CTX_new: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
+		op_lib_log("%s: wolfSSL_CTX_new: failed", __func__);
 		return NULL;
 	}
 
 	if(wolfSSL_CTX_use_certificate_chain_file(ctx, certfile) != 1)
 	{
-		op_lib_log("%s: wolfSSL_CTX_use_certificate_chain_file ('%s'): %s", __func__, certfile,
-		           op_ssl_strerror(op_ssl_last_err()));
+		op_lib_log("%s: wolfSSL_CTX_use_certificate_chain_file ('%s'): failed", __func__, certfile);
 		wolfSSL_CTX_free(ctx);
 		return NULL;
 	}
 
 	if(wolfSSL_CTX_use_PrivateKey_file(ctx, keyfile, WOLFSSL_FILETYPE_PEM) != 1)
 	{
-		op_lib_log("%s: wolfSSL_CTX_use_PrivateKey_file ('%s'): %s", __func__, keyfile,
-		           op_ssl_strerror(op_ssl_last_err()));
+		op_lib_log("%s: wolfSSL_CTX_use_PrivateKey_file ('%s'): failed", __func__, keyfile);
 		wolfSSL_CTX_free(ctx);
 		return NULL;
 	}
 
 	if(wolfSSL_CTX_check_private_key(ctx) != 1)
 	{
-		op_lib_log("%s: wolfSSL_CTX_check_private_key: certificate/key mismatch: %s", __func__,
-		           op_ssl_strerror(op_ssl_last_err()));
+		op_lib_log("%s: wolfSSL_CTX_check_private_key: certificate/key mismatch", __func__);
 		wolfSSL_CTX_free(ctx);
 		return NULL;
 	}
@@ -485,27 +457,9 @@ build_ssl_ctx(const char *certfile, const char *keyfile,
 	{
 		op_lib_log("%s: no DH parameters file specified", __func__);
 	}
-	else
+	else if(wolfSSL_CTX_SetTmpDH_file(ctx, dhfile, WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
 	{
-		FILE *const dhf = fopen(dhfile, "r");
-		WOLFSSL_DH *dhp = NULL;
-
-		if(dhf == NULL)
-		{
-			op_lib_log("%s: fopen ('%s'): %s", __func__, dhfile, strerror(errno));
-		}
-		else if(wolfSSL_PEM_read_DHparams(dhf, &dhp, NULL, NULL) == NULL)
-		{
-			op_lib_log("%s: wolfSSL_PEM_read_DHparams ('%s'): %s", __func__, dhfile,
-			           op_ssl_strerror(op_ssl_last_err()));
-			fclose(dhf);
-		}
-		else
-		{
-			wolfSSL_CTX_set_tmp_dh(ctx, dhp);
-			wolfSSL_DH_free(dhp);
-			fclose(dhf);
-		}
+		op_lib_log("%s: wolfSSL_CTX_SetTmpDH_file ('%s'): failed", __func__, dhfile);
 	}
 
 	if(wolfSSL_CTX_set_cipher_list(ctx, cipherlist) != 1)
@@ -678,22 +632,13 @@ op_get_ssl_certfp(op_fde_t *const F, uint8_t certfp[const OP_SSL_CERTFP_LEN], co
 int
 op_get_ssl_certfp_file(const char *const filename, uint8_t certfp[const OP_SSL_CERTFP_LEN], const int method)
 {
-	FILE *const fp = fopen(filename, "r");
-	if (fp == NULL)
-		return -1;
-
-	WOLFSSL_X509 *const cert = wolfSSL_PEM_read_X509(fp, NULL, NULL, NULL);
-	if (cert == NULL)
-	{
-		fclose(fp);
+	WOLFSSL_X509 *const cert = wolfSSL_X509_load_certificate_file(filename, WOLFSSL_FILETYPE_PEM);
+	if(cert == NULL)
 		return 0;
-	}
 
 	int len = make_certfp(cert, certfp, method);
 
 	wolfSSL_X509_free(cert);
-	fclose(fp);
-
 	return len;
 }
 
