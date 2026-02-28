@@ -56,48 +56,24 @@ bison_gen = generator(bison,
   arguments: ['@INPUT@', '--defines=@OUTPUT1@', '--output=@OUTPUT0@'])
 
 # TLS: wolfSSL is the sole TLS provider, used via its native API.
-# The OpenSSL compatibility shim (--enable-opensslall) is not required;
-# only --enable-opensslextra is needed for the EVP/X509/ERR/PEM functions.
+# --enable-opensslextra is NOT required; only the plain wolfSSL build is needed.
+# Certificate fingerprinting uses wolfCrypt (wc_Sha*Hash) and wolfSSL_X509_get_der /
+# wolfSSL_X509_get_pubkey_buffer, which are all available in a plain wolfSSL build.
 wolfssl_dep = dependency('wolfssl', required: true)
 
 cdata.set('HAVE_WOLFSSL', true)
 cdata.set('HAVE_OPENSSL', true)   # openssl.c compiled against wolfSSL native API
 cdata.set('HAVE_LIBCRYPTO', true)
 
-# wolfssl must be compiled with at least --enable-opensslextra so that the
-# EVP, X509, ERR, and PEM wrapper functions (wolfSSL_EVP_sha256, wolfSSL_i2d_X509,
-# wolfSSL_ERR_get_error, etc.) are available.  --enable-opensslall is NOT
-# required because we call wolfSSL_accept()/wolfSSL_connect() directly instead
-# of the SSL_do_handshake() shim.
-#
-# Header check: OPENSSL_EXTRA must be defined in wolfssl/options.h.
+# Link-time sanity check: wolfSSL_accept must be present.
 _wolfssl_check_prefix = '#include <wolfssl/ssl.h>'
 
-if not cc.compiles(
-    '''#include <wolfssl/options.h>
-       #ifndef OPENSSL_EXTRA
-       #error wolfssl missing OPENSSL_EXTRA
-       #endif''',
-    name: 'wolfssl built with OPENSSL_EXTRA')
-  error('wolfssl was built without --enable-opensslextra.\n' +
-        'Rebuild wolfssl from source:\n' +
-        '  ./configure --enable-opensslextra && make && sudo make install')
+if not cc.has_function('wolfSSL_accept',
+    prefix: _wolfssl_check_prefix,
+    dependencies: wolfssl_dep)
+  error('wolfssl library is missing \'wolfSSL_accept\'.\n' +
+        'Ensure wolfssl is correctly installed.')
 endif
-
-# Link-time checks: these native functions must be present in the installed library.
-# wolfSSL_accept      — native TLS server handshake (no --enable-opensslall needed)
-# wolfSSL_ERR_get_error — needs --enable-opensslextra
-# wolfSSL_EVP_sha256  — needs --enable-opensslextra
-foreach _wssl_fn : ['wolfSSL_accept', 'wolfSSL_ERR_get_error', 'wolfSSL_EVP_sha256']
-  if not cc.has_function(_wssl_fn,
-      prefix: _wolfssl_check_prefix,
-      dependencies: wolfssl_dep)
-    error('wolfssl library is missing \'' + _wssl_fn + '\'.\n' +
-          'The installed libwolfssl.so was not built with --enable-opensslextra.\n' +
-          'Rebuild wolfssl from source with:\n' +
-          '  ./configure --enable-opensslextra && make && sudo make install')
-  endif
-endforeach
 
 libssl_dep = wolfssl_dep
 
