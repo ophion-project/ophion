@@ -77,9 +77,9 @@ PRIVSET_PRESETS = {
         "\t\toper:ban_remove, oper:ban_name, oper:ban_global,\n"
         "\t\toper:rehash, oper:admin, oper:die, oper:spy, oper:operwall,\n"
         "\t\toper:privs, oper:mass_notice, oper:testline, oper:grant,\n"
-        "\t\toper:routing, oper:resv, oper:cmodes, oper:dehelper,\n"
+        "\t\toper:routing, oper:resv, oper:cmodes, oper:dehelper, oper:extendchans,\n"
         "\t\tauspex:oper, auspex:hostname, auspex:cmodes, auspex:umodes,\n"
-        "\t\tmode:admin, mode:hidden, mode:god, mode:auto_admin,\n"
+        "\t\tmode:admin, mode:hidden, mode:god, mode:auto_op, mode:auto_admin,\n"
         "\t\tmode:override, mode:anonkill, mode:operpeace,\n"
         "\t\tmode:servnotice, mode:helpops, snomask:nick_changes"
     ),
@@ -95,6 +95,15 @@ PRIVSET_PRESETS = {
         "oper:general, oper:kill_local, auspex:oper, auspex:hostname,\n"
         "\t\tmode:servnotice"
     ),
+}
+
+# Human-readable descriptions for each preset (used in menus)
+PRIVSET_DESCRIPTIONS = {
+    "full":     "all privileges — server owner / head admin (recommended)",
+    "standard": "global operator — kill, ban, rehash, routing, remote bans",
+    "helpop":   "minimal — local kill and visibility only",
+    "custom":   "enter privileges manually",
+    "existing": "use a privset already defined in this config",
 }
 
 # ---------------------------------------------------------------------------
@@ -1989,13 +1998,14 @@ def menu_operators(conf):
             # Privset
             print()
             print("  Privset presets:")
-            for k in PRIVSET_PRESETS:
-                print(f"    {k}")
+            for k, desc in PRIVSET_DESCRIPTIONS.items():
+                if k in PRIVSET_PRESETS:
+                    print(f"    {k:12s}  {desc}")
             existing = conf.list_privsets()
             if existing:
                 print(f"  Existing privsets: {', '.join(existing)}")
 
-            ps_choice = prompt("Privset", default="standard",
+            ps_choice = prompt("Privset", default="full",
                                choices=list(PRIVSET_PRESETS.keys()) + ["custom"] +
                                        (["existing"] if existing else []))
 
