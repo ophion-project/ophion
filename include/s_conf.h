@@ -27,12 +27,11 @@
 #include "setup.h"
 
 #ifdef HAVE_WOLFSSL
-/* wolfSSL internal types (WC_BITFIELD, wolfSSL_Ref, …) must be pulled in
- * before any wolfSSL OpenSSL-compat header is included, or the compiler
- * will see forward references to undefined types.  Including wolfssl/ssl.h
- * brings in wolfssl/wolfcrypt/types.h and wolfssl/wolfcrypt/wc_types.h
- * which define those symbols.  This mirrors the include order used in
- * libop/src/openssl.c. */
+/* wolfssl/options.h must come before wolfssl/ssl.h so that all compile-time
+ * feature flags (OPENSSL_EXTRA, WOLFSSL_SHA512, etc.) are visible when ssl.h
+ * processes its declarations.  Without this wolfSSL emits a header-order
+ * warning and functions/constants gated on those flags are not declared. */
+#  include <wolfssl/options.h>
 #  include <wolfssl/ssl.h>
 #endif
 #include "ircd_defs.h"

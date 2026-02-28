@@ -70,6 +70,7 @@
  *     W <level> :<message_pct>   (level: D I W C)
  */
 
+#include <wolfssl/options.h>
 #include <wolfssl/ssl.h>
 #include <wolfssl/wolfcrypt/coding.h>
 
