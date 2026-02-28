@@ -122,7 +122,7 @@ static void
 handle_forward_reply(void *data, struct DNSReply *reply)
 {
 	struct ircd_dnsreq *req = data;
-	char ip[HOSTIPLEN + 1] = "FAILED";
+	char ip[HOSTIPLEN + 2] = "FAILED"; /* +2: null terminator + potential '0' prefix */
 	int status = 0;
 
 	if(reply != NULL)
@@ -131,13 +131,15 @@ handle_forward_reply(void *data, struct DNSReply *reply)
 
 		if(family == AF_INET && req->aftype == AF_INET)
 		{
-			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, sizeof(ip));
+			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, HOSTIPLEN + 1);
 			status = 1;
 		}
 		else if(family == AF_INET6 && req->aftype == AF_INET6)
 		{
-			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, sizeof(ip));
-			/* Ensure no leading colon (some impls produce "::1" as ":1") */
+			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, HOSTIPLEN + 1);
+			/* Ensure no leading colon (some impls produce "::1" as ":1").
+			 * ip[] has HOSTIPLEN+2 bytes, so shifting a HOSTIPLEN-char string
+			 * right by one is always safe. */
 			if(ip[0] == ':')
 			{
 				memmove(&ip[1], ip, strlen(ip) + 1);
