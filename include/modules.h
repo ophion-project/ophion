@@ -55,6 +55,7 @@ struct module
 
 #define MAPI_V1		(MAPI_MAGIC_HDR | 0x1)
 #define MAPI_V2		(MAPI_MAGIC_HDR | 0x2)
+#define MAPI_V3		(MAPI_MAGIC_HDR | 0x3)	/* Python module sentinel */
 
 #define MAPI_MAGIC(x)	((x) & 0xffff0000)
 #define MAPI_VERSION(x)	((x) & 0x0000ffff)
@@ -99,6 +100,7 @@ struct mapi_mheader_av1
 #define MAPI_ORIGIN_UNKNOWN	0		/* Unknown provenance (AV1 etc.) */
 #define MAPI_ORIGIN_EXTENSION	1		/* Charybdis extension */
 #define MAPI_ORIGIN_CORE	2		/* Charybdis core module */
+#define MAPI_ORIGIN_PYTHON	3		/* Python module */
 
 struct mapi_mheader_av2
 {

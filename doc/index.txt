@@ -30,6 +30,8 @@ bans-db.md              - In-process ban persistence (bans_db.c): why the old
                           reference, lifecycle, WAL mode, ircd.conf knobs
 services.txt            - Built-in services layer (NickServ/ChanServ/MemoServ/
                           HostServ): architecture, schema, S2S protocol, API
+pymod.txt               - Python module bridge: architecture, trampoline design,
+                          ophion._ircd API, package layout, build options
 
 Also in the extensions/ directory you will find extension modules and their
 documentation.  See extensions/README for an overview.

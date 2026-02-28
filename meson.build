@@ -185,6 +185,23 @@ if libzstd_dep.found()
   cdata.set('HAVE_LIBZSTD', true)
 endif
 
+# Python 3 — optional; enables Python module support (pymod.c).
+# Pass -Dpython=disabled to skip even when Python 3 dev headers are present.
+_opt_python = get_option('python')
+python_found = false
+python_dep = []
+if _opt_python.allowed()
+  _python3 = import('python').find_installation('python3', required: false)
+  if _python3.found()
+    _python_dep = _python3.dependency(embed: true, required: false)
+    if _python_dep.found()
+      python_dep = [_python_dep]
+      python_found = true
+      cdata.set('HAVE_PYTHON3', true)
+    endif
+  endif
+endif
+
 # branding
 cdata.set_quoted('BRANDING_NAME', meson.project_name())
 cdata.set_quoted('BRANDING_VERSION', meson.project_version())
@@ -349,8 +366,13 @@ subdir('discordd')
 subdir('tools')
 subdir('doc')
 subdir('help')
+subdir('python')
 
 install_data('.ophion-keep', install_dir: log_dir)
+
+# Ensure the Python modules directory exists after install so operators can
+# drop .py files in without having to create it manually.
+install_emptydir(module_dir / 'python')
 
 _wolfssl_ver_pc = run_command('pkg-config', '--modversion', 'wolfssl', check: false)
 tls_provider = 'wolfssl ' + (_wolfssl_ver_pc.returncode() == 0
@@ -362,4 +384,5 @@ summary({
   'io_uring':               liburing_dep.found(),
   'sqlite3':                sqlite3_dep.found(),
   'hyperscan (filter ext)': hyperscan_dep.found(),
+  'Python 3 modules':       python_found,
 }, section: 'Dependencies', bool_yn: true)
