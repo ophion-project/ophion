@@ -1,6 +1,6 @@
 /*
  *  libop: a library used by ircd-ratbox and other things
- *  openssl.c: OpenSSL backend
+ *  openssl.c: wolfSSL backend (native wolfSSL API, no OpenSSL compat layer)
  *
  *  Copyright (C) 2007-2008 ircd-ratbox development team
  *  Copyright (C) 2007-2008 Aaron Sethman <androsyn@ratbox.org>
@@ -31,104 +31,28 @@
 #include <commio-int.h>
 #include <commio-ssl.h>
 
-/* When building against wolfSSL, options.h must be included before any
- * wolfSSL or its OpenSSL-compat headers so OPENSSL_EXTRA et al. are set. */
-#if __has_include(<wolfssl/options.h>)
-#  include <wolfssl/options.h>
-#endif
-
-/* wolfSSL 5.7+ wolfssl/openssl/rand.h uses WOLFSSL_RAND_METHOD which is
- * defined in wolfssl/ssl.h.  Include wolfssl/ssl.h first so the typedef
- * resolves correctly before we include the openssl compat headers. */
-#if __has_include(<wolfssl/ssl.h>)
-#  include <wolfssl/ssl.h>
-#endif
-
-/* openssl/ssl.h (wolfssl compat) must come before openssl/rand.h so that
- * the full wolfssl compat type chain — including WOLFSSL_RAND_METHOD — is
- * established before rand.h tries to typedef it.  On Arch Linux (and other
- * distros) wolfssl may be built without OPENSSL_ALL, meaning the type is
- * only surfaced through wolfssl/openssl/ssl.h rather than wolfssl/ssl.h
- * directly. */
-#include <openssl/ssl.h>
-#include <openssl/dh.h>
-#include <openssl/ec.h>
-#include <openssl/err.h>
-#include <openssl/evp.h>
-
-#include <openssl/opensslv.h>
+#include <wolfssl/ssl.h>
 
 #include <sys/random.h>
 
-/*
- * A long time ago, in a world far away, OpenSSL had a well-established mechanism for ensuring compatibility with
- * regards to added, changed, and removed functions, by having an SSLEAY_VERSION_NUMBER macro. This was then
- * renamed to OPENSSL_VERSION_NUMBER, but the old macro was kept around for compatibility until OpenSSL version
- * 1.1.0.
- *
- * Then the OpenBSD developers decided that having OpenSSL in their codebase was a bad idea. They forked it to
- * create LibreSSL, gutted all of the functionality they didn't want or need, and generally improved the library
- * a lot. Then, as the OpenBSD developers are want to do, they packaged up LibreSSL for release to other
- * operating systems, as LibreSSL Portable. Think along the lines of OpenSSH where they have also done this.
- *
- * The fun part of this story ends there. LibreSSL has an OPENSSL_VERSION_NUMBER macro, but they have set it to a
- * stupidly high value, version 2.0. OpenSSL version 2.0 does not exist, and LibreSSL 2.2 does not implement
- * everything OpenSSL 1.0.2 or 1.1.0 do. This completely breaks the entire purpose of the macro.
- *
- * The ifdef soup below is for LibreSSL compatibility. Please find whoever thought setting OPENSSL_VERSION_NUMBER
- * to a version that does not exist was a good idea. Encourage them to realise that it is not.   -- amdj
- */
+/* wolfSSL is our sole TLS backend and always supports modern TLS, named
+ * curves, and X25519.  Define the feature macros unconditionally. */
+#define LOP_HAVE_TLS_METHOD_API  1
+#define LOP_HAVE_TLS_SET_CURVES  1
+#define LOP_HAVE_TLS_ECDH_X25519 1
 
-#if !defined(LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_NUMBER >= 0x10100000L)
-#  define LOP_SSL_NO_EXPLICIT_INIT      1
-#endif
+/* wolfSSL always requires explicit initialisation. */
 
-#if !defined(LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_NUMBER >= 0x10002000L)
-#  define LOP_HAVE_TLS_SET_CURVES       1
-#  if (OPENSSL_VERSION_NUMBER < 0x10100000L)
-#    define LOP_HAVE_TLS_ECDH_AUTO      1
-#  endif
-#endif
-
-#if defined(LIBRESSL_VERSION_NUMBER) && (LIBRESSL_VERSION_NUMBER >= 0x20020002L)
-#  define LOP_HAVE_TLS_METHOD_API       1
-#else
-#  if !defined(LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_NUMBER >= 0x10100000L)
-#    define LOP_HAVE_TLS_METHOD_API     1
-#  endif
-#endif
-
-#if !defined(LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_NUMBER >= 0x10100000L)
-#  define LOP_SSL_VTEXT_COMPILETIME     OPENSSL_VERSION_TEXT
-#  define LOP_SSL_VTEXT_RUNTIME         OpenSSL_version(OPENSSL_VERSION)
-#  define LOP_SSL_VNUM_COMPILETIME      OPENSSL_VERSION_NUMBER
-#  define LOP_SSL_VNUM_RUNTIME          OpenSSL_version_num()
-#  define LOP_SSL_FULL_VERSION_INFO     1
-#else
-#  if defined(LIBRESSL_VERSION_NUMBER) && (LIBRESSL_VERSION_NUMBER >= 0x20200000L)
-#    define LOP_SSL_VTEXT_RUNTIME       SSLeay_version(SSLEAY_VERSION)
-#    define LOP_SSL_VNUM_COMPILETIME    LIBRESSL_VERSION_NUMBER
-#  else
-#    define LOP_SSL_VTEXT_RUNTIME       SSLeay_version(SSLEAY_VERSION)
-#    define LOP_SSL_VNUM_COMPILETIME    SSLEAY_VERSION_NUMBER
-#  endif
-#endif
-
-#if !defined(LIBRESSL_VERSION_NUMBER) && (OPENSSL_VERSION_NUMBER > 0x10101000L)
-#  define LOP_HAVE_TLS_ECDH_X25519      1
-#else
-#  if defined(LIBRESSL_VERSION_NUMBER) && (LIBRESSL_VERSION_NUMBER > 0x2050100fL)
-#    define LOP_HAVE_TLS_ECDH_X25519    1
-#  endif
-#endif
+/* Version info — wolfSSL native. */
+#define LOP_SSL_VNUM_COMPILETIME  ((unsigned long)LIBWOLFSSL_VERSION_HEX)
+#define LOP_SSL_VNUM_RUNTIME      ((unsigned long)wolfSSL_lib_version_hex())
+#define LOP_SSL_VTEXT_COMPILETIME "wolfSSL " LIBWOLFSSL_VERSION_STRING
+#define LOP_SSL_VTEXT_RUNTIME     wolfSSL_lib_version()
 
 /*
  * Default supported ciphersuites (if the user does not provide any) and
- * curves (OpenSSL 1.0.2+). Hardcoded secp384r1 (NIST P-384) is used on
- * OpenSSL 1.0.0 and 1.0.1 (if available).
- *
- * We prefer AEAD ciphersuites first in order of strength, then SHA2
- * ciphersuites, then remaining suites.
+ * curves.  We prefer AEAD ciphersuites first in order of strength, then
+ * SHA2 ciphersuites, then remaining suites.
  */
 
 static const char op_default_ciphers[] = ""
@@ -155,13 +79,8 @@ static const char op_default_ciphers[] = ""
 	"!3DES:"
 	"!aNULL";
 
-#ifdef LOP_HAVE_TLS_SET_CURVES
-#  ifdef LOP_HAVE_TLS_ECDH_X25519
+/* X25519 is always available with our wolfSSL build requirement. */
 static char op_default_curves[] = "X25519:P-521:P-384:P-256";
-#  else
-static char op_default_curves[] = "P-521:P-384:P-256";
-#  endif
-#endif
 
 typedef enum
 {
@@ -169,46 +88,46 @@ typedef enum
 	OP_FD_TLS_DIRECTION_OUT = 1
 } op_fd_tls_direction;
 
-#define SSL_P(x) ((SSL *)((x)->ssl))
+#define SSL_P(x) ((WOLFSSL *)((x)->ssl))
 
 
 
-static SSL_CTX *ssl_ctx = NULL;
+static WOLFSSL_CTX *ssl_ctx = NULL;
 
 /* -------------------------------------------------------------------------
- * SNI context table: maps hostnames to per-hostname SSL_CTX objects.
+ * SNI context table: maps hostnames to per-hostname WOLFSSL_CTX objects.
  * The default ssl_ctx is used when no SNI hostname matches.
  * ------------------------------------------------------------------------- */
 #define SNI_CTX_MAX 16
 
 typedef struct
 {
-	char    *hostname;
-	SSL_CTX *ctx;
+	char        *hostname;
+	WOLFSSL_CTX *ctx;
 } sni_entry_t;
 
-#ifdef TLSEXT_NAMETYPE_host_name
+#ifdef WOLFSSL_TLSEXT_NAMETYPE_host_name
 static sni_entry_t sni_table[SNI_CTX_MAX];
 static int sni_count = 0;
 
 static int
-sni_servername_cb(SSL *ssl, int *al __attribute__((unused)), void *arg __attribute__((unused)))
+sni_servername_cb(WOLFSSL *ssl, int *al __attribute__((unused)), void *arg __attribute__((unused)))
 {
-	const char *name = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+	const char *name = wolfSSL_get_servername(ssl, WOLFSSL_TLSEXT_NAMETYPE_host_name);
 	if(name == NULL)
-		return SSL_TLSEXT_ERR_OK;
+		return WOLFSSL_TLSEXT_ERR_OK;
 
 	for(int i = 0; i < sni_count; i++)
 	{
 		if(strcasecmp(sni_table[i].hostname, name) == 0)
 		{
-			SSL_set_SSL_CTX(ssl, sni_table[i].ctx);
-			return SSL_TLSEXT_ERR_OK;
+			wolfSSL_set_SSL_CTX(ssl, sni_table[i].ctx);
+			return WOLFSSL_TLSEXT_ERR_OK;
 		}
 	}
-	return SSL_TLSEXT_ERR_OK; /* no match — use default */
+	return WOLFSSL_TLSEXT_ERR_OK; /* no match — use default */
 }
-#endif /* TLSEXT_NAMETYPE_host_name */
+#endif /* WOLFSSL_TLSEXT_NAMETYPE_host_name */
 
 struct ssl_connect
 {
@@ -223,7 +142,7 @@ static void op_ssl_connect_realcb(op_fde_t *, int, struct ssl_connect *);
 
 
 /*
- * Internal OpenSSL-specific code
+ * Internal wolfSSL-specific code
  */
 
 static unsigned long
@@ -231,37 +150,27 @@ op_ssl_last_err(void)
 {
 	unsigned long err_saved, err = 0;
 
-	while((err_saved = ERR_get_error()) != 0)
+	while((err_saved = wolfSSL_ERR_get_error()) != 0)
 		err = err_saved;
 
 	return err;
 }
 
 static void
-op_ssl_init_fd(op_fde_t *const F, const op_fd_tls_direction dir)
+op_ssl_init_fd(op_fde_t *const F, const op_fd_tls_direction dir __attribute__((unused)))
 {
 	(void) op_ssl_last_err();
 
-	F->ssl = SSL_new(ssl_ctx);
+	F->ssl = wolfSSL_new(ssl_ctx);
 
 	if(F->ssl == NULL)
 	{
-		op_lib_log("%s: SSL_new: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
+		op_lib_log("%s: wolfSSL_new: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
 		op_close(F);
 		return;
 	}
 
-	switch(dir)
-	{
-	case OP_FD_TLS_DIRECTION_IN:
-		SSL_set_accept_state(SSL_P(F));
-		break;
-	case OP_FD_TLS_DIRECTION_OUT:
-		SSL_set_connect_state(SSL_P(F));
-		break;
-	}
-
-	SSL_set_fd(SSL_P(F), op_get_fd(F));
+	wolfSSL_set_fd(SSL_P(F), op_get_fd(F));
 }
 
 static void
@@ -274,8 +183,8 @@ op_ssl_accept_common(op_fde_t *const F, void *const data __attribute__((unused))
 
 	(void) op_ssl_last_err();
 
-	int ret = SSL_do_handshake(SSL_P(F));
-	int err = SSL_get_error(SSL_P(F), ret);
+	int ret = wolfSSL_accept(SSL_P(F));
+	int err = wolfSSL_get_error(SSL_P(F), ret);
 
 	if(ret == 1)
 	{
@@ -291,12 +200,12 @@ op_ssl_accept_common(op_fde_t *const F, void *const data __attribute__((unused))
 
 		return;
 	}
-	if(ret == -1 && err == SSL_ERROR_WANT_READ)
+	if(ret == -1 && err == WOLFSSL_ERROR_WANT_READ)
 	{
 		op_setselect(F, OP_SELECT_READ, op_ssl_accept_common, NULL);
 		return;
 	}
-	if(ret == -1 && err == SSL_ERROR_WANT_WRITE)
+	if(ret == -1 && err == WOLFSSL_ERROR_WANT_WRITE)
 	{
 		op_setselect(F, OP_SELECT_WRITE, op_ssl_accept_common, NULL);
 		return;
@@ -315,8 +224,8 @@ op_ssl_connect_common(op_fde_t *const F, void *const data)
 
 	(void) op_ssl_last_err();
 
-	int ret = SSL_do_handshake(SSL_P(F));
-	int err = SSL_get_error(SSL_P(F), ret);
+	int ret = wolfSSL_connect(SSL_P(F));
+	int err = wolfSSL_get_error(SSL_P(F), ret);
 
 	if(ret == 1)
 	{
@@ -329,12 +238,12 @@ op_ssl_connect_common(op_fde_t *const F, void *const data)
 
 		return;
 	}
-	if(ret == -1 && err == SSL_ERROR_WANT_READ)
+	if(ret == -1 && err == WOLFSSL_ERROR_WANT_READ)
 	{
 		op_setselect(F, OP_SELECT_READ, op_ssl_connect_common, data);
 		return;
 	}
-	if(ret == -1 && err == SSL_ERROR_WANT_WRITE)
+	if(ret == -1 && err == WOLFSSL_ERROR_WANT_WRITE)
 	{
 		op_setselect(F, OP_SELECT_WRITE, op_ssl_connect_common, data);
 		return;
@@ -350,13 +259,13 @@ op_ssl_strerror(const unsigned long err)
 {
 	static char errbuf[512];
 
-	ERR_error_string_n(err, errbuf, sizeof errbuf);
+	wolfSSL_ERR_error_string_n(err, errbuf, sizeof errbuf);
 
 	return errbuf;
 }
 
 static int
-verify_accept_all_cb(const int preverify_ok __attribute__((unused)), X509_STORE_CTX *const x509_ctx __attribute__((unused)))
+verify_accept_all_cb(const int preverify_ok __attribute__((unused)), WOLFSSL_X509_STORE_CTX *const x509_ctx __attribute__((unused)))
 {
 	return 1;
 }
@@ -370,23 +279,23 @@ op_ssl_read_or_write(const int r_or_w, op_fde_t *const F, void *const rbuf, cons
 	(void) op_ssl_last_err();
 
 	if(r_or_w == 0)
-		ret = (ssize_t) SSL_read(SSL_P(F), rbuf, (int)count);
+		ret = (ssize_t) wolfSSL_read(SSL_P(F), rbuf, (int)count);
 	else
-		ret = (ssize_t) SSL_write(SSL_P(F), wbuf, (int)count);
+		ret = (ssize_t) wolfSSL_write(SSL_P(F), wbuf, (int)count);
 
 	if(ret < 0)
 	{
-		switch(SSL_get_error(SSL_P(F), ret))
+		switch(wolfSSL_get_error(SSL_P(F), ret))
 		{
-		case SSL_ERROR_WANT_READ:
+		case WOLFSSL_ERROR_WANT_READ:
 			errno = EAGAIN;
 			return OP_RW_SSL_NEED_READ;
-		case SSL_ERROR_WANT_WRITE:
+		case WOLFSSL_ERROR_WANT_WRITE:
 			errno = EAGAIN;
 			return OP_RW_SSL_NEED_WRITE;
-		case SSL_ERROR_ZERO_RETURN:
+		case WOLFSSL_ERROR_ZERO_RETURN:
 			return 0;
-		case SSL_ERROR_SYSCALL:
+		case WOLFSSL_ERROR_SYSCALL:
 			err = op_ssl_last_err();
 			if(err == 0)
 			{
@@ -411,34 +320,34 @@ op_ssl_read_or_write(const int r_or_w, op_fde_t *const F, void *const rbuf, cons
 }
 
 static int
-make_certfp(X509 *const cert, uint8_t certfp[const OP_SSL_CERTFP_LEN], const int method)
+make_certfp(WOLFSSL_X509 *const cert, uint8_t certfp[const OP_SSL_CERTFP_LEN], const int method)
 {
 	unsigned int hashlen = 0;
-	const EVP_MD *md_type = NULL;
+	const WOLFSSL_EVP_MD *md_type = NULL;
 	bool use_pubkey = false;
 
 	switch(method)
 	{
 	case OP_SSL_CERTFP_METH_CERT_SHA1:
 		hashlen = OP_SSL_CERTFP_LEN_SHA1;
-		md_type = EVP_sha1();
+		md_type = wolfSSL_EVP_sha1();
 		break;
 	case OP_SSL_CERTFP_METH_CERT_SHA256:
 		hashlen = OP_SSL_CERTFP_LEN_SHA256;
-		md_type = EVP_sha256();
+		md_type = wolfSSL_EVP_sha256();
 		break;
 	case OP_SSL_CERTFP_METH_CERT_SHA512:
 		hashlen = OP_SSL_CERTFP_LEN_SHA512;
-		md_type = EVP_sha512();
+		md_type = wolfSSL_EVP_sha512();
 		break;
 	case OP_SSL_CERTFP_METH_SPKI_SHA256:
 		hashlen = OP_SSL_CERTFP_LEN_SHA256;
-		md_type = EVP_sha256();
+		md_type = wolfSSL_EVP_sha256();
 		use_pubkey = true;
 		break;
 	case OP_SSL_CERTFP_METH_SPKI_SHA512:
 		hashlen = OP_SSL_CERTFP_LEN_SHA512;
-		md_type = EVP_sha512();
+		md_type = wolfSSL_EVP_sha512();
 		use_pubkey = true;
 		break;
 	default:
@@ -451,18 +360,18 @@ make_certfp(X509 *const cert, uint8_t certfp[const OP_SSL_CERTFP_LEN], const int
 
 	if(use_pubkey)
 	{
-		EVP_PKEY *pkey = X509_get_pubkey(cert);
+		WOLFSSL_EVP_PKEY *pkey = wolfSSL_X509_get_pubkey(cert);
 		if(pkey == NULL)
 		{
-			op_lib_log("%s: X509_get_pubkey: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
+			op_lib_log("%s: wolfSSL_X509_get_pubkey: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
 			return 0;
 		}
-		der_len = i2d_PUBKEY(pkey, &der);
-		EVP_PKEY_free(pkey);
+		der_len = wolfSSL_i2d_PUBKEY(pkey, &der);
+		wolfSSL_EVP_PKEY_free(pkey);
 	}
 	else
 	{
-		der_len = i2d_X509(cert, &der);
+		der_len = wolfSSL_i2d_X509(cert, &der);
 	}
 
 	if(der_len <= 0 || der == NULL)
@@ -471,21 +380,21 @@ make_certfp(X509 *const cert, uint8_t certfp[const OP_SSL_CERTFP_LEN], const int
 		return 0;
 	}
 
-	if(EVP_Digest(der, (size_t)der_len, certfp, &hashlen, md_type, NULL) != 1)
+	if(wolfSSL_EVP_Digest(der, (size_t)der_len, certfp, &hashlen, md_type, NULL) != 1)
 	{
-		op_lib_log("%s: EVP_Digest: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
-		OPENSSL_free(der);
+		op_lib_log("%s: wolfSSL_EVP_Digest: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
+		wolfSSL_OPENSSL_free(der);
 		return 0;
 	}
 
-	OPENSSL_free(der);
+	wolfSSL_OPENSSL_free(der);
 	return (int)hashlen;
 }
 
 
 
 /*
- * External OpenSSL-specific code
+ * External wolfSSL-specific code
  */
 
 void
@@ -498,33 +407,31 @@ op_ssl_shutdown(op_fde_t *const F)
 
 	for(int i = 0; i < 4; i++)
 	{
-		int ret = SSL_shutdown(SSL_P(F));
-		int err = SSL_get_error(SSL_P(F), ret);
+		int ret = wolfSSL_shutdown(SSL_P(F));
+		int err = wolfSSL_get_error(SSL_P(F), ret);
 
-		if(ret >= 0 || (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE))
+		if(ret >= 0 || (err != WOLFSSL_ERROR_WANT_READ && err != WOLFSSL_ERROR_WANT_WRITE))
 			break;
 	}
 
-	SSL_free(SSL_P(F));
+	wolfSSL_free(SSL_P(F));
 	F->ssl = NULL;
 }
 
 int
 op_init_ssl(void)
 {
-#ifndef LOP_SSL_NO_EXPLICIT_INIT
-	(void) SSL_library_init();
-	SSL_load_error_strings();
-#endif
+	(void) wolfSSL_library_init();
+	wolfSSL_load_error_strings();
 
-	op_lib_log("%s: OpenSSL backend initialised", __func__);
+	op_lib_log("%s: wolfSSL backend initialised", __func__);
 	return 1;
 }
 
-/* Build and return a new SSL_CTX loaded with certfile/keyfile/dhfile/cipherlist.
+/* Build and return a new WOLFSSL_CTX loaded with certfile/keyfile/dhfile/cipherlist.
  * Returns NULL on failure.  Common implementation for both the default context
  * and per-hostname SNI contexts. */
-static SSL_CTX *
+static WOLFSSL_CTX *
 build_ssl_ctx(const char *certfile, const char *keyfile,
               const char *dhfile, const char *cipherlist, bool verify)
 {
@@ -542,39 +449,35 @@ build_ssl_ctx(const char *certfile, const char *keyfile,
 
 	(void) op_ssl_last_err();
 
-	#ifdef LOP_HAVE_TLS_METHOD_API
-	SSL_CTX *const ctx = SSL_CTX_new(TLS_method());
-	#else
-	SSL_CTX *const ctx = SSL_CTX_new(SSLv23_method());
-	#endif
+	WOLFSSL_CTX *const ctx = wolfSSL_CTX_new(wolfTLS_method());
 
 	if(ctx == NULL)
 	{
-		op_lib_log("%s: SSL_CTX_new: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
+		op_lib_log("%s: wolfSSL_CTX_new: %s", __func__, op_ssl_strerror(op_ssl_last_err()));
 		return NULL;
 	}
 
-	if(SSL_CTX_use_certificate_chain_file(ctx, certfile) != 1)
+	if(wolfSSL_CTX_use_certificate_chain_file(ctx, certfile) != 1)
 	{
-		op_lib_log("%s: SSL_CTX_use_certificate_chain_file ('%s'): %s", __func__, certfile,
+		op_lib_log("%s: wolfSSL_CTX_use_certificate_chain_file ('%s'): %s", __func__, certfile,
 		           op_ssl_strerror(op_ssl_last_err()));
-		SSL_CTX_free(ctx);
+		wolfSSL_CTX_free(ctx);
 		return NULL;
 	}
 
-	if(SSL_CTX_use_PrivateKey_file(ctx, keyfile, SSL_FILETYPE_PEM) != 1)
+	if(wolfSSL_CTX_use_PrivateKey_file(ctx, keyfile, WOLFSSL_FILETYPE_PEM) != 1)
 	{
-		op_lib_log("%s: SSL_CTX_use_PrivateKey_file ('%s'): %s", __func__, keyfile,
+		op_lib_log("%s: wolfSSL_CTX_use_PrivateKey_file ('%s'): %s", __func__, keyfile,
 		           op_ssl_strerror(op_ssl_last_err()));
-		SSL_CTX_free(ctx);
+		wolfSSL_CTX_free(ctx);
 		return NULL;
 	}
 
-	if(SSL_CTX_check_private_key(ctx) != 1)
+	if(wolfSSL_CTX_check_private_key(ctx) != 1)
 	{
-		op_lib_log("%s: SSL_CTX_check_private_key: certificate/key mismatch: %s", __func__,
+		op_lib_log("%s: wolfSSL_CTX_check_private_key: certificate/key mismatch: %s", __func__,
 		           op_ssl_strerror(op_ssl_last_err()));
-		SSL_CTX_free(ctx);
+		wolfSSL_CTX_free(ctx);
 		return NULL;
 	}
 
@@ -585,86 +488,63 @@ build_ssl_ctx(const char *certfile, const char *keyfile,
 	else
 	{
 		FILE *const dhf = fopen(dhfile, "r");
-		DH *dhp = NULL;
+		WOLFSSL_DH *dhp = NULL;
 
 		if(dhf == NULL)
 		{
 			op_lib_log("%s: fopen ('%s'): %s", __func__, dhfile, strerror(errno));
 		}
-		else if(PEM_read_DHparams(dhf, &dhp, NULL, NULL) == NULL)
+		else if(wolfSSL_PEM_read_DHparams(dhf, &dhp, NULL, NULL) == NULL)
 		{
-			op_lib_log("%s: PEM_read_DHparams ('%s'): %s", __func__, dhfile,
+			op_lib_log("%s: wolfSSL_PEM_read_DHparams ('%s'): %s", __func__, dhfile,
 			           op_ssl_strerror(op_ssl_last_err()));
 			fclose(dhf);
 		}
 		else
 		{
-			SSL_CTX_set_tmp_dh(ctx, dhp);
-			DH_free(dhp);
+			wolfSSL_CTX_set_tmp_dh(ctx, dhp);
+			wolfSSL_DH_free(dhp);
 			fclose(dhf);
 		}
 	}
 
-	if(SSL_CTX_set_cipher_list(ctx, cipherlist) != 1)
+	if(wolfSSL_CTX_set_cipher_list(ctx, cipherlist) != 1)
 	{
-		op_lib_log("%s: SSL_CTX_set_cipher_list: could not configure any ciphers", __func__);
-		SSL_CTX_free(ctx);
+		op_lib_log("%s: wolfSSL_CTX_set_cipher_list: could not configure any ciphers", __func__);
+		wolfSSL_CTX_free(ctx);
 		return NULL;
 	}
 
-	SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
+	wolfSSL_CTX_set_session_cache_mode(ctx, WOLFSSL_SESS_CACHE_OFF);
 
 	if(verify)
-		SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_CLIENT_ONCE, verify_accept_all_cb);
+		wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_CLIENT_ONCE, verify_accept_all_cb);
 
-	#ifdef SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS
-	(void) SSL_CTX_clear_options(ctx, SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS);
+	#ifdef WOLFSSL_OP_DONT_INSERT_EMPTY_FRAGMENTS
+	(void) wolfSSL_CTX_clear_options(ctx, WOLFSSL_OP_DONT_INSERT_EMPTY_FRAGMENTS);
 	#endif
 
-	#ifndef LOP_HAVE_TLS_METHOD_API
-	(void) SSL_CTX_set_options(ctx, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
+	#ifdef WOLFSSL_OP_NO_TLSv1
+	(void) wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1);
 	#endif
 
-	#ifdef SSL_OP_NO_TLSv1
-	(void) SSL_CTX_set_options(ctx, SSL_OP_NO_TLSv1);
+	#ifdef WOLFSSL_OP_NO_TICKET
+	(void) wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TICKET);
 	#endif
 
-	#ifdef SSL_OP_NO_TICKET
-	(void) SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
+	#ifdef WOLFSSL_OP_CIPHER_SERVER_PREFERENCE
+	(void) wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_CIPHER_SERVER_PREFERENCE);
 	#endif
 
-	#ifdef SSL_OP_CIPHER_SERVER_PREFERENCE
-	(void) SSL_CTX_set_options(ctx, SSL_OP_CIPHER_SERVER_PREFERENCE);
+	#ifdef WOLFSSL_OP_SINGLE_DH_USE
+	(void) wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_SINGLE_DH_USE);
 	#endif
 
-	#ifdef SSL_OP_SINGLE_DH_USE
-	(void) SSL_CTX_set_options(ctx, SSL_OP_SINGLE_DH_USE);
+	#ifdef WOLFSSL_OP_SINGLE_ECDH_USE
+	(void) wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_SINGLE_ECDH_USE);
 	#endif
 
-	#ifdef SSL_OP_SINGLE_ECDH_USE
-	(void) SSL_CTX_set_options(ctx, SSL_OP_SINGLE_ECDH_USE);
-	#endif
-
-	#ifdef LOP_HAVE_TLS_ECDH_AUTO
-	(void) SSL_CTX_set_ecdh_auto(ctx, 1);
-	#endif
-
-	#ifdef LOP_HAVE_TLS_SET_CURVES
-	(void) SSL_CTX_set1_curves_list(ctx, op_default_curves);
-	#else
-	#  if (OPENSSL_VERSION_NUMBER >= 0x10000000L) && !defined(OPENSSL_NO_ECDH) && defined(NID_secp384r1)
-	EC_KEY *const ec_key = EC_KEY_new_by_curve_name(NID_secp384r1);
-	if(ec_key != NULL)
-	{
-		SSL_CTX_set_tmp_ecdh(ctx, ec_key);
-		EC_KEY_free(ec_key);
-	}
-	else
-		op_lib_log("%s: EC_KEY_new_by_curve_name failed; will not enable ECDHE- ciphers", __func__);
-	#  else
-	     op_lib_log("%s: OpenSSL built without ECDH support; will not enable ECDHE- ciphers", __func__);
-	#  endif
-	#endif
+	(void) wolfSSL_CTX_set1_curves_list(ctx, op_default_curves);
 
 	return ctx;
 }
@@ -674,19 +554,19 @@ op_setup_ssl_server(const char *const certfile, const char *keyfile,
                     const char *const dhfile, const char *cipherlist,
 		    bool verify)
 {
-	SSL_CTX *const ctx = build_ssl_ctx(certfile, keyfile, dhfile, cipherlist, verify);
+	WOLFSSL_CTX *const ctx = build_ssl_ctx(certfile, keyfile, dhfile, cipherlist, verify);
 	if(ctx == NULL)
 		return 0;
 
 	/* Register the SNI callback so per-hostname contexts can be selected
 	 * during the handshake for any SSL object derived from this context. */
-	#ifdef TLSEXT_NAMETYPE_host_name
-	SSL_CTX_set_tlsext_servername_callback(ctx, sni_servername_cb);
-	SSL_CTX_set_tlsext_servername_arg(ctx, NULL);
+	#ifdef WOLFSSL_TLSEXT_NAMETYPE_host_name
+	wolfSSL_CTX_set_tlsext_servername_callback(ctx, sni_servername_cb);
+	wolfSSL_CTX_set_tlsext_servername_arg(ctx, NULL);
 	#endif
 
 	if(ssl_ctx)
-		SSL_CTX_free(ssl_ctx);
+		wolfSSL_CTX_free(ssl_ctx);
 
 	ssl_ctx = ctx;
 
@@ -700,8 +580,8 @@ op_setup_ssl_server_sni(const char *const hostname,
                         const char *const dhfile, const char *cipherlist,
                         bool verify)
 {
-	#ifndef TLSEXT_NAMETYPE_host_name
-	op_lib_log("%s: SNI not supported by this OpenSSL build; ignoring hostname '%s'",
+	#ifndef WOLFSSL_TLSEXT_NAMETYPE_host_name
+	op_lib_log("%s: SNI not supported by this wolfSSL build; ignoring hostname '%s'",
 	           __func__, hostname ? hostname : "");
 	return 0;
 	#else
@@ -712,7 +592,7 @@ op_setup_ssl_server_sni(const char *const hostname,
 		return 0;
 	}
 
-	SSL_CTX *const ctx = build_ssl_ctx(certfile, keyfile, dhfile, cipherlist, verify);
+	WOLFSSL_CTX *const ctx = build_ssl_ctx(certfile, keyfile, dhfile, cipherlist, verify);
 	if(ctx == NULL)
 		return 0;
 
@@ -721,7 +601,7 @@ op_setup_ssl_server_sni(const char *const hostname,
 	{
 		if(strcasecmp(sni_table[i].hostname, hostname) == 0)
 		{
-			SSL_CTX_free(sni_table[i].ctx);
+			wolfSSL_CTX_free(sni_table[i].ctx);
 			sni_table[i].ctx = ctx;
 			op_lib_log("%s: updated SNI certificate for '%s'", __func__, hostname);
 			return 1;
@@ -732,7 +612,7 @@ op_setup_ssl_server_sni(const char *const hostname,
 	{
 		op_lib_log("%s: SNI table full (max %d entries); cannot add '%s'",
 		           __func__, SNI_CTX_MAX, hostname);
-		SSL_CTX_free(ctx);
+		wolfSSL_CTX_free(ctx);
 		return 0;
 	}
 
@@ -740,7 +620,7 @@ op_setup_ssl_server_sni(const char *const hostname,
 	if(sni_table[sni_count].hostname == NULL)
 	{
 		op_lib_log("%s: strdup: %s", __func__, strerror(errno));
-		SSL_CTX_free(ctx);
+		wolfSSL_CTX_free(ctx);
 		return 0;
 	}
 	sni_table[sni_count].ctx = ctx;
@@ -748,7 +628,7 @@ op_setup_ssl_server_sni(const char *const hostname,
 
 	op_lib_log("%s: registered SNI certificate for '%s'", __func__, hostname);
 	return 1;
-	#endif /* TLSEXT_NAMETYPE_host_name */
+	#endif /* WOLFSSL_TLSEXT_NAMETYPE_host_name */
 }
 
 int
@@ -786,12 +666,12 @@ op_get_ssl_certfp(op_fde_t *const F, uint8_t certfp[const OP_SSL_CERTFP_LEN], co
 	if(F == NULL || F->ssl == NULL)
 		return 0;
 
-	X509 *const peer_cert = SSL_get_peer_certificate(SSL_P(F));
+	WOLFSSL_X509 *const peer_cert = wolfSSL_get_peer_certificate(SSL_P(F));
 	if(peer_cert == NULL)
 		return 0;
 
 	const int len = make_certfp(peer_cert, certfp, method);
-	X509_free(peer_cert);
+	wolfSSL_X509_free(peer_cert);
 	return len;
 }
 
@@ -802,7 +682,7 @@ op_get_ssl_certfp_file(const char *const filename, uint8_t certfp[const OP_SSL_C
 	if (fp == NULL)
 		return -1;
 
-	X509 *const cert = PEM_read_X509(fp, NULL, NULL, NULL);
+	WOLFSSL_X509 *const cert = wolfSSL_PEM_read_X509(fp, NULL, NULL, NULL);
 	if (cert == NULL)
 	{
 		fclose(fp);
@@ -811,7 +691,7 @@ op_get_ssl_certfp_file(const char *const filename, uint8_t certfp[const OP_SSL_C
 
 	int len = make_certfp(cert, certfp, method);
 
-	X509_free(cert);
+	wolfSSL_X509_free(cert);
 	fclose(fp);
 
 	return len;
@@ -820,18 +700,13 @@ op_get_ssl_certfp_file(const char *const filename, uint8_t certfp[const OP_SSL_C
 void
 op_get_ssl_info(char *const buf, const size_t len)
 {
-#ifdef LOP_SSL_FULL_VERSION_INFO
 	if(LOP_SSL_VNUM_RUNTIME == LOP_SSL_VNUM_COMPILETIME)
-		(void) snprintf(buf, len, "OpenSSL: compiled 0x%lx, library %s",
+		(void) snprintf(buf, len, "wolfSSL: compiled 0x%lx, library %s",
 		                LOP_SSL_VNUM_COMPILETIME, LOP_SSL_VTEXT_COMPILETIME);
 	else
-		(void) snprintf(buf, len, "OpenSSL: compiled (0x%lx, %s), library (0x%lx, %s)",
+		(void) snprintf(buf, len, "wolfSSL: compiled (0x%lx, %s), library (0x%lx, %s)",
 		                LOP_SSL_VNUM_COMPILETIME, LOP_SSL_VTEXT_COMPILETIME,
 		                LOP_SSL_VNUM_RUNTIME, LOP_SSL_VTEXT_RUNTIME);
-#else
-	(void) snprintf(buf, len, "OpenSSL: compiled 0x%lx, library %s",
-	                LOP_SSL_VNUM_COMPILETIME, LOP_SSL_VTEXT_RUNTIME);
-#endif
 }
 
 const char *
@@ -842,8 +717,8 @@ op_ssl_get_cipher(op_fde_t *const F)
 
 	static char buf[512];
 
-	const char *const version = SSL_get_version(SSL_P(F));
-	const char *const cipher = SSL_get_cipher_name(SSL_P(F));
+	const char *const version = wolfSSL_get_version(SSL_P(F));
+	const char *const cipher = wolfSSL_get_cipher_name(SSL_P(F));
 
 	(void) snprintf(buf, sizeof buf, "%s, %s", version, cipher);
 
