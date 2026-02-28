@@ -690,9 +690,6 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 				     (void *) tmpptr);
 		ilog(L_MAIN, "Module %s [version: %s; MAPI version: %d; origin: %s; description: \"%s\"] loaded at %p",
 		     mod_displayname, ver, MAPI_VERSION(*mapi_version), o, description, (void *) tmpptr);
-		if (server_state_foreground)
-			inotice("  loaded %s v%s (%s origin) — %s",
-			        mod_displayname, ver, o, description);
 	}
 	op_free(mod_displayname);
 	return true;
