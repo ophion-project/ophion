@@ -164,7 +164,7 @@ def hook(name: str, priority: str = "normal"):
 def log(msg: str, level: str = "main"):
     """Write a log message through the ircd logger.
 
-    level: "main" (default), "server", or "debug".
+    level: "main" (default) or "server".
     """
     if _ircd is None:
         print(f"[ophion log/{level}] {msg}", file=sys.stderr)
@@ -172,7 +172,6 @@ def log(msg: str, level: str = "main"):
     lvl_map = {
         "main":   _ircd.L_MAIN,
         "server": _ircd.L_SERVER,
-        "debug":  _ircd.L_DEBUG,
     }
     _ircd.ilog(lvl_map.get(level, _ircd.L_MAIN), msg)
 

@@ -19,8 +19,10 @@ charybdis and extended with:
  * automatic nick force-rename when a server link name collides with
    an existing user nickname,
  * built-in services runtime pause (`SVCPAUSE` / `SVCRESUME`) that
-   suspends channel enforcement without touching `ircd.conf`, and
- * an interactive setup and configuration manager (`setup.py` — run from the repo root).
+   suspends channel enforcement without touching `ircd.conf`,
+ * an interactive setup and configuration manager (`setup.py` — run from the repo root), and
+ * a **Python 3 module bridge** — IRC modules can be written in Python using
+   a decorator-based API identical in capability to C `.so` modules.
 
 ## IRCv3 Support
 
@@ -990,6 +992,83 @@ The pause survives `REHASH` and must be explicitly cleared with
 `SVCRESUME`.  A `WALLOPS` notice is broadcast to all opers on both
 pause and resume.  Requires the `oper:general` privilege.
 
+## Python Module Support
+
+Ophion can load IRC modules written in Python 3.  Python modules live in
+`{prefix}/modules/python/` and are loaded/unloaded exactly like C modules:
+
+```
+/modload m_example.py
+/modunload m_example.py
+```
+
+### Writing a Python module
+
+Drop a `.py` file in `{prefix}/modules/python/`.  Import the `ophion`
+package and use the decorator API to register commands and hooks:
+
+```python
+import ophion
+from ophion import me, log
+
+def modinit():
+    log(f"hello_world: loaded on {me.name}")
+    return True           # return False to abort load
+
+def moddeinit():
+    log("hello_world: unloading")
+
+@ophion.command("HELLO", handlers=["user", "oper"], min_params=0)
+def cmd_hello(client, parc, parv):
+    """Reply to /HELLO with a greeting."""
+    client.notice(f"Hello from {me.name}!")
+
+@ophion.hook("channel_join")
+def on_join(data):
+    log(f"{data.client.name} joined {data.chptr.name}")
+```
+
+### Available handlers
+
+`handlers` is a list of one or more of:
+`"unregistered"`, `"user"`, `"rclient"`, `"server"`, `"encap"`, `"oper"`.
+
+### `ophion` API reference
+
+| Symbol | Description |
+|--------|-------------|
+| `me.name` / `me.id` | Server name / SID |
+| `find_client(nick)` | Look up a `Client` by nick |
+| `find_named_client(name)` | Look up a `Client` by name (includes servers) |
+| `find_channel(name)` | Look up a `Channel` |
+| `sendto_one(client, text)` | Send a raw line to one client |
+| `sendto_channel(channel, text)` | Send a raw line to all local members |
+| `log(msg, level="main")` | Write to the ircd log (`"main"` or `"server"`) |
+| `snote(msg)` | Broadcast a server notice (SNO_GENERAL) to opers |
+| `client.send(text)` | Send a raw line to the client |
+| `client.notice(text)` | Send a `NOTICE` to the client |
+| `client.name` / `.host` / `.id` etc. | Client attributes |
+| `channel.name` / `.topic` / `.member_count` | Channel attributes |
+| `data.client` / `data.chptr` / `data.text` | Hook data fields |
+
+### Building with Python support
+
+Python support is auto-detected.  If `python3` dev headers are found at
+configure time, `pymod.c` is compiled and linked automatically:
+
+```sh
+meson setup build                        # auto-detect (default)
+meson setup build -Dpython=enabled       # require Python; fail if absent
+meson setup build -Dpython=disabled      # omit Python unconditionally
+```
+
+The `ophion` Python package (`python/ophion/__init__.py`) is installed to
+`{prefix}/modules/python/ophion/` and prepended to `sys.path` at startup.
+
+A working example module is provided at `python_modules/m_example.py`.
+
+---
+
 ## Building
 
 ### Prerequisites
@@ -1086,6 +1165,7 @@ Pass `-D<option>=<value>` to `meson setup`:
 | `sysconfdir` | `$prefix/etc` | Config file location |
 | `localstatedir` | `$prefix` | Writable runtime data |
 | `io-uring` | `auto` | Enable io_uring async I/O backend (requires liburing; `auto`/`enabled`/`disabled`) |
+| `python` | `auto` | Enable Python 3 module support (requires Python 3 dev headers; `auto`/`enabled`/`disabled`) |
 | `nicklen` | `32` | Maximum nickname length (sets `MAXNICKLEN` ISUPPORT token) |
 | `topiclen` | `390` | Maximum topic length (sets `TOPICLEN` ISUPPORT token) |
 | `whowas-history-length` | `15000` | Maximum WHOWAS history entries |
@@ -1283,6 +1363,7 @@ ircd/             ircd core C sources (~80 files)
   bans_db.c         In-process SQLite ban storage (replaces bandb subprocess)
   services_db.c     In-process SQLite services storage
   services_core.c   NickServ/ChanServ/MemoServ/HostServ in-memory engine
+  pymod.c           CPython embedding bridge (compiled only when HAVE_PYTHON3 is set)
   ircd.c            Main entry point, startup, path setup
   client.c          IRC client state machine
   channel.c         Channel management
@@ -1295,6 +1376,11 @@ modules/          Loadable modules (~127 modules)
   core/             Mandatory modules (JOIN, KICK, NICK, MODE, BAN, …)
   m_ircx_*.c        IRCX protocol modules (PROP, ACCESS, AUTH, CREATE, …)
   … (all other command and feature modules)
+python/           Python bridge package (installed to modules/python/)
+  ophion/
+    __init__.py     Python module API: @command/@hook decorators, Client/Channel proxies
+python_modules/   Example and user-contributed Python modules
+  m_example.py     Demonstrates PYPING/PYINFO commands and join/exit hooks
 ssld/             TLS offload helper daemon
 tests/            Test suites
   test_bans_db.py   42-section stress test for in-process ban persistence

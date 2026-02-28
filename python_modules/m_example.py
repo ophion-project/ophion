@@ -86,7 +86,7 @@ def on_channel_join(data):
     client  = data.client
     channel = data.chptr
     if client is not None and channel is not None:
-        log(f"m_example: {client.name} joined {channel.name}", level="debug")
+        log(f"m_example: {client.name} joined {channel.name}", level="main")
 
 
 # ---------------------------------------------------------------------------
@@ -100,4 +100,4 @@ def on_client_exit(data):
     """Log client disconnections."""
     client = data.client
     if client is not None:
-        log(f"m_example: {client.name} disconnected", level="debug")
+        log(f"m_example: {client.name} disconnected", level="main")

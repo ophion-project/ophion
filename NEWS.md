@@ -7,6 +7,48 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### Python 3 module support (2026)
+
+- **Loadable Python modules** (`ircd/pymod.c`, `python/ophion/__init__.py`):
+  IRC modules can now be written in Python 3 and placed in
+  `{prefix}/modules/python/`.  Python modules have the same capabilities as
+  compiled C `.so` modules: they can register IRC commands with all six
+  handler slots (unregistered, user, rclient, server, encap, oper) and attach
+  to the hook system.
+
+  The decorator-based API mirrors C module conventions:
+
+  ```python
+  import ophion
+
+  @ophion.command("HELLO", handlers=["user", "oper"], min_params=0)
+  def cmd_hello(client, parc, parv):
+      client.notice("Hello from Python!")
+
+  @ophion.hook("channel_join")
+  def on_join(data):
+      ophion.log(f"{data.client.name} joined {data.chptr.name}")
+  ```
+
+  The `ophion` package exposes `Client` and `Channel` proxy objects,
+  `find_client()`, `find_channel()`, `sendto_one()`, `sendto_channel()`,
+  `log()`, `snote()`, and the `me` singleton (`.name`, `.id`).  Hook data
+  is unpacked automatically via `HookData` based on hook name.
+
+  Python is an **optional** dependency.  When Python 3 development headers
+  are absent at configure time (or `-Dpython=disabled` is passed to meson)
+  the build proceeds cleanly with all Python paths compiled out; no `#ifdef`
+  noise bleeds into the rest of the codebase.
+
+  Load/unload syntax is identical to C modules:
+  ```
+  /modload m_example.py
+  /modunload m_example.py
+  ```
+
+  A working example module (`python_modules/m_example.py`) is included in
+  the source tree.
+
 #### stability and crash fixes (2026)
 
 - **STARTTLS socket leak and state corruption** (`modules/m_starttls.c`):

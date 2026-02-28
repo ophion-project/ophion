@@ -642,10 +642,9 @@ PyInit_ophion_ircd(void)
 	if (m == NULL)
 		return NULL;
 
-	/* Expose log level constants */
+	/* Expose log-file destination constants (ilogfile enum) */
 	PyModule_AddIntConstant(m, "L_MAIN",   L_MAIN);
 	PyModule_AddIntConstant(m, "L_SERVER", L_SERVER);
-	PyModule_AddIntConstant(m, "L_DEBUG",  L_DEBUG);
 
 	return m;
 }
@@ -819,7 +818,7 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 	Py_ssize_t num_cmds = PyDict_Size(cmds);
 	if (num_cmds == 0) { Py_DECREF(cmds); return true; }
 
-	struct Message **msgs = op_calloc(num_cmds + 1, sizeof(*msgs));
+	struct Message **msgs = op_malloc((num_cmds + 1) * sizeof(*msgs));
 	int msg_idx = 0;
 
 	PyObject *cmd_name_obj, *handler_dict;
@@ -830,7 +829,7 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 		if (!cmd_name || !PyDict_Check(handler_dict))
 			continue;
 
-		struct Message *msg = op_calloc(1, sizeof(*msg));
+		struct Message *msg = op_malloc(sizeof(*msg));
 		/* cmd is a persistent uppercase string — copy from Python */
 		char *cname = op_strdup(cmd_name);
 		for (char *p = cname; *p; p++)
@@ -1005,7 +1004,7 @@ pymod_load(const char *path, struct module *mod)
 	}
 
 	/* Allocate state */
-	struct pymod_state *state = op_calloc(1, sizeof(*state));
+	struct pymod_state *state = op_malloc(sizeof(*state));
 	state->module_obj        = py_module;
 	state->registered_cmds   = PyList_New(0);
 	state->registered_hooks  = PyList_New(0);
