@@ -448,7 +448,7 @@ build_ssl_ctx(const char *certfile, const char *keyfile,
 	if(cipherlist == NULL)
 		cipherlist = op_default_ciphers;
 
-	WOLFSSL_CTX *const ctx = wolfSSL_CTX_new(wolfTLS_method());
+	WOLFSSL_CTX *const ctx = wolfSSL_CTX_new(wolfSSLv23_method());
 
 	if(ctx == NULL)
 	{
