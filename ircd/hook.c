@@ -239,6 +239,7 @@ remove_hook(const char *name, hookfn fn)
 		if (entry->fn == fn)
 		{
 			op_dlinkDelete(ptr, &hooks[i].hooks);
+			op_free(entry);
 			return;
 		}
 	}

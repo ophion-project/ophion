@@ -135,12 +135,13 @@ connid_get(struct Client *client_p)
 	if (!MyConnect(client_p))
 		return 0;
 
-	/* Walk until we find an unused ID; skip 0 since it is reserved. */
-	while (find_cli_connid_hash(++current_connid) != NULL)
-	{
-		if (current_connid == 0)
+	/* Walk until we find an unused ID; skip 0 since it is reserved.
+	 * Pre-increment before the hash lookup; if wrapping to 0 skip it
+	 * immediately so we never test or assign connid 0. */
+	do {
+		if (++current_connid == 0)
 			++current_connid;
-	}
+	} while (find_cli_connid_hash(current_connid) != NULL);
 
 	add_to_cli_connid_hash(client_p, current_connid);
 	op_dlinkAddAlloc(OP_UINT_TO_POINTER(current_connid),
@@ -186,6 +187,7 @@ struct Client *
 make_client(struct Client *from)
 {
 	struct Client *client_p = op_bh_alloc(client_heap);
+	memset(client_p, 0, sizeof *client_p);
 
 	if (from == NULL)
 	{
@@ -193,12 +195,14 @@ make_client(struct Client *from)
 		client_p->from = client_p;
 
 		struct LocalUser *lc = op_bh_alloc(lclient_heap);
+		memset(lc, 0, sizeof *lc);
 		SetMyConnect(client_p);
 		client_p->localClient = lc;
 		lc->lasttime = lc->firsttime = op_current_time();
-		lc->F = NULL;
 
-		client_p->preClient = op_bh_alloc(pclient_heap);
+		struct PreClient *pc = op_bh_alloc(pclient_heap);
+		memset(pc, 0, sizeof *pc);
+		client_p->preClient = pc;
 		op_dlinkAdd(client_p, &lc->tnode, &unknown_list);
 	}
 	else
@@ -312,6 +316,8 @@ check_pings_list(op_dlink_list *list)
 		struct Client *client_p = ptr->data;
 
 		if (!MyConnect(client_p) || IsDead(client_p))
+			continue;
+		if (client_p->localClient == NULL)
 			continue;
 
 		int ping = get_client_ping(client_p);
@@ -912,7 +918,7 @@ clean_nick(const char *nick, int loc_client, int allow_utf8)
 {
 	int len = 0;
 
-	if (*nick == '-' || *nick == '\0')
+	if (nick == NULL || *nick == '-' || *nick == '\0')
 		return 0;
 	if (loc_client && IsDigit(*nick))
 		return 0;
@@ -1140,14 +1146,22 @@ static void
 release_client_state(struct Client *client_p)
 {
 	if (client_p->user != NULL)
+	{
 		free_user(client_p->user, client_p);
+		client_p->user = NULL;
+	}
 
 	if (client_p->serv)
 	{
 		if (client_p->serv->user != NULL)
+		{
 			free_user(client_p->serv->user, client_p);
+			client_p->serv->user = NULL;
+		}
 		op_free(client_p->serv->fullcaps);
+		client_p->serv->fullcaps = NULL;
 		op_free(client_p->serv);
+		client_p->serv = NULL;
 	}
 }
 
@@ -1718,6 +1732,9 @@ int
 exit_client(struct Client *client_p, struct Client *source_p,
 	    struct Client *from, const char *comment)
 {
+	if (source_p == NULL)
+		return -1;
+
 	if (IsClosing(source_p))
 		return -1;
 
