@@ -30,6 +30,28 @@ is no longer compatible with or a drop-in replacement for libratbox.
   `ircd/s_conf.c`).  String-keyed lookups use `op_radixtree` or
   `op_dictionary`.
 
+## Memory allocation wrappers
+
+`op_memory.h` (included via `op_lib.h`) provides thin wrappers around the
+standard C allocators that **abort via `op_outofmemory()` instead of
+returning NULL** — eliminating the need for call-site NULL checks:
+
+| Function | Equivalent to |
+|----------|---------------|
+| `op_malloc(size)` | `calloc(1, size)` — zero-initialised |
+| `op_calloc(nmemb, size)` | `calloc(nmemb, size)` — zero-initialised |
+| `op_realloc(ptr, size)` | `realloc(ptr, size)` |
+| `op_free(ptr)` | `free(ptr)` — no-op on NULL |
+| `op_strdup(s)` | `strdup(s)` |
+| `op_strndup(s, n)` | bounded copy into a fresh `malloc(n)` buffer |
+
+Use `op_calloc` when allocating arrays or when the nmemb/size split matters
+for overflow-safe size arithmetic.  Use `op_malloc` for single-object
+allocations where you just want a zeroed block.
+
+For high-churn objects (clients, channels, ban entries) prefer the block
+heap allocator (`op_bh_*`) described below.
+
 ## Thread safety
 
 Most of this library is **not thread-safe**.  Do not use it from multiple
