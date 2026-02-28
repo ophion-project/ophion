@@ -1466,17 +1466,17 @@ oper\_auto\_op
     they receive and their access ceiling are controlled by per-oper
     privileges in their ``privset {}`` block:
 
-    ``oper:auto_op`` (without ``oper:auto_admin``)
+    ``mode:auto_op`` (without ``mode:auto_admin``)
         The oper joins with ``+o`` (channel-operator).  Their access
         ceiling is ``CHFL_CHANOP`` — they can only modify ``+o`` and
         below (voice, regular users) and cannot grant or remove ``+q``,
         nor perform owner-level channel operations.  This ceiling also
         applies in god mode (``+G``).
 
-    ``oper:auto_admin``
+    ``mode:auto_admin``
         The oper joins with ``+q`` (channel-owner, prefix ``.``).
         Full ``CHFL_OWNER`` access; no ceiling.  This privilege
-        overrides ``oper:auto_op`` if both are present.
+        overrides ``mode:auto_op`` if both are present.
 
     Neither privilege set (or global ``oper_auto_op = yes`` without
     per-oper override)
@@ -1484,7 +1484,7 @@ oper\_auto\_op
 
     IRC server admins (``IsAdmin`` / O-lined with ``admin`` flag) are
     always promoted to ``+q`` and are **never** subject to the
-    ``oper:auto_op`` ceiling, regardless of privilege configuration.
+    ``mode:auto_op`` ceiling, regardless of privilege configuration.
     In god mode, server admins can always override everything.
 
     Users with god mode (``+G``) also receive ``+q`` on channel join
@@ -1494,7 +1494,7 @@ oper\_auto\_op
     neither.
 
 See ``doc/oper-guide/oprivs.rst`` for the full list of per-oper channel
-level privileges (``oper:auto_op``, ``oper:auto_admin``, ``oper:god``,
+level privileges (``mode:auto_op``, ``mode:auto_admin``, ``mode:god``,
 etc.) and example ``privset {}`` configurations.
 
 channel {} block

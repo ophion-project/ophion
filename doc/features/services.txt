@@ -196,7 +196,7 @@ DROP <account>
     Online clients identified to the account are logged out immediately.
 
     Hierarchy restriction: an oper may not force-drop an account linked
-    to an admin-level oper block (oper:admin / oper:hidden_admin).  This
+    to an admin-level oper block (oper:admin).  This
     prevents less-privileged opers from dropping admin accounts.
 
 SENDPASS <account>

@@ -25,13 +25,13 @@
  * controls.  Mirrors the existing packet.c logic so all flood mechanisms
  * behave consistently:
  *
- *   • Clients with oper:god privilege are always exempt (god mode).
+ *   • Clients with mode:god privilege are always exempt (god mode).
  *   • General IRC operators are exempt when no_oper_flood is configured.
  */
 static inline bool
 flood_exempt(struct Client *source_p)
 {
-	if(HasPrivilege(source_p, "oper:god"))
+	if(HasPrivilege(source_p, "mode:god"))
 		return true;
 	if(IsOperGeneral(source_p) && ConfigFileEntry.no_oper_flood)
 		return true;

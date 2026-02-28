@@ -125,8 +125,8 @@ Oper God Mode and Auto-Promote (m_ircx_oper_godmode module)
   Opers receive automatic channel promotion on join according to their
   privset:
 
-    oper:auto_op      - joins with +o (chanop); access ceiling CHFL_CHANOP
-    oper:auto_admin   - joins with +q (owner); full CHFL_OWNER access
+    mode:auto_op      - joins with +o (chanop); access ceiling CHFL_CHANOP
+    mode:auto_admin   - joins with +q (owner); full CHFL_OWNER access
     (neither)         - joins with +q by default when oper_auto_op = yes
 
   IRC server admins (oper:admin) always get +q with no ceiling.

@@ -1133,7 +1133,7 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 			if (MyConnect(source_p))
 			{
 				if((ConfigFileEntry.oper_only_umodes & UMODE_SERVNOTICE) &&
-						(!IsOper(source_p) || !HasPrivilege(source_p, "usermode:servnotice")))
+						(!IsOper(source_p) || !HasPrivilege(source_p, "mode:servnotice")))
 				{
 					if (what == MODE_ADD || source_p->umodes & UMODE_SERVNOTICE)
 						badflag = true;
@@ -1195,7 +1195,7 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 	if(MyClient(source_p))
 	{
 		if ((ConfigFileEntry.oper_only_umodes & UMODE_SERVNOTICE) &&
-				!HasPrivilege(source_p, "usermode:servnotice"))
+				!HasPrivilege(source_p, "mode:servnotice"))
 			source_p->umodes &= ~UMODE_SERVNOTICE;
 		if (!(source_p->umodes & UMODE_SERVNOTICE) && source_p->snomask != 0)
 		{
@@ -1407,12 +1407,12 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 	op_dlinkAddAlloc(source_p, &local_oper_list);
 	op_dlinkAddAlloc(source_p, &oper_list);
 
-	if(IsOperAdmin(source_p) && !IsOperHiddenAdmin(source_p))
+	if(IsOperVisibleAdmin(source_p))
 		source_p->umodes |= UMODE_ADMIN;
 	if(!IsOperN(source_p))
 		source_p->snomask &= ~SNO_NCHANGE;
 	if((ConfigFileEntry.oper_only_umodes & UMODE_SERVNOTICE) &&
-			!HasPrivilege(source_p, "usermode:servnotice"))
+			!HasPrivilege(source_p, "mode:servnotice"))
 	{
 		source_p->umodes &= ~UMODE_SERVNOTICE;
 		source_p->snomask = 0;

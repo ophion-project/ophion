@@ -883,8 +883,7 @@ record itself. Any online clients currently identified to the account are
 logged out immediately. All changes are synced network-wide.
 
 **Hierarchy restriction:** An oper may not force-drop an account that is
-linked to an admin-level oper block (``oper:admin`` or
-``oper:hidden_admin`` privilege). This protects admin accounts from being
+linked to an admin-level oper block (``oper:admin`` privilege). This protects admin accounts from being
 dropped by less-privileged opers. An account holder can always self-drop
 with ``DROP <password>`` regardless of their oper link.
 

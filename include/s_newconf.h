@@ -152,26 +152,31 @@ extern void cluster_generic(struct Client *, const char *, int cltype,
 #define HasPrivilege(x, y)	((x)->user != NULL && (x)->user->privset != NULL && privilegeset_in_set((x)->user->privset, (y)))
 #define MayHavePrivilege(x, y)	(HasPrivilege((x), (y)) || (IsOper((x)) && (x)->user != NULL && (x)->user->privset == NULL))
 
-#define IsOperGlobalKill(x)     (HasPrivilege((x), "oper:global_kill"))
-#define IsOperLocalKill(x)      (HasPrivilege((x), "oper:local_kill"))
+/* oper: action privileges */
+#define IsOperGlobalKill(x)     (HasPrivilege((x), "oper:kill_global"))
+#define IsOperLocalKill(x)      (HasPrivilege((x), "oper:kill_local"))
 #define IsOperRemote(x)         (HasPrivilege((x), "oper:routing"))
-#define IsOperUnkline(x)        (HasPrivilege((x), "oper:unkline"))
+#define IsOperUnkline(x)        (HasPrivilege((x), "oper:ban_remove"))
 #define IsOperN(x)              (HasPrivilege((x), "snomask:nick_changes"))
-#define IsOperK(x)              (HasPrivilege((x), "oper:kline"))
-#define IsOperXline(x)          (HasPrivilege((x), "oper:xline"))
+#define IsOperK(x)              (HasPrivilege((x), "oper:ban_host"))
+#define IsOperXline(x)          (HasPrivilege((x), "oper:ban_name"))
 #define IsOperResv(x)           (HasPrivilege((x), "oper:resv"))
 #define IsOperDie(x)            (HasPrivilege((x), "oper:die"))
 #define IsOperRehash(x)         (HasPrivilege((x), "oper:rehash"))
-#define IsOperHiddenAdmin(x)    (HasPrivilege((x), "oper:hidden_admin"))
-#define IsOperAdmin(x)          (HasPrivilege((x), "oper:admin") || HasPrivilege((x), "oper:hidden_admin"))
+#define IsOperAdmin(x)          (HasPrivilege((x), "oper:admin"))
 #define IsOperOperwall(x)       (HasPrivilege((x), "oper:operwall"))
 #define IsOperSpy(x)            (HasPrivilege((x), "oper:spy"))
-#define IsOperInvis(x)          (HasPrivilege((x), "oper:hidden"))
-#define IsOperRemoteBan(x)	(HasPrivilege((x), "oper:remoteban"))
-#define IsOperMassNotice(x)	(HasPrivilege((x), "oper:mass_notice"))
-#define IsOperGeneral(x)	(MayHavePrivilege((x), "oper:general"))
+#define IsOperRemoteBan(x)      (HasPrivilege((x), "oper:ban_global"))
+#define IsOperMassNotice(x)     (HasPrivilege((x), "oper:mass_notice"))
+#define IsOperGeneral(x)        (MayHavePrivilege((x), "oper:general"))
 
-#define SeesOper(target, source)	(IsOper((target)) && ((!ConfigFileEntry.hide_opers && !HasPrivilege((target), "oper:hidden")) || HasPrivilege((source), "auspex:oper")))
+/* mode: self-applicable mode/behavior privileges */
+/* IsOperInvis: hide from /stats p */
+#define IsOperInvis(x)          (HasPrivilege((x), "mode:hidden"))
+/* IsOperVisibleAdmin: oper:admin + mode:admin → set umode +a */
+#define IsOperVisibleAdmin(x)   (HasPrivilege((x), "oper:admin") && HasPrivilege((x), "mode:admin"))
+
+#define SeesOper(target, source)	(IsOper((target)) && ((!ConfigFileEntry.hide_opers && !HasPrivilege((target), "mode:hidden")) || HasPrivilege((source), "auspex:oper")))
 
 extern struct oper_conf *make_oper_conf(void);
 extern void free_oper_conf(struct oper_conf *);

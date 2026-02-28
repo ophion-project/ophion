@@ -295,9 +295,9 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 #### user
 - `oper_kick_protection`: IRC operators cannot be kicked or deopped by non-opers.
 - `oper_auto_op`: IRC operators are automatically given chanop (+q) or higher on join.
-  Configurable per-oper via `oper:auto_op` / `oper:auto_admin` privset privileges.
+  Configurable per-oper via `mode:auto_op` / `mode:auto_admin` privset privileges.
 - God mode (`+G`) via `modules/m_ircx_oper_godmode.c`: full channel override for
-  opers with the `oper:god` privilege.
+  opers with the `mode:god` privilege.
 - `rdns_lookups = yes|no`: reverse-DNS lookups can be disabled for fast deployments.
 - SID auto-generation: if `sid` is omitted from `serverinfo{}`, a unique SID is
   derived deterministically from the server name via FNV-1a hash, logged at startup.
@@ -316,7 +316,7 @@ See LICENSE for licensing details (GPL-2.0-or-later).
   operations in addition to the existing packet-level flood controls.  The
   effective limit is the stricter of the server-global setting and an optional
   per-channel override set via PROP keys (`KICKFLOOD`, `MODEFLOOD`, `PROPFLOOD`
-  in `N/T` format).  Clients with `oper:god` privilege or general opers with
+  in `N/T` format).  Clients with `mode:god` privilege or general opers with
   `no_oper_flood = yes` are exempt, consistent with `packet.c`.
 - **Interactive configuration tool** (`tools/setup.py`): full setup and
   management wizard for `ircd.conf`; see README for details.
@@ -920,7 +920,7 @@ as BOPM if open proxy detection is needed.
 - Add support for linking using SSL certificate fingerprints as the link
   credential rather than the traditional password pair.
 - Add m_roleplay extension, provides various roleplay commands.
-- Add override extension, umode +p oper override for opers with oper:override
+- Add override extension, umode +p oper override for opers with mode:override
   permission, with accountability notices and timeout. Note that opers cannot
   op themselves if there are older servers on the network.
 - Add channel::disable_local_channels config option.

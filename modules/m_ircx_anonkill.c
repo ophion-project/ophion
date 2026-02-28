@@ -5,13 +5,13 @@
  * messages to show "SYSTEM" instead of the operator's name, similar
  * to Microsoft Exchange Chat / IRCX behavior.
  *
- * Only operators with the "oper:anonkill" privilege may set +K.
+ * Only operators with the "mode:anonkill" privilege may set +K.
  * When +K is active, kill quit messages show:
  *   "Killed (SYSTEM (reason))" instead of "Killed (opernick (reason))"
  *
  * Configuration:
  *   privset "admin" {
- *       privs = oper:admin, oper:anonkill;
+ *       privs = oper:admin, mode:anonkill;
  *   };
  *
  * The oper can toggle anonymous kills on/off with:
@@ -59,7 +59,7 @@ DECLARE_MODULE_AV2(ircx_anonkill, _modinit, _moddeinit,
 	NULL, NULL, ircx_anonkill_hfnlist, NULL, NULL, ircx_anonkill_desc);
 
 /*
- * Only allow opers with oper:anonkill to set +K.
+ * Only allow opers with mode:anonkill to set +K.
  * Automatically remove +K if the user is not an oper.
  */
 static void
@@ -78,11 +78,11 @@ check_umode_change(void *vdata)
 	if (source_p->umodes & user_modes['K'])
 	{
 		/* trying to set +K -- must be oper with anonkill priv */
-		if (!IsOper(source_p) || !HasPrivilege(source_p, "oper:anonkill"))
+		if (!IsOper(source_p) || !HasPrivilege(source_p, "mode:anonkill"))
 		{
 			source_p->umodes &= ~user_modes['K'];
 			sendto_one_notice(source_p,
-				":You need the oper:anonkill privilege to use +K");
+				":You need the mode:anonkill privilege to use +K");
 			return;
 		}
 

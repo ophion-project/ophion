@@ -2160,7 +2160,7 @@ def test_kick_multi_target_two():
 
 def test_kick_multi_target_six():
     """KICK 6 targets in a single command (up to max_mode_params).
-    Uses OPER (oper:god) to bypass flood controls so all 6 kicks land."""
+    Uses OPER (mode:god) to bypass flood controls so all 6 kicks land."""
     op_s, op_n = connect()
     victims = [connect() for _ in range(6)]
     ch = chan()
@@ -2191,7 +2191,7 @@ def test_kick_multi_target_six():
 
 def test_kick_multi_target_exceeds_limit():
     """KICK beyond max_mode_params: only first max_mode_params targets are kicked.
-    Uses OPER (oper:god) to bypass flood controls so the cap is enforced by
+    Uses OPER (mode:god) to bypass flood controls so the cap is enforced by
     max_mode_params, not by the per-operation flood limiter."""
     op_s, op_n = connect()
     # 8 victims, limit is 6 → only 6 should be kicked
@@ -2605,7 +2605,7 @@ def test_kick_flood_throttle():
 
 
 def test_kick_flood_oper_exempt():
-    """IRC oper with oper:god is never throttled by KICK flood controls."""
+    """IRC oper with mode:god is never throttled by KICK flood controls."""
     op_s, op_n = connect()
     victims = [connect() for _ in range(6)]
     ch = chan()
@@ -2627,7 +2627,7 @@ def test_kick_flood_oper_exempt():
         lines = _read_lines(op_s, 2.0)
         kick_lines   = [l for l in lines if " KICK " in l and ch in l]
         notice_lines = [l for l in lines if "flood throttled" in l.lower()]
-        _report("KICK flood: oper:god is fully exempt from flood limits",
+        _report("KICK flood: mode:god is fully exempt from flood limits",
                 len(kick_lines) == len(victims) and len(notice_lines) == 0,
                 f"kicks={len(kick_lines)}/{len(victims)} throttle_notices={notice_lines}")
     finally:
@@ -2858,7 +2858,7 @@ ALL_TESTS = [
     ("JOIN #ch1=key1,#ch2=key2 → both joins succeed",    test_join_comma_list_inline_keys),
     # — KICK/MODE/PROP flood controls —
     ("KICK flood: regular user throttled",                test_kick_flood_throttle),
-    ("KICK flood: oper:god fully exempt",                 test_kick_flood_oper_exempt),
+    ("KICK flood: mode:god fully exempt",                 test_kick_flood_oper_exempt),
     ("MODE flood: regular user throttled",                test_mode_flood_throttle),
     ("PROP flood: regular user throttled",                test_prop_flood_throttle),
     ("KICKFLOOD PROP: channel stricter limit wins",       test_prop_flood_channel_override),

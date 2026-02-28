@@ -10,7 +10,7 @@
  *   - Modify any channel PROP (property) from outside the channel.
  *   - Modify any channel ACCESS entry from outside the channel.
  *
- * Requires the "oper:god" privilege in the operator's privset.
+ * Requires the "mode:god" privilege in the operator's privset.
  *
  * All god mode actions are logged to the oper snomask so they can be
  * audited.  God mode has no timeout -- it stays active until the oper
@@ -25,12 +25,12 @@
  *   oper_auto_op — O-lined users are automatically promoted on channel join.
  *     The promotion level is controlled per-oper via privileges:
  *
- *       oper:auto_op    (without oper:auto_admin)
+ *       mode:auto_op    (without mode:auto_admin)
  *           → auto-join with +o; access ceiling = CHFL_CHANOP.
  *             The oper can only modify +o and below (cannot grant/remove
  *             +q or use owner-level channel operations), even in god mode.
  *
- *       oper:auto_admin (overrides oper:auto_op)
+ *       mode:auto_admin (overrides mode:auto_op)
  *           → auto-join with +q (channel-owner); full CHFL_OWNER access.
  *
  *       Neither privilege + global oper_auto_op = yes
@@ -98,12 +98,12 @@ h_godmode_umode_changed(void *vdata)
 	if (data->oldumodes & UMODE_OPER && !IsOper(source_p))
 		source_p->umodes &= ~user_modes['G'];
 
-	/* setting +G requires oper:god privilege */
+	/* setting +G requires mode:god privilege */
 	if ((source_p->umodes & user_modes['G']) && !(data->oldumodes & user_modes['G']))
 	{
-		if (!HasPrivilege(source_p, "oper:god"))
+		if (!HasPrivilege(source_p, "mode:god"))
 		{
-			sendto_one_notice(source_p, ":*** You need oper:god privilege for +G");
+			sendto_one_notice(source_p, ":*** You need mode:god privilege for +G");
 			source_p->umodes &= ~user_modes['G'];
 			return;
 		}
@@ -129,8 +129,8 @@ h_godmode_umode_changed(void *vdata)
  * IRC operators.
  *
  * For non-admin operators:
- *   - oper:auto_op (without oper:auto_admin) → capped at CHFL_CHANOP
- *   - oper:auto_admin or global oper_auto_op   → full CHFL_OWNER access
+ *   - mode:auto_op (without mode:auto_admin) → capped at CHFL_CHANOP
+ *   - mode:auto_admin or global oper_auto_op   → full CHFL_OWNER access
  *   - neither privilege set                    → full CHFL_OWNER (god mode)
  */
 static int
@@ -139,8 +139,8 @@ oper_channel_ceiling(struct Client *source_p)
 	if (IsAdmin(source_p))
 		return CHFL_OWNER;
 
-	if (HasPrivilege(source_p, "oper:auto_op") &&
-	    !HasPrivilege(source_p, "oper:auto_admin"))
+	if (HasPrivilege(source_p, "mode:auto_op") &&
+	    !HasPrivilege(source_p, "mode:auto_admin"))
 		return CHFL_CHANOP;
 
 	return CHFL_OWNER;
@@ -297,12 +297,12 @@ h_godmode_can_send(void *vdata)
  *
  * The join-mode for each operator is determined by privilege and config:
  *
- *   oper:auto_op (without oper:auto_admin)
+ *   mode:auto_op (without mode:auto_admin)
  *       → joins with +o (CHFL_CHANOP); access ceiling is CHFL_CHANOP.
  *         Can modify +o and below; cannot grant/remove +q or override
  *         above chanop level, even in god mode.
  *
- *   oper:auto_admin  OR  global oper_auto_op = yes  OR  god mode (+G)
+ *   mode:auto_admin  OR  global oper_auto_op = yes  OR  god mode (+G)
  *       → joins with +q (CHFL_OWNER); full channel-owner access.
  *
  *   IRC admins (IsAdmin) always receive +q and are never capped.
@@ -327,18 +327,18 @@ h_godmode_channel_join(void *vdata)
 
 	/*
 	 * op_only: this non-admin oper is configured to join at +o level and
-	 * have their access capped at CHFL_CHANOP.  oper:auto_op takes
+	 * have their access capped at CHFL_CHANOP.  mode:auto_op takes
 	 * precedence over the global oper_auto_op flag for this oper.
 	 * IRC admins are never op_only.
 	 */
 	op_only = !IsAdmin(source_p) &&
-	          HasPrivilege(source_p, "oper:auto_op") &&
-	          !HasPrivilege(source_p, "oper:auto_admin");
+	          HasPrivilege(source_p, "mode:auto_op") &&
+	          !HasPrivilege(source_p, "mode:auto_admin");
 
 	/* Decide whether to auto-promote at all. */
 	if (!op_only &&
 	    !ConfigFileEntry.oper_auto_op &&
-	    !HasPrivilege(source_p, "oper:auto_admin") &&
+	    !HasPrivilege(source_p, "mode:auto_admin") &&
 	    !IsGodMode(source_p))
 		return;
 
@@ -404,7 +404,7 @@ h_godmode_prop_chan_write(void *vdata)
  * write permission for channel properties even without channel membership.
  *
  * The access level granted is capped by oper_channel_ceiling() so that
- * non-admin opers with oper:auto_op cannot exceed CHFL_CHANOP for property
+ * non-admin opers with mode:auto_op cannot exceed CHFL_CHANOP for property
  * operations either.  IRC admins always receive full access.
  */
 static void

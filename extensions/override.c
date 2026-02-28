@@ -4,7 +4,7 @@
  * adds usermode +p and has a timer event that is iterated over to disable
  * usermode +p after a while...
  *
- * you need to have oper:override permission on the opers you want to be
+ * you need to have mode:override permission on the opers you want to be
  * able to use this extension.
  */
 
@@ -43,7 +43,7 @@ mapi_hfn_list_av1 override_hfnlist[] = {
 };
 
 #define CHFL_OVERRIDE		0x0004
-#define IsOperOverride(x)	(HasPrivilege((x), "oper:override"))
+#define IsOperOverride(x)	(HasPrivilege((x), "mode:override"))
 
 struct OverrideSession {
 	op_dlink_node node;
@@ -123,7 +123,7 @@ check_umode_change(void *vdata)
 	{
 		if (!IsOperOverride(source_p))
 		{
-			sendto_one_notice(source_p, ":*** You need oper:override privilege for +p");
+			sendto_one_notice(source_p, ":*** You need mode:override privilege for +p");
 			source_p->umodes &= ~user_modes['p'];
 			return;
 		}

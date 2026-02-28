@@ -229,7 +229,7 @@ owner-level ceiling).
 
 When ``oper_auto_op = yes`` is set in ``ircd.conf``, IRC operators and
 server admins automatically receive ``+q`` on channel join (unless they have
-the ``oper:auto_op`` privilege, which limits them to ``+o`` instead).
+the ``mode:auto_op`` privilege, which limits them to ``+o`` instead).
 
 In most clients channel owners are marked with a ``.`` (dot) prefix.
 
