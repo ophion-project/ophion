@@ -1,0 +1,532 @@
+"""
+ophion — Python API for the Ophion IRC server module system.
+
+Python modules are .py files placed in the server's python_modules/
+directory.  When the ircd loads them it imports this package so that
+they can use the decorator API and the helper objects below.
+
+Minimal module skeleton
+-----------------------
+    import ophion
+
+    description = "My module"
+    version     = "1.0"
+
+    def modinit():
+        ophion.log(f"Hello from {__name__}!")
+        return True          # return False to abort loading
+
+    def moddeinit():
+        pass
+
+    @ophion.command("HELLO", handlers=["user", "oper"], min_params=1)
+    def m_hello(client, source, parc, parv):
+        \"""Handle HELLO from a user.\"""
+        source.send(f":{ophion.me.name} NOTICE {source.name} :Hello!")
+
+    @ophion.hook("new_local_user")
+    def on_new_user(data):
+        client = data.client
+        ophion.log(f"New user connected: {client.name}")
+
+Handler slot names
+------------------
+"unregistered"  — not yet registered (NICK/USER not complete)
+"user"          — normal local IRC client
+"rclient"       — legacy remote-client type (rarely needed)
+"server"        — server-to-server command
+"encap"         — ENCAP-encapsulated server command
+"oper"          — IRC operator
+
+Hook data
+---------
+The `data` argument passed to hook handlers is a HookData object.
+Its available attributes depend on which hook fired; the most common
+ones are listed here.  Accessing an attribute that does not exist for
+a particular hook returns None rather than raising AttributeError.
+
+Common attributes across most hooks:
+  data.client    — Client that triggered the hook (may be None)
+  data.target    — Secondary Client (for e.g. doing_whois)
+  data.chptr     — Channel involved (may be None)
+  data.text      — Message text (privmsg/notice hooks)
+  data.source_p  — Source client (privmsg hooks)
+  data.target_p  — Target client (privmsg_user hook)
+  data.account_name  — Account name (account_login hook)
+  data.approved  — Approval flag (int); set to 0 to block
+
+Sending messages
+----------------
+Use source.send(text) or ophion.sendto_one(client, text).
+text must be a complete IRC protocol line (no trailing CRLF needed).
+"""
+
+import functools
+import sys
+
+try:
+    import ophion._ircd as _ircd
+except ImportError as _e:            # running outside the ircd (e.g. tests)
+    _ircd = None
+    _ircd_import_error = _e
+else:
+    _ircd_import_error = None
+
+# ---------------------------------------------------------------------------
+# Module-level decorator registries.
+# pymod.c reads these after import to wire up C structs.
+# ---------------------------------------------------------------------------
+
+# { 'CMD': { 'slot': (callable, min_params), ... } }
+_ophion_commands: dict = {}
+
+# [ (hook_name, callable, priority), ... ]
+_ophion_hooks: list = []
+
+
+# ---------------------------------------------------------------------------
+# Decorators
+# ---------------------------------------------------------------------------
+
+def command(cmd: str,
+            handlers: list = None,
+            min_params: int = 1,
+            server_handler=None,
+            unregistered_handler=None):
+    """Register the decorated function as an IRC command handler.
+
+    Parameters
+    ----------
+    cmd          Uppercase IRC command name, e.g. "HELLO".
+    handlers     List of slot names the function handles.
+                 Defaults to ["user", "oper"] if omitted.
+    min_params   Minimum number of parameters required (enforced before
+                 the handler is called; 0 = no minimum).
+    server_handler
+                 Separate callable for the "server" slot.  If provided it
+                 overrides the decorated function for server-to-server
+                 traffic, which often has different parameter semantics.
+    unregistered_handler
+                 Separate callable for the "unregistered" slot.
+
+    Returns the original function unchanged so it can also be called
+    directly from Python.
+    """
+    if handlers is None:
+        handlers = ["user", "oper"]
+
+    def decorator(fn):
+        cmd_upper = cmd.upper()
+        if cmd_upper not in _ophion_commands:
+            _ophion_commands[cmd_upper] = {}
+
+        for slot in handlers:
+            _ophion_commands[cmd_upper][slot] = (fn, min_params)
+
+        if server_handler is not None:
+            _ophion_commands[cmd_upper]["server"] = (server_handler, min_params)
+
+        if unregistered_handler is not None:
+            _ophion_commands[cmd_upper]["unregistered"] = (unregistered_handler, 0)
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            return fn(*args, **kwargs)
+        return wrapper
+
+    return decorator
+
+
+def hook(name: str, priority: str = "normal"):
+    """Register the decorated function as an IRC server hook handler.
+
+    Parameters
+    ----------
+    name      Hook name string, e.g. "new_local_user", "channel_join".
+    priority  One of "lowest", "low", "normal", "high", "highest",
+              "monitor".  Default is "normal".
+
+    Returns the original function unchanged.
+    """
+    def decorator(fn):
+        _ophion_hooks.append((name, fn, priority))
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+# ---------------------------------------------------------------------------
+# Helper: log
+# ---------------------------------------------------------------------------
+
+def log(msg: str, level: str = "main"):
+    """Write a log message through the ircd logger.
+
+    level: "main" (default), "server", or "debug".
+    """
+    if _ircd is None:
+        print(f"[ophion log/{level}] {msg}", file=sys.stderr)
+        return
+    lvl_map = {
+        "main":   _ircd.L_MAIN,
+        "server": _ircd.L_SERVER,
+        "debug":  _ircd.L_DEBUG,
+    }
+    _ircd.ilog(lvl_map.get(level, _ircd.L_MAIN), msg)
+
+
+def snote(msg: str):
+    """Send a server notice (SNO_GENERAL) to connected operators."""
+    if _ircd is None:
+        print(f"[ophion snote] {msg}", file=sys.stderr)
+        return
+    _ircd.snote(msg)
+
+
+# ---------------------------------------------------------------------------
+# Client proxy
+# ---------------------------------------------------------------------------
+
+class Client:
+    """Proxy for a C struct Client*.
+
+    Instances are short-lived and only valid within the scope of the handler
+    that received them.  Do not store Client objects across handler calls.
+    """
+    __slots__ = ("_cap",)
+
+    def __init__(self, cap):
+        self._cap = cap
+
+    def _check(self):
+        if self._cap is None:
+            raise RuntimeError("Client capsule is None")
+
+    # Attribute accessors -----------------------------------------------
+
+    @property
+    def name(self) -> str:
+        self._check()
+        return _ircd.client_name(self._cap)
+
+    @property
+    def host(self) -> str:
+        self._check()
+        return _ircd.client_host(self._cap)
+
+    @property
+    def sockhost(self) -> str:
+        self._check()
+        return _ircd.client_sockhost(self._cap)
+
+    @property
+    def info(self) -> str:
+        self._check()
+        return _ircd.client_info(self._cap)
+
+    @property
+    def id(self) -> str:
+        self._check()
+        return _ircd.client_id(self._cap)
+
+    @property
+    def username(self) -> str:
+        self._check()
+        return _ircd.client_username(self._cap)
+
+    # nick is an alias for name in IRC terminology
+    nick = name
+
+    @property
+    def suser(self) -> str:
+        """Services account name, or empty string if not logged in."""
+        self._check()
+        return _ircd.client_suser(self._cap)
+
+    @property
+    def is_oper(self) -> bool:
+        self._check()
+        return _ircd.client_is_oper(self._cap)
+
+    @property
+    def is_server(self) -> bool:
+        self._check()
+        return _ircd.client_is_server(self._cap)
+
+    @property
+    def is_person(self) -> bool:
+        self._check()
+        return _ircd.client_is_person(self._cap)
+
+    @property
+    def is_local(self) -> bool:
+        self._check()
+        return _ircd.client_is_myconnect(self._cap)
+
+    # Convenience send --------------------------------------------------
+
+    def send(self, text: str):
+        """Send a raw IRC protocol line to this client."""
+        self._check()
+        _ircd.sendto_one(self._cap, text)
+
+    def notice(self, text: str):
+        """Send a NOTICE from the server to this client."""
+        self.send(f":{me.name} NOTICE {self.name} :{text}")
+
+    def numeric(self, num: int, *args):
+        """Send a numeric reply.  Formats automatically: NUMERIC nick args."""
+        self.send(f":{me.name} {num:03d} {self.name} {' '.join(str(a) for a in args)}")
+
+    def __repr__(self):
+        try:
+            return f"<Client {self.name!r}>"
+        except Exception:
+            return "<Client (invalid)>"
+
+
+# ---------------------------------------------------------------------------
+# Channel proxy
+# ---------------------------------------------------------------------------
+
+class Channel:
+    """Proxy for a C struct Channel*.
+
+    Like Client, only valid within the handler scope.
+    """
+    __slots__ = ("_cap",)
+
+    def __init__(self, cap):
+        self._cap = cap
+
+    def _check(self):
+        if self._cap is None:
+            raise RuntimeError("Channel capsule is None")
+
+    @property
+    def name(self) -> str:
+        self._check()
+        return _ircd.channel_name(self._cap)
+
+    # chname is the traditional accessor name
+    chname = name
+
+    @property
+    def topic(self) -> str:
+        self._check()
+        return _ircd.channel_topic(self._cap)
+
+    @property
+    def member_count(self) -> int:
+        self._check()
+        return _ircd.channel_member_count(self._cap)
+
+    def send(self, text: str):
+        """Send a raw IRC line to all local members of this channel."""
+        self._check()
+        _ircd.sendto_channel_local(self._cap, text)
+
+    def __repr__(self):
+        try:
+            return f"<Channel {self.name!r}>"
+        except Exception:
+            return "<Channel (invalid)>"
+
+
+# ---------------------------------------------------------------------------
+# Hook data proxy
+# ---------------------------------------------------------------------------
+
+class HookData:
+    """Thin proxy wrapping the opaque hookdata* capsule.
+
+    Attributes are extracted lazily using the appropriate _ircd unpacker
+    function based on what the hook handler requests.  Accessing a field
+    that isn't present in the underlying C struct returns None.
+    """
+
+    # Map from attribute name to the _ircd extractor to call
+    _CLIENT_FIELDS      = frozenset({"client", "target", "chptr", "approved"})
+    _CHAN_ACT_FIELDS     = frozenset({"client", "chptr", "key"})
+    _PRIVMSG_CHAN_FIELDS = frozenset({"source_p", "chptr", "text", "msgtype", "approved"})
+    _PRIVMSG_USR_FIELDS = frozenset({"source_p", "target_p", "text", "msgtype", "approved"})
+    _ACCOUNT_FIELDS     = frozenset({"source_p", "account_name"})
+    _EXIT_FIELDS        = frozenset({"local_link", "target", "from", "comment"})
+
+    def __init__(self, cap, hook_name: str = ""):
+        self._cap       = cap
+        self._hook_name = hook_name
+        self._cache     = None
+
+    def _unpack(self):
+        if self._cache is not None:
+            return self._cache
+        if _ircd is None or self._cap is None:
+            self._cache = {}
+            return self._cache
+
+        hn = self._hook_name
+        try:
+            if hn in ("doing_whois", "doing_whois_global",
+                      "server_introduced", "channel_ban", "can_kick"):
+                raw = _ircd.hook_data_client(self._cap)
+            elif hn in ("channel_join", "channel_part"):
+                raw = _ircd.hook_data_channel_activity(self._cap)
+            elif hn in ("privmsg_channel", "notice_channel", "tagmsg_channel"):
+                raw = _ircd.hook_data_privmsg_channel(self._cap)
+            elif hn in ("privmsg_user", "notice_user"):
+                raw = _ircd.hook_data_privmsg_user(self._cap)
+            elif hn == "account_login":
+                raw = _ircd.hook_data_account_login(self._cap)
+            elif hn in ("client_exit", "after_client_exit"):
+                raw = _ircd.hook_data_client_exit(self._cap)
+            else:
+                # Fallback: treat first field as client pointer
+                raw = _ircd.hook_data_generic(self._cap)
+        except Exception:
+            raw = {}
+
+        # Wrap Client and Channel capsules in their proxy objects
+        result = {}
+        for k, v in raw.items():
+            if v is None:
+                result[k] = None
+            elif hasattr(_ircd, "client_name"):
+                # Heuristic: try to wrap as Client or Channel by capsule name
+                try:
+                    # PyCapsule names are not directly accessible from Python;
+                    # attempt both wrappers and catch ValueError
+                    try:
+                        result[k] = _wrap_client(v)
+                    except (ValueError, TypeError):
+                        try:
+                            result[k] = _wrap_channel(v)
+                        except (ValueError, TypeError):
+                            result[k] = v
+                except Exception:
+                    result[k] = v
+            else:
+                result[k] = v
+
+        self._cache = result
+        return result
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self._unpack().get(name)
+
+    def __setattr__(self, name, value):
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            self._unpack()[name] = value
+
+    def __repr__(self):
+        return f"<HookData hook={self._hook_name!r}>"
+
+
+def _wrap_client(cap):
+    """Return a Client proxy if cap is a client capsule, else raise ValueError."""
+    if cap is None:
+        return None
+    # Try accessing a client attribute; if it raises ValueError the cap is wrong
+    _ircd.client_name(cap)
+    return Client(cap)
+
+
+def _wrap_channel(cap):
+    """Return a Channel proxy if cap is a channel capsule, else raise ValueError."""
+    if cap is None:
+        return None
+    _ircd.channel_name(cap)
+    return Channel(cap)
+
+
+# ---------------------------------------------------------------------------
+# IRC API convenience functions
+# ---------------------------------------------------------------------------
+
+def sendto_one(client, text: str):
+    """Send a raw IRC protocol line to one client.
+
+    client may be a Client proxy or a raw capsule.
+    """
+    if _ircd is None:
+        return
+    cap = client._cap if isinstance(client, Client) else client
+    _ircd.sendto_one(cap, text)
+
+
+def sendto_channel(channel, text: str):
+    """Send a raw IRC line to all local members of a channel.
+
+    channel may be a Channel proxy or a raw capsule.
+    """
+    if _ircd is None:
+        return
+    cap = channel._cap if isinstance(channel, Channel) else channel
+    _ircd.sendto_channel_local(cap, text)
+
+
+def find_client(name: str):
+    """Find a client by nick/UID.  Returns a Client proxy or None."""
+    if _ircd is None:
+        return None
+    cap = _ircd.find_client(name)
+    if cap is None:
+        return None
+    return Client(cap)
+
+
+def find_named_client(name: str):
+    """Find a client by nick (no UID lookup).  Returns a Client proxy or None."""
+    if _ircd is None:
+        return None
+    cap = _ircd.find_named_client(name)
+    if cap is None:
+        return None
+    return Client(cap)
+
+
+def find_channel(name: str):
+    """Find a channel by name.  Returns a Channel proxy or None."""
+    if _ircd is None:
+        return None
+    cap = _ircd.find_channel(name)
+    if cap is None:
+        return None
+    return Channel(cap)
+
+
+# ---------------------------------------------------------------------------
+# Server info object
+# ---------------------------------------------------------------------------
+
+class _Me:
+    """Read-only proxy for the local server (me struct)."""
+
+    @property
+    def name(self) -> str:
+        return _ircd.me_name() if _ircd else "localhost"
+
+    @property
+    def id(self) -> str:
+        return _ircd.me_id() if _ircd else "000"
+
+    def __repr__(self):
+        return f"<Server {self.name!r}>"
+
+
+me = _Me()
+
+# ---------------------------------------------------------------------------
+# Expose a thin HookData factory for pymod.c to use via Python eval
+# (not normally called directly from user code)
+# ---------------------------------------------------------------------------
+
+def _make_hookdata(cap, hook_name):
+    """Called by pymod.c (indirectly) — not part of the public API."""
+    return HookData(cap, hook_name)

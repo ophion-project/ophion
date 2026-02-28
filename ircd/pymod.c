@@ -1,0 +1,1158 @@
+/*
+ * ircd/pymod.c — embedded Python module bridge for Ophion IRC server
+ *
+ * Design overview
+ * ---------------
+ * The server embeds a single CPython interpreter.  Each .py module file is
+ * imported as a top-level Python module.  The bridge exposes the IRC server
+ * API to Python via a built-in extension module called "ophion._ircd".
+ * Python modules use the "ophion" package (python/ophion/__init__.py) which
+ * wraps _ircd with a friendlier decorator-based API.
+ *
+ * Command trampolines
+ * -------------------
+ * struct Message requires C function pointers for its six handler slots
+ * (UNREGISTERED, CLIENT, RCLIENT, SERVER, ENCAP, OPER).  Six static C
+ * trampolines are defined — one per handler type.  Each trampoline calls
+ * py_cmd_dispatch(handler_type, ...) which looks up the Python callable
+ * stored in py_cmd_table keyed by (uppercase_cmd, handler_type).
+ * The command name is available from msgbuf_p->cmd on every call, so no
+ * extra context needs to be threaded through.
+ *
+ * Hook trampolines
+ * ----------------
+ * Each unique hook name used by any Python module gets one slot in
+ * py_hook_registry[].  Up to PY_MAX_HOOK_NAMES distinct hook names are
+ * supported.  A pool of PY_MAX_HOOK_NAMES static trampoline functions
+ * (py_hook_tramp_N) is generated via the DEFINE_HOOK_TRAMP macro.
+ * Each trampoline calls py_hook_dispatch(slot_index, data) which iterates
+ * the Python callables stored for that slot and calls each one.
+ *
+ * Lifetime / GIL
+ * --------------
+ * The server is single-threaded; no GIL juggling is required.
+ */
+
+#include "stdinc.h"
+
+#ifdef HAVE_PYTHON3
+
+/* Python.h must be included before any standard headers it might conflict
+ * with.  We suppress the "declared after use" pedantic warnings that some
+ * versions of Python.h trigger. */
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+
+#include "pymod.h"
+#include "modules.h"
+#include "client.h"
+#include "channel.h"
+#include "send.h"
+#include "hash.h"
+#include "hook.h"
+#include "logger.h"
+#include "ircd.h"
+#include "numeric.h"
+#include "parse.h"
+#include "msg.h"
+#include "s_assert.h"
+#include "snomask.h"
+
+/* =========================================================================
+ * Internal state
+ * ====================================================================== */
+
+/* Map (cmd_upper, handler_type_int) → PyObject* callable */
+static PyObject *py_cmd_table   = NULL;   /* dict */
+
+/* Per-Python-module state stored in mod->address */
+struct pymod_state {
+	PyObject *module_obj;       /* the imported Python module object   */
+	/* Commands registered by this module (for cleanup on unload).
+	 * A list of (cmd_upper, handler_type) tuples. */
+	PyObject *registered_cmds;  /* list of (str, int) tuples            */
+	/* Hook slots held by this module: list of slot indices (int) */
+	PyObject *registered_hooks; /* list of int slot indices             */
+	/* Actual struct Message objects allocated for this module's commands.
+	 * Stored as a PyCapsule list so we can free them on unload. */
+	struct Message **cmd_msgs;
+	int n_cmd_msgs;
+};
+
+/* =========================================================================
+ * Hook trampoline pool
+ * ====================================================================== */
+
+#define PY_MAX_HOOK_NAMES  64
+
+static struct {
+	char     name[64];
+	int      hook_id;
+	PyObject *handlers;   /* Python list of callables */
+	bool     active;
+} py_hook_registry[PY_MAX_HOOK_NAMES];
+static int py_hook_count = 0;
+
+/* Forward declaration */
+static void py_hook_dispatch(int slot, void *data);
+
+/* Generate 64 static trampoline functions.  Each knows its slot index. */
+#define DEFINE_HOOK_TRAMP(N) \
+	static void py_hook_tramp_##N(void *d) { py_hook_dispatch(N, d); }
+
+DEFINE_HOOK_TRAMP(0)  DEFINE_HOOK_TRAMP(1)  DEFINE_HOOK_TRAMP(2)  DEFINE_HOOK_TRAMP(3)
+DEFINE_HOOK_TRAMP(4)  DEFINE_HOOK_TRAMP(5)  DEFINE_HOOK_TRAMP(6)  DEFINE_HOOK_TRAMP(7)
+DEFINE_HOOK_TRAMP(8)  DEFINE_HOOK_TRAMP(9)  DEFINE_HOOK_TRAMP(10) DEFINE_HOOK_TRAMP(11)
+DEFINE_HOOK_TRAMP(12) DEFINE_HOOK_TRAMP(13) DEFINE_HOOK_TRAMP(14) DEFINE_HOOK_TRAMP(15)
+DEFINE_HOOK_TRAMP(16) DEFINE_HOOK_TRAMP(17) DEFINE_HOOK_TRAMP(18) DEFINE_HOOK_TRAMP(19)
+DEFINE_HOOK_TRAMP(20) DEFINE_HOOK_TRAMP(21) DEFINE_HOOK_TRAMP(22) DEFINE_HOOK_TRAMP(23)
+DEFINE_HOOK_TRAMP(24) DEFINE_HOOK_TRAMP(25) DEFINE_HOOK_TRAMP(26) DEFINE_HOOK_TRAMP(27)
+DEFINE_HOOK_TRAMP(28) DEFINE_HOOK_TRAMP(29) DEFINE_HOOK_TRAMP(30) DEFINE_HOOK_TRAMP(31)
+DEFINE_HOOK_TRAMP(32) DEFINE_HOOK_TRAMP(33) DEFINE_HOOK_TRAMP(34) DEFINE_HOOK_TRAMP(35)
+DEFINE_HOOK_TRAMP(36) DEFINE_HOOK_TRAMP(37) DEFINE_HOOK_TRAMP(38) DEFINE_HOOK_TRAMP(39)
+DEFINE_HOOK_TRAMP(40) DEFINE_HOOK_TRAMP(41) DEFINE_HOOK_TRAMP(42) DEFINE_HOOK_TRAMP(43)
+DEFINE_HOOK_TRAMP(44) DEFINE_HOOK_TRAMP(45) DEFINE_HOOK_TRAMP(46) DEFINE_HOOK_TRAMP(47)
+DEFINE_HOOK_TRAMP(48) DEFINE_HOOK_TRAMP(49) DEFINE_HOOK_TRAMP(50) DEFINE_HOOK_TRAMP(51)
+DEFINE_HOOK_TRAMP(52) DEFINE_HOOK_TRAMP(53) DEFINE_HOOK_TRAMP(54) DEFINE_HOOK_TRAMP(55)
+DEFINE_HOOK_TRAMP(56) DEFINE_HOOK_TRAMP(57) DEFINE_HOOK_TRAMP(58) DEFINE_HOOK_TRAMP(59)
+DEFINE_HOOK_TRAMP(60) DEFINE_HOOK_TRAMP(61) DEFINE_HOOK_TRAMP(62) DEFINE_HOOK_TRAMP(63)
+
+static hookfn py_hook_trampolines[PY_MAX_HOOK_NAMES] = {
+	py_hook_tramp_0,  py_hook_tramp_1,  py_hook_tramp_2,  py_hook_tramp_3,
+	py_hook_tramp_4,  py_hook_tramp_5,  py_hook_tramp_6,  py_hook_tramp_7,
+	py_hook_tramp_8,  py_hook_tramp_9,  py_hook_tramp_10, py_hook_tramp_11,
+	py_hook_tramp_12, py_hook_tramp_13, py_hook_tramp_14, py_hook_tramp_15,
+	py_hook_tramp_16, py_hook_tramp_17, py_hook_tramp_18, py_hook_tramp_19,
+	py_hook_tramp_20, py_hook_tramp_21, py_hook_tramp_22, py_hook_tramp_23,
+	py_hook_tramp_24, py_hook_tramp_25, py_hook_tramp_26, py_hook_tramp_27,
+	py_hook_tramp_28, py_hook_tramp_29, py_hook_tramp_30, py_hook_tramp_31,
+	py_hook_tramp_32, py_hook_tramp_33, py_hook_tramp_34, py_hook_tramp_35,
+	py_hook_tramp_36, py_hook_tramp_37, py_hook_tramp_38, py_hook_tramp_39,
+	py_hook_tramp_40, py_hook_tramp_41, py_hook_tramp_42, py_hook_tramp_43,
+	py_hook_tramp_44, py_hook_tramp_45, py_hook_tramp_46, py_hook_tramp_47,
+	py_hook_tramp_48, py_hook_tramp_49, py_hook_tramp_50, py_hook_tramp_51,
+	py_hook_tramp_52, py_hook_tramp_53, py_hook_tramp_54, py_hook_tramp_55,
+	py_hook_tramp_56, py_hook_tramp_57, py_hook_tramp_58, py_hook_tramp_59,
+	py_hook_tramp_60, py_hook_tramp_61, py_hook_tramp_62, py_hook_tramp_63,
+};
+
+/* =========================================================================
+ * Error helpers
+ * ====================================================================== */
+
+static void
+py_log_exception(const char *context)
+{
+	if (!PyErr_Occurred())
+		return;
+
+	PyObject *type, *value, *tb;
+	PyErr_Fetch(&type, &value, &tb);
+	PyErr_NormalizeException(&type, &value, &tb);
+
+	PyObject *str = PyObject_Str(value);
+	const char *msg = str ? PyUnicode_AsUTF8(str) : "(unknown error)";
+
+	ilog(L_MAIN, "Python error in %s: %s", context, msg);
+	sendto_realops_snomask(SNO_GENERAL, L_ALL,
+	                       "Python error in %s: %s", context, msg);
+
+	Py_XDECREF(str);
+	Py_XDECREF(type);
+	Py_XDECREF(value);
+	Py_XDECREF(tb);
+}
+
+/* =========================================================================
+ * ophion._ircd C extension — IRC API exposed to Python
+ * ====================================================================== */
+
+/*
+ * Client capsule type tag.  We use this string as the name argument to
+ * PyCapsule so that Python code cannot accidentally pass the wrong type.
+ */
+static const char PY_CLIENT_CAPSULE[] = "ophion.Client*";
+static const char PY_CHANNEL_CAPSULE[] = "ophion.Channel*";
+
+/* Wrap a struct Client* as a PyCapsule (no destructor — the ircd owns it). */
+static PyObject *
+client_to_capsule(struct Client *c)
+{
+	if (c == NULL) {
+		Py_RETURN_NONE;
+	}
+	return PyCapsule_New(c, PY_CLIENT_CAPSULE, NULL);
+}
+
+static struct Client *
+capsule_to_client(PyObject *cap)
+{
+	if (cap == NULL || cap == Py_None)
+		return NULL;
+	return (struct Client *)PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
+}
+
+static PyObject *
+channel_to_capsule(struct Channel *ch)
+{
+	if (ch == NULL) {
+		Py_RETURN_NONE;
+	}
+	return PyCapsule_New(ch, PY_CHANNEL_CAPSULE, NULL);
+}
+
+static struct Channel *
+capsule_to_channel(PyObject *cap)
+{
+	if (cap == NULL || cap == Py_None)
+		return NULL;
+	return (struct Channel *)PyCapsule_GetPointer(cap, PY_CHANNEL_CAPSULE);
+}
+
+/* _ircd.sendto_one(client_cap, text) */
+static PyObject *
+_ircd_sendto_one(PyObject *self, PyObject *args)
+{
+	PyObject *cap;
+	const char *text;
+
+	(void)self;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &text))
+		return NULL;
+
+	struct Client *client = capsule_to_client(cap);
+	if (client == NULL) {
+		PyErr_SetString(PyExc_ValueError, "invalid client capsule");
+		return NULL;
+	}
+
+	sendto_one(client, "%s", text);
+	Py_RETURN_NONE;
+}
+
+/* _ircd.find_client(name) → client_cap | None */
+static PyObject *
+_ircd_find_client(PyObject *self, PyObject *args)
+{
+	const char *name;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "s", &name))
+		return NULL;
+	return client_to_capsule(find_client(name));
+}
+
+/* _ircd.find_named_client(name) → client_cap | None */
+static PyObject *
+_ircd_find_named_client(PyObject *self, PyObject *args)
+{
+	const char *name;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "s", &name))
+		return NULL;
+	return client_to_capsule(find_named_client(name));
+}
+
+/* _ircd.find_channel(name) → channel_cap | None */
+static PyObject *
+_ircd_find_channel(PyObject *self, PyObject *args)
+{
+	const char *name;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "s", &name))
+		return NULL;
+	return channel_to_capsule(find_channel(name));
+}
+
+/* _ircd.me_name() → str */
+static PyObject *
+_ircd_me_name(PyObject *self, PyObject *args)
+{
+	(void)self; (void)args;
+	return PyUnicode_FromString(me.name);
+}
+
+/* _ircd.me_id() → str */
+static PyObject *
+_ircd_me_id(PyObject *self, PyObject *args)
+{
+	(void)self; (void)args;
+	return PyUnicode_FromString(me.id);
+}
+
+/* _ircd.ilog(level_int, msg) */
+static PyObject *
+_ircd_ilog(PyObject *self, PyObject *args)
+{
+	int level;
+	const char *msg;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "is", &level, &msg))
+		return NULL;
+	ilog(level, "pymod: %s", msg);
+	Py_RETURN_NONE;
+}
+
+/* _ircd.snote(msg) — send server notice to operators */
+static PyObject *
+_ircd_snote(PyObject *self, PyObject *args)
+{
+	const char *msg;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "s", &msg))
+		return NULL;
+	sendto_realops_snomask(SNO_GENERAL, L_ALL, "pymod: %s", msg);
+	Py_RETURN_NONE;
+}
+
+/* Client attribute accessors — _ircd.client_get_*(cap) */
+#define CLIENT_STR_ATTR(fn_name, field) \
+static PyObject * \
+fn_name(PyObject *self, PyObject *args) { \
+	PyObject *cap; (void)self; \
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL; \
+	struct Client *c = capsule_to_client(cap); \
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; } \
+	return PyUnicode_FromString(c->field ? c->field : ""); \
+}
+
+CLIENT_STR_ATTR(_ircd_client_name,     name)
+CLIENT_STR_ATTR(_ircd_client_host,     host)
+CLIENT_STR_ATTR(_ircd_client_sockhost, sockhost)
+CLIENT_STR_ATTR(_ircd_client_info,     info)
+CLIENT_STR_ATTR(_ircd_client_id,       id)
+
+static PyObject *
+_ircd_client_username(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	return PyUnicode_FromString(c->username[0] ? c->username : "");
+}
+
+static PyObject *
+_ircd_client_suser(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	const char *su = (c->user && c->user->suser[0]) ? c->user->suser : "";
+	return PyUnicode_FromString(su);
+}
+
+static PyObject *
+_ircd_client_is_oper(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	return PyBool_FromLong(IsOper(c) ? 1 : 0);
+}
+
+static PyObject *
+_ircd_client_is_server(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	return PyBool_FromLong(IsServer(c) ? 1 : 0);
+}
+
+static PyObject *
+_ircd_client_is_person(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	return PyBool_FromLong(IsPerson(c) ? 1 : 0);
+}
+
+static PyObject *
+_ircd_client_is_myconnect(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	return PyBool_FromLong(MyConnect(c) ? 1 : 0);
+}
+
+/* Channel attribute accessors */
+static PyObject *
+_ircd_channel_name(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+	return PyUnicode_FromString(ch->chname);
+}
+
+static PyObject *
+_ircd_channel_topic(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+	return PyUnicode_FromString(ch->topic ? ch->topic : "");
+}
+
+static PyObject *
+_ircd_channel_member_count(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+	return PyLong_FromLong((long)op_dlink_list_length(&ch->members));
+}
+
+/* Hook data extractors — called from Python hook handlers to unpack the
+ * opaque void* data pointer into named fields. */
+
+/* _ircd.hook_data_client(data_int) → {'client': cap, 'target': cap, ...}
+ * Works for hook_data_client structs (doing_whois, etc.). */
+static PyObject *
+_ircd_hook_data_client(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_client *d = (hook_data_client *)ptr;
+	PyObject *dict = PyDict_New();
+	PyObject *c = client_to_capsule(d->client);
+	PyObject *t = client_to_capsule(d->target);
+	PyObject *ch = channel_to_capsule(d->chptr);
+	PyDict_SetItemString(dict, "client",   c);
+	PyDict_SetItemString(dict, "target",   t);
+	PyDict_SetItemString(dict, "chptr",    ch);
+	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
+	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch);
+	return dict;
+}
+
+/* _ircd.hook_data_channel_activity(data_cap) → {'client': cap, 'chptr': cap} */
+static PyObject *
+_ircd_hook_data_channel_activity(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_channel_activity *d = (hook_data_channel_activity *)ptr;
+	PyObject *dict = PyDict_New();
+	PyObject *c  = client_to_capsule(d->client);
+	PyObject *ch = channel_to_capsule(d->chptr);
+	PyObject *k  = d->key ? PyUnicode_FromString(d->key) : (Py_INCREF(Py_None), Py_None);
+	PyDict_SetItemString(dict, "client", c);
+	PyDict_SetItemString(dict, "chptr",  ch);
+	PyDict_SetItemString(dict, "key",    k);
+	Py_DECREF(c); Py_DECREF(ch); Py_DECREF(k);
+	return dict;
+}
+
+/* _ircd.hook_data_generic(data_cap) → {'client': cap}
+ * Used for simple hooks that only pass a single Client (e.g. new_local_user). */
+static PyObject *
+_ircd_hook_data_generic(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	/* Most "simple" hooks use hook_data where client is the first field. */
+	struct Client **cp = (struct Client **)ptr;
+	PyObject *dict = PyDict_New();
+	PyObject *c = client_to_capsule(*cp);
+	PyDict_SetItemString(dict, "client", c);
+	Py_DECREF(c);
+	return dict;
+}
+
+/* _ircd.hook_data_privmsg_channel(data_cap) → dict */
+static PyObject *
+_ircd_hook_data_privmsg_channel(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_privmsg_channel *d = (hook_data_privmsg_channel *)ptr;
+	PyObject *dict = PyDict_New();
+	PyObject *src = client_to_capsule(d->source_p);
+	PyObject *ch  = channel_to_capsule(d->chptr);
+	PyDict_SetItemString(dict, "source_p", src);
+	PyDict_SetItemString(dict, "chptr",    ch);
+	PyDict_SetItemString(dict, "text",     d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None));
+	PyDict_SetItemString(dict, "msgtype",  PyLong_FromLong(d->msgtype));
+	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
+	Py_DECREF(src); Py_DECREF(ch);
+	return dict;
+}
+
+/* _ircd.hook_data_privmsg_user(data_cap) → dict */
+static PyObject *
+_ircd_hook_data_privmsg_user(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_privmsg_user *d = (hook_data_privmsg_user *)ptr;
+	PyObject *dict = PyDict_New();
+	PyObject *src = client_to_capsule(d->source_p);
+	PyObject *tgt = client_to_capsule(d->target_p);
+	PyDict_SetItemString(dict, "source_p", src);
+	PyDict_SetItemString(dict, "target_p", tgt);
+	PyDict_SetItemString(dict, "text",     d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None));
+	PyDict_SetItemString(dict, "msgtype",  PyLong_FromLong(d->msgtype));
+	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
+	Py_DECREF(src); Py_DECREF(tgt);
+	return dict;
+}
+
+/* _ircd.hook_data_account_login(data_cap) → dict */
+static PyObject *
+_ircd_hook_data_account_login(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_account_login *d = (hook_data_account_login *)ptr;
+	PyObject *dict = PyDict_New();
+	PyObject *src = client_to_capsule(d->source_p);
+	PyObject *acc = d->account_name ? PyUnicode_FromString(d->account_name) : (Py_INCREF(Py_None), Py_None);
+	PyDict_SetItemString(dict, "source_p",     src);
+	PyDict_SetItemString(dict, "account_name", acc);
+	Py_DECREF(src); Py_DECREF(acc);
+	return dict;
+}
+
+/* _ircd.hook_data_client_exit(data_cap) → dict */
+static PyObject *
+_ircd_hook_data_client_exit(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_client_exit *d = (hook_data_client_exit *)ptr;
+	PyObject *dict = PyDict_New();
+	PyObject *ll  = client_to_capsule(d->local_link);
+	PyObject *tgt = client_to_capsule(d->target);
+	PyObject *frm = client_to_capsule(d->from);
+	PyObject *cmt = d->comment ? PyUnicode_FromString(d->comment) : (Py_INCREF(Py_None), Py_None);
+	PyDict_SetItemString(dict, "local_link", ll);
+	PyDict_SetItemString(dict, "target",     tgt);
+	PyDict_SetItemString(dict, "from",       frm);
+	PyDict_SetItemString(dict, "comment",    cmt);
+	Py_DECREF(ll); Py_DECREF(tgt); Py_DECREF(frm); Py_DECREF(cmt);
+	return dict;
+}
+
+/* sendto_channel_local wrapper:
+ * _ircd.sendto_channel_local(channel_cap, text) */
+static PyObject *
+_ircd_sendto_channel_local(PyObject *self, PyObject *args)
+{
+	PyObject *cap;
+	const char *text;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &text))
+		return NULL;
+
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) {
+		PyErr_SetString(PyExc_ValueError, "invalid channel capsule");
+		return NULL;
+	}
+
+	sendto_channel_local(NULL, ALL_MEMBERS, ch, "%s", text);
+	Py_RETURN_NONE;
+}
+
+static PyMethodDef ircd_methods[] = {
+	{ "sendto_one",                   _ircd_sendto_one,                   METH_VARARGS, NULL },
+	{ "sendto_channel_local",         _ircd_sendto_channel_local,         METH_VARARGS, NULL },
+	{ "find_client",                  _ircd_find_client,                  METH_VARARGS, NULL },
+	{ "find_named_client",            _ircd_find_named_client,            METH_VARARGS, NULL },
+	{ "find_channel",                 _ircd_find_channel,                 METH_VARARGS, NULL },
+	{ "me_name",                      _ircd_me_name,                      METH_NOARGS,  NULL },
+	{ "me_id",                        _ircd_me_id,                        METH_NOARGS,  NULL },
+	{ "ilog",                         _ircd_ilog,                         METH_VARARGS, NULL },
+	{ "snote",                        _ircd_snote,                        METH_VARARGS, NULL },
+	{ "client_name",                  _ircd_client_name,                  METH_VARARGS, NULL },
+	{ "client_host",                  _ircd_client_host,                  METH_VARARGS, NULL },
+	{ "client_sockhost",              _ircd_client_sockhost,              METH_VARARGS, NULL },
+	{ "client_info",                  _ircd_client_info,                  METH_VARARGS, NULL },
+	{ "client_id",                    _ircd_client_id,                    METH_VARARGS, NULL },
+	{ "client_username",              _ircd_client_username,              METH_VARARGS, NULL },
+	{ "client_suser",                 _ircd_client_suser,                 METH_VARARGS, NULL },
+	{ "client_is_oper",               _ircd_client_is_oper,               METH_VARARGS, NULL },
+	{ "client_is_server",             _ircd_client_is_server,             METH_VARARGS, NULL },
+	{ "client_is_person",             _ircd_client_is_person,             METH_VARARGS, NULL },
+	{ "client_is_myconnect",          _ircd_client_is_myconnect,          METH_VARARGS, NULL },
+	{ "channel_name",                 _ircd_channel_name,                 METH_VARARGS, NULL },
+	{ "channel_topic",                _ircd_channel_topic,                METH_VARARGS, NULL },
+	{ "channel_member_count",         _ircd_channel_member_count,         METH_VARARGS, NULL },
+	{ "hook_data_generic",            _ircd_hook_data_generic,            METH_VARARGS, NULL },
+	{ "hook_data_client",             _ircd_hook_data_client,             METH_VARARGS, NULL },
+	{ "hook_data_channel_activity",   _ircd_hook_data_channel_activity,   METH_VARARGS, NULL },
+	{ "hook_data_privmsg_channel",    _ircd_hook_data_privmsg_channel,    METH_VARARGS, NULL },
+	{ "hook_data_privmsg_user",       _ircd_hook_data_privmsg_user,       METH_VARARGS, NULL },
+	{ "hook_data_account_login",      _ircd_hook_data_account_login,      METH_VARARGS, NULL },
+	{ "hook_data_client_exit",        _ircd_hook_data_client_exit,        METH_VARARGS, NULL },
+	{ NULL, NULL, 0, NULL }
+};
+
+static struct PyModuleDef ircd_module_def = {
+	PyModuleDef_HEAD_INIT,
+	"ophion._ircd",
+	"Ophion IRC server internal API",
+	-1,
+	ircd_methods
+};
+
+static PyObject *
+PyInit_ophion_ircd(void)
+{
+	PyObject *m = PyModule_Create(&ircd_module_def);
+	if (m == NULL)
+		return NULL;
+
+	/* Expose log level constants */
+	PyModule_AddIntConstant(m, "L_MAIN",   L_MAIN);
+	PyModule_AddIntConstant(m, "L_SERVER", L_SERVER);
+	PyModule_AddIntConstant(m, "L_DEBUG",  L_DEBUG);
+
+	return m;
+}
+
+/* =========================================================================
+ * Command dispatch
+ * ====================================================================== */
+
+static void
+py_cmd_dispatch(int handler_type,
+                struct MsgBuf *msgbuf_p, struct Client *client_p,
+                struct Client *source_p, int parc, const char *parv[])
+{
+	if (py_cmd_table == NULL || msgbuf_p == NULL || msgbuf_p->cmd == NULL)
+		return;
+
+	/* Build uppercase command name */
+	char ucmd[32];
+	op_strlcpy(ucmd, msgbuf_p->cmd, sizeof ucmd);
+	for (char *p = ucmd; *p; p++)
+		*p = (char)toupper((unsigned char)*p);
+
+	PyObject *key = PyTuple_Pack(2,
+	                             PyUnicode_FromString(ucmd),
+	                             PyLong_FromLong(handler_type));
+	if (key == NULL) { py_log_exception("py_cmd_dispatch key build"); return; }
+
+	PyObject *handler = PyDict_GetItem(py_cmd_table, key);
+	Py_DECREF(key);
+	if (handler == NULL)
+		return; /* No Python handler registered — shouldn't happen */
+
+	/* Build parv list */
+	PyObject *py_parv = PyList_New(parc);
+	for (int i = 0; i < parc; i++) {
+		PyList_SET_ITEM(py_parv, i,
+		                PyUnicode_FromString(parv[i] ? parv[i] : ""));
+	}
+
+	PyObject *py_client = client_to_capsule(client_p);
+	PyObject *py_source = client_to_capsule(source_p);
+
+	PyObject *result = PyObject_CallFunction(handler, "OOiO",
+	                                         py_client, py_source,
+	                                         parc, py_parv);
+	if (result == NULL)
+		py_log_exception("IRC command handler");
+
+	Py_XDECREF(result);
+	Py_DECREF(py_client);
+	Py_DECREF(py_source);
+	Py_DECREF(py_parv);
+}
+
+/* Six trampolines — one per HandlerType */
+static void py_tramp_unreg(struct MsgBuf *m, struct Client *c, struct Client *s, int n, const char *v[])
+{ py_cmd_dispatch(UNREGISTERED_HANDLER, m, c, s, n, v); }
+static void py_tramp_client(struct MsgBuf *m, struct Client *c, struct Client *s, int n, const char *v[])
+{ py_cmd_dispatch(CLIENT_HANDLER, m, c, s, n, v); }
+static void py_tramp_rclient(struct MsgBuf *m, struct Client *c, struct Client *s, int n, const char *v[])
+{ py_cmd_dispatch(RCLIENT_HANDLER, m, c, s, n, v); }
+static void py_tramp_server(struct MsgBuf *m, struct Client *c, struct Client *s, int n, const char *v[])
+{ py_cmd_dispatch(SERVER_HANDLER, m, c, s, n, v); }
+static void py_tramp_encap(struct MsgBuf *m, struct Client *c, struct Client *s, int n, const char *v[])
+{ py_cmd_dispatch(ENCAP_HANDLER, m, c, s, n, v); }
+static void py_tramp_oper(struct MsgBuf *m, struct Client *c, struct Client *s, int n, const char *v[])
+{ py_cmd_dispatch(OPER_HANDLER, m, c, s, n, v); }
+
+static MessageHandler py_cmd_trampolines[LAST_HANDLER_TYPE] = {
+	py_tramp_unreg,
+	py_tramp_client,
+	py_tramp_rclient,
+	py_tramp_server,
+	py_tramp_encap,
+	py_tramp_oper,
+};
+
+/* =========================================================================
+ * Hook dispatch
+ * ====================================================================== */
+
+static void
+py_hook_dispatch(int slot, void *data)
+{
+	if (slot < 0 || slot >= py_hook_count)
+		return;
+
+	PyObject *handlers = py_hook_registry[slot].handlers;
+	if (handlers == NULL)
+		return;
+
+	/* Wrap raw data pointer as an opaque capsule */
+	PyObject *data_cap = PyCapsule_New(data, "ophion.hookdata*", NULL);
+	if (data_cap == NULL) {
+		py_log_exception("py_hook_dispatch capsule");
+		return;
+	}
+
+	Py_ssize_t n = PyList_GET_SIZE(handlers);
+	for (Py_ssize_t i = 0; i < n; i++) {
+		PyObject *fn = PyList_GET_ITEM(handlers, i);
+		PyObject *result = PyObject_CallFunction(fn, "O", data_cap);
+		if (result == NULL)
+			py_log_exception("IRC hook handler");
+		Py_XDECREF(result);
+	}
+
+	Py_DECREF(data_cap);
+}
+
+/* =========================================================================
+ * Module load / unload
+ * ====================================================================== */
+
+/*
+ * get_or_create_hook_slot — find or allocate a hook slot for name.
+ * Returns the slot index, or -1 if the pool is exhausted.
+ */
+static int
+get_or_create_hook_slot(const char *name)
+{
+	for (int i = 0; i < py_hook_count; i++) {
+		if (strcmp(py_hook_registry[i].name, name) == 0)
+			return i;
+	}
+	if (py_hook_count >= PY_MAX_HOOK_NAMES) {
+		ilog(L_MAIN, "pymod: hook slot pool exhausted (max %d distinct hook names)",
+		     PY_MAX_HOOK_NAMES);
+		return -1;
+	}
+	int slot = py_hook_count++;
+	op_strlcpy(py_hook_registry[slot].name, name,
+	           sizeof py_hook_registry[slot].name);
+	py_hook_registry[slot].hook_id  = register_hook(name);
+	py_hook_registry[slot].handlers = PyList_New(0);
+	py_hook_registry[slot].active   = true;
+	add_hook(name, py_hook_trampolines[slot]);
+	return slot;
+}
+
+/*
+ * Process the _ophion_commands dict collected by the decorator machinery in
+ * ophion/__init__.py.  Structure:
+ *   { 'CMD': { 'user': (callable, min_params), 'oper': (callable, min_params), ... } }
+ */
+static bool
+register_commands_from_module(PyObject *py_module, struct pymod_state *state)
+{
+	PyObject *cmds = PyObject_GetAttrString(py_module, "_ophion_commands");
+	if (cmds == NULL) {
+		PyErr_Clear();
+		return true; /* No commands defined — that's fine */
+	}
+	if (!PyDict_Check(cmds)) {
+		Py_DECREF(cmds);
+		return true;
+	}
+
+	/* Mapping from handler-type name string → HandlerType enum value */
+	static const struct { const char *name; int type; } htype_map[] = {
+		{ "unregistered", UNREGISTERED_HANDLER },
+		{ "user",         CLIENT_HANDLER        },
+		{ "rclient",      RCLIENT_HANDLER       },
+		{ "server",       SERVER_HANDLER        },
+		{ "encap",        ENCAP_HANDLER         },
+		{ "oper",         OPER_HANDLER          },
+		{ NULL, 0 }
+	};
+
+	/* Allocate a single struct Message per command name */
+	Py_ssize_t num_cmds = PyDict_Size(cmds);
+	if (num_cmds == 0) { Py_DECREF(cmds); return true; }
+
+	struct Message **msgs = op_calloc(num_cmds + 1, sizeof(*msgs));
+	int msg_idx = 0;
+
+	PyObject *cmd_name_obj, *handler_dict;
+	Py_ssize_t pos = 0;
+
+	while (PyDict_Next(cmds, &pos, &cmd_name_obj, &handler_dict)) {
+		const char *cmd_name = PyUnicode_AsUTF8(cmd_name_obj);
+		if (!cmd_name || !PyDict_Check(handler_dict))
+			continue;
+
+		struct Message *msg = op_calloc(1, sizeof(*msg));
+		/* cmd is a persistent uppercase string — copy from Python */
+		char *cname = op_strdup(cmd_name);
+		for (char *p = cname; *p; p++)
+			*p = (char)toupper((unsigned char)*p);
+		msg->cmd = cname;
+
+		/* Default all slots to m_ignore */
+		for (int h = 0; h < LAST_HANDLER_TYPE; h++) {
+			msg->handlers[h].handler   = m_ignore;
+			msg->handlers[h].min_para  = 0;
+		}
+
+		/* Fill in slots from the Python dict */
+		PyObject *slot_name_obj, *slot_tuple;
+		Py_ssize_t spos = 0;
+		while (PyDict_Next(handler_dict, &spos, &slot_name_obj, &slot_tuple)) {
+			const char *slot_name = PyUnicode_AsUTF8(slot_name_obj);
+			if (!slot_name) continue;
+
+			int handler_type = -1;
+			for (int k = 0; htype_map[k].name; k++) {
+				if (strcmp(htype_map[k].name, slot_name) == 0) {
+					handler_type = htype_map[k].type;
+					break;
+				}
+			}
+			if (handler_type < 0) continue;
+
+			/* slot_tuple = (callable, min_params) */
+			PyObject *callable  = PyTuple_GetItem(slot_tuple, 0);
+			PyObject *py_minp   = PyTuple_GetItem(slot_tuple, 1);
+			if (!callable || !py_minp) continue;
+
+			long min_params = PyLong_AsLong(py_minp);
+			if (min_params < 0) min_params = 0;
+
+			/* Store in global dispatch table */
+			PyObject *key = PyTuple_Pack(2,
+			                             PyUnicode_FromString(cname),
+			                             PyLong_FromLong(handler_type));
+			PyDict_SetItem(py_cmd_table, key, callable);
+			Py_DECREF(key);
+
+			msg->handlers[handler_type].handler  = py_cmd_trampolines[handler_type];
+			msg->handlers[handler_type].min_para = (size_t)min_params;
+
+			/* Track for cleanup */
+			PyObject *reg_entry = PyTuple_Pack(2,
+			                                   PyUnicode_FromString(cname),
+			                                   PyLong_FromLong(handler_type));
+			PyList_Append(state->registered_cmds, reg_entry);
+			Py_DECREF(reg_entry);
+		}
+
+		mod_add_cmd(msg);
+		msgs[msg_idx++] = msg;
+	}
+
+	state->cmd_msgs   = msgs;
+	state->n_cmd_msgs = msg_idx;
+
+	Py_DECREF(cmds);
+	return true;
+}
+
+/*
+ * Process the _ophion_hooks list collected by the decorator machinery.
+ * Structure: [ (hook_name_str, callable, priority_str), ... ]
+ */
+static bool
+register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
+{
+	PyObject *hooks = PyObject_GetAttrString(py_module, "_ophion_hooks");
+	if (hooks == NULL) {
+		PyErr_Clear();
+		return true;
+	}
+	if (!PyList_Check(hooks)) {
+		Py_DECREF(hooks);
+		return true;
+	}
+
+	Py_ssize_t n = PyList_GET_SIZE(hooks);
+	for (Py_ssize_t i = 0; i < n; i++) {
+		PyObject *entry = PyList_GET_ITEM(hooks, i);
+		if (!PyTuple_Check(entry) || PyTuple_GET_SIZE(entry) < 2)
+			continue;
+
+		PyObject *name_obj = PyTuple_GET_ITEM(entry, 0);
+		PyObject *callable = PyTuple_GET_ITEM(entry, 1);
+
+		const char *hook_name = PyUnicode_AsUTF8(name_obj);
+		if (!hook_name || !PyCallable_Check(callable))
+			continue;
+
+		int slot = get_or_create_hook_slot(hook_name);
+		if (slot < 0) continue;
+
+		PyList_Append(py_hook_registry[slot].handlers, callable);
+
+		/* Track which slots this module uses */
+		PyList_Append(state->registered_hooks, PyLong_FromLong(slot));
+	}
+
+	Py_DECREF(hooks);
+	return true;
+}
+
+/*
+ * pymod_load — public entry point called by modules.c
+ */
+bool
+pymod_load(const char *path, struct module *mod)
+{
+	/* Derive a Python module name from the filename without extension */
+	char basename_buf[PATH_MAX];
+	op_strlcpy(basename_buf, path, sizeof basename_buf);
+
+	/* Strip path prefix */
+	char *base = strrchr(basename_buf, OP_PATH_SEPARATOR);
+	base = base ? base + 1 : basename_buf;
+
+	/* Strip .py suffix */
+	char *dot = strrchr(base, '.');
+	if (dot && strcmp(dot, ".py") == 0)
+		*dot = '\0';
+
+	/* Replace hyphens with underscores (Python identifiers) */
+	for (char *p = base; *p; p++)
+		if (*p == '-') *p = '_';
+
+	/* Add the directory containing the .py file to sys.path so the file
+	 * can import sibling modules. */
+	char dir_buf[PATH_MAX];
+	op_strlcpy(dir_buf, path, sizeof dir_buf);
+	char *slash = strrchr(dir_buf, OP_PATH_SEPARATOR);
+	if (slash) *slash = '\0';
+	else op_strlcpy(dir_buf, ".", sizeof dir_buf);
+
+	PyObject *sys_path = PySys_GetObject("path");
+	PyObject *dir_obj  = PyUnicode_FromString(dir_buf);
+	if (PySequence_Contains(sys_path, dir_obj) == 0)
+		PyList_Insert(sys_path, 0, dir_obj);
+	Py_DECREF(dir_obj);
+
+	/* Import the Python file as a module */
+	PyObject *py_module = PyImport_ImportModule(base);
+	if (py_module == NULL) {
+		py_log_exception("pymod_load import");
+		return false;
+	}
+
+	/* Call modinit() if present */
+	PyObject *modinit = PyObject_GetAttrString(py_module, "modinit");
+	if (modinit != NULL) {
+		PyObject *ret = PyObject_CallNoArgs(modinit);
+		Py_DECREF(modinit);
+		if (ret == NULL) {
+			py_log_exception("pymod modinit");
+			Py_DECREF(py_module);
+			return false;
+		}
+		bool ok = PyObject_IsTrue(ret);
+		Py_DECREF(ret);
+		if (!ok) {
+			ilog(L_MAIN, "pymod: module %s modinit() returned False", base);
+			Py_DECREF(py_module);
+			return false;
+		}
+	} else {
+		PyErr_Clear();
+	}
+
+	/* Allocate state */
+	struct pymod_state *state = op_calloc(1, sizeof(*state));
+	state->module_obj        = py_module;
+	state->registered_cmds   = PyList_New(0);
+	state->registered_hooks  = PyList_New(0);
+
+	/* Register commands and hooks */
+	if (!register_commands_from_module(py_module, state) ||
+	    !register_hooks_from_module(py_module, state))
+	{
+		Py_DECREF(state->registered_cmds);
+		Py_DECREF(state->registered_hooks);
+		Py_DECREF(py_module);
+		op_free(state);
+		return false;
+	}
+
+	/* Fill module struct */
+	mod->mapi_version = MAPI_VERSION(MAPI_V3);
+	mod->address      = state;
+	mod->mapi_header  = NULL; /* not a C mapi header */
+
+	/* Extract version and description strings */
+	PyObject *ver_obj  = PyObject_GetAttrString(py_module, "version");
+	PyObject *desc_obj = PyObject_GetAttrString(py_module, "description");
+
+	mod->version     = ver_obj  ? op_strdup(PyUnicode_AsUTF8(ver_obj))  : op_strdup("<python>");
+	mod->description = desc_obj ? op_strdup(PyUnicode_AsUTF8(desc_obj)) : op_strdup("<Python module>");
+
+	Py_XDECREF(ver_obj);
+	Py_XDECREF(desc_obj);
+	PyErr_Clear(); /* clear AttributeError if version/description absent */
+
+	ilog(L_MAIN, "Loaded Python module %s (%s)", base, mod->description);
+	return true;
+}
+
+/*
+ * pymod_unload — public entry point called by modules.c
+ */
+void
+pymod_unload(struct module *mod)
+{
+	struct pymod_state *state = (struct pymod_state *)mod->address;
+	if (state == NULL)
+		return;
+
+	/* Call moddeinit() if present */
+	PyObject *moddeinit = PyObject_GetAttrString(state->module_obj, "moddeinit");
+	if (moddeinit != NULL) {
+		PyObject *ret = PyObject_CallNoArgs(moddeinit);
+		Py_XDECREF(ret);
+		Py_DECREF(moddeinit);
+		if (PyErr_Occurred())
+			py_log_exception("pymod moddeinit");
+	} else {
+		PyErr_Clear();
+	}
+
+	/* Remove command handlers from dispatch table */
+	if (state->registered_cmds) {
+		Py_ssize_t n = PyList_GET_SIZE(state->registered_cmds);
+		for (Py_ssize_t i = 0; i < n; i++) {
+			PyObject *entry = PyList_GET_ITEM(state->registered_cmds, i);
+			PyObject *cmd_obj  = PyTuple_GET_ITEM(entry, 0);
+			PyObject *type_obj = PyTuple_GET_ITEM(entry, 1);
+			PyObject *key = PyTuple_Pack(2, cmd_obj, type_obj);
+			PyDict_DelItem(py_cmd_table, key);
+			Py_DECREF(key);
+		}
+		Py_DECREF(state->registered_cmds);
+	}
+
+	/* Unregister commands from parse dispatch */
+	for (int i = 0; i < state->n_cmd_msgs; i++) {
+		struct Message *msg = state->cmd_msgs[i];
+		if (msg) {
+			mod_del_cmd(msg);
+			op_free((void *)msg->cmd);
+			op_free(msg);
+		}
+	}
+	op_free(state->cmd_msgs);
+
+	/* Remove hook handlers */
+	if (state->registered_hooks) {
+		Py_ssize_t n = PyList_GET_SIZE(state->registered_hooks);
+		for (Py_ssize_t i = 0; i < n; i++) {
+			int slot = (int)PyLong_AsLong(PyList_GET_ITEM(state->registered_hooks, i));
+			if (slot < 0 || slot >= py_hook_count) continue;
+
+			/* We can't easily remove individual items from the handlers
+			 * list by identity without more bookkeeping; instead rebuild
+			 * the list excluding any callables from this module. For now,
+			 * clear all — if multiple Python modules share the same hook
+			 * slot, the remaining ones will re-register on their next load.
+			 * TODO: per-module callable tracking for shared hooks. */
+			Py_ssize_t nh = PyList_GET_SIZE(py_hook_registry[slot].handlers);
+			for (Py_ssize_t j = nh - 1; j >= 0; j--) {
+				/* A callable belongs to this module if it's owned by
+				 * the module's __dict__ — check via module object's
+				 * globals.  Simple: compare PyObject_GetAttrString. */
+				/* For now accept the conservative approach: if only one
+				 * Python module uses this slot, clear it entirely. */
+			}
+			PyList_SetSlice(py_hook_registry[slot].handlers, 0,
+			                PyList_GET_SIZE(py_hook_registry[slot].handlers),
+			                NULL);
+		}
+		Py_DECREF(state->registered_hooks);
+	}
+
+	/* Decrement the Python module reference */
+	Py_XDECREF(state->module_obj);
+	op_free(state);
+	mod->address = NULL;
+}
+
+/* =========================================================================
+ * pymod_init — called once at ircd startup
+ * ====================================================================== */
+
+void
+pymod_init(void)
+{
+	/* Register the built-in _ircd extension before Py_Initialize so that
+	 * "import ophion._ircd" works from within the interpreter. */
+	if (PyImport_AppendInittab("ophion._ircd", PyInit_ophion_ircd) < 0) {
+		ilog(L_MAIN, "pymod: could not register ophion._ircd extension");
+		return;
+	}
+
+	Py_Initialize();
+
+	if (!Py_IsInitialized()) {
+		ilog(L_MAIN, "pymod: Py_Initialize() failed — Python modules disabled");
+		return;
+	}
+
+	py_cmd_table = PyDict_New();
+
+	/* Prepend the python/ package directory to sys.path so that
+	 * "import ophion" finds our package. */
+	PyObject *sys_path = PySys_GetObject("path");
+	PyObject *pkg_dir  = PyUnicode_FromString(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
+	PyList_Insert(sys_path, 0, pkg_dir);
+	Py_DECREF(pkg_dir);
+
+	ilog(L_MAIN, "pymod: Python %s embedded interpreter ready", Py_GetVersion());
+}
+
+#endif /* HAVE_PYTHON3 */

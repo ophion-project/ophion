@@ -2,6 +2,10 @@ option('io-uring', type: 'feature', value: 'auto',
        description: 'Use io_uring async I/O backend (requires liburing). ' +
                     'Set to disabled to skip even when liburing is installed.')
 
+option('python', type: 'feature', value: 'auto',
+       description: 'Enable Python 3 module support (requires Python 3 dev headers). ' +
+                    'Set to disabled to build without Python support.')
+
 option('nicklen', type: 'integer', value: 32,
        description: 'Maximum nickname length (MAXNICKLEN property).')
 option('topiclen', type: 'integer', value: 390,

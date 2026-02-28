@@ -190,6 +190,7 @@ const char *ircd_paths[IRCD_PATH_COUNT] = {
 	[IRCD_PATH_BANDB] = DBPATH,
 	[IRCD_PATH_BIN] = BINPATH,
 	[IRCD_PATH_LIBEXEC] = PKGLIBEXECDIR,
+	[IRCD_PATH_PYTHON_MODULES] = MODPATH "/python",
 };
 
 const char *ircd_pathnames[IRCD_PATH_COUNT] = {
@@ -209,6 +210,7 @@ const char *ircd_pathnames[IRCD_PATH_COUNT] = {
 	[IRCD_PATH_BANDB] = "ban database",
 	[IRCD_PATH_BIN] = "binary dir",
 	[IRCD_PATH_LIBEXEC] = "libexec dir",
+	[IRCD_PATH_PYTHON_MODULES] = "python modules",
 };
 
 const char *logFileName = NULL;
@@ -502,6 +504,9 @@ relocate_paths(void)
 
 	snprintf(workbuf, sizeof workbuf, "%s%clogs%circd.log", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
 	ircd_paths[IRCD_PATH_IRCD_LOG] = op_strdup(workbuf);
+
+	snprintf(workbuf, sizeof workbuf, "%s%cmodules%cpython", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+	ircd_paths[IRCD_PATH_PYTHON_MODULES] = op_strdup(workbuf);
 
 	snprintf(workbuf, sizeof workbuf, "%s%cbin", prefix, OP_PATH_SEPARATOR);
 	ircd_paths[IRCD_PATH_BIN] = op_strdup(workbuf);

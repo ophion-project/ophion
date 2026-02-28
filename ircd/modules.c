@@ -39,6 +39,7 @@
 #include "hash.h"
 
 #include <dlfcn.h>
+#include "pymod.h"
 
 #ifndef LT_MODULE_EXT
 # define LT_MODULE_EXT ".so"
@@ -73,6 +74,9 @@ init_modules(void)
 	/* Add the default paths we look in to the module system --nenolod */
 	mod_add_path(ircd_paths[IRCD_PATH_MODULES]);
 	mod_add_path(ircd_paths[IRCD_PATH_AUTOLOAD_MODULES]);
+
+	/* Initialise the embedded Python interpreter if built with Python support. */
+	pymod_init();
 }
 
 static unsigned int prev_caps;
@@ -225,6 +229,24 @@ load_all_modules(bool warn)
 
 	}
 	(void) closedir(system_module_dir);
+
+	/* Also load Python modules from the python_modules/ directory. */
+	DIR *pymod_dir = opendir(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
+	if (pymod_dir != NULL)
+	{
+		while ((ldirent = readdir(pymod_dir)) != NULL)
+		{
+			size_t len = strlen(ldirent->d_name);
+			if (len > 3 && strcmp(ldirent->d_name + (len - 3), ".py") == 0)
+			{
+				(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
+				                ircd_paths[IRCD_PATH_PYTHON_MODULES],
+				                OP_PATH_SEPARATOR, ldirent->d_name);
+				(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_PYTHON, false);
+			}
+		}
+		(void) closedir(pymod_dir);
+	}
 }
 
 /* load_core_modules()
@@ -272,6 +294,32 @@ load_one_module(const char *path, int origin, bool coremodule)
 
 	if(coremodule)
 		origin = MAPI_ORIGIN_CORE;
+
+	/* Check for explicit .py path (absolute) or name ending in .py */
+	{
+		size_t plen = strlen(path);
+		bool is_py = (plen > 3 && strcmp(path + plen - 3, ".py") == 0);
+
+		if (is_py && path[0] == OP_PATH_SEPARATOR)
+		{
+			/* Absolute path to a .py file */
+			struct stat statbuf;
+			if (stat(path, &statbuf) == 0 && S_ISREG(statbuf.st_mode))
+				return load_a_module(path, true, MAPI_ORIGIN_PYTHON, coremodule);
+		}
+		else if (is_py)
+		{
+			/* Bare name.py — search python_modules/ dir */
+			snprintf(modpath, sizeof modpath, "%s%c%s",
+			         ircd_paths[IRCD_PATH_PYTHON_MODULES], OP_PATH_SEPARATOR, path);
+			struct stat statbuf;
+			if (stat(modpath, &statbuf) == 0 && S_ISREG(statbuf.st_mode))
+				return load_a_module(modpath, true, MAPI_ORIGIN_PYTHON, coremodule);
+			sendto_realops_snomask(SNO_GENERAL, L_ALL,
+			                       "Cannot locate Python module %s", path);
+			return false;
+		}
+	}
 
 	OP_DLINK_FOREACH(pathst, mod_paths.head)
 	{
@@ -401,6 +449,16 @@ unload_one_module(const char *name, bool warn)
 			mod_orphan_caps(mheader->mapi_cap_list, mod->name);
 			break;
 		}
+	case 3:
+		{
+			/* Python module — delegate cleanup to pymod, skip dlclose.
+			 * version and description were op_strdup()'d by pymod_load(). */
+			pymod_unload(mod);
+			op_free((void *)mod->version);
+			op_free((void *)mod->description);
+			mod->version = mod->description = NULL;
+			goto skip_dlclose;
+		}
 	default:
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				     "Unknown/unsupported MAPI version %d when unloading %s!",
@@ -411,6 +469,7 @@ unload_one_module(const char *name, bool warn)
 	}
 
 	dlclose(mod->address);
+skip_dlclose:;
 
 	op_dlinkDelete(&mod->node, &module_list);
 	op_free(mod->name);
@@ -448,12 +507,55 @@ load_a_module(const char *path, bool warn, int origin, bool core)
 	/* Trim off the ending for the display name if we have to */
 	if((c = op_strcasestr(mod_displayname, LT_MODULE_EXT)) != NULL)
 		*c = '\0';
+	/* Also strip .py extension for Python modules */
+	{
+		size_t dlen = strlen(mod_displayname);
+		if (dlen > 3 && strcmp(mod_displayname + dlen - 3, ".py") == 0)
+			mod_displayname[dlen - 3] = '\0';
+	}
 
 	/* Skip modules that are already loaded (e.g. explicit loadmodule + autoload). */
 	if(findmodule_byname(mod_displayname) != NULL)
 	{
 		op_free(mod_displayname);
 		return true;
+	}
+
+	/* Route Python modules to the pymod bridge. */
+	{
+		size_t plen = strlen(path);
+		if (plen > 3 && strcmp(path + plen - 3, ".py") == 0)
+		{
+			mod = op_calloc(1, sizeof(*mod));
+			mod->name   = mod_displayname;
+			mod->path   = op_strdup(path);
+			mod->core   = core ? 1 : 0;
+			mod->origin = origin;
+
+			if (!pymod_load(path, mod))
+			{
+				sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				                       "Error loading Python module %s",
+				                       mod_displayname);
+				ilog(L_MAIN, "Error loading Python module %s", mod_displayname);
+				op_free(mod->name);
+				op_free(mod->path);
+				op_free(mod);
+				return false;
+			}
+
+			op_dlinkAdd(mod, &mod->node, &module_list);
+
+			if (warn)
+			{
+				ilog(L_MAIN, "Module %s [Python] loaded at %p",
+				     mod_displayname, (void *)mod);
+				sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				                       "Module %s [Python] loaded",
+				                       mod_displayname);
+			}
+			return true;
+		}
 	}
 
 	/* RTLD_LOCAL: module symbols don't pollute the global namespace.
