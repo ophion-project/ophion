@@ -104,7 +104,7 @@ extern unsigned int CAP_AUTOSID;		/* supports hub-assigned SID negotiation (SVSS
 extern unsigned int CAP_ZSTD;			/* supports zstd link compression (STARTCOMPRESS) */
 extern unsigned int CAP_HASHCHECK;		/* supports ENCAP HASHCHECK desync detection */
 extern unsigned int CAP_MSEQ;			/* supports mode sequence numbers */
-extern unsigned int CAP_MSGPACK;		/* Capability advertised; no actual binary encoding yet (future work). */
+extern unsigned int CAP_MSGPACK;		/* MessagePack framing for S2S links (see msgpack_link.c / m_startmsgpack.c) */
 
 /* XXX: added for backwards compatibility. --nenolod */
 #define CAP_MASK	(capability_index_mask(serv_capindex) & ~(CAP_TS6 | CAP_CAP))
