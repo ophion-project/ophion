@@ -20,6 +20,14 @@ struct TopConf
 	int (*tc_efunc) (struct TopConf *);
 	op_dlink_list tc_items;
 	struct ConfEntry *tc_entries;
+	/*
+	 * tc_cur_obj: pointer to the per-block object pointer (e.g. &yy_class).
+	 * When non-NULL, ConfEntry::cf_arg is treated as a struct field offset
+	 * (via offsetof) rather than a direct address.  This allows the static
+	 * descriptor tables to reference heap-allocated per-block objects without
+	 * a separate one-liner callback per field.
+	 */
+	void **tc_cur_obj;
 };
 
 
@@ -71,7 +79,7 @@ void conf_report_warning(const char *, ...);
 void newconf_init(void);
 int add_conf_item(const char *topconf, const char *name, int type, void (*func) (void *));
 int remove_conf_item(const char *topconf, const char *name);
-int add_top_conf(const char *name, int (*sfunc) (struct TopConf *), int (*efunc) (struct TopConf *), struct ConfEntry *items);
+int add_top_conf(const char *name, int (*sfunc) (struct TopConf *), int (*efunc) (struct TopConf *), struct ConfEntry *items, void **cur_obj);
 int remove_top_conf(char *name);
 struct TopConf *find_top_conf(const char *name);
 struct ConfEntry *find_conf_item(const struct TopConf *top, const char *name);

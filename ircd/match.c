@@ -274,15 +274,15 @@ match_esc(const char *mask, const char *name)
 }
 
 
-int comp_with_mask(void *addr, void *dest, unsigned int mask)
+int comp_with_mask(const void *addr, const void *dest, unsigned int mask)
 {
 	if (memcmp(addr, dest, mask / 8) == 0)
 	{
 		if (mask % 8 == 0)
 			return 1;
-		int n = mask / 8;
+		unsigned int n = mask / 8;
 		unsigned char m = (unsigned char)(0xFF << (8 - (mask % 8)));
-		if ((((unsigned char *) addr)[n] & m) == (((unsigned char *) dest)[n] & m))
+		if ((((const unsigned char *)addr)[n] & m) == (((const unsigned char *)dest)[n] & m))
 			return 1;
 	}
 	return 0;
@@ -447,7 +447,7 @@ char *collapse(char *pattern)
 {
 	char *p = pattern, *po = pattern;
 	char c;
-	int f = 0;
+	bool star = false;
 
 	if (p == NULL)
 		return NULL;
@@ -456,17 +456,17 @@ char *collapse(char *pattern)
 	{
 		if (c == '*')
 		{
-			if (!(f & 1))
+			if (!star)
 				*po++ = '*';
-			f |= 1;
+			star = true;
 		}
 		else
 		{
 			*po++ = c;
-			f &= ~1;
+			star = false;
 		}
 	}
-	*po++ = 0;
+	*po = '\0';
 
 	return pattern;
 }
@@ -479,31 +479,33 @@ char *collapse_esc(char *pattern)
 {
 	char *p = pattern, *po = pattern;
 	char c;
-	int f = 0;
+	bool star = false;
+	bool esc  = false;
 
 	if (p == NULL)
 		return NULL;
 
 	while ((c = *p++))
 	{
-		if (!(f & 2) && c == '*')
+		if (!esc && c == '*')
 		{
-			if (!(f & 1))
+			if (!star)
 				*po++ = '*';
-			f |= 1;
+			star = true;
 		}
-		else if (!(f & 2) && c == '\\')
+		else if (!esc && c == '\\')
 		{
 			*po++ = '\\';
-			f |= 2;
+			esc = true;
 		}
 		else
 		{
 			*po++ = c;
-			f &= ~3;
+			star = false;
+			esc  = false;
 		}
 	}
-	*po++ = 0;
+	*po = '\0';
 	return pattern;
 }
 
@@ -530,26 +532,29 @@ int irccmp(const char *s1, const char *s2)
 		str1++;
 		str2++;
 	}
-	return (res);
+	return res;
 }
 
-int ircncmp(const char *s1, const char *s2, int n)
+int ircncmp(const char *s1, const char *s2, size_t n)
 {
 	const unsigned char *str1 = (const unsigned char *)s1;
 	const unsigned char *str2 = (const unsigned char *)s2;
 	int res;
+
 	s_assert(s1 != NULL);
 	s_assert(s2 != NULL);
+
+	if (n == 0)
+		return 0;
 
 	while ((res = irctoupper(*str1) - irctoupper(*str2)) == 0)
 	{
 		str1++;
 		str2++;
-		n--;
-		if (n == 0 || (*str1 == '\0' && *str2 == '\0'))
+		if (--n == 0 || (*str1 == '\0' && *str2 == '\0'))
 			return 0;
 	}
-	return (res);
+	return res;
 }
 
 void matchset_for_client(struct Client *who, struct matchset *m)
@@ -559,11 +564,13 @@ void matchset_for_client(struct Client *who, struct matchset *m)
 
 	struct sockaddr_in ip4;
 
-	sprintf(m->host[hostn++], "%s!%s@%s", who->name, who->username, who->host);
+	snprintf(m->host[hostn++], sizeof m->host[0], "%s!%s@%s",
+	         who->name, who->username, who->host);
 
 	if (!IsIPSpoof(who))
 	{
-		sprintf(m->ip[ipn++], "%s!%s@%s", who->name, who->username, who->sockhost);
+		snprintf(m->ip[ipn++], sizeof m->ip[0], "%s!%s@%s",
+		         who->name, who->username, who->sockhost);
 	}
 
 	if (who->localClient->mangledhost != NULL)
@@ -571,21 +578,24 @@ void matchset_for_client(struct Client *who, struct matchset *m)
 		/* if host mangling mode enabled, also check their real host */
 		if (!strcmp(who->host, who->localClient->mangledhost))
 		{
-			sprintf(m->host[hostn++], "%s!%s@%s", who->name, who->username, who->orighost);
+			snprintf(m->host[hostn++], sizeof m->host[0], "%s!%s@%s",
+			         who->name, who->username, who->orighost);
 		}
 		/* if host mangling mode not enabled and no other spoof,
 		 * also check the mangled form of their host */
 		else if (!IsDynSpoof(who))
 		{
-			sprintf(m->host[hostn++], "%s!%s@%s", who->name, who->username, who->localClient->mangledhost);
+			snprintf(m->host[hostn++], sizeof m->host[0], "%s!%s@%s",
+			         who->name, who->username, who->localClient->mangledhost);
 		}
 	}
 	if (!IsIPSpoof(who) && GET_SS_FAMILY(&who->localClient->ip) == AF_INET6 &&
 			op_ipv4_from_ipv6((const struct sockaddr_in6 *)&who->localClient->ip, &ip4))
 	{
-		int n = sprintf(m->ip[ipn], "%s!%s@", who->name, who->username);
-		op_inet_ntop_sock((struct sockaddr *)&ip4,
-				m->ip[ipn] + n, sizeof m->ip[ipn] - n);
+		int n = snprintf(m->ip[ipn], sizeof m->ip[ipn], "%s!%s@", who->name, who->username);
+		if (n > 0 && (size_t)n < sizeof m->ip[ipn])
+			op_inet_ntop_sock((struct sockaddr *)&ip4,
+					m->ip[ipn] + n, sizeof m->ip[ipn] - (size_t)n);
 		ipn++;
 	}
 

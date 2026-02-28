@@ -46,7 +46,7 @@ extern int match_ips(const char *mask, const char *name);
 /*
  * comp_with_mask - compares to IP address
  */
-int comp_with_mask(void *addr, void *dest, unsigned int mask);
+int comp_with_mask(const void *addr, const void *dest, unsigned int mask);
 int comp_with_mask_sock(struct sockaddr *addr, struct sockaddr *dest, unsigned int mask);
 
 /*
@@ -84,7 +84,7 @@ static inline int irccmp_dcf(const void *a, const void *b)
 /*
  * ircncmp - counted case insensitive comparison of s1 and s2
  */
-extern int ircncmp(const char *s1, const char *s2, int n);
+extern int ircncmp(const char *s1, const char *s2, size_t n);
 /*
 ** canonize - reduce a string of duplicate list entries to contain
 ** only the unique items.
@@ -159,22 +159,20 @@ extern unsigned int CharAttrs[];
 /* Below are used for radix trees and the like */
 static inline void irccasecanon(char *str)
 {
-        while (*str)
-        {
-                *str = irctoupper(*str);
-                str++;
-        }
-        return;
+	while (*str)
+	{
+		*str = irctoupper(*str);
+		str++;
+	}
 }
 
 static inline void strcasecanon(char *str)
 {
-        while (*str)
-        {
-                *str = toupper((unsigned char)*str);
-                str++;
-        }
-        return;
+	while (*str)
+	{
+		*str = toupper((unsigned char)*str);
+		str++;
+	}
 }
 
 #endif /* INCLUDED_match_h */

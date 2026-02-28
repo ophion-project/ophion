@@ -392,21 +392,18 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	 * rather than initial connection.  */
 	source_p->localClient->firsttime = client_p->localClient->last = op_current_time();
 
-	/* XXX - fixme. we shouldnt have to build a users buffer twice.. */
-	if(!IsGotId(source_p) && (strchr(source_p->username, '[') != NULL))
+	/* Strip ident '[' prefix characters before auth/class lookup.
+	 * (ident responses from some systems include '[' as a separator.) */
+	if(!IsGotId(source_p) && strchr(source_p->username, '[') != NULL)
 	{
-		const char *p;
+		const char *p = source_p->username;
 		int i = 0;
-
-		p = source_p->username;
-
 		while(*p && i < USERLEN)
 		{
 			if(*p != '[')
 				myusername[i++] = *p;
 			p++;
 		}
-
 		myusername[i] = '\0';
 	}
 	else
@@ -461,23 +458,9 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 
 	if(!IsGotId(source_p))
 	{
-		const char *p;
-		int i = 0;
-
-		/* dont replace username if its supposed to be spoofed --fl */
+		/* myusername already has '[' stripped; copy it unless spoofed. */
 		if(!IsConfDoSpoofIp(aconf) || !strchr(aconf->info.name, '@'))
-		{
-			p = myusername;
-
-			while (*p && i < USERLEN)
-			{
-				if(*p != '[')
-					source_p->username[i++] = *p;
-				p++;
-			}
-
-			source_p->username[i] = '\0';
-		}
+			op_strlcpy(source_p->username, myusername, sizeof source_p->username);
 	}
 
 	if(IsNeedSasl(aconf) && !*source_p->user->suser)
@@ -565,7 +548,7 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 		ServerStats.is_ref++;
 		sendto_one_notice(source_p, ":*** Your username is invalid. Please make sure that your username contains "
 					    "only alphanumeric characters.");
-		sprintf(tmpstr2, "Invalid username [%s]", source_p->username);
+		snprintf(tmpstr2, sizeof tmpstr2, "Invalid username [%s]", source_p->username);
 		exit_client(client_p, source_p, &me, tmpstr2);
 		return (CLIENT_EXITED);
 	}
@@ -816,7 +799,8 @@ introduce_client(struct Client *client_p, struct Client *source_p, struct User *
 bool
 valid_hostname(const char *hostname)
 {
-	const char *p = hostname, *last_slash = 0;
+	const char *p = hostname;
+	const char *last_slash = NULL;
 	int found_sep = 0;
 
 	s_assert(NULL != p);
@@ -834,8 +818,8 @@ valid_hostname(const char *hostname)
 	{
 		if(!IsHostChar(*p))
 			return false;
-                if(*p == '.' || *p == ':')
-  			found_sep++;
+		if(*p == '.' || *p == ':')
+			found_sep++;
 		else if(*p == '/')
 		{
 			found_sep++;
@@ -927,10 +911,9 @@ report_and_set_user_flags(struct Client *source_p, struct ConfItem *aconf)
 		sendto_one_notice(source_p, ":*** You are exempt from K/X lines");
 	}
 
-	if(IsConfExemptDNSBL(aconf))
-		/* kline exempt implies this, don't send both */
-		if(!IsConfExemptKline(aconf))
-			sendto_one_notice(source_p, ":*** You are exempt from DNSBL listings");
+	/* kline exempt implies DNSBL exempt; only notify if not already told above */
+	if(IsConfExemptDNSBL(aconf) && !IsConfExemptKline(aconf))
+		sendto_one_notice(source_p, ":*** You are exempt from DNSBL listings");
 
 	/* If this user is exempt from user limits set it F lined" */
 	if(IsConfExemptLimits(aconf))
@@ -978,14 +961,11 @@ report_and_set_user_flags(struct Client *source_p, struct ConfItem *aconf)
 static void
 show_other_user_mode(struct Client *source_p, struct Client *target_p)
 {
-	int i;
 	char buf[BUFSIZE];
-	char *m;
-
-	m = buf;
+	char *m = buf;
 	*m++ = '+';
 
-	for (i = 0; i < 128; i++) /* >= 127 is extended ascii */
+	for (int i = 0; i < 128; i++) /* >= 127 is extended ascii */
 		if (target_p->umodes & user_modes[i])
 			*m++ = (char) i;
 	*m = '\0';
@@ -1009,19 +989,16 @@ show_other_user_mode(struct Client *source_p, struct Client *target_p)
 int
 user_mode(struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	int flag;
-	int i;
-	char *m;
-	const char *pm;
 	struct Client *target_p;
-	int what, setflags;
-	bool badflag = false;	/* Only send one bad flag notice */
-	bool showsnomask = false;
+	const char *pm;
+	int what = MODE_ADD;
+	int flag;
+	int setflags;
 	unsigned int setsnomask;
+	bool badflag = false;
+	bool showsnomask = false;
 	char buf[BUFSIZE];
 	hook_data_umode_changed hdata;
-
-	what = MODE_ADD;
 
 	if(parc < 2)
 	{
@@ -1059,10 +1036,10 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 
 	if(parc < 3)
 	{
-		m = buf;
+		char *m = buf;
 		*m++ = '+';
 
-		for (i = 0; i < 128; i++) /* >= 127 is extended ascii */
+		for (int i = 0; i < 128; i++) /* >= 127 is extended ascii */
 			if (source_p->umodes & user_modes[i])
 				*m++ = (char) i;
 
@@ -1272,21 +1249,17 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 void
 send_umode(struct Client *client_p, struct Client *source_p, int old, char *umode_buf)
 {
-	int i;
-	int flag;
-	char *m;
-	int what = 0;
-
 	/*
 	 * build a string in umode_buf to represent the change in the user's
 	 * mode between the new (source_p->flag) and 'old'.
 	 */
-	m = umode_buf;
+	char *m = umode_buf;
+	int what = 0;
 	*m = '\0';
 
-	for (i = 0; i < 128; i++)
+	for (int i = 0; i < 128; i++)
 	{
-		flag = user_modes[i];
+		int flag = user_modes[i];
 
 		if((flag & old) && !(source_p->umodes & flag))
 		{
@@ -1396,7 +1369,8 @@ user_welcome(struct Client *source_p)
 void
 oper_up(struct Client *source_p, struct oper_conf *oper_p)
 {
-	unsigned int old = source_p->umodes, oldsnomask = source_p->snomask;
+	unsigned int old = source_p->umodes;
+	unsigned int oldsnomask = source_p->snomask;
 	hook_data_umode_changed hdata;
 
 	SetOper(source_p);
@@ -1479,13 +1453,14 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 unsigned int
 find_umode_slot(void)
 {
-	unsigned int all_umodes = 0, my_umode = 0, i;
+	unsigned int all_umodes = 0;
 
-	for (i = 0; i < 128; i++)
+	for (int i = 0; i < 128; i++)
 		all_umodes |= user_modes[i];
 
-	for (my_umode = 1; my_umode && (all_umodes & my_umode);
-		my_umode <<= 1);
+	unsigned int my_umode;
+	for (my_umode = 1; my_umode && (all_umodes & my_umode); my_umode <<= 1)
+		;
 
 	return my_umode;
 }
@@ -1493,13 +1468,11 @@ find_umode_slot(void)
 void
 construct_umodebuf(void)
 {
-	int i;
-	char *ptr = umodebuf;
 	static int prev_user_modes[128];
-
+	char *ptr = umodebuf;
 	*ptr = '\0';
 
-	for (i = 0; i < 128; i++)
+	for (int i = 0; i < 128; i++)
 	{
 		if (prev_user_modes[i] != 0 && prev_user_modes[i] != user_modes[i])
 		{
@@ -1521,7 +1494,7 @@ construct_umodebuf(void)
 			*ptr++ = (char) i;
 	}
 
-	*ptr++ = '\0';
+	*ptr = '\0';
 }
 
 void
@@ -1534,7 +1507,10 @@ change_nick_user_host(struct Client *target_p,	const char *nick, const char *use
 	int changed = irccmp(target_p->name, nick);
 	int changed_case = strcmp(target_p->name, nick);
 	int do_qjm = irccmp(target_p->username, user) || irccmp(target_p->host, host);
-	char mode[10], modeval[NICKLEN * 2 + 2], reason[256], *mptr;
+	char mode[10];
+	char modeval[NICKLEN * 2 + 2];
+	char reason[256];
+	char *mptr;
 	va_list ap;
 
 	modeval[0] = '\0';
@@ -1605,7 +1581,18 @@ change_nick_user_host(struct Client *target_p,	const char *nick, const char *use
 			sendto_one(target_p, ":%s!%s@%s NICK %s",
 					target_p->name, user, host, nick);
 
-		/* TODO: send some snotes to SNO_NCHANGE/SNO_CCONN/SNO_CCONNEXT? */
+		if(MyConnect(target_p))
+		{
+			if(changed)
+				sendto_realops_snomask(SNO_NCHANGE, L_ALL,
+					"Nick change: From %s to %s [%s@%s -> %s@%s]",
+					target_p->name, nick,
+					target_p->username, target_p->host, user, host);
+			else
+				sendto_realops_snomask(SNO_NCHANGE, L_ALL,
+					"Host/ident change: %s [%s@%s -> %s@%s]",
+					nick, target_p->username, target_p->host, user, host);
+		}
 	}
 	else if(changed_case)
 	{

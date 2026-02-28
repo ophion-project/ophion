@@ -94,7 +94,8 @@ conf_strtype(int type)
 
 int
 add_top_conf(const char *name, int (*sfunc) (struct TopConf *),
-		int (*efunc) (struct TopConf *), struct ConfEntry *items)
+		int (*efunc) (struct TopConf *), struct ConfEntry *items,
+		void **cur_obj)
 {
 	struct TopConf *tc;
 
@@ -107,6 +108,7 @@ add_top_conf(const char *name, int (*sfunc) (struct TopConf *),
 	tc->tc_sfunc = sfunc;
 	tc->tc_efunc = efunc;
 	tc->tc_entries = items;
+	tc->tc_cur_obj = cur_obj;
 
 	op_dictionary_add(conf_items_dict, tc->tc_name, tc);
 	return 0;
@@ -780,12 +782,7 @@ conf_end_class(struct TopConf *tc)
 	return 0;
 }
 
-static void
-conf_set_class_ping_time(void *data)
-{
-	yy_class->ping_freq = *(unsigned int *) data;
-}
-
+/* Validation callbacks for class fields that have range constraints. */
 static void
 conf_set_class_cidr_ipv4_bitlen(void *data)
 {
@@ -796,7 +793,6 @@ conf_set_class_cidr_ipv4_bitlen(void *data)
 			 *(unsigned int *) data, maxsize);
 	else
 		yy_class->cidr_ipv4_bitlen = *(unsigned int *) data;
-
 }
 
 static void
@@ -809,50 +805,6 @@ conf_set_class_cidr_ipv6_bitlen(void *data)
 			 *(unsigned int *) data, maxsize);
 	else
 		yy_class->cidr_ipv6_bitlen = *(unsigned int *) data;
-
-}
-
-static void
-conf_set_class_number_per_cidr(void *data)
-{
-	yy_class->cidr_amount = *(unsigned int *) data;
-}
-
-static void
-conf_set_class_number_per_ip(void *data)
-{
-	yy_class->max_local = *(unsigned int *) data;
-}
-
-
-static void
-conf_set_class_number_per_ip_global(void *data)
-{
-	yy_class->max_global = *(unsigned int *) data;
-}
-
-static void
-conf_set_class_number_per_ident(void *data)
-{
-	yy_class->max_ident = *(unsigned int *) data;
-}
-
-static void
-conf_set_class_connectfreq(void *data)
-{
-	yy_class->con_freq = *(unsigned int *) data;
-}
-
-static void
-conf_set_class_max_number(void *data)
-{
-	yy_class->max_total = *(unsigned int *) data;
-}
-
-static void
-conf_set_class_sendq(void *data)
-{
-	yy_class->max_sendq = *(unsigned int *) data;
 }
 
 static char *listener_address[2];
@@ -2676,24 +2628,32 @@ conf_call_set(struct TopConf *tc, char *item, conf_parm_t * value)
 
 	if(cf->cf_type & CF_FLIST)
 	{
-#if 0
-		if(cf->cf_arg)
-			conf_set_generic_list(value->v.list, cf->cf_arg);
-		else
-#endif
 		/* just pass it the extended argument list */
 		cf->cf_func(value->v.list);
 	}
 	else
 	{
-		/* it's old-style, needs only one arg */
+		/*
+		 * Resolve the write target.  Two cases:
+		 *   1. tc_cur_obj is set (per-block heap object):
+		 *      cf_arg is an offsetof() value; combine with *tc_cur_obj.
+		 *   2. tc_cur_obj is NULL (global struct field):
+		 *      cf_arg is the direct target address (existing behaviour).
+		 * If neither cf_arg nor cf_func is set, report a programming error.
+		 */
+		void *target;
+		if (tc->tc_cur_obj && *tc->tc_cur_obj)
+			target = cf->cf_arg ? (char *)*tc->tc_cur_obj + (size_t)cf->cf_arg : NULL;
+		else
+			target = cf->cf_arg;
+
 		switch (cf->cf_type)
 		{
 		case CF_INT:
 		case CF_TIME:
 		case CF_YESNO:
-			if(cf->cf_arg)
-				conf_set_generic_int(&cp->v.number, cf->cf_arg);
+			if(target)
+				conf_set_generic_int(&cp->v.number, target);
 			else
 				cf->cf_func(&cp->v.number);
 			break;
@@ -2702,8 +2662,8 @@ conf_call_set(struct TopConf *tc, char *item, conf_parm_t * value)
 			if(EmptyString(cp->v.string))
 				conf_report_error("Ignoring %s::%s -- empty field",
 						tc->tc_name, item);
-			else if(cf->cf_arg)
-				conf_set_generic_string(cp->v.string, cf->cf_len, cf->cf_arg);
+			else if(target)
+				conf_set_generic_string(cp->v.string, cf->cf_len, target);
 			else
 				cf->cf_func(cp->v.string);
 			break;
@@ -2830,19 +2790,26 @@ static struct ConfEntry conf_privset_table[] =
 	{ "\0", 0, NULL, 0, NULL }
 };
 
+/*
+ * Offset macro for struct Class fields.  When tc_cur_obj is set to &yy_class,
+ * these entries write directly into the current class object via field offsets,
+ * eliminating the need for a separate one-liner callback per field.
+ */
+#define COFF(field) ((void *)(size_t)offsetof(struct Class, field))
+
 static struct ConfEntry conf_class_table[] =
 {
-	{ "ping_time", 		CF_TIME, conf_set_class_ping_time,		0, NULL },
-	{ "cidr_ipv4_bitlen",	CF_INT,  conf_set_class_cidr_ipv4_bitlen,		0, NULL },
-	{ "cidr_ipv6_bitlen",	CF_INT,  conf_set_class_cidr_ipv6_bitlen,		0, NULL },
-	{ "number_per_cidr",	CF_INT,  conf_set_class_number_per_cidr,	0, NULL },
-	{ "number_per_ip",	CF_INT,  conf_set_class_number_per_ip,		0, NULL },
-	{ "number_per_ip_global", CF_INT,conf_set_class_number_per_ip_global,	0, NULL },
-	{ "number_per_ident", 	CF_INT,  conf_set_class_number_per_ident,	0, NULL },
-	{ "connectfreq", 	CF_TIME, conf_set_class_connectfreq,		0, NULL },
-	{ "max_number", 	CF_INT,  conf_set_class_max_number,		0, NULL },
-	{ "sendq", 		CF_TIME, conf_set_class_sendq,			0, NULL },
-	{ "\0",	0, NULL, 0, NULL }
+	{ "ping_time",            CF_TIME, NULL,                           0, COFF(ping_freq)          },
+	{ "cidr_ipv4_bitlen",     CF_INT,  conf_set_class_cidr_ipv4_bitlen, 0, NULL                   },
+	{ "cidr_ipv6_bitlen",     CF_INT,  conf_set_class_cidr_ipv6_bitlen, 0, NULL                   },
+	{ "number_per_cidr",      CF_INT,  NULL,                           0, COFF(cidr_amount)        },
+	{ "number_per_ip",        CF_INT,  NULL,                           0, COFF(max_local)          },
+	{ "number_per_ip_global", CF_INT,  NULL,                           0, COFF(max_global)         },
+	{ "number_per_ident",     CF_INT,  NULL,                           0, COFF(max_ident)          },
+	{ "connectfreq",          CF_TIME, NULL,                           0, COFF(con_freq)           },
+	{ "max_number",           CF_INT,  NULL,                           0, COFF(max_total)          },
+	{ "sendq",                CF_TIME, NULL,                           0, COFF(max_sendq)          },
+	{ "\0", 0, NULL, 0, NULL }
 };
 
 static struct ConfEntry conf_auth_table[] =
@@ -3069,20 +3036,8 @@ static struct ConfEntry conf_sts_table[] =
  * };
  * ---------------------------------------------------------------------- */
 
-static int
-conf_begin_services(struct TopConf *tc)
-{
-	(void)tc;
-	return 0;
-}
-
-static int
-conf_end_services(struct TopConf *tc)
-{
-	(void)tc;
-	return 0;
-}
-
+/* Bool fields need their own callbacks because sizeof(bool)==1 on most
+ * platforms, so the generic int-writer would overflow adjacent bytes. */
 static void
 conf_set_services_enabled(void *data)
 {
@@ -3099,36 +3054,6 @@ static void
 conf_set_services_db_path(void *data)
 {
 	op_strlcpy(services.db_path, (char *)data, sizeof(services.db_path));
-}
-
-static void
-conf_set_services_nick_expire(void *data)
-{
-	services.nick_expire_days = *(int *)data;
-}
-
-static void
-conf_set_services_chan_expire(void *data)
-{
-	services.chan_expire_days = *(int *)data;
-}
-
-static void
-conf_set_services_enforce_delay(void *data)
-{
-	services.enforce_delay_secs = *(int *)data;
-}
-
-static void
-conf_set_services_maxnicks(void *data)
-{
-	services.maxnicks = *(int *)data;
-}
-
-static void
-conf_set_services_maxmemos(void *data)
-{
-	services.maxmemos = *(int *)data;
 }
 
 static void
@@ -3163,20 +3088,6 @@ conf_set_discord_enabled(void *data)
 	discord_config.enabled = *(int *)data ? true : false;
 }
 
-static void
-conf_set_discord_token(void *data)
-{
-	op_free(discord_config.token);
-	discord_config.token = op_strdup((char *)data);
-}
-
-static void
-conf_set_discord_guild_id(void *data)
-{
-	op_free(discord_config.guild_id);
-	discord_config.guild_id = op_strdup((char *)data);
-}
-
 /*
  * conf_set_discord_channel_map - parse a "channel_map" entry of the form
  * "#ircchannel=discord_snowflake".  Multiple entries may be listed via
@@ -3209,105 +3120,162 @@ conf_set_discord_channel_map(void *data)
 	op_dlinkAddAlloc(map, &discord_config.channel_maps);
 }
 
+/* -------------------------------------------------------------------------
+ * Static descriptor tables for blocks that previously used inline
+ * add_conf_item() calls in newconf_init().  Every config directive is now
+ * defined in exactly one place.
+ * ---------------------------------------------------------------------- */
+
+static struct ConfEntry conf_modules_table[] =
+{
+	{ "path",   CF_QSTRING, conf_set_modules_path,   0, NULL },
+	{ "module", CF_QSTRING, conf_set_modules_module, 0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_listen_table[] =
+{
+	{ "defer_accept",  CF_YESNO,            conf_set_listen_defer_accept,   0, NULL },
+	{ "wsock",         CF_YESNO,            conf_set_listen_wsock,          0, NULL },
+	{ "port",          CF_INT | CF_FLIST,   conf_set_listen_port,           0, NULL },
+	{ "sslport",       CF_INT | CF_FLIST,   conf_set_listen_sslport,        0, NULL },
+	{ "sctp_port",     CF_INT | CF_FLIST,   conf_set_listen_sctp_port,      0, NULL },
+	{ "sctp_sslport",  CF_INT | CF_FLIST,   conf_set_listen_sctp_sslport,   0, NULL },
+	{ "ip",            CF_QSTRING,          conf_set_listen_address,        0, NULL },
+	{ "host",          CF_QSTRING,          conf_set_listen_address,        0, NULL },
+	{ "ssl_cert",      CF_QSTRING,          conf_set_listen_ssl_cert,       0, NULL },
+	{ "ssl_key",       CF_QSTRING,          conf_set_listen_ssl_key,        0, NULL },
+	{ "sni_name",      CF_QSTRING,          conf_set_listen_sni_name,       0, NULL },
+	{ "proxy",         CF_YESNO,            conf_set_listen_proxy,          0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_shared_table[] =
+{
+	{ "oper",  CF_QSTRING | CF_FLIST, conf_set_shared_oper,  0, NULL },
+	{ "flags", CF_STRING  | CF_FLIST, conf_set_shared_flags, 0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_exempt_table[] =
+{
+	{ "ip", CF_QSTRING, conf_set_exempt_ip, 0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_proxy_trusted_table[] =
+{
+	{ "ip", CF_QSTRING, conf_set_proxy_trusted_ip, 0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_cluster_table[] =
+{
+	{ "name",  CF_QSTRING,           conf_set_cluster_name,  0, NULL },
+	{ "flags", CF_STRING | CF_FLIST, conf_set_cluster_flags, 0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_service_table[] =
+{
+	{ "name", CF_QSTRING, conf_set_service_name, 0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_alias_table[] =
+{
+	{ "name",   CF_QSTRING, conf_set_alias_name,   0, NULL },
+	{ "target", CF_QSTRING, conf_set_alias_target, 0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_dnsbl_table[] =
+{
+	{ "host",          CF_QSTRING,            conf_set_dnsbl_entry_host,    0, NULL },
+	{ "type",          CF_STRING | CF_FLIST,  conf_set_dnsbl_entry_type,    0, NULL },
+	{ "matches",       CF_QSTRING | CF_FLIST, conf_set_dnsbl_entry_matches, 0, NULL },
+	{ "reject_reason", CF_QSTRING,            conf_set_dnsbl_entry_reason,  0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_opm_table[] =
+{
+	{ "timeout",            CF_INT,            conf_set_opm_timeout,                0, NULL },
+	{ "listen_ipv4",        CF_QSTRING,        conf_set_opm_listen_address_ipv4,    0, NULL },
+	{ "listen_ipv6",        CF_QSTRING,        conf_set_opm_listen_address_ipv6,    0, NULL },
+	{ "port_v4",            CF_INT,            conf_set_opm_listen_port_ipv4,       0, NULL },
+	{ "port_v6",            CF_INT,            conf_set_opm_listen_port_ipv6,       0, NULL },
+	{ "listen_port",        CF_INT,            conf_set_opm_listen_port,            0, NULL },
+	{ "socks4_ports",       CF_INT | CF_FLIST, conf_set_opm_scan_ports_socks4,      0, NULL },
+	{ "socks5_ports",       CF_INT | CF_FLIST, conf_set_opm_scan_ports_socks5,      0, NULL },
+	{ "httpconnect_ports",  CF_INT | CF_FLIST, conf_set_opm_scan_ports_httpconnect, 0, NULL },
+	{ "httpsconnect_ports", CF_INT | CF_FLIST, conf_set_opm_scan_ports_httpsconnect,0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+static struct ConfEntry conf_discord_table[] =
+{
+	{ "enabled",     CF_YESNO,              conf_set_discord_enabled,     0, NULL                     },
+	/* token and guild_id: direct free+strdup via generic string writer. */
+	{ "token",       CF_QSTRING,            NULL, 0, &discord_config.token                            },
+	{ "guild_id",    CF_QSTRING,            NULL, 0, &discord_config.guild_id                         },
+	{ "channel_map", CF_QSTRING | CF_FLIST, conf_set_discord_channel_map, 0, NULL                     },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+/*
+ * services{} table.  Simple int fields use direct cf_arg pointers into the
+ * global `services` struct.  Bool fields need explicit callbacks because
+ * sizeof(bool)==1 on most platforms.
+ */
+static struct ConfEntry conf_services_table[] =
+{
+	{ "enabled",           CF_YESNO,   conf_set_services_enabled,           0, NULL                         },
+	{ "hub",               CF_YESNO,   conf_set_services_hub,               0, NULL                         },
+	{ "db_path",           CF_QSTRING, conf_set_services_db_path,           0, NULL                         },
+	{ "nick_expire_days",  CF_INT,     NULL,                                0, &services.nick_expire_days    },
+	{ "chan_expire_days",  CF_INT,     NULL,                                0, &services.chan_expire_days    },
+	{ "enforce_delay_secs",CF_INT,     NULL,                                0, &services.enforce_delay_secs },
+	{ "maxnicks",          CF_INT,     NULL,                                0, &services.maxnicks            },
+	{ "maxmemos",          CF_INT,     NULL,                                0, &services.maxmemos            },
+	{ "registration_open", CF_YESNO,   conf_set_services_registration_open, 0, NULL                         },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
 void
 newconf_init()
 {
-	add_top_conf("modules", NULL, NULL, NULL);
-	add_conf_item("modules", "path", CF_QSTRING, conf_set_modules_path);
-	add_conf_item("modules", "module", CF_QSTRING, conf_set_modules_module);
+	add_top_conf("modules",       NULL,                          NULL,                 conf_modules_table,      NULL);
+	add_top_conf("serverinfo",    NULL,                          NULL,                 conf_serverinfo_table,   NULL);
+	add_top_conf("admin",         NULL,                          NULL,                 conf_admin_table,        NULL);
+	add_top_conf("log",           NULL,                          NULL,                 conf_log_table,          NULL);
+	add_top_conf("operator",      conf_begin_oper,               conf_end_oper,        conf_operator_table,     NULL);
+	add_top_conf("class",         conf_begin_class,              conf_end_class,       conf_class_table,        (void **)&yy_class);
+	add_top_conf("privset",       NULL,                          NULL,                 conf_privset_table,      NULL);
 
-	add_top_conf("serverinfo", NULL, NULL, conf_serverinfo_table);
-	add_top_conf("admin", NULL, NULL, conf_admin_table);
-	add_top_conf("log", NULL, NULL, conf_log_table);
-	add_top_conf("operator", conf_begin_oper, conf_end_oper, conf_operator_table);
-	add_top_conf("class", conf_begin_class, conf_end_class, conf_class_table);
-	add_top_conf("privset", NULL, NULL, conf_privset_table);
+	add_top_conf("listen",        conf_begin_listen,             conf_end_listen,      conf_listen_table,       NULL);
+	add_top_conf("auth",          conf_begin_auth,               conf_end_auth,        conf_auth_table,         NULL);
+	add_top_conf("shared",        conf_cleanup_shared,           conf_cleanup_shared,  conf_shared_table,       NULL);
+	add_top_conf("connect",       conf_begin_connect,            conf_end_connect,     conf_connect_table,      NULL);
+	add_top_conf("exempt",        NULL,                          NULL,                 conf_exempt_table,       NULL);
+	add_top_conf("proxy_trusted", conf_begin_proxy_trusted,      NULL,                 conf_proxy_trusted_table,NULL);
+	add_top_conf("cluster",       conf_cleanup_cluster,          conf_cleanup_cluster, conf_cluster_table,      NULL);
 
-	add_top_conf("listen", conf_begin_listen, conf_end_listen, NULL);
-	add_conf_item("listen", "defer_accept", CF_YESNO, conf_set_listen_defer_accept);
-	add_conf_item("listen", "wsock", CF_YESNO, conf_set_listen_wsock);
-	add_conf_item("listen", "port", CF_INT | CF_FLIST, conf_set_listen_port);
-	add_conf_item("listen", "sslport", CF_INT | CF_FLIST, conf_set_listen_sslport);
-	add_conf_item("listen", "sctp_port", CF_INT | CF_FLIST, conf_set_listen_sctp_port);
-	add_conf_item("listen", "sctp_sslport", CF_INT | CF_FLIST, conf_set_listen_sctp_sslport);
-	add_conf_item("listen", "ip", CF_QSTRING, conf_set_listen_address);
-	add_conf_item("listen", "host", CF_QSTRING, conf_set_listen_address);
-	add_conf_item("listen", "ssl_cert", CF_QSTRING, conf_set_listen_ssl_cert);
-	add_conf_item("listen", "ssl_key", CF_QSTRING, conf_set_listen_ssl_key);
-	add_conf_item("listen", "sni_name", CF_QSTRING, conf_set_listen_sni_name);
-	add_conf_item("listen", "proxy", CF_YESNO, conf_set_listen_proxy);
+	add_top_conf("general",       NULL,                          NULL,                 conf_general_table,      NULL);
+	add_top_conf("channel",       NULL,                          NULL,                 conf_channel_table,      NULL);
+	add_top_conf("features",      NULL,                          NULL,                 conf_features_table,     NULL);
+	add_top_conf("serverhide",    NULL,                          NULL,                 conf_serverhide_table,   NULL);
 
-	add_top_conf("auth", conf_begin_auth, conf_end_auth, conf_auth_table);
+	add_top_conf("service",       NULL,                          NULL,                 conf_service_table,      NULL);
+	add_top_conf("alias",         conf_begin_alias,              conf_end_alias,       conf_alias_table,        NULL);
 
-	add_top_conf("shared", conf_cleanup_shared, conf_cleanup_shared, NULL);
-	add_conf_item("shared", "oper", CF_QSTRING | CF_FLIST, conf_set_shared_oper);
-	add_conf_item("shared", "flags", CF_STRING | CF_FLIST, conf_set_shared_flags);
+	add_top_conf("dnsbl",         NULL,                          NULL,                 conf_dnsbl_table,        NULL);
+	add_top_conf("blacklist",     conf_warn_blacklist_deprecation, NULL,               conf_dnsbl_table,        NULL);
 
-	add_top_conf("connect", conf_begin_connect, conf_end_connect, conf_connect_table);
-
-	add_top_conf("exempt", NULL, NULL, NULL);
-	add_conf_item("exempt", "ip", CF_QSTRING, conf_set_exempt_ip);
-
-	add_top_conf("proxy_trusted", conf_begin_proxy_trusted, NULL, NULL);
-	add_conf_item("proxy_trusted", "ip", CF_QSTRING, conf_set_proxy_trusted_ip);
-
-	add_top_conf("cluster", conf_cleanup_cluster, conf_cleanup_cluster, NULL);
-	add_conf_item("cluster", "name", CF_QSTRING, conf_set_cluster_name);
-	add_conf_item("cluster", "flags", CF_STRING | CF_FLIST, conf_set_cluster_flags);
-
-	add_top_conf("general", NULL, NULL, conf_general_table);
-	add_top_conf("channel", NULL, NULL, conf_channel_table);
-	add_top_conf("features", NULL, NULL, conf_features_table);
-	add_top_conf("serverhide", NULL, NULL, conf_serverhide_table);
-
-	add_top_conf("service", NULL, NULL, NULL);
-	add_conf_item("service", "name", CF_QSTRING, conf_set_service_name);
-
-	add_top_conf("alias", conf_begin_alias, conf_end_alias, NULL);
-	add_conf_item("alias", "name", CF_QSTRING, conf_set_alias_name);
-	add_conf_item("alias", "target", CF_QSTRING, conf_set_alias_target);
-
-	add_top_conf("dnsbl", NULL, NULL, NULL);
-	add_conf_item("dnsbl", "host", CF_QSTRING, conf_set_dnsbl_entry_host);
-	add_conf_item("dnsbl", "type", CF_STRING | CF_FLIST, conf_set_dnsbl_entry_type);
-	add_conf_item("dnsbl", "matches", CF_QSTRING | CF_FLIST, conf_set_dnsbl_entry_matches);
-	add_conf_item("dnsbl", "reject_reason", CF_QSTRING, conf_set_dnsbl_entry_reason);
-
-	add_top_conf("blacklist", conf_warn_blacklist_deprecation, NULL, NULL);
-	add_conf_item("blacklist", "host", CF_QSTRING, conf_set_dnsbl_entry_host);
-	add_conf_item("blacklist", "type", CF_STRING | CF_FLIST, conf_set_dnsbl_entry_type);
-	add_conf_item("blacklist", "matches", CF_QSTRING | CF_FLIST, conf_set_dnsbl_entry_matches);
-	add_conf_item("blacklist", "reject_reason", CF_QSTRING, conf_set_dnsbl_entry_reason);
-
-	add_top_conf("opm", conf_begin_opm, conf_end_opm, NULL);
-	add_conf_item("opm", "timeout", CF_INT, conf_set_opm_timeout);
-	add_conf_item("opm", "listen_ipv4", CF_QSTRING, conf_set_opm_listen_address_ipv4);
-	add_conf_item("opm", "listen_ipv6", CF_QSTRING, conf_set_opm_listen_address_ipv6);
-	add_conf_item("opm", "port_v4", CF_INT, conf_set_opm_listen_port_ipv4);
-	add_conf_item("opm", "port_v6", CF_INT, conf_set_opm_listen_port_ipv6);
-	add_conf_item("opm", "listen_port", CF_INT, conf_set_opm_listen_port);
-	add_conf_item("opm", "socks4_ports", CF_INT | CF_FLIST, conf_set_opm_scan_ports_socks4);
-	add_conf_item("opm", "socks5_ports", CF_INT | CF_FLIST, conf_set_opm_scan_ports_socks5);
-	add_conf_item("opm", "httpconnect_ports", CF_INT | CF_FLIST, conf_set_opm_scan_ports_httpconnect);
-	add_conf_item("opm", "httpsconnect_ports", CF_INT | CF_FLIST, conf_set_opm_scan_ports_httpsconnect);
-
-	add_top_conf("sts", NULL, NULL, conf_sts_table);
-
-	add_top_conf("discord", conf_begin_discord, conf_end_discord, NULL);
-	add_conf_item("discord", "enabled",     CF_YESNO,              conf_set_discord_enabled);
-	add_conf_item("discord", "token",       CF_QSTRING,            conf_set_discord_token);
-	add_conf_item("discord", "guild_id",    CF_QSTRING,            conf_set_discord_guild_id);
-	add_conf_item("discord", "channel_map", CF_QSTRING | CF_FLIST, conf_set_discord_channel_map);
+	add_top_conf("opm",           conf_begin_opm,                conf_end_opm,         conf_opm_table,          NULL);
+	add_top_conf("sts",           NULL,                          NULL,                 conf_sts_table,          NULL);
+	add_top_conf("discord",       conf_begin_discord,            conf_end_discord,     conf_discord_table,      NULL);
 
 	/* Ophion built-in account services */
-	add_top_conf("services", conf_begin_services, conf_end_services, NULL);
-	add_conf_item("services", "enabled",           CF_YESNO,   conf_set_services_enabled);
-	add_conf_item("services", "hub",               CF_YESNO,   conf_set_services_hub);
-	add_conf_item("services", "db_path",           CF_QSTRING, conf_set_services_db_path);
-	add_conf_item("services", "nick_expire_days",  CF_INT,     conf_set_services_nick_expire);
-	add_conf_item("services", "chan_expire_days",  CF_INT,     conf_set_services_chan_expire);
-	add_conf_item("services", "enforce_delay_secs",CF_INT,     conf_set_services_enforce_delay);
-	add_conf_item("services", "maxnicks",          CF_INT,     conf_set_services_maxnicks);
-	add_conf_item("services", "maxmemos",          CF_INT,     conf_set_services_maxmemos);
-	add_conf_item("services", "registration_open", CF_YESNO,   conf_set_services_registration_open);
+	add_top_conf("services",      NULL,                          NULL,                 conf_services_table,     NULL);
 }
