@@ -70,12 +70,10 @@
  *     W <level> :<message_pct>   (level: D I W C)
  */
 
-#include <openssl/ssl.h>
-#include <openssl/err.h>
-#include <openssl/rand.h>
-#include <openssl/evp.h>
-#include <openssl/bio.h>
+#include <wolfssl/ssl.h>
+#include <wolfssl/wolfcrypt/coding.h>
 
+#include <sys/random.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -307,35 +305,24 @@ json_obj(const char *json, const char *key)
 static int
 b64enc(const unsigned char *src, int slen, char *dst, int dsz)
 {
-	BIO *b64 = BIO_new(BIO_f_base64());
-	BIO *mem = BIO_new(BIO_s_mem());
-	BUF_MEM *bptr;
-	int len;
-
-	b64 = BIO_push(b64, mem);
-	BIO_set_flags(b64, BIO_FLAGS_BASE64_NO_NL);
-	BIO_write(b64, src, slen);
-	BIO_flush(b64);
-	BIO_get_mem_ptr(b64, &bptr);
-	len = (int)bptr->length;
-	if(len >= dsz) len = dsz - 1;
-	memcpy(dst, bptr->data, len);
-	dst[len] = '\0';
-	BIO_free_all(b64);
-	return len;
+	word32 outlen = (word32)(dsz - 1);
+	if(Base64_Encode_NoNl(src, (word32)slen, (byte *)dst, &outlen) != 0)
+		return 0;
+	dst[outlen] = '\0';
+	return (int)outlen;
 }
 
 /* -------------------------------------------------------------------------
  * TLS helpers
  * ---------------------------------------------------------------------- */
 
-static SSL_CTX *
+static WOLFSSL_CTX *
 new_ssl_ctx(void)
 {
-	SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+	WOLFSSL_CTX *ctx = wolfSSL_CTX_new(wolfTLS_client_method());
 	if(!ctx) return NULL;
-	SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
-	SSL_CTX_set_default_verify_paths(ctx);
+	wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, NULL);
+	wolfSSL_CTX_set_default_verify_paths(ctx);
 	return ctx;
 }
 
@@ -369,9 +356,9 @@ typedef struct { char id[32]; char irc[256]; } ChanMap;
 static ChanMap chanmap[256];
 static int     chanmap_len = 0;
 
-static int      gw_fd  = -1;
-static SSL_CTX *gw_ctx = NULL;
-static SSL     *gw_ssl = NULL;
+static int          gw_fd  = -1;
+static WOLFSSL_CTX *gw_ctx = NULL;
+static WOLFSSL     *gw_ssl = NULL;
 
 static int    gw_hb_ms   = 0;
 static time_t gw_hb_due  = 0;
@@ -398,7 +385,7 @@ ws_send(const char *data, size_t dlen)
 	size_t hlen = 0, i;
 
 	if(!gw_ssl) return -1;
-	if(RAND_bytes(mask, 4) != 1) { mask[0]=0xDE; mask[1]=0xAD; mask[2]=0xBE; mask[3]=0xEF; }
+	if(getrandom(mask, 4, 0) != 4) { mask[0]=0xDE; mask[1]=0xAD; mask[2]=0xBE; mask[3]=0xEF; }
 
 	frame[hlen++] = 0x81; /* FIN + opcode 1 (text) */
 	if(dlen <= 125)
@@ -422,7 +409,7 @@ ws_send(const char *data, size_t dlen)
 	for(i = 0; i < dlen; i++)
 		frame[hlen+i] = ((unsigned char)data[i]) ^ mask[i&3];
 
-	return SSL_write(gw_ssl, frame, (int)(hlen+dlen));
+	return wolfSSL_write(gw_ssl, frame, (int)(hlen+dlen));
 }
 
 /* -------------------------------------------------------------------------
@@ -623,7 +610,7 @@ ws_read(void)
 	int n;
 	unsigned char *buf = (unsigned char *)gw_rxbuf + gw_rxbuf_len;
 
-	n = SSL_read(gw_ssl, buf, (int)(sizeof(gw_rxbuf) - gw_rxbuf_len - 1));
+	n = wolfSSL_read(gw_ssl, buf, (int)(sizeof(gw_rxbuf) - gw_rxbuf_len - 1));
 	if(n <= 0) return -1;
 	gw_rxbuf_len += (size_t)n;
 	gw_rxbuf[gw_rxbuf_len] = '\0';
@@ -655,7 +642,7 @@ ws_read(void)
 		if(opcode == 0x8) return -1;
 		if(opcode == 0x9) {
 			unsigned char pong[2] = {0x8A, 0x00};
-			SSL_write(gw_ssl, pong, 2);
+			wolfSSL_write(gw_ssl, pong, 2);
 		} else if((opcode==0x1||opcode==0x0) && fin) {
 			unsigned char sv = payload[pl];
 			payload[pl] = '\0';
@@ -684,7 +671,7 @@ ws_handshake(const char *host, const char *path)
 	char k64[32], req[1024], resp[4096];
 	int rlen = 0;
 
-	RAND_bytes(kb, 16);
+	(void)getrandom(kb, 16, 0);
 	b64enc(kb, 16, k64, sizeof(k64));
 
 	snprintf(req, sizeof(req),
@@ -696,10 +683,10 @@ ws_handshake(const char *host, const char *path)
 		"Sec-WebSocket-Version: 13\r\n\r\n",
 		path, host, k64);
 
-	if(SSL_write(gw_ssl, req, (int)strlen(req)) <= 0) return -1;
+	if(wolfSSL_write(gw_ssl, req, (int)strlen(req)) <= 0) return -1;
 
 	for(;;) {
-		int n = SSL_read(gw_ssl, resp + rlen, sizeof(resp) - rlen - 1);
+		int n = wolfSSL_read(gw_ssl, resp + rlen, sizeof(resp) - rlen - 1);
 		if(n <= 0) return -1;
 		rlen += n; resp[rlen] = '\0';
 		if(strstr(resp, "\r\n\r\n")) break;
@@ -735,19 +722,19 @@ gw_connect(void)
 	}
 
 	if(!gw_ctx) gw_ctx = new_ssl_ctx();
-	gw_ssl = SSL_new(gw_ctx);
-	SSL_set_fd(gw_ssl, gw_fd);
-	SSL_set_tlsext_host_name(gw_ssl, host);
+	gw_ssl = wolfSSL_new(gw_ctx);
+	wolfSSL_set_fd(gw_ssl, gw_fd);
+	wolfSSL_set_tlsext_host_name(gw_ssl, host);
 
-	if(SSL_connect(gw_ssl) <= 0) {
+	if(wolfSSL_connect(gw_ssl) <= 0) {
 		ircd_write("W C :TLS handshake to %s failed", host);
-		SSL_free(gw_ssl); gw_ssl = NULL;
+		wolfSSL_free(gw_ssl); gw_ssl = NULL;
 		close(gw_fd); gw_fd = -1;
 		return -1;
 	}
 
 	if(ws_handshake(host, DISCORD_GW_PATH) != 0) {
-		SSL_free(gw_ssl); gw_ssl = NULL;
+		wolfSSL_free(gw_ssl); gw_ssl = NULL;
 		close(gw_fd); gw_fd = -1;
 		return -1;
 	}
@@ -761,7 +748,7 @@ gw_connect(void)
 static void
 gw_disconnect(void)
 {
-	if(gw_ssl) { SSL_shutdown(gw_ssl); SSL_free(gw_ssl); gw_ssl = NULL; }
+	if(gw_ssl) { wolfSSL_shutdown(gw_ssl); wolfSSL_free(gw_ssl); gw_ssl = NULL; }
 	if(gw_fd != -1) { close(gw_fd); gw_fd = -1; }
 	gw_up = 0;
 }
@@ -774,20 +761,20 @@ static void
 rest_post(const char *channel_id, const char *body, int bodylen)
 {
 	int fd;
-	SSL_CTX *ctx;
-	SSL *ssl;
+	WOLFSSL_CTX *ctx;
+	WOLFSSL *ssl;
 	char req[RXBUF_SZ], resp[256];
 
 	fd = tcp_connect(DISCORD_API_HOST, DISCORD_API_PORT);
 	if(fd == -1) { ircd_write("W W :REST connect failed: %s", strerror(errno)); return; }
 
 	ctx = new_ssl_ctx();
-	ssl = SSL_new(ctx);
-	SSL_set_fd(ssl, fd);
-	SSL_set_tlsext_host_name(ssl, DISCORD_API_HOST);
-	if(SSL_connect(ssl) <= 0) {
+	ssl = wolfSSL_new(ctx);
+	wolfSSL_set_fd(ssl, fd);
+	wolfSSL_set_tlsext_host_name(ssl, DISCORD_API_HOST);
+	if(wolfSSL_connect(ssl) <= 0) {
 		ircd_write("W W :REST TLS failed");
-		SSL_free(ssl); SSL_CTX_free(ctx); close(fd); return;
+		wolfSSL_free(ssl); wolfSSL_CTX_free(ctx); close(fd); return;
 	}
 
 	snprintf(req, sizeof(req),
@@ -799,15 +786,15 @@ rest_post(const char *channel_id, const char *body, int bodylen)
 		"Connection: close\r\n\r\n%s",
 		channel_id, gw_token, bodylen, body);
 
-	SSL_write(ssl, req, (int)strlen(req));
+	wolfSSL_write(ssl, req, (int)strlen(req));
 
-	{ int n = SSL_read(ssl, resp, sizeof(resp)-1);
+	{ int n = wolfSSL_read(ssl, resp, sizeof(resp)-1);
 	  if(n > 0) { resp[n]='\0';
 	    if(strncmp(resp,"HTTP/1.1 2",10)!=0) {
 	      char *nl=strchr(resp,'\r'); if(nl)*nl='\0';
 	      ircd_write("W W :REST error: %s", resp); } } }
 
-	SSL_shutdown(ssl); SSL_free(ssl); SSL_CTX_free(ctx); close(fd);
+	wolfSSL_shutdown(ssl); wolfSSL_free(ssl); wolfSSL_CTX_free(ctx); close(fd);
 }
 
 static void
@@ -830,18 +817,18 @@ static void
 rest_send_typing(const char *channel_id)
 {
 	int fd;
-	SSL_CTX *ctx;
-	SSL *ssl;
+	WOLFSSL_CTX *ctx;
+	WOLFSSL *ssl;
 	/* gw_token[512] + channel_id(~20) + HTTP headers(~100) = ~630 max */
 	char req[1024];
 
 	fd = tcp_connect(DISCORD_API_HOST, DISCORD_API_PORT);
 	if(fd == -1) return;
 	ctx = new_ssl_ctx();
-	ssl = SSL_new(ctx);
-	SSL_set_fd(ssl, fd);
-	SSL_set_tlsext_host_name(ssl, DISCORD_API_HOST);
-	if(SSL_connect(ssl) <= 0) { SSL_free(ssl); SSL_CTX_free(ctx); close(fd); return; }
+	ssl = wolfSSL_new(ctx);
+	wolfSSL_set_fd(ssl, fd);
+	wolfSSL_set_tlsext_host_name(ssl, DISCORD_API_HOST);
+	if(wolfSSL_connect(ssl) <= 0) { wolfSSL_free(ssl); wolfSSL_CTX_free(ctx); close(fd); return; }
 
 	snprintf(req, sizeof(req),
 		"POST /api/v10/channels/%s/typing HTTP/1.1\r\n"
@@ -851,9 +838,9 @@ rest_send_typing(const char *channel_id)
 		"Connection: close\r\n\r\n",
 		channel_id, gw_token);
 
-	SSL_write(ssl, req, (int)strlen(req));
-	{ char tmp[128]; while(SSL_read(ssl,tmp,sizeof(tmp))>0); }
-	SSL_shutdown(ssl); SSL_free(ssl); SSL_CTX_free(ctx); close(fd);
+	wolfSSL_write(ssl, req, (int)strlen(req));
+	{ char tmp[128]; while(wolfSSL_read(ssl,tmp,sizeof(tmp))>0); }
+	wolfSSL_shutdown(ssl); wolfSSL_free(ssl); wolfSSL_CTX_free(ctx); close(fd);
 }
 
 /* -------------------------------------------------------------------------
@@ -1051,9 +1038,7 @@ main(int argc, char *argv[])
 	fcntl(ircd_rfd, F_SETFL, fcntl(ircd_rfd, F_GETFL)|O_NONBLOCK);
 	fcntl(ircd_wfd, F_SETFL, fcntl(ircd_wfd, F_GETFL)|O_NONBLOCK);
 
-	SSL_library_init();
-	SSL_load_error_strings();
-	OpenSSL_add_all_algorithms();
+	wolfSSL_Init();
 
 	ircd_write("W I :discordd started, awaiting configuration");
 	ircd_flush();
