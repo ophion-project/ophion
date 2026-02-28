@@ -279,23 +279,38 @@ See `doc/oper-guide/oprivs.rst` for the full reference.  Quick overview:
 | Privilege | Purpose |
 |---|---|
 | `oper:general` | Baseline oper abilities; required for SVCPAUSE/SVCRESUME |
+| `oper:admin` | Load/unload modules; server admin powers (does **not** set `+a` by itself — add `mode:admin` for that) |
+| `oper:kill_local` | Kill users on this server |
+| `oper:kill_global` | Kill users on any server (implies `oper:kill_local`) |
 | `oper:ban_host` / `oper:ban_remove` | Set/remove K-lines and D-lines |
 | `oper:ban_name` / `oper:resv` | Set/remove X-lines and RESVs |
-| `oper:kill_global` / `oper:kill_local` | Kill remote / local users |
 | `oper:ban_global` | Remote KLINE/XLINE (requires shared{}) |
 | `oper:routing` | Remote SQUIT / CONNECT |
 | `oper:rehash` | REHASH config |
 | `oper:die` | DIE and RESTART |
-| `oper:admin` | Load/unload modules; server admin powers (does **not** set `+a` by itself — add `mode:admin` for that) |
-| `oper:spy` | Operspy — see through `+s` channels |
-| `oper:mass_notice` | WALLOPS and mass notices |
+| `oper:operwall` | OPERWALL broadcast to all opers; subscribe to EVENT OPERWALL |
+| `oper:mass_notice` | Masked NOTICE/PRIVMSG broadcasts and WALLOPS |
+| `oper:spy` | Operspy — see through `+s` channels and invisible users |
+| `oper:grant` | GRANT — modify another oper's live privilege set |
+| `oper:privs` | `/stats o/O` access; shows privset name in `/whois` |
+| `oper:testline` | `/testline` and `/testgecos` commands |
+| `oper:cmodes` | Set restricted channel modes `+L` (limit propagation) and `+P` (permanent) |
+| `oper:dehelper` | DEHELPER — remove helpop status from a user |
+| `oper:extendchans` | EXTENDCHANS — temporarily raise a user's channel count limit |
 | `auspex:oper` / `auspex:hostname` | See hidden opers / real hostnames |
+| `auspex:umodes` | See other users' user modes (e.g. in `/whois`) |
+| `auspex:cmodes` | See privileged channel modes hidden from non-members |
 | `mode:admin` | Set umode `+a` (visible admin badge in `/whois`); combine with `oper:admin` for a fully visible admin; `oper:admin` **without** `mode:admin` creates a *hidden administrator* (full powers, no `+a` badge) |
-| `mode:hidden` | Hide from `/stats p` |
-| `mode:god` | Enable umode `+G` (god mode) |
-| `mode:auto_op` | Auto-join with +o; cap at chanop level |
-| `mode:auto_admin` | Auto-join with +q; full owner access |
+| `mode:hidden` | Hide from `/stats p` (visible only to `auspex:oper` opers) |
+| `mode:god` | Enable umode `+G` (god mode — join/speak/kick anywhere) |
+| `mode:auto_op` | Auto-join with `+o`; caps god mode at chanop level |
+| `mode:auto_admin` | Auto-join with `+q`; full owner access, overrides `mode:auto_op` |
+| `mode:override` | Enable umode `+p` (channel override — join/speak despite restrictions) |
+| `mode:anonkill` | Enable umode `+K` (KILL messages show `SYSTEM` instead of nick) |
+| `mode:operpeace` | Immunity from kicks in `+M` (operpeace) channels |
 | `mode:servnotice` | Set umode `+s` (server notices) |
+| `mode:helpops` | Set umode `+H` (helpops status; listed in `/stats h`) |
+| `snomask:nick_changes` | Receive server notices for nick changes |
 
 ## User Modes
 
