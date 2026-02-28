@@ -1142,7 +1142,7 @@ Ophion requires the following tools and libraries at build time:
 | [Meson](https://mesonbuild.com/) | 0.59 | Build system |
 | [Ninja](https://ninja-build.org/) | 1.8 | Build executor |
 | GCC or Clang | GCC 9 / Clang 10 | C compiler (C11 required; `gnu11` enforced by build) |
-| [wolfSSL](https://www.wolfssl.com/) | 5.x | TLS + SASL crypto (built with `--enable-opensslall`) |
+| [wolfSSL](https://www.wolfssl.com/) | 5.x | TLS + SASL crypto (plain build; no extra configure flags required) |
 | SQLite3 | 3.35 | Services database |
 | Python 3.8+ | — | Setup wizard (`ophion-setup`) |
 
