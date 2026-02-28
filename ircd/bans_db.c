@@ -416,7 +416,7 @@ apply_ban_row(ban_type type, const char *mask1, const char *mask2,
 	}
 
 	aconf->info.oper = operhash_add(oper);
-	aconf->passwd    = op_strdup(reason);
+	aconf->passwd    = op_strdup(reason ? reason : "");
 
 	switch(type)
 	{
@@ -514,6 +514,11 @@ bans_db_apply_all(void)
 			bool        perm     = sqlite3_column_int(s, 4) != 0;
 			time_t      expire   = (time_t)sqlite3_column_int64(s, 5);
 
+			/* sqlite3_column_text() returns NULL for SQL NULL values;
+			 * mask1 is the primary key so skip corrupt rows missing it. */
+			if(mask1 == NULL)
+				continue;
+
 			apply_ban_row((ban_type)type, mask1, mask2,
 			              oper, reason, perm, expire);
 		}
@@ -548,6 +553,10 @@ bans_db_load_gags(bans_db_gag_fn cb)
 		const char *reason   = (const char *)sqlite3_column_text(s, 3);
 		time_t      expire   = (time_t)sqlite3_column_int64(s, 5);
 
+		/* sqlite3_column_text() returns NULL for SQL NULL values. */
+		if(mask1 == NULL)
+			continue;
+
 		/* Drop expired gags from the database on the way out. */
 		if(expire > 0 && expire <= now)
 		{
@@ -555,7 +564,7 @@ bans_db_load_gags(bans_db_gag_fn cb)
 			continue;
 		}
 
-		cb(mask1, oper, reason, expire);
+		cb(mask1, oper ? oper : "", reason ? reason : "", expire);
 	}
 
 	if(rc != SQLITE_DONE)
@@ -586,7 +595,11 @@ bans_db_load_wildban(ban_type type, bans_db_wildban_fn cb)
 		const char *setter  = (const char *)sqlite3_column_text(s, 2);
 		const char *reason  = (const char *)sqlite3_column_text(s, 3);
 
-		cb(pattern, setter, reason);
+		/* sqlite3_column_text() returns NULL for SQL NULL values. */
+		if(pattern == NULL)
+			continue;
+
+		cb(pattern, setter ? setter : "", reason ? reason : "");
 	}
 
 	if(rc != SQLITE_DONE)
