@@ -57,8 +57,8 @@ bison_gen = generator(bison,
 
 # TLS: wolfSSL is the sole TLS provider, used via its native API.
 # --enable-opensslextra is NOT required; only the plain wolfSSL build is needed.
-# Certificate fingerprinting uses wolfCrypt (wc_Sha*Hash) and wolfSSL_X509_get_der /
-# wolfSSL_X509_get_pubkey_buffer, which are all available in a plain wolfSSL build.
+# Certificate fingerprinting uses wolfCrypt (wc_ShaHash/wc_Sha256Hash/wc_Sha512Hash,
+# wc_GetPubKeyDerFromCert) and wolfSSL_X509_get_der, all available in a plain build.
 wolfssl_dep = dependency('wolfssl', required: true)
 
 cdata.set('HAVE_WOLFSSL', true)
