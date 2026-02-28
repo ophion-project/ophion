@@ -169,7 +169,7 @@ mo_kill(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		target_p->flags |= FLAGS_KILLED;
 	}
 
-	sprintf(buf, "Killed (%s (%s))", killname, reason);
+	snprintf(buf, sizeof(buf), "Killed (%s (%s))", killname, reason);
 
 	exit_client(client_p, target_p, source_p, buf);
 }
@@ -286,7 +286,7 @@ ms_kill(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	/* FLAGS_KILLED prevents a quit being sent out */
 	target_p->flags |= FLAGS_KILLED;
 
-	sprintf(buf, "Killed (%s %s)", killname, reason);
+	snprintf(buf, sizeof(buf), "Killed (%s %s)", killname, reason);
 
 	exit_client(client_p, target_p, source_p, buf);
 }

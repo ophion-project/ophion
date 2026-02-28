@@ -176,7 +176,7 @@ capability_index_list(struct CapabilityIndex *idx, unsigned int cap_mask)
 	struct CapabilityEntry *entry;
 	static char buf[BUFSIZE];
 	char *t = buf;
-	int tl;
+	char *end = buf + sizeof(buf) - 1;
 
 	s_assert(idx != NULL);
 
@@ -186,12 +186,19 @@ capability_index_list(struct CapabilityIndex *idx, unsigned int cap_mask)
 	{
 		if ((1 << entry->value) & cap_mask)
 		{
-			tl = sprintf(t, "%s ", entry->cap);
-			t += tl;
+			size_t cap_len = strlen(entry->cap);
+			/* +1 for space; stop before overflowing */
+			if (t + cap_len + 1 >= end)
+				break;
+			memcpy(t, entry->cap, cap_len);
+			t += cap_len;
+			*t++ = ' ';
 		}
 	}
 
-	t--;
+	/* Strip trailing space (or handle empty result). */
+	if (t > buf)
+		t--;
 	*t = '\0';
 
 	return buf;
