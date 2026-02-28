@@ -4,8 +4,8 @@ Ophion IRC Server — Interactive Setup & Configuration Manager
 =============================================================
 Quickly configure your server, manage operators, server links, SSL/TLS,
 channel limits, IRCX PROP/ACCESS policies, nick+prop integration, server-link
-backpressure, PROXY protocol v2, and keep-alive cron jobs — without editing
-ircd.conf by hand.
+backpressure, PROXY protocol v2, Python extension modules, and keep-alive
+cron jobs — without editing ircd.conf by hand.
 
 Modes (first-time wizard):
   simple       — minimal required settings to get the server running
@@ -22,6 +22,7 @@ Also provides menus to:
   • Configure server-link backpressure (sendq hard cap, warn threshold)
   • Configure PROXY protocol v2 load balancer support (AWS NLB, HAProxy)
   • Set up SSL/TLS with a self-signed cert or Let's Encrypt
+  • Add / remove Python .py extension modules
   • Install a crontab entry to keep the server running
 
 IRCX PROP overview
@@ -1275,6 +1276,20 @@ class IrcdConf:
         if pattern.search(self.text):
             return  # already loaded
         self.text += f'\nloadmodule "{module_name}";\n'
+
+    def remove_loadmodule(self, module_name):
+        """Remove 'loadmodule "<module_name>";' from config (no-op if absent)."""
+        self.text = re.sub(
+            r'\nloadmodule\s+"' + re.escape(module_name) + r'"\s*;\n?',
+            '\n', self.text, flags=re.IGNORECASE
+        )
+
+    def list_python_modules(self):
+        """Return list of .py module names currently in loadmodule directives."""
+        return re.findall(
+            r'loadmodule\s+"([^"]+\.py)"\s*;',
+            self.text, re.IGNORECASE
+        )
 
     # ---- operators --------------------------------------------------------
 
@@ -3292,6 +3307,66 @@ def menu_nuke_rebuild():
 
 
 # ---------------------------------------------------------------------------
+# Python Modules menu
+# ---------------------------------------------------------------------------
+
+def menu_python_modules(conf):
+    """Manage Python (.py) modules loaded in ircd.conf."""
+    section("Python Modules")
+    info("Python .py modules extend Ophion with IRC commands and hooks written in")
+    info("Python 3.  Each module is loaded with a loadmodule directive, e.g.:")
+    info("  loadmodule \"m_example.py\";")
+    info("Modules can also be loaded at runtime with /MODLOAD m_example.py")
+    info("and removed with /MODUNLOAD m_example.py")
+    print()
+
+    while True:
+        loaded = conf.list_python_modules()
+        if loaded:
+            info(f"Currently configured Python modules ({len(loaded)}):")
+            for m in loaded:
+                print(f"    {m}")
+        else:
+            info("No Python modules currently configured.")
+        print()
+        print("  1) Add a Python module")
+        print("  2) Remove a Python module")
+        print("  0) Back")
+        print()
+        choice = prompt("Choice", default="0", choices=["0", "1", "2"])
+        if choice == "0":
+            break
+        elif choice == "1":
+            name = prompt("Module filename (e.g. m_example.py)").strip()
+            if not name:
+                continue
+            if not name.endswith(".py"):
+                name += ".py"
+            conf.ensure_loadmodule(name)
+            ok(f"{name} added to config")
+        elif choice == "2":
+            loaded = conf.list_python_modules()
+            if not loaded:
+                warn("No Python modules configured.")
+                continue
+            info("Select module to remove:")
+            for i, m in enumerate(loaded, 1):
+                print(f"    {i}) {m}")
+            pick = prompt("Number to remove (0 to cancel)", default="0")
+            try:
+                idx = int(pick) - 1
+                if pick == "0":
+                    continue
+                if 0 <= idx < len(loaded):
+                    conf.remove_loadmodule(loaded[idx])
+                    ok(f"{loaded[idx]} removed from config")
+                else:
+                    warn("Invalid selection.")
+            except ValueError:
+                warn("Invalid input.")
+
+
+# ---------------------------------------------------------------------------
 # Top-level management menu (existing config)
 # ---------------------------------------------------------------------------
 
@@ -3315,7 +3390,8 @@ def menu_main(conf):
         print("   7) Services            (nick/channel registration, memos)")
         print("   8) Channel limits & IRCX PROP / ACCESS")
         print("   9) IRCX Modules        (channel modes, commands, property system)")
-        print("  10) Keep-alive crontab  (auto-restart if server stops)")
+        print("  10) Python Modules      (load/unload .py extension modules)")
+        print("  17) Keep-alive crontab  (auto-restart if server stops)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
         print("  11) Other setups")
@@ -3339,7 +3415,7 @@ def menu_main(conf):
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17"]
         if not from_install:
             valid.append("12")
             if has_build:
@@ -3357,8 +3433,9 @@ def menu_main(conf):
         elif choice == "7":  menu_services(conf, "advanced")
         elif choice == "8":  menu_channel_prop(conf, "advanced")
         elif choice == "9":  menu_ircx_modules(conf)
-        elif choice == "10": menu_keepalive(conf)
+        elif choice == "10": menu_python_modules(conf)
         elif choice == "11": menu_other_setups(conf)
+        elif choice == "17": menu_keepalive(conf)
         elif choice == "12" and not from_install: menu_build_install()
         elif choice == "15" and not from_install: menu_rebuild()
         elif choice == "14": menu_check_config(conf)
@@ -3602,6 +3679,13 @@ def wizard_new(conf, mode):
     else:
         if prompt_yn("Configure IRCX modules now?", default="yes"):
             menu_ircx_modules(conf)
+
+    if mode != "simple":
+        section("Python Modules")
+        info("Python .py modules let you add IRC commands and hooks in Python 3.")
+        info("Skip this step if you have no Python modules to load yet.")
+        if prompt_yn("Configure Python modules now?", default="no"):
+            menu_python_modules(conf)
 
     section("Save Configuration")
     conf.save()
