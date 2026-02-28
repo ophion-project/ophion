@@ -1106,7 +1106,7 @@ svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg)
 		                     ":%s MODE %s %s",
 		                     me.name, chptr->chname, modebuf);
 
-	sendto_server(NULL, chptr, 0, 0,
+	sendto_server(NULL, chptr, CAP_TS6, NOCAPS,
 	              ":%s MODE %s %s%s%s",
 	              me.id, chptr->chname, modebuf,
 	              pi > 0 ? " " : "", pi > 0 ? parabuf : "");

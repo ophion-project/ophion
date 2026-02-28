@@ -160,6 +160,22 @@ me_login(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		return;
 
 	op_strlcpy(source_p->user->suser, parv[1], sizeof(source_p->user->suser));
+
+	if(!EmptyString(source_p->user->suser))
+	{
+		hook_data_account_login hdata = {
+			.source_p     = source_p,
+			.account_name = source_p->user->suser,
+		};
+		call_hook(h_account_login, &hdata);
+	}
+
+	sendto_common_channels_local_butone(source_p, CLICAP_ACCOUNT_NOTIFY, NOCAPS,
+		":%s!%s@%s ACCOUNT %s",
+		source_p->name, source_p->username, source_p->host,
+		EmptyString(source_p->user->suser) ? "*" : source_p->user->suser);
+
+	invalidate_bancache_user(source_p);
 }
 
 static void
