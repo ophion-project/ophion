@@ -228,5 +228,5 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		}
 	}
 
-	sendto_one_notice(source_p, ":PK authentication is not available; use OPER with a password.");
+	sendto_one_notice(source_p, ":CHALLENGE requires certfp_only to be set in your oper{} block.");
 }
