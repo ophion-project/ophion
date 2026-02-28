@@ -148,13 +148,14 @@ construct_cflags_strings(void)
 static unsigned int
 find_cflag_slot(void)
 {
-	unsigned int all_cflags = 0, my_cflag = 0, i;
+	unsigned int all_cflags = 0;
 
-	for (i = 0; i < 256; i++)
+	for (int i = 0; i < 256; i++)
 		all_cflags |= chmode_flags[i];
 
-	for (my_cflag = 1; my_cflag && (all_cflags & my_cflag);
-		my_cflag <<= 1);
+	unsigned int my_cflag;
+	for (my_cflag = 1; my_cflag && (all_cflags & my_cflag); my_cflag <<= 1)
+		;
 
 	return my_cflag;
 }
@@ -298,7 +299,7 @@ add_id(struct Client *source_p, struct Channel *chptr, const char *banid, const 
 
 
 	if(IsPerson(source_p))
-		sprintf(who, "%s!%s@%s", source_p->name, source_p->username, source_p->host);
+		snprintf(who, sizeof(who), "%s!%s@%s", source_p->name, source_p->username, source_p->host);
 	else
 		op_strlcpy(who, source_p->name, sizeof(who));
 
@@ -1326,7 +1327,7 @@ chm_limit(struct Client *source_p, struct Channel *chptr,
 		if(EmptyString(lstr) || (limit = atoi(lstr)) <= 0)
 			return;
 
-		sprintf(limitstr, "%d", limit);
+		snprintf(limitstr, sizeof limitstr, "%d", limit);
 
 		chptr->mode.limit = limit;
 		mc_push(c, MODE_ADD, ALL_MEMBERS, limitstr, NULL);
@@ -1571,15 +1572,13 @@ static const struct
 void
 chmode_init(void)
 {
-	int i;
-
-	for(i = 0; i < 256; i++)
+	for(int i = 0; i < 256; i++)
 	{
 		chmode_table[i].set_func  = chm_nosuch;
 		chmode_table[i].mode_type = 0;
 	}
 
-	for(i = 0; chmode_builtin[i].c != 0; i++)
+	for(int i = 0; chmode_builtin[i].c != 0; i++)
 	{
 		chmode_table[chmode_builtin[i].c].set_func  = chmode_builtin[i].fn;
 		chmode_table[chmode_builtin[i].c].mode_type = chmode_builtin[i].mode_type;
@@ -1673,9 +1672,9 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 	chptr->mode_seq++;
 
 	if(IsServer(source_p))
-		mlen = sprintf(modebuf, ":%s MODE %s ", fakesource_p->name, chptr->chname);
+		mlen = snprintf(modebuf, sizeof modebuf, ":%s MODE %s ", fakesource_p->name, chptr->chname);
 	else
-		mlen = sprintf(modebuf, ":%s!%s@%s MODE %s ",
+		mlen = snprintf(modebuf, sizeof modebuf, ":%s!%s@%s MODE %s ",
 				  source_p->name, source_p->username,
 				  source_p->host, chptr->chname);
 
@@ -1753,7 +1752,7 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 			if(mode_changes[i].arg != NULL)
 			{
 				paracount++;
-				len = sprintf(pbuf, "%s ", mode_changes[i].arg);
+				len = snprintf(pbuf, sizeof(parabuf) - paralen, "%s ", mode_changes[i].arg);
 				pbuf += len;
 				paralen += len;
 			}

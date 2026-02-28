@@ -592,9 +592,10 @@ void matchset_for_client(struct Client *who, struct matchset *m)
 	if (!IsIPSpoof(who) && GET_SS_FAMILY(&who->localClient->ip) == AF_INET6 &&
 			op_ipv4_from_ipv6((const struct sockaddr_in6 *)&who->localClient->ip, &ip4))
 	{
-		int n = sprintf(m->ip[ipn], "%s!%s@", who->name, who->username);
-		op_inet_ntop_sock((struct sockaddr *)&ip4,
-				m->ip[ipn] + n, sizeof m->ip[ipn] - n);
+		int n = snprintf(m->ip[ipn], sizeof m->ip[ipn], "%s!%s@", who->name, who->username);
+		if (n > 0 && (size_t)n < sizeof m->ip[ipn])
+			op_inet_ntop_sock((struct sockaddr *)&ip4,
+					m->ip[ipn] + n, sizeof m->ip[ipn] - (size_t)n);
 		ipn++;
 	}
 
