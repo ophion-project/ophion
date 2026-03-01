@@ -432,6 +432,7 @@ struct ListClient
 #define FLAGS_EXEMPTJUPE    0x08000000
 #define FLAGS_IRCX          0x10000000  /* client sent IRCX command */
 #define FLAGS_GAGGED        0x20000000  /* gagged by oper (+g) */
+#define FLAGS_NAMESX        0x40000000  /* PROTOCTL NAMESX: send all prefixes in NAMES */
 
 /* IRCX flag accessors */
 #define IsIRCX(x)     ((x)->flags & FLAGS_IRCX)
@@ -442,6 +443,11 @@ struct ListClient
 #define IsGagged(x)   ((x)->flags & FLAGS_GAGGED)
 #define SetGagged(x)  ((x)->flags |= FLAGS_GAGGED)
 #define ClearGagged(x) ((x)->flags &= ~FLAGS_GAGGED)
+
+/* NAMESX flag accessors */
+#define IsNAMESX(x)     ((x)->flags & FLAGS_NAMESX)
+#define SetNAMESX(x)    ((x)->flags |= FLAGS_NAMESX)
+#define ClearNAMESX(x)  ((x)->flags &= ~FLAGS_NAMESX)
 
 /* -------------------------------------------------------------------------
  * Local-client flags (LocalUser.localflags)

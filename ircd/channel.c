@@ -1365,8 +1365,15 @@ channel_member_names(struct Channel *chptr, struct Client *client_p,
 		goto end_of_names;
 
 	const bool is_member = IsMember(client_p, chptr) != 0;
-	const bool multi_pfx = IsCapable(client_p, CLICAP_MULTI_PREFIX) != 0;
+	/* NAMESX (PROTOCTL) and multi-prefix (CAP) are equivalent: both request
+	 * all status prefixes per member rather than just the highest. */
+	const bool multi_pfx = IsCapable(client_p, CLICAP_MULTI_PREFIX) != 0
+	                       || IsNAMESX(client_p) != 0;
 	const bool uhnames   = IsCapable(client_p, CLICAP_USERHOST_IN_NAMES) != 0;
+	/* IRCX modification: clients that negotiated IRCX receive '!' as the
+	 * owner/host prefix instead of '.' to match the IRCX channel-access
+	 * model (host = '!', operator = '@', voice = '+'). */
+	const bool ircx_mode = IsIRCX(client_p) != 0;
 
 	/* Auditorium: non-op members only see ops and themselves. */
 	bool auditorium = false;
@@ -1394,6 +1401,16 @@ channel_member_names(struct Channel *chptr, struct Client *client_p,
 			continue;
 
 		const char *status = find_channel_status(msptr, multi_pfx);
+
+		/* IRCX: substitute '!' for '.' (owner/host) so that IRCX-aware
+		 * clients see the correct host-level prefix per the IRCX spec. */
+		char ircx_status[5];
+		if(ircx_mode && status[0] == '.') {
+			ircx_status[0] = '!';
+			rb_strlcpy(ircx_status + 1, status + 1, sizeof(ircx_status) - 1);
+			status = ircx_status;
+		}
+
 		int tlen;
 
 		if(uhnames) {

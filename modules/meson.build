@@ -66,6 +66,7 @@ modules = [
   'm_motd',
   'm_multiline',
   'm_names',
+  'm_namesx',
   'm_oper',
   'm_pass',
   'm_ping',
