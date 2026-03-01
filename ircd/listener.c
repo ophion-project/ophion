@@ -44,6 +44,7 @@
 #include "hash.h"
 #include "s_assert.h"
 #include "logger.h"
+#include "cache.h"
 
 /* ---------- state ------------------------------------------------------- */
 
@@ -222,6 +223,7 @@ free_listener(struct Listener *listener)
 	op_free(listener->ssl_cert);
 	op_free(listener->ssl_key);
 	op_free(listener->ssl_sni_name);
+	free_cachefile(listener->motd);
 	op_dlinkDelete(&listener->lnode, &listener_list);
 	op_free(listener);
 }
@@ -236,15 +238,41 @@ get_listener_port(const struct Listener *listener)
 }
 
 /*
+ * listener_server_name - effective server name for this listener
+ *
+ * When a listener has an ssl_sni_name configured, that hostname is the one
+ * the server presented in the TLS certificate.  Return it so that IRC-level
+ * messages (RPL_YOURHOST, RPL_MYINFO, MOTD header) are consistent with the
+ * TLS identity the client actually connected to.  Falls back to me.name.
+ */
+const char *
+listener_server_name(const struct Listener *listener)
+{
+	if(listener && listener->ssl_sni_name)
+		return listener->ssl_sni_name;
+	return me.name;
+}
+
+/*
  * get_listener_name - return displayable listener name and port
+ *
+ * Precondition: listener must not be NULL (callers ensure this by only
+ * calling after a successful accept or from contexts where a live listener
+ * is guaranteed).  A NULL guard is included defensively; it returns just
+ * the server name without port information in the impossible case.
  */
 const char *
 get_listener_name(const struct Listener *listener)
 {
 	static char buf[BUFSIZE];
 
+	if(listener == NULL)
+	{
+		snprintf(buf, sizeof(buf), "%s", me.name);
+		return buf;
+	}
 	snprintf(buf, sizeof(buf), "%s[%s/%u]",
-		me.name, listener->name, get_listener_port(listener));
+		listener_server_name(listener), listener->name, get_listener_port(listener));
 	return buf;
 }
 

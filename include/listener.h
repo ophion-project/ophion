@@ -28,6 +28,7 @@
 #include "ircd_defs.h"
 
 struct Client;
+struct cachefile;
 
 struct Listener
 {
@@ -51,6 +52,12 @@ struct Listener
 	char *ssl_key;       /* path to PEM private key file  */
 	char *ssl_sni_name;  /* hostname to match in SNI      */
 
+	/* Per-listener MOTD (optional).  When set, send_user_motd() sends this
+	 * file to clients connecting through this listener instead of the
+	 * global user_motd.  Configured with motd_file = "path"; in the
+	 * listen{} block. */
+	struct cachefile *motd;
+
 	/* PROXY protocol v2 support.  When non-zero, the first bytes of every
 	 * new connection on this listener must be a PROXY v2 header.  The real
 	 * client IP is extracted from that header before any IRC processing.
@@ -65,6 +72,7 @@ extern struct Listener *add_tcp_listener(int port, const char *vaddr_ip, int fam
 extern struct Listener *add_sctp_listener(int port, const char *vaddr_ip1, const char *vaddr_ip2, int ssl, int wsock);
 extern void close_listener(struct Listener *listener);
 extern void close_listeners(void);
+extern const char *listener_server_name(const struct Listener *listener);
 extern const char *get_listener_name(const struct Listener *listener);
 extern void show_ports(struct Client *client);
 extern void free_listener(struct Listener *);

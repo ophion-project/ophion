@@ -1157,7 +1157,8 @@ class IrcdConf:
     # ---- listen -----------------------------------------------------------
 
     def upsert_listen(self, port, host=None, tls=False, proxy=False,
-                      wsock=False, ssl_cert=None, ssl_key=None, sni_name=None):
+                      wsock=False, ssl_cert=None, ssl_key=None, sni_name=None,
+                      motd_file=None):
         """
         Add a listen{} block for *port* if one does not already exist.
 
@@ -1174,12 +1175,13 @@ class IrcdConf:
         if already:
             return
         lines = [f'\tsslport = {port};' if tls else f'\tport = {port};']
-        if host:     lines.append(f'\thost = "{host}";')
-        if proxy:    lines.append('\tproxy = yes;')
-        if wsock:    lines.append('\twsock = yes;')
-        if ssl_cert: lines.append(f'\tssl_cert = "{ssl_cert}";')
-        if ssl_key:  lines.append(f'\tssl_key = "{ssl_key}";')
-        if sni_name: lines.append(f'\tsni_name = "{sni_name}";')
+        if host:      lines.append(f'\thost = "{host}";')
+        if proxy:     lines.append('\tproxy = yes;')
+        if wsock:     lines.append('\twsock = yes;')
+        if ssl_cert:  lines.append(f'\tssl_cert = "{ssl_cert}";')
+        if ssl_key:   lines.append(f'\tssl_key = "{ssl_key}";')
+        if sni_name:  lines.append(f'\tsni_name = "{sni_name}";')
+        if motd_file: lines.append(f'\tmotd_file = "{motd_file}";')
         body = '\n'.join(lines)
         self.text += f'\nlisten {{\n{body}\n}};\n'
 
@@ -3022,9 +3024,11 @@ def menu_edit_listeners(conf):
             if re.search(r'proxy\s*=\s*yes', b, re.IGNORECASE):  flags.append("proxy")
             if re.search(r'defer_accept', b, re.IGNORECASE):      flags.append("defer_accept")
             flag_str = "  [" + " ".join(flags) + "]" if flags else ""
-            sni_m = re.search(r'sni_name\s*=\s*"([^"]+)"', b, re.IGNORECASE)
-            sni_str = f"  SNI:{sni_m.group(1)}" if sni_m else ""
-            print(f"    {i}) {host}:{port}{flag_str}{sni_str}")
+            sni_m  = re.search(r'sni_name\s*=\s*"([^"]+)"', b, re.IGNORECASE)
+            motd_m = re.search(r'motd_file\s*=\s*"([^"]+)"', b, re.IGNORECASE)
+            sni_str  = f"  SNI:{sni_m.group(1)}"   if sni_m  else ""
+            motd_str = f"  MOTD:{motd_m.group(1)}" if motd_m else ""
+            print(f"    {i}) {host}:{port}{flag_str}{sni_str}{motd_str}")
 
         # proxy_trusted
         pt = re.search(r'proxy_trusted\s*\{([^}]*)\}', conf.text,
@@ -3062,16 +3066,19 @@ def menu_edit_listeners(conf):
             proxy = prompt_yn("Enable PROXY protocol v2?",     default="no")
             wsock = prompt_yn("Enable WebSocket (wsock=yes)?", default="no")
 
-            ssl_cert = ssl_key = sni_name = None
+            ssl_cert = ssl_key = sni_name = motd_file = None
             if tls and prompt_yn("Per-listener TLS certificate (SNI)?", default="no"):
                 ssl_cert = prompt("Path to certificate file (PEM)")
                 ssl_key  = prompt("Path to private key file (PEM)")
                 sni_name = prompt("SNI hostname (e.g. irc.example.com)",
                                   default="") or None
+                if sni_name and prompt_yn("Per-listener MOTD for this SNI hostname?", default="no"):
+                    motd_file = prompt("Path to MOTD file", default="") or None
 
             for host in hosts:
                 conf.upsert_listen(port, host=host, tls=tls, proxy=proxy, wsock=wsock,
-                                   ssl_cert=ssl_cert, ssl_key=ssl_key, sni_name=sni_name)
+                                   ssl_cert=ssl_cert, ssl_key=ssl_key, sni_name=sni_name,
+                                   motd_file=motd_file)
             bind_desc = " bound to " + ", ".join(h for h in hosts if h) \
                         if any(h is not None for h in hosts) else " (all interfaces)"
             ok(f"Listener on port {port}{bind_desc} added.")

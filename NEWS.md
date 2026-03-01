@@ -7,6 +7,55 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### SNI per-listener server identity and MOTD (2026)
+
+A `listen{}` block can now present a distinct server identity to clients
+connecting through it, making the IRC session fully consistent with the TLS
+certificate they received.
+
+**New `listen{}` directives:**
+
+| Directive | Type | Description |
+|-----------|------|-------------|
+| `sni_name = "hostname";` | string | Hostname matched in the TLS SNI extension. When set, IRC welcome numerics show this name instead of the global `me.name`. |
+| `ssl_cert = "path";` | string | PEM certificate (chain) served to clients whose TLS ClientHello SNI matches `sni_name`. |
+| `ssl_key  = "path";` | string | PEM private key for the per-listener certificate. |
+| `motd_file = "path";` | string | MOTD text file served to clients on this listener. Falls back to the global MOTD when absent; effective immediately on `REHASH`. |
+
+**What `sni_name` controls at the IRC level:**
+
+| Numeric | Field changed |
+|---------|--------------|
+| `002` RPL_YOURHOST | Server name in `"Your host is sni.example.com[…]"` |
+| `004` RPL_MYINFO | First parameter (server name) |
+| `312` RPL_WHOISSERVER | Server shown for local clients in `/WHOIS` |
+| `375` RPL_MOTDSTART | Server name in MOTD header |
+
+Clients on listeners without `sni_name` continue to see the global `me.name`
+unchanged.  Remote servers and server-to-server traffic are unaffected.
+
+**Security:** `sni_name` is validated at config load time with
+`valid_hostname()`.  Values containing newlines, control characters, or other
+characters not permitted in IRC hostnames are rejected with a warning; the
+listener is still created using the global server name.
+
+**Example:**
+
+```
+listen {
+    sslport   = 6697;
+    ssl_cert  = "etc/irc2.pem";
+    ssl_key   = "etc/irc2.key";
+    sni_name  = "irc2.example.com";
+    motd_file = "etc/irc2.motd";
+};
+```
+
+**Test coverage:** `tests/test_sni_listener.py` verifies all IRC numerics
+and the per-listener MOTD against a live server instance.
+
+---
+
 #### discordd Python rewrite (2026)
 
 - **`discordd/discordd.py`**: the Discord Gateway bridge daemon has been
