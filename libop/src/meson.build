@@ -5,14 +5,6 @@ libop_version_c = custom_target(
   command: ['sh', '@INPUT@', '@OUTPUT@']
 )
 
-tls_dep = declare_dependency(dependencies: wolfssl_dep)
-
-if liburing_dep.found()
-  uring_dep = declare_dependency(dependencies: liburing_dep)
-else
-  uring_dep = declare_dependency()
-endif
-
 libop_lib = shared_library('op',
   'unix.c',
   'win32.c',
@@ -42,7 +34,7 @@ libop_lib = shared_library('op',
   'arc4random.c',
   libop_version_c,
   libop_serno_h,
-  dependencies: [librt_dep, tls_dep, uring_dep],
+  dependencies: [librt_dep, wolfssl_dep, liburing_dep],
   install: true,
   include_directories: [libop_inc]
 )

@@ -61,13 +61,7 @@ endif
 cdata = configuration_data()
 
 # libdl
-libdl_lib = cc.find_library('dl', has_headers: ['dlfcn.h'], required: false)
-if libdl_lib.found()
-  libdl_deps = [libdl_lib]
-else
-  libdl_deps = []
-endif
-libdl_dep = declare_dependency(dependencies: libdl_deps)
+libdl_dep = cc.find_library('dl', has_headers: ['dlfcn.h'], required: false)
 
 # liburing (io_uring backend)
 # Try pkg-config/cmake first; fall back to manual header+library detection
@@ -86,13 +80,7 @@ if liburing_dep.found()
 endif
 
 # librt
-librt_lib = cc.find_library('rt', has_headers: ['signal.h', 'time.h'], required: false)
-if librt_lib.found()
-  librt_deps = [librt_lib]
-else
-  librt_deps = []
-endif
-librt_dep = declare_dependency(dependencies: librt_deps)
+librt_dep = cc.find_library('rt', has_headers: ['signal.h', 'time.h'], required: false)
 
 # flex / bison
 flex = find_program('flex', required: true)
@@ -373,10 +361,8 @@ install_data('.ophion-keep', install_dir: log_dir)
 # drop .py files in without having to create it manually.
 install_emptydir(module_dir / 'python')
 
-_wolfssl_ver_pc = run_command('pkg-config', '--modversion', 'wolfssl', check: false)
-tls_provider = 'wolfssl ' + (_wolfssl_ver_pc.returncode() == 0
-  ? _wolfssl_ver_pc.stdout().strip()
-  : '(version unknown)')
+_wssl_ver = wolfssl_dep.version()
+tls_provider = 'wolfssl ' + (_wssl_ver != 'unknown' ? _wssl_ver : '(version unknown)')
 
 _discord_opt = get_option('discord')
 _discord_built = python_found and not _discord_opt.disabled()
