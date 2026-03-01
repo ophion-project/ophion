@@ -667,9 +667,11 @@ py_cmd_dispatch(int handler_type,
 	for (char *p = ucmd; *p; p++)
 		*p = (char)toupper((unsigned char)*p);
 
-	PyObject *key = PyTuple_Pack(2,
-	                             PyUnicode_FromString(ucmd),
-	                             PyLong_FromLong(handler_type));
+	PyObject *py_ucmd  = PyUnicode_FromString(ucmd);
+	PyObject *py_htype = PyLong_FromLong(handler_type);
+	PyObject *key      = PyTuple_Pack(2, py_ucmd, py_htype);
+	Py_XDECREF(py_ucmd);
+	Py_XDECREF(py_htype);
 	if (key == NULL) { py_log_exception("py_cmd_dispatch key build"); return; }
 
 	PyObject *handler = PyDict_GetItem(py_cmd_table, key);
