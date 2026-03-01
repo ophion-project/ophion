@@ -599,14 +599,15 @@ listen {} block
         ssl_cert = "path";
         ssl_key = "path";
         sni_name = "text";
+        motd_file = "path";
         proxy = boolean;
    };
 
 A listen block specifies what ports a server should listen on.  Multiple
 ``listen {}`` blocks may be defined; each is processed independently.
-Within a single block, ``host``, ``ssl_cert``, ``ssl_key``, and
-``sni_name`` are "sticky" state: they apply to every ``port`` and
-``sslport`` line that follows them in the same block.
+Within a single block, ``host``, ``ssl_cert``, ``ssl_key``,
+``sni_name``, and ``motd_file`` are "sticky" state: they apply to every
+``port`` and ``sslport`` line that follows them in the same block.
 
 Basic TLS (using the global ``serverinfo {}`` certificate) requires only
 ``ssl_cert`` in ``serverinfo {}`` and one or more ``sslport`` lines.  For
@@ -745,9 +746,37 @@ sni\_name
     without ``-servername``) continue to receive the global
     ``serverinfo { ssl_cert }`` certificate.
 
-    This directive requires both ``ssl_cert`` to also be set in the same
-    listen block.  Setting ``sni_name`` without ``ssl_cert`` is silently
-    ignored.
+    ``sni_name`` may be set **without** ``ssl_cert``.  In that case no
+    per-listener TLS certificate is registered (the global
+    ``serverinfo { ssl_cert }`` is used for all TLS clients), but the
+    IRC-level identity still switches: RPL_MYINFO (004), RPL_YOURHOST
+    (002), RPL_WHOISSERVER (312), and MOTD headers all show ``sni_name``
+    instead of the global server name.  This is useful on plain (non-TLS)
+    listeners where you want different branded server names per port.
+
+motd\_file
+    Path to a plain-text MOTD file shown to clients connecting through this
+    listener **instead of** the global MOTD (``ircd.motd``).  Each line of
+    the file becomes one ``RPL_MOTD (372)`` line in the welcome burst.
+
+    Useful when one ircd instance serves several branded entry points
+    (hostnames) via ``sni_name`` and each needs its own welcome text.
+
+    The file is read and cached in memory at config load time and again on
+    every ``REHASH`` — no restart is required.  Removing ``motd_file`` from
+    the config and issuing ``REHASH`` reverts that listener to the global
+    MOTD.
+
+    When ``motd_file`` is present the full MOTD is always sent to clients
+    on this listener; the ``short_motd`` general setting is ignored for
+    them.
+
+    .. note::
+        The file path is relative to the ircd working directory (or
+        absolute).  Make sure the ircd process can read it.  Missing or
+        unreadable ``motd_file`` is treated as an empty MOTD — clients
+        will receive ``RPL_MOTDSTART`` and ``RPL_ENDOFMOTD`` with no
+        ``RPL_MOTD`` lines in between.
 
 **Per-listener SNI certificate example**
 
@@ -794,6 +823,41 @@ In this configuration:
   ``example-org.pem`` certificate.
 * A client sending no SNI (or an unknown hostname) receives the global
   ``fallback.pem`` certificate.
+
+**Per-listener server identity with custom MOTD**
+
+``sni_name`` also controls what clients see as the server name in IRC
+numerics — ``RPL_MYINFO (004)``, ``RPL_YOURHOST (002)``,
+``RPL_WHOISSERVER (312)``, and the MOTD header ``RPL_MOTDSTART (375)``.
+Combine it with ``motd_file`` to give each entry point a fully distinct
+identity without running separate ircd processes::
+
+   /* Main network entry point — global certificate and MOTD */
+   listen {
+       port    = 6667;
+       sslport = 6697;
+   };
+
+   /* Branded secondary hostname — separate certificate, separate MOTD */
+   listen {
+       host      = "192.0.2.1";
+       sslport   = 6697;
+       ssl_cert  = "etc/irc2-example-com.pem";
+       ssl_key   = "etc/irc2-example-com.key";
+       sni_name  = "irc2.example.com";
+       motd_file = "etc/irc2.motd";
+   };
+
+Clients connecting to ``irc2.example.com`` will see ``irc2.example.com``
+in all IRC welcome numerics and receive the custom ``irc2.motd`` MOTD.
+Clients connecting to the plain port or without an SNI match see the
+global server name and the global MOTD.
+
+``sni_name`` can also be used on plain (non-TLS) ``port`` listeners to
+give different ports distinct IRC identities without any TLS involvement::
+
+   listen { port = 6667; };                       /* global identity */
+   listen { port = 7000; sni_name = "alt.net"; }; /* alt.net identity */
 
 **How SNI certificate selection works internally**
 
