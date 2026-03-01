@@ -932,9 +932,9 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 
 		/* Track (slot, callable) so unload can remove only this
 		 * module's handlers without disturbing other modules. */
-		PyObject *hook_entry = PyTuple_Pack(2,
-		                                    PyLong_FromLong(slot),
-		                                    callable);
+		PyObject *py_slot   = PyLong_FromLong(slot);
+		PyObject *hook_entry = PyTuple_Pack(2, py_slot, callable);
+		Py_DECREF(py_slot);
 		PyList_Append(state->registered_hooks, hook_entry);
 		Py_DECREF(hook_entry);
 	}
