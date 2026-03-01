@@ -1,7 +1,7 @@
 #!/bin/sh
 
 spitshell=cat
-package=charybdis
+package=Ophion
 
 echo "Extracting $package/src/version.c..."
 
@@ -70,6 +70,7 @@ const char *infotext[] =
   "Copyright (c) 1996-2001 Hybrid Development Team",
   "Copyright (c) 2002-2009 ircd-ratbox Development Team",
   "Copyright (c) 2005-2016 charybdis development team",
+  "Copyright (c) 2024-2026 Ophion Development Team",
   " ",
   "This program is free software; you can redistribute it and/or",
   "modify it under the terms of the GNU General Public License as",
