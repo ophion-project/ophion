@@ -6,6 +6,14 @@ option('python', type: 'feature', value: 'auto',
        description: 'Enable Python 3 module support (requires Python 3 dev headers). ' +
                     'Set to disabled to build without Python support.')
 
+option('discord-backend', type: 'combo',
+       choices: ['auto', 'python', 'c'],
+       value: 'auto',
+       description: 'Discord bridge daemon backend. ' +
+                    '"python" installs discordd.py (requires Python 3, websockets>=12, aiohttp>=3.9). ' +
+                    '"c" builds the C binary (no extra runtime deps). ' +
+                    '"auto" uses python if Python 3 is available, else c.')
+
 option('nicklen', type: 'integer', value: 32,
        description: 'Maximum nickname length (MAXNICKLEN property).')
 option('topiclen', type: 'integer', value: 390,

@@ -12,7 +12,7 @@
  * reaches the linker because those call-sites remain in functions we never
  * call from this test binary).
  *
- * Build:  cc -DDISCORD_NO_MAIN -o test_codec test_codec.c -lssl -lcrypto
+ * Build:  cc -DDISCORD_NO_MAIN -o test_codec test_codec.c -lwolfssl
  */
 
 #include <assert.h>
