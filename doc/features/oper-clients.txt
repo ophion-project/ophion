@@ -54,7 +54,7 @@ SASL PLAIN (password):
 SASL EXTERNAL (client certificate):
 
     # Generate a client certificate (if you don't have one):
-    openssl req -x509 -newkey rsa:4096 -keyout ~/.weechat/irc.key \
+    wolfssl req -x509 -newkey rsa:4096 -keyout ~/.weechat/irc.key \
         -out ~/.weechat/irc.pem -days 3650 -nodes -subj "/CN=yournick"
     cat ~/.weechat/irc.pem ~/.weechat/irc.key > ~/.weechat/tls.pem
 
@@ -64,10 +64,7 @@ SASL EXTERNAL (client certificate):
 
 Get the fingerprint to put in your operator{} block (SPKI-SHA512 — survives renewal):
 
-    openssl x509 -pubkey -noout -in ~/.weechat/irc.pem \
-      | openssl pkey -pubin -outform DER \
-      | openssl dgst -sha512 \
-      | awk '{print "spki_sha512:" $NF}'
+    ophion-mkfingerprint spki_sha512 ~/.weechat/irc.pem
 
 
 irssi
@@ -86,7 +83,7 @@ SASL PLAIN (password) — requires irssi 0.8.18+ or the cap_sasl script:
 SASL EXTERNAL (client certificate):
 
     # Generate cert:
-    openssl req -x509 -newkey rsa:4096 -keyout ~/.irssi/client.key \
+    wolfssl req -x509 -newkey rsa:4096 -keyout ~/.irssi/client.key \
         -out ~/.irssi/client.crt -days 3650 -nodes -subj "/CN=yournick"
 
     /network modify -ssl_cert ~/.irssi/client.crt \

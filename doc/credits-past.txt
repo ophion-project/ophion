@@ -291,7 +291,7 @@ Key additions in Ophion beyond Charybdis (2024-2026):
   EVENT, GAG, OPFORCE commands; channel modes +u/+h/+a/+d/+E/+f/+z/+x/+w;
   user mode +z (GAG); comprehensive property (PROP) system
 - Discord bridge daemon (discordd) for IRC/Discord integration
-- wolfSSL TLS backend replacing OpenSSL (OpenSSL-compatible interface)
+- wolfSSL native TLS backend (wolfCrypt)
 - WebSocket-first design with a rewritten wsockd helper daemon
 - Unified IP cloaking (ip_cloaking_unified) with multiple cloaking styles
 - Auto-generated server IDs (SID) with AUTOSID capability and collision

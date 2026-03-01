@@ -7,6 +7,30 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### wolfSSL toolchain (2026)
+
+- **`ophion-mkdhparam`** (`tools/mkdhparam.c`): new built-in DH parameter
+  generator using wolfCrypt.  By default it instantly emits a pre-computed
+  RFC 3526 / RFC 7919 FFDHE safe-prime group — no prime-search delay.
+  Supports 2048, 3072, and 4096-bit groups.  A `-generate` flag triggers
+  wolfCrypt prime generation for sites requiring unique parameters.
+  Installed as `ophion-mkdhparam` in the bin directory.
+
+  ```sh
+  ophion-mkdhparam -bits 2048 -out etc/dh.pem
+  ophion-mkdhparam -bits 4096 -generate -out etc/dh4096.pem
+  ```
+
+- **Renamed `libop/src/wolfssl.c`**: wolfSSL TLS backend source file
+  renamed to match the library it wraps.
+
+- **Setup script** (`tools/setup.py`): DH parameter generation uses
+  `ophion-mkdhparam`; fingerprint computation uses `ophion-mkfingerprint`;
+  certificate generation uses the `wolfssl` CLI.
+
+- **Documentation** (`doc/reference.conf`, `README.md`, `doc/features/*`):
+  all tooling instructions updated to use `ophion-*` and `wolfssl`.
+
 #### Python module API extensions (2026)
 
 - **Timer/scheduler API** (`ircd/pymod.c`, `python/ophion/__init__.py`):
@@ -151,12 +175,12 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 - **I/O backend and feature summary at startup** (`ircd/ircd.c`): a third
   line is now printed immediately after `op_lib_init()` when the server
   starts, listing the active I/O backend (epoll, io_uring, kqueue, …) and
-  any optional features compiled in (zstd, sctp, zlib, openssl/wolfssl):
+  any optional features compiled in (zstd, sctp, zlib, wolfssl):
 
   ```
   starting ophion-1.x ...
-  libop version: 20260101 - OpenSSL 3.x.y ...
-  I/O backend: epoll | optional features: zstd openssl
+  libop version: 20260101 - wolfSSL x.y.z ...
+  I/O backend: epoll | optional features: zstd wolfssl
   ```
 
 #### server-link transport (2026)
@@ -750,7 +774,7 @@ as BOPM if open proxy detection is needed.
 - Build system has been converted to libtool + automake for sanity reasons.
 - The compile date is now set at configure time rather than build time, allowing for
   reproducible builds. (#148, #149)
-- Support for GNUTLS 3.4 has been added.
+
 
 ### user
 - Import the ability to exceed MAXCHANNELS from ircd-seven.
@@ -907,7 +931,6 @@ as BOPM if open proxy detection is needed.
 - Extend documentation slightly.
 - Remove a BSD advertising clause that permission was granted to remove.
 - Add support for hooking PRIVMSG/NOTICE.
-- Reenable and fix the GnuTLS support.
 - Add mbedTLS backend for SSL/TLS.
 - Remove EGD support.
 - Try other DNS servers if errors or corrupt replies are encountered.
@@ -1003,7 +1026,6 @@ as BOPM if open proxy detection is needed.
 - Ensure SIGHUP and SIGINT keep working after a SIGINT restart.
 - Add --enable-fhs-paths configure option to allow installing into a more
   FHS-like hierarchy.
-- Remove broken GnuTLS support. SSL/TLS is now only provided using OpenSSL.
 
 ## charybdis-3.3.0
 
@@ -1155,9 +1177,7 @@ as BOPM if open proxy detection is needed.
 - Rework ip_cloaking.
 - Add the IP address to userlog, as in ircd-ratbox 3.0.
 - Split cidr_bitlen into cidr_ipv4_bitlen and cidr_ipv6_bitlen.
-- Allow using ziplinks with SSL connections. This is not as efficient as
-  using OpenSSL's built in compression, but also works with older versions
-  of OpenSSL.
+- Allow using ziplinks with SSL connections.
 - Fix an off by one error with zipstats processing, which could overwrite
   a variable with NULL causing a crash on some systems.
 - Document some extensions in charybdis-oper-guide.

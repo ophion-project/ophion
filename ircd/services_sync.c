@@ -10,7 +10,7 @@
  *   - Per-operation propagation helpers called after local DB writes
  *   - Server-link / server-lost hooks that drive mode transitions
  *
- * TLS is provided by wolfSSL (no direct OpenSSL dependency here).
+ * TLS is provided by wolfSSL.
  * The HMAC-SHA256 for S2S message authentication is implemented in pure C
  * so that this file has zero crypto-library dependencies of its own.
  *

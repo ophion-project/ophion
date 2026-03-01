@@ -34,7 +34,7 @@
 #include <libop_config.h>
 #include <op_lib.h>
 
-#if !defined(HAVE_OPENSSL) && !defined(HAVE_GNUTLS) && !defined(HAVE_MBEDTLS) && !defined(HAVE_ARC4RANDOM)
+#if !defined(HAVE_WOLFSSL) && !defined(HAVE_ARC4RANDOM)
 
 #include "arc4random.h"
 

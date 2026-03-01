@@ -5,7 +5,7 @@ libop_version_c = custom_target(
   command: ['sh', '@INPUT@', '@OUTPUT@']
 )
 
-# wolfSSL is the sole TLS provider; mbedtls/gnutls are not supported.
+# wolfSSL is the sole TLS provider; mbedtls is compiled but inactive.
 tls_dep = declare_dependency(dependencies: wolfssl_dep)
 
 if liburing_dep.found()
@@ -21,8 +21,7 @@ libop_lib = shared_library('op',
   'balloc.c',
   'commio.c',
   'mbedtls.c',
-  'openssl.c',
-  'gnutls.c',
+  'wolfssl.c',
   'nossl.c',
   'event.c',
   'op_lib.c',

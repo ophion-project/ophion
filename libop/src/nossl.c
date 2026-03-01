@@ -24,7 +24,7 @@
 #include <libop_config.h>
 #include <op_lib.h>
 
-#if !defined(HAVE_OPENSSL) && !defined(HAVE_GNUTLS) && !defined(HAVE_MBEDTLS)
+#if !defined(HAVE_WOLFSSL)
 
 #include "arc4random.h"
 
@@ -216,4 +216,4 @@ op_connect_tcp_ssl(op_fde_t *F           __attribute__((unused)),
                    void *data             __attribute__((unused)),
                    int timeout            __attribute__((unused))) {}
 
-#endif /* !HAVE_OPENSSL && !HAVE_GNUTLS && !HAVE_MBEDTLS */
+#endif /* !HAVE_WOLFSSL */

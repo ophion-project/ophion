@@ -111,9 +111,9 @@ Info MyInformation[] = {
 	 "Anti SpamBot Parameter"},
 
 #ifdef HAVE_LIBCRYPTO
-	{"HAVE_LIBCRYPTO", "ON", 0, "Enable OpenSSL CHALLENGE Support"},
+	{"HAVE_LIBCRYPTO", "ON", 0, "Enable wolfSSL CHALLENGE Support"},
 #else
-	{"HAVE_LIBCRYPTO", "OFF", 0, "Enable OpenSSL CHALLENGE Support"},
+	{"HAVE_LIBCRYPTO", "OFF", 0, "Enable wolfSSL CHALLENGE Support"},
 #endif /* HAVE_LIBCRYPTO */
 
 #ifdef HAVE_LIBZ

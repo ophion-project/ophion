@@ -219,7 +219,7 @@ def prompt_int(question, default=None, min_val=None, max_val=None):
 def _sha512_crypt(password, salt=None):
     """
     Pure-Python SHA-512 crypt ($6$) implementation.
-    Produces the same output as `mkpasswd -m sha-512` or `openssl passwd -6`.
+    Produces the same output as `ophion-mkpasswd -y` or `mkpasswd -m sha-512`.
     """
     if salt is None:
         import os as _os
@@ -240,10 +240,10 @@ def _sha512_crypt(password, salt=None):
     except Exception:
         pass
 
-    # Fall back to subprocess (mkpasswd or openssl)
+    # Fall back to subprocess (ophion-mkpasswd or system mkpasswd)
     for cmd in [
+        ["ophion-mkpasswd", "-y", "-s", salt.decode(), "-p", password.decode()],
         ["mkpasswd", "-m", "sha-512", "--salt", salt.decode(), password.decode()],
-        ["openssl", "passwd", "-6", "-salt", salt.decode(), password.decode()],
     ]:
         prog = shutil.which(cmd[0])
         if prog:
@@ -385,38 +385,15 @@ def get_cert_fingerprint(cert_path):
     Returns a string like "spki_sha512:<hexdigest>" ready for use in an
     operator{} or connect{} fingerprint = line, or None on error.
     """
-    openssl = shutil.which("openssl")
-    if not openssl:
-        warn("openssl not found; cannot compute fingerprint automatically.")
+    # Use ophion-mkfingerprint (wolfCrypt-based).
+    mkfp = shutil.which("ophion-mkfingerprint")
+    if mkfp:
+        r = subprocess.run([mkfp, "spki_sha512", cert_path], capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout.strip()   # already "spki_sha512:<hexdigest>"
+        warn(f"ophion-mkfingerprint failed: {r.stderr.strip()}")
         return None
-    # Step 1: extract public key PEM from the certificate
-    r1 = subprocess.run(
-        [openssl, "x509", "-pubkey", "-noout", "-in", cert_path],
-        capture_output=True
-    )
-    if r1.returncode != 0:
-        warn(f"openssl x509 failed: {r1.stderr.decode(errors='replace').strip()}")
-        return None
-    # Step 2: convert PEM pubkey → DER
-    r2 = subprocess.run(
-        [openssl, "pkey", "-pubin", "-outform", "DER"],
-        input=r1.stdout, capture_output=True
-    )
-    if r2.returncode != 0:
-        warn(f"openssl pkey failed: {r2.stderr.decode(errors='replace').strip()}")
-        return None
-    # Step 3: SHA-512 hash of the DER bytes
-    r3 = subprocess.run(
-        [openssl, "dgst", "-sha512"],
-        input=r2.stdout, capture_output=True
-    )
-    if r3.returncode != 0:
-        warn(f"openssl dgst failed: {r3.stderr.decode(errors='replace').strip()}")
-        return None
-    # Output: "SHA2-512(stdin)= <hexdigest>" or "(stdin)= <hexdigest>"
-    m = re.search(r'=\s*([0-9a-fA-F]{128})', r3.stdout.decode(errors='replace'))
-    if m:
-        return "spki_sha512:" + m.group(1).lower()
+    warn("ophion-mkfingerprint not found; cannot compute fingerprint automatically.")
     return None
 
 
@@ -433,7 +410,7 @@ def normalize_certfp(raw):
     Accepted input formats:
       spki_sha512:<hexdigest>        already-prefixed string → lower-case as-is
       cert_sha256:<hexdigest>        any recognised prefix   → lower-case as-is
-      AA:BB:CC:...                   legacy openssl SHA-1 colon-separated hex
+      AA:BB:CC:...                   legacy SHA-1 colon-separated hex
                                      → cert_sha1:<hex>
       <hexdigest>                    bare hex without prefix → returned as-is
     """
@@ -442,7 +419,7 @@ def normalize_certfp(raw):
     for pfx in _CERTFP_PREFIXES:
         if s.lower().startswith(pfx):
             return s.lower()
-    # Legacy openssl SHA-1 output: "AA:BB:CC:..." (20-byte = 60 chars with colons)
+    # Legacy SHA-1 colon-separated output: "AA:BB:CC:..." (20-byte = 60 chars with colons)
     if re.fullmatch(r'([0-9A-Fa-f]{2}:){19}[0-9A-Fa-f]{2}', s):
         return "cert_sha1:" + s.replace(":", "").lower()
     # Bare hex or other format — return lower-cased; let the ircd validate
@@ -454,16 +431,16 @@ def normalize_certfp(raw):
 # ---------------------------------------------------------------------------
 
 def setup_selfsigned(tls_dir, server_name):
-    """Generate a self-signed cert+key pair."""
-    openssl = shutil.which("openssl")
-    if not openssl:
-        err("openssl not found.  Install it and run again.")
+    """Generate a self-signed RSA-4096 cert+key pair via the wolfssl CLI."""
+    ssl_tool = shutil.which("wolfssl")
+    if not ssl_tool:
+        err("wolfssl CLI not found.  Install wolfssl and run again.")
         return None, None
     os.makedirs(tls_dir, exist_ok=True)
     cert = os.path.join(tls_dir, "server.crt")
     key  = os.path.join(tls_dir, "server.key")
     r = subprocess.run([
-        openssl, "req", "-x509", "-newkey", "rsa:4096",
+        ssl_tool, "req", "-x509", "-newkey", "rsa:4096",
         "-keyout", key, "-out", cert,
         "-days", "3650", "-nodes",
         "-subj", f"/CN={server_name}",
@@ -473,7 +450,7 @@ def setup_selfsigned(tls_dir, server_name):
         ok(f"Private key:      {key}")
         return cert, key
     else:
-        err(f"openssl failed:\n{r.stderr}")
+        err(f"Certificate generation failed:\n{r.stderr}")
         return None, None
 
 
@@ -1900,7 +1877,7 @@ def menu_tls(conf, mode):
         if os.path.exists(dh_path):
             ok(f"DH params: {dh_path}")
         else:
-            info("DH params not generated (openssl not available); DHE cipher suites will be unavailable.")
+            info("DH params not generated (ophion-mkdhparam not found); DHE cipher suites will be unavailable.")
         info("Use sslport = <port>; in your listen{} blocks to enable TLS on a port.")
 
         if mode in ("intermediate", "advanced"):
@@ -1916,21 +1893,20 @@ def menu_tls(conf, mode):
 
 
 def _gen_dh(tls_dir):
-    """Generate 2048-bit DH parameters if openssl is available.
+    """Emit a pre-computed RFC 3526 2048-bit DH parameter file via ophion-mkdhparam.
 
-    2048-bit is the NIST-recommended minimum and generates in ~1-3 seconds.
-    DH params are only used for TLS 1.2 DHE suites; TLS 1.3 uses ECDHE
-    exclusively and does not need them.
+    DH params are only needed for TLS 1.2 DHE cipher suites; TLS 1.3 uses
+    ECDHE exclusively and does not need them.
     """
-    openssl = shutil.which("openssl")
-    if not openssl:
+    mkdhparam = shutil.which("ophion-mkdhparam")
+    if not mkdhparam:
         return
     dh_path = os.path.join(tls_dir, "dhparams.pem")
     if os.path.exists(dh_path):
         return
     os.makedirs(tls_dir, exist_ok=True)
-    info("Generating DH parameters (2048-bit)…")
-    r = subprocess.run([openssl, "dhparam", "-out", dh_path, "2048"],
+    info("Writing DH parameters (2048-bit RFC 3526 FFDHE group)…")
+    r = subprocess.run([mkdhparam, "-bits", "2048", "-out", dh_path],
                        capture_output=True)
     if r.returncode == 0:
         ok(f"DH params: {dh_path}")

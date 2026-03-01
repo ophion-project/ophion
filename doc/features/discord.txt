@@ -33,12 +33,12 @@ Requirements
 * The bot application must enable the following Privileged Gateway
   Intents in the Developer Portal:
     - Message Content Intent   (required to read message text)
-* OpenSSL 3.0 or later (already required by Ophion's TLS stack).
+* wolfSSL (already required by Ophion's TLS stack).
 
 Build
 -----
 discordd is built automatically when Ophion is compiled.  No extra
-build flags are required beyond the standard OpenSSL dependency.
+build flags are required beyond the standard wolfSSL dependency.
 
     meson setup build
     ninja -C build

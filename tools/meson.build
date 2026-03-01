@@ -29,3 +29,10 @@ mkfingerprint_exe = executable(meson.project_name() + '-mkfingerprint',
   install: true,
   install_rpath: _ircd_rpath,
   include_directories: [libop_inc, base_inc])
+
+mkdhparam_exe = executable(meson.project_name() + '-mkdhparam',
+  'mkdhparam.c',
+  dependencies: [wolfssl_dep],
+  install: true,
+  install_dir: get_option('bindir'),
+  install_rpath: _ircd_rpath)

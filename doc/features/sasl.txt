@@ -209,20 +209,13 @@ The server's default method is spki_sha512.  Use the setup wizard:
 
     tools/setup.py   (computes spki_sha512 fingerprint interactively)
 
-Or via bin/mkfingerprint:
+Or via ophion-mkfingerprint:
 
-    bin/mkfingerprint spki_sha512 /path/to/cert.pem
-
-Or with openssl directly (SPKI-SHA512, survives cert renewal):
-
-    openssl x509 -pubkey -noout -in cert.pem \
-      | openssl pkey -pubin -outform DER \
-      | openssl dgst -sha512 \
-      | awk '{print "spki_sha512:" $NF}'
+    ophion-mkfingerprint spki_sha512 /path/to/cert.pem
 
 For other methods (replace sha512/spki_sha512 accordingly):
 
-    bin/mkfingerprint cert_sha256 /path/to/cert.pem
+    ophion-mkfingerprint cert_sha256 /path/to/cert.pem
 
 Fingerprint method prefixes (set certfp_method in general{}):
 

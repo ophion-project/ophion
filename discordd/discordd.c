@@ -300,7 +300,7 @@ json_obj(const char *json, const char *key)
 }
 
 /* -------------------------------------------------------------------------
- * Base64 encode via OpenSSL EVP
+ * Base64 encode via wolfCrypt
  * ---------------------------------------------------------------------- */
 
 static int
