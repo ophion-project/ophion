@@ -22,8 +22,8 @@
 if not python_found
   error(
     'discordd requires Python 3 dev headers.\n' +
-    'Install python3-dev (apt) / python3-devel (dnf) and pass -Dpython=auto,\n' +
-    'or disable the Discord bridge with -Ddiscord-backend=disabled.')
+    'Install python3-dev (apt) / python3-devel (dnf) and re-run meson setup\n' +
+    'with -Dpython=auto (or -Dpython=enabled).')
 endif
 
 install_data(
