@@ -1357,18 +1357,20 @@ user_welcome(struct Client *source_p)
 
 	show_lusers(source_p);
 
-	/* Use per-listener MOTD when configured, bypassing the short_motd stub
-	 * since the admin has explicitly provided a custom MOTD for this listener. */
-	{
+	/* When a per-listener motd_file is configured send it in full regardless
+	 * of the global short_motd setting — the admin explicitly chose content
+	 * for this listener.  Otherwise honour short_motd as usual. */
 	const struct Listener *lst = source_p->localClient->listener;
-	if(ConfigFileEntry.short_motd && (lst == NULL || lst->motd == NULL))
+	const bool has_listener_motd = (lst != NULL && lst->motd != NULL);
+
+	if(ConfigFileEntry.short_motd && !has_listener_motd)
 	{
-		const char *sname = listener_server_name(lst);
+		/* Short-MOTD stub: just tell the user to read the MOTD. */
 		sendto_one_notice(source_p, ":*** Notice -- motd was last changed at %s", user_motd_changed);
 		sendto_one_notice(source_p, ":*** Notice -- Please read the motd if you haven't read it");
 
 		sendto_one(source_p, form_str(RPL_MOTDSTART),
-			   me.name, source_p->name, sname);
+			   me.name, source_p->name, listener_server_name(lst));
 
 		sendto_one(source_p, form_str(RPL_MOTD),
 			   me.name, source_p->name, "*** This is the short motd ***");
@@ -1377,7 +1379,6 @@ user_welcome(struct Client *source_p)
 	}
 	else
 		send_user_motd(source_p);
-	}
 }
 
 /* oper_up()

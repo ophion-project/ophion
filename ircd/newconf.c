@@ -857,8 +857,31 @@ conf_set_listen_ssl_key(void *data)
 static void
 conf_set_listen_sni_name(void *data)
 {
+	const char *name = (const char *)data;
+
+	/* sni_name is inserted verbatim into IRC protocol messages (RPL_MYINFO,
+	 * RPL_YOURHOST, RPL_WHOISSERVER, MOTD header).  Reject anything that is
+	 * not a valid IRC hostname to prevent newline injection or other
+	 * protocol-level attacks from a misconfigured or malicious config. */
+	if(!valid_hostname(name))
+	{
+		conf_report_error("listen::sni_name '%s' is not a valid hostname "
+		                  "— must contain only letters, digits, hyphens "
+		                  "and dots with at least one dot; entry ignored.",
+		                  name);
+		return;
+	}
+
+	/* Enforce a sane upper bound (DNS max name length). */
+	if(strlen(name) > 253)
+	{
+		conf_report_error("listen::sni_name '%s' is too long (max 253 chars); "
+		                  "entry ignored.", name);
+		return;
+	}
+
 	op_free(yy_listener_sni_name);
-	yy_listener_sni_name = op_strdup(data);
+	yy_listener_sni_name = op_strdup(name);
 }
 
 static void

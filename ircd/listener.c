@@ -255,12 +255,22 @@ listener_server_name(const struct Listener *listener)
 
 /*
  * get_listener_name - return displayable listener name and port
+ *
+ * Precondition: listener must not be NULL (callers ensure this by only
+ * calling after a successful accept or from contexts where a live listener
+ * is guaranteed).  A NULL guard is included defensively; it returns just
+ * the server name without port information in the impossible case.
  */
 const char *
 get_listener_name(const struct Listener *listener)
 {
 	static char buf[BUFSIZE];
 
+	if(listener == NULL)
+	{
+		snprintf(buf, sizeof(buf), "%s", me.name);
+		return buf;
+	}
 	snprintf(buf, sizeof(buf), "%s[%s/%u]",
 		listener_server_name(listener), listener->name, get_listener_port(listener));
 	return buf;
