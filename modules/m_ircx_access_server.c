@@ -287,11 +287,11 @@ mapi_clist_av1 ircx_access_server_clist[] = {
 };
 
 mapi_hfn_list_av1 ircx_access_server_hfnlist[] = {
-	{ "channel_join", (hookfn) h_access_channel_join },
-	{ "local_nick_change", (hookfn) h_access_nick_change },
-	{ "burst_finished", (hookfn) h_access_burst_finished },
-	{ "access_server", (hookfn) h_access_server_cmd },
-	{ NULL, NULL }
+	{ "channel_join", (hookfn) h_access_channel_join, HOOK_NORMAL },
+	{ "local_nick_change", (hookfn) h_access_nick_change, HOOK_NORMAL },
+	{ "burst_finished", (hookfn) h_access_burst_finished, HOOK_NORMAL },
+	{ "access_server", (hookfn) h_access_server_cmd, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 /*

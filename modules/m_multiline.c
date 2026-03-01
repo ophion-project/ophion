@@ -141,9 +141,9 @@ mapi_cap_list_av2 multiline_cap_list[] = {
 };
 
 mapi_hfn_list_av1 multiline_hfnlist[] = {
-	{ "outbound_msgbuf", (hookfn) hook_outbound_msgbuf },
-	{ "client_exit", (hookfn) hook_client_exit },
-	{ NULL, NULL }
+	{ "outbound_msgbuf", (hookfn) hook_outbound_msgbuf, HOOK_NORMAL },
+	{ "client_exit", (hookfn) hook_client_exit, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(m_multiline, modinit, moddeinit,

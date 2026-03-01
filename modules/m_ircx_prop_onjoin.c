@@ -48,8 +48,8 @@ static const char ircx_prop_onjoin_desc[] = "Provides support for the ONJOIN cha
 static void h_prop_channel_join(void *);
 
 mapi_hfn_list_av1 ircx_prop_onjoin_hfnlist[] = {
-	{ "channel_join", (hookfn) h_prop_channel_join },
-	{ NULL, NULL }
+	{ "channel_join", (hookfn) h_prop_channel_join, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ircx_prop_onjoin, NULL, NULL, NULL, NULL, ircx_prop_onjoin_hfnlist, NULL, NULL, ircx_prop_onjoin_desc);

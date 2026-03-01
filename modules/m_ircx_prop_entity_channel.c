@@ -58,10 +58,10 @@ static void h_prop_channel_lowerts(void *);
 static void h_prop_match(void *);
 
 mapi_hfn_list_av1 ircx_prop_entity_channel_hfnlist[] = {
-	{ "burst_channel", (hookfn) h_prop_burst_channel },
-	{ "channel_lowerts", (hookfn) h_prop_channel_lowerts },
+	{ "burst_channel", (hookfn) h_prop_burst_channel, HOOK_NORMAL },
+	{ "channel_lowerts", (hookfn) h_prop_channel_lowerts, HOOK_NORMAL },
 	{ "prop_match", (hookfn) h_prop_match, HOOK_LOWEST },
-	{ NULL, NULL }
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static bool

@@ -25,8 +25,8 @@ static const char nokill_desc[] = "Prevents operators from killing services";
 static void block_services_kill(void *data);
 
 mapi_hfn_list_av1 no_kill_services_hfnlist[] = {
-	{ "can_kill", (hookfn) block_services_kill },
-	{ NULL, NULL }
+	{ "can_kill", (hookfn) block_services_kill, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static void

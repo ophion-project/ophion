@@ -67,7 +67,7 @@ m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	char *p;
 	const char *nick;
 	char tbuf[26];
-	long sendq_limit;
+	size_t sendq_limit;
 
 	static time_t last_used = 0L;
 
@@ -103,7 +103,7 @@ m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 
 	nick = parv[1];
 
-	sendq_limit = get_sendq(client_p) * 9 / 10;
+	sendq_limit = (size_t)(get_sendq(client_p) * 9 / 10);
 	whowas_list = whowas_get_list(nick);
 
 	if(whowas_list == NULL)

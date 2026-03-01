@@ -213,10 +213,10 @@ struct Message chathistory_msgtab = {
 mapi_clist_av1 chathistory_clist[] = { &chathistory_msgtab, NULL };
 
 mapi_hfn_list_av1 chathistory_hfnlist[] = {
-	{ "privmsg_channel",  (hookfn) hook_privmsg_channel },
-	{ "privmsg_user",     (hookfn) hook_privmsg_user },
-	{ "outbound_msgbuf",  (hookfn) hook_outbound_msgbuf },
-	{ NULL, NULL }
+	{ "privmsg_channel",  (hookfn) hook_privmsg_channel, HOOK_NORMAL },
+	{ "privmsg_user",     (hookfn) hook_privmsg_user, HOOK_NORMAL },
+	{ "outbound_msgbuf",  (hookfn) hook_outbound_msgbuf, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 mapi_cap_list_av2 chathistory_cap_list[] = {
@@ -394,18 +394,18 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 	tm.tm_isdst = 0;
 
 	/* Convert to UTC epoch – use mktime and adjust for local timezone */
-	time_t local = mktime(&tm);
-	if (local == (time_t)-1)
+	time_t epoch_local = mktime(&tm);
+	if (epoch_local == (time_t)-1)
 		return false;
 
 	/* Adjust for UTC: mktime interprets as local, so compute offset */
-	struct tm *gm = gmtime(&local);
+	struct tm *gm = gmtime(&epoch_local);
 	struct tm gm_copy;
 	if (gm == NULL)
 		return false;
 	gm_copy = *gm;
 	time_t utc_as_local = mktime(&gm_copy);
-	*ts_out = local + (local - utc_as_local);
+	*ts_out = epoch_local + (epoch_local - utc_as_local);
 
 	*msec_out = 0;
 

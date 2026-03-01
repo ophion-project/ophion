@@ -56,9 +56,9 @@ static void h_prop_burst_client(void *);
 static void h_prop_match(void *);
 
 mapi_hfn_list_av1 ircx_prop_entity_user_hfnlist[] = {
-	{ "burst_client", (hookfn) h_prop_burst_client },
+	{ "burst_client", (hookfn) h_prop_burst_client, HOOK_NORMAL },
 	{ "prop_match", (hookfn) h_prop_match, HOOK_HIGHEST },
-	{ NULL, NULL }
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static bool

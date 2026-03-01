@@ -1211,7 +1211,7 @@ Ophion requires the following tools and libraries at build time:
 
 | Dependency | Minimum version | Purpose |
 |------------|-----------------|---------|
-| [Meson](https://mesonbuild.com/) | 0.59 | Build system |
+| [Meson](https://mesonbuild.com/) | 0.60 | Build system |
 | [Ninja](https://ninja-build.org/) | 1.8 | Build executor |
 | GCC or Clang | GCC 9 / Clang 10 | C compiler (C11 required; `gnu11` enforced by build) |
 | [wolfSSL](https://www.wolfssl.com/) | 5.x | TLS + SASL crypto (plain build; no extra configure flags required) |
@@ -1275,9 +1275,12 @@ After installation the following layout is created under the prefix:
 
 ```
 bin/
-  ophion             — ircd binary
-  ophion-setup       — interactive setup and configuration tool
-  mkpasswd           — password hash helper (SHA-512 crypt)
+  ophion                — ircd binary
+  ophion-setup          — interactive setup and configuration tool
+  ophion-mkdhparam      — DH parameter generator (RFC 3526 FFDHE groups)
+  ophion-mkfingerprint  — SPKI certificate fingerprint tool
+  mkpasswd              — password hash helper (SHA-512 crypt)
+  discordd              — Discord Gateway bridge daemon (Python)
 etc/
   ircd.conf          — main server configuration
   ban.db             — persistent ban storage (K/D/X-lines, RESVs, GAGs)
@@ -1304,12 +1307,13 @@ Pass `-D<option>=<value>` to `meson setup`:
 | `topiclen` | `390` | Maximum topic length (sets `TOPICLEN` ISUPPORT token) |
 | `whowas-history-length` | `15000` | Maximum WHOWAS history entries |
 | `b_ndebug` | `false` | Disable debug assertions |
-| `b_lto` | `false` | Link-time optimisation |
+| `b_lto` | `true` | Link-time optimisation (on by default; pass `false` for faster debug builds) |
+| `b_pie` | `true` | Position-independent executable (on by default) |
 
 Example:
 
 ```sh
-meson setup build --prefix=/opt/ophion -Db_lto=true -Db_ndebug=true
+meson setup build --prefix=/opt/ophion -Db_ndebug=true
 # Longer nicks and a larger WHOWAS ring:
 meson setup build --prefix=/opt/ophion -Dnicklen=50 -Dwhowas-history-length=30000
 ```
@@ -1469,7 +1473,7 @@ services {
 ```
 build_test/       Test server configuration (tracked)
   etc/ircd.conf     Minimal ircd.conf used by tests/test_bans_db.py
-discordd/         Discord bridge helper daemon
+discordd/         Discord Gateway bridge daemon (Python; requires websockets + aiohttp)
 doc/              Documentation
   features/         IRCv3 and IRCX feature references
   oper-guide/       Sphinx/RST operator guide (build with: make html)
@@ -1482,7 +1486,7 @@ doc/              Documentation
   index.txt         Top-level doc directory index
   reference.conf    Complete ircd.conf directive reference
   modes.txt         User, channel, and snomask mode reference
-discordd/         Discord bridge helper daemon
+discordd/         Discord Gateway bridge daemon (Python; requires websockets + aiohttp)
 extensions/       Optional loadable extension modules
 help/             Online help text served by the HELP command
   opers/            Oper-specific topics

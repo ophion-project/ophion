@@ -779,7 +779,7 @@ conf_begin_listen(struct TopConf *tc)
 	OP_DLINK_FOREACH_SAFE(ptr, next, block_listener_list.head)
 		op_dlinkDestroy(ptr, &block_listener_list);
 
-	for (int i = 0; i < ARRAY_SIZE(listener_address); i++) {
+	for (int i = 0; i < (int)ARRAY_SIZE(listener_address); i++) {
 		op_free(listener_address[i]);
 		listener_address[i] = NULL;
 	}
@@ -806,7 +806,7 @@ conf_end_listen(struct TopConf *tc)
 		op_dlinkDestroy(ptr, &block_listener_list);
 	}
 
-	for (int i = 0; i < ARRAY_SIZE(listener_address); i++) {
+	for (int i = 0; i < (int)ARRAY_SIZE(listener_address); i++) {
 		op_free(listener_address[i]);
 		listener_address[i] = NULL;
 	}
@@ -3192,7 +3192,7 @@ static struct ConfEntry conf_services_table[] =
 };
 
 void
-newconf_init()
+newconf_init(void)
 {
 	add_top_conf("modules",       NULL,                          NULL,                 conf_modules_table,      NULL);
 	add_top_conf("serverinfo",    NULL,                          NULL,                 conf_serverinfo_table,   NULL);

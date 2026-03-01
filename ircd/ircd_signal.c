@@ -118,7 +118,7 @@ sigint_handler(int sig)
  * setup_signals - initialize signal handlers for server
  */
 void
-setup_signals()
+setup_signals(void)
 {
 	sigset_t sigs;
 	struct sigaction act;

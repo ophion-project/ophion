@@ -83,7 +83,7 @@ send_linebuf(struct Client *to, buf_head_t *linebuf)
 	if(!MyConnect(dest) || IsIOError(dest))
 		return 0;
 
-	if(op_sendbuf_len(&dest->localClient->buf_sendq) > get_sendq(dest)) {
+	if(op_sendbuf_len(&dest->localClient->buf_sendq) > (size_t)get_sendq(dest)) {
 		if(IsServer(dest)) {
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					       "Max SendQ limit exceeded for %s: %zu > %lu",

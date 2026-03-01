@@ -6,6 +6,7 @@ project('ophion', 'c',
     'c_std=gnu11',
     'warning_level=2',
     'b_pie=true',
+    'b_lto=true',              # link-time optimisation; use -Db_lto=false for faster debug builds
   ])
 
 cc = meson.get_compiler('c')
@@ -21,19 +22,39 @@ _warn_flags = cc.get_supported_arguments(
   '-Wformat-security',
   '-Wold-style-definition',
   '-Wno-unused-parameter',      # nossl.c / stub files are intentionally empty
+  '-Wvla',                      # variable-length arrays can silently overflow the stack
+  '-Wimplicit-fallthrough',     # catch missing break in switch without explicit annotation
+  '-Wnull-dereference',         # catch obvious null-pointer dereference patterns (GCC)
+  '-Wduplicated-cond',          # catch identical conditions in if/else chains (GCC)
+  '-Wshadow',                   # catch local variables silently shadowing outer-scope names
 )
 add_project_arguments(_warn_flags, language: 'c')
 
 _harden_flags = cc.get_supported_arguments(
-  '-fstack-protector-strong',
-  '-fno-strict-aliasing',       # IRC server code uses type-punning idioms
+  # Stack / memory safety
+  '-fstack-protector-strong',    # guard return addresses against stack-buffer overflows
+  '-fstack-clash-protection',    # probe large stack allocations; prevents stack-clash attacks
+  '-fno-strict-aliasing',        # IRC server code uses type-punning idioms
+  # Code-generation hardening
+  '-fno-plt',                    # inline GOT calls; removes PLT as a ROP gadget source
+  '-ffunction-sections',         # one ELF section per function — enables linker dead-code GC
+  '-fdata-sections',             # one ELF section per variable — enables linker dead-data GC
+  '-fcf-protection=full',        # Intel CET: shadow-stack + indirect-branch tracking (x86 only)
 )
 add_project_arguments(_harden_flags, language: 'c')
 
 # _FORTIFY_SOURCE requires -O1 or higher; meson's 'plain' and 'debug'
 # buildtypes use -O0, so restrict it to optimised builds.
+# Prefer level 3 (GCC 12+ / glibc 2.34+) which adds bounds-checked read/printf
+# variants; fall back to level 2 on older toolchains.
+# -Wp,-U_FORTIFY_SOURCE clears any system-set value to avoid redefinition warnings.
 if get_option('optimization') not in ['0', 'plain']
-  add_project_arguments('-D_FORTIFY_SOURCE=2', language: 'c')
+  _fs3 = cc.get_supported_arguments('-Wp,-U_FORTIFY_SOURCE,-D_FORTIFY_SOURCE=3')
+  if _fs3.length() > 0
+    add_project_arguments(_fs3, language: 'c')
+  else
+    add_project_arguments('-D_FORTIFY_SOURCE=2', language: 'c')
+  endif
 endif
 
 # configuration_data must be declared before any cdata.set() calls below.
@@ -308,6 +329,21 @@ endif
 if _wssl_libdir != '' and _wssl_libdir != '/usr/lib' and _wssl_libdir != '/usr/lib64'
   _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
 endif
+# Security hardening linker flags.
+# -z,relro      : make GOT, .ctors, .dtors read-only after relocation (partial RELRO)
+# -z,now        : eager symbol binding; combined with relro gives full RELRO
+# -z,noexecstack: mark PT_GNU_STACK non-executable — defence against shellcode
+# --gc-sections : discard unreachable functions/data (requires -ffunction/data-sections)
+# All flags are filtered via get_supported_link_arguments() so the build
+# stays clean on macOS / LLVM lld which lack some GNU ld extensions.
+_sec_link_args = cc.get_supported_link_arguments(
+  '-Wl,-z,relro',
+  '-Wl,-z,now',
+  '-Wl,-z,noexecstack',
+  '-Wl,--gc-sections',
+)
+add_project_link_arguments(_sec_link_args, language: 'c')
+
 # Emit DT_RPATH instead of DT_RUNPATH so that transitively-loaded shared
 # libraries (e.g. libircd.so loading wolfssl) also benefit from the path.
 # --disable-new-dtags is GNU ld-specific; use get_supported_link_arguments()
@@ -352,9 +388,12 @@ summary({
 }, section: 'Dependencies', bool_yn: true)
 
 summary({
-  'Build type':    get_option('buildtype'),
-  'Optimization':  get_option('optimization'),
-  'PIE':           get_option('b_pie'),
-  'LTO':           get_option('b_lto'),
-  'FORTIFY':       get_option('optimization') not in ['0', 'plain'],
+  'Build type':        get_option('buildtype'),
+  'Optimization':      get_option('optimization'),
+  'PIE':               get_option('b_pie'),
+  'LTO':               get_option('b_lto'),
+  'FORTIFY':           get_option('optimization') not in ['0', 'plain'],
+  'RELRO + BIND_NOW':  _sec_link_args.contains('-Wl,-z,relro'),
+  'Stack clash prot':  _harden_flags.contains('-fstack-clash-protection'),
+  'Intel CET (x86)':   _harden_flags.contains('-fcf-protection=full'),
 }, section: 'Build', bool_yn: true)

@@ -50,8 +50,8 @@ static void cap_prop_notify_change(hook_data_prop_activity *);
 unsigned int CLICAP_PROP_NOTIFY = 0;
 
 mapi_hfn_list_av1 cap_prop_notify_hfnlist[] = {
-	{ "prop_change", (hookfn) cap_prop_notify_change },
-	{ NULL, NULL }
+	{ "prop_change", (hookfn) cap_prop_notify_change, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 mapi_cap_list_av2 cap_prop_notify_cap_list[] = {

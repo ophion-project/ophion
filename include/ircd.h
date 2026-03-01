@@ -101,5 +101,6 @@ extern bool ircd_zlib_ok;
 extern int maxconnections;
 
 void ircd_shutdown(const char *reason) __attribute__((noreturn));
+int charybdis_main(int argc, char * const argv[]);
 
 #endif

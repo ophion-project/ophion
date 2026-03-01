@@ -198,7 +198,7 @@ memo_list(struct Client *source_p)
 		if (tm_p != NULL)
 			strftime(datebuf, sizeof(datebuf), "%Y-%m-%d %H:%M", tm_p);
 		else
-			op_strlcpy(datebuf, "????-??-?? ??:??", sizeof(datebuf));
+			op_strlcpy(datebuf, "0000-00-00 00:00", sizeof(datebuf));
 
 		/* 40-character preview */
 		op_strlcpy(preview, m->text, sizeof(preview));
@@ -281,7 +281,7 @@ memo_read(struct Client *source_p, int parc, const char *parv[])
 		if (tm_p != NULL)
 			strftime(datebuf, sizeof(datebuf), "%Y-%m-%d %H:%M:%S UTC", tm_p);
 		else
-			op_strlcpy(datebuf, "????-??-?? ??:??:?? UTC", sizeof(datebuf));
+			op_strlcpy(datebuf, "0000-00-00 00:00:00 UTC", sizeof(datebuf));
 
 		svc_notice(source_p, "MemoServ",
 			"--- Memo #%d from \2%s\2 (%s) ---",

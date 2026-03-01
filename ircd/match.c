@@ -599,11 +599,11 @@ void matchset_for_client(struct Client *who, struct matchset *m)
 		ipn++;
 	}
 
-	for (int i = hostn; i < ARRAY_SIZE(m->host); i++)
+	for (int i = hostn; i < (int)ARRAY_SIZE(m->host); i++)
 	{
 		m->host[i][0] = '\0';
 	}
-	for (int i = ipn; i < ARRAY_SIZE(m->ip); i++)
+	for (int i = ipn; i < (int)ARRAY_SIZE(m->ip); i++)
 	{
 		m->ip[i][0] = '\0';
 	}
@@ -618,14 +618,14 @@ bool client_matches_mask(struct Client *who, const char *mask)
 
 bool matches_mask(const struct matchset *m, const char *mask)
 {
-	for (int i = 0; i < ARRAY_SIZE(m->host); i++)
+	for (int i = 0; i < (int)ARRAY_SIZE(m->host); i++)
 	{
 		if (m->host[i][0] == '\0')
 			break;
 		if (match(mask, m->host[i]))
 			return true;
 	}
-	for (int i = 0; i < ARRAY_SIZE(m->ip); i++)
+	for (int i = 0; i < (int)ARRAY_SIZE(m->ip); i++)
 	{
 		if (m->ip[i][0] == '\0')
 			break;

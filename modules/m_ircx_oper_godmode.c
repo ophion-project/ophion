@@ -71,16 +71,16 @@ static void h_godmode_prop_chan_write(void *data);
 static void h_godmode_prop_match(void *data);
 
 mapi_hfn_list_av1 godmode_hfnlist[] = {
-	{ "umode_changed",       (hookfn) h_godmode_umode_changed                   },
+	{ "umode_changed",       (hookfn) h_godmode_umode_changed, HOOK_NORMAL },
 	{ "get_channel_access",  (hookfn) h_godmode_channel_access, HOOK_HIGHEST     },
 	{ "can_join",            (hookfn) h_godmode_can_join,       HOOK_HIGHEST     },
 	/* HOOK_HIGHEST so oper protection fires AFTER lower-priority hooks. */
 	{ "can_kick",            (hookfn) h_godmode_can_kick,       HOOK_HIGHEST     },
 	{ "can_send",            (hookfn) h_godmode_can_send,       HOOK_HIGHEST     },
-	{ "channel_join",        (hookfn) h_godmode_channel_join                     },
+	{ "channel_join",        (hookfn) h_godmode_channel_join, HOOK_NORMAL },
 	{ "prop_chan_write",     (hookfn) h_godmode_prop_chan_write, HOOK_HIGHEST     },
 	{ "prop_match",          (hookfn) h_godmode_prop_match,     HOOK_HIGHEST     },
-	{ NULL, NULL }
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 #define IsGodMode(x)	(user_modes['G'] && ((x)->umodes & user_modes['G']))

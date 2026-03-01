@@ -2628,7 +2628,9 @@ op_send_fd_buf(op_fde_t *xF, op_fde_t **F, int count, void *data, size_t datasiz
 	{
 		size_t ucount = (size_t)count;
 		int len = CMSG_SPACE(sizeof(int) * count);
-		char buf[len];
+		/* Fixed-size buffer large enough for any realistic FD count. */
+		char buf[CMSG_SPACE(sizeof(int) * 16)];
+		if(len > (int)sizeof(buf)) { errno = EINVAL; return -1; }
 
 		msg.msg_control = buf;
 		msg.msg_controllen = len;

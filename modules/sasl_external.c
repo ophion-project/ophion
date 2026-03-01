@@ -179,8 +179,8 @@ h_sasl_external_start(void *vdata)
 /* ---- module wiring ------------------------------------------------------- */
 
 mapi_hfn_list_av1 sasl_external_hfnlist[] = {
-	{ "sasl_start", h_sasl_external_start },
-	{ NULL, NULL }
+	{ "sasl_start", h_sasl_external_start, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(sasl_external, NULL, NULL, NULL, NULL,

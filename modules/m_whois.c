@@ -324,14 +324,14 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 
 	if(!EmptyString(target_p->user->opername) && IsOper(target_p) && (target_p == source_p || HasPrivilege(source_p, "oper:privs")))
 	{
-		char buf[512];
+		char operbuf[512];
 		const char *privset = "(missing)";
 		if (target_p->user->privset != NULL)
 			privset = target_p->user->privset->name;
-		snprintf(buf, sizeof(buf), "is opered as %s, privset %s",
+		snprintf(operbuf, sizeof(operbuf), "is opered as %s, privset %s",
 			    target_p->user->opername, privset);
 		sendto_one_numeric(source_p, RPL_WHOISSPECIAL, form_str(RPL_WHOISSPECIAL),
-				   target_p->name, buf);
+				   target_p->name, operbuf);
 	}
 
 	if(IsSSLClient(target_p))

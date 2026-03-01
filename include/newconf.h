@@ -84,4 +84,6 @@ int remove_top_conf(char *name);
 struct TopConf *find_top_conf(const char *name);
 struct ConfEntry *find_conf_item(const struct TopConf *top, const char *name);
 
+int yyparse(void);
+
 #endif

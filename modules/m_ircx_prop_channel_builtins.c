@@ -55,12 +55,12 @@ static void h_prop_change(void *);
 static void h_prop_key_exists_cb(void *);
 
 mapi_hfn_list_av1 ircx_prop_channel_builtins_hfnlist[] = {
-	{ "prop_list_append", (hookfn) h_prop_list_append },
-	{ "prop_chan_write", (hookfn) h_prop_chan_write },
-	{ "prop_show", (hookfn) h_prop_show },
-	{ "prop_change", (hookfn) h_prop_change },
-	{ "prop_key_exists", (hookfn) h_prop_key_exists_cb },
-	{ NULL, NULL }
+	{ "prop_list_append", (hookfn) h_prop_list_append, HOOK_NORMAL },
+	{ "prop_chan_write", (hookfn) h_prop_chan_write, HOOK_NORMAL },
+	{ "prop_show", (hookfn) h_prop_show, HOOK_NORMAL },
+	{ "prop_change", (hookfn) h_prop_change, HOOK_NORMAL },
+	{ "prop_key_exists", (hookfn) h_prop_key_exists_cb, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ircx_prop_channel_builtins, NULL, NULL, NULL, NULL,

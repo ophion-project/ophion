@@ -489,9 +489,9 @@ m_chanset(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		svc_sync_chanreg(reg);
 		/* Immediately enforce the mlock change on the live channel */
 		{
-			struct Channel *chptr = find_channel(chname);
-			if(chptr != NULL)
-				svc_modelock_enforce(chptr, reg);
+			struct Channel *live_ch = find_channel(chname);
+			if(live_ch != NULL)
+				svc_modelock_enforce(live_ch, reg);
 		}
 		svc_notice(source_p, "ChanServ",
 			"TOPICLOCK for %s is now \2%s\2.%s", chname,

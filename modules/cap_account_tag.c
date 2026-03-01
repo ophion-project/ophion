@@ -41,8 +41,8 @@ static void cap_account_tag_process(hook_data *);
 unsigned int CLICAP_ACCOUNT_TAG = 0;
 
 mapi_hfn_list_av1 cap_account_tag_hfnlist[] = {
-	{ "outbound_msgbuf", (hookfn) cap_account_tag_process },
-	{ NULL, NULL }
+	{ "outbound_msgbuf", (hookfn) cap_account_tag_process, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 mapi_cap_list_av2 cap_account_tag_cap_list[] = {
 	{ MAPI_CAP_CLIENT, "account-tag", NULL, &CLICAP_ACCOUNT_TAG },

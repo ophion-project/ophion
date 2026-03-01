@@ -30,13 +30,13 @@ static void me_dehelper(struct MsgBuf *, struct Client *, struct Client *, int, 
 static void do_dehelper(struct Client *source_p, struct Client *target_p);
 
 mapi_hfn_list_av1 helpops_hfnlist[] = {
-	{ "doing_stats", (hookfn) h_hdl_stats_request },
-	{ "new_remote_user", (hookfn) h_hdl_new_remote_user },
-	{ "client_exit", (hookfn) h_hdl_client_exit },
-	{ "umode_changed", (hookfn) h_hdl_umode_changed },
-	{ "doing_whois", (hookfn) h_hdl_whois },
-	{ "doing_whois_global", (hookfn) h_hdl_whois },
-	{ NULL, NULL }
+	{ "doing_stats", (hookfn) h_hdl_stats_request, HOOK_NORMAL },
+	{ "new_remote_user", (hookfn) h_hdl_new_remote_user, HOOK_NORMAL },
+	{ "client_exit", (hookfn) h_hdl_client_exit, HOOK_NORMAL },
+	{ "umode_changed", (hookfn) h_hdl_umode_changed, HOOK_NORMAL },
+	{ "doing_whois", (hookfn) h_hdl_whois, HOOK_NORMAL },
+	{ "doing_whois_global", (hookfn) h_hdl_whois, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 #define UMODECHAR_HELPOPS 'H'

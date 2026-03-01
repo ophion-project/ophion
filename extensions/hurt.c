@@ -98,10 +98,10 @@ struct Message heal_msgtab = {
 
 /* {{{ Misc module stuff */
 mapi_hfn_list_av1 hurt_hfnlist[] = {
-	{"client_exit",		(hookfn) client_exit_hook},
-	{"new_local_user",	(hookfn) new_local_user_hook},
-	{"doing_stats",		(hookfn) doing_stats_hook},
-	{NULL, 			NULL},
+	{"client_exit",		(hookfn) client_exit_hook, HOOK_NORMAL },
+	{"new_local_user",	(hookfn) new_local_user_hook, HOOK_NORMAL },
+	{"doing_stats",		(hookfn) doing_stats_hook, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL },
 };
 
 mapi_clist_av1 hurt_clist[] = { &hurt_msgtab, &heal_msgtab, NULL };

@@ -265,8 +265,8 @@ chm_ircx_secret(struct Client *source_p, struct Channel *chptr,
  */
 
 mapi_hfn_list_av1 ircx_modes_hfnlist[] = {
-	{ "can_join", (hookfn) h_ircx_modes_can_join },
-	{ NULL, NULL }
+	{ "can_join", (hookfn) h_ircx_modes_can_join, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static int

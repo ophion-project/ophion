@@ -1,17 +1,50 @@
-discordd_exe = executable('discordd',
-  'discordd.c',
-  dependencies: [wolfssl_dep],
-  install: true,
-  install_rpath: _ircd_rpath)
+# ---------------------------------------------------------------------------
+# Discord bridge daemon — Python (discordd.py)
+# ---------------------------------------------------------------------------
+#
+# discordd.py bridges the Ophion IRC daemon with the Discord Gateway.
+# It is spawned by ircd via op_helper_start() and communicates via the
+# two pipe fds in IFD / OFD (same convention as authd / ssld).
+#
+# Features:
+#   - asyncio event loop — no blocking sleep() calls
+#   - stdlib json.loads — robust JSON handling
+#   - aiohttp ClientSession — connection-pooled REST, X-RateLimit tracking
+#   - websockets asyncio API — correct RFC 6455: fragmentation, pong, close
+#   - asyncio.create_task() heartbeat — fully decoupled from data reads
+#   - Exponential reconnect backoff (1 s → 60 s)
+#   - Richer events: reply context, attachments, stickers, !identify relay
+#
+# Runtime requirements (not checked at build time):
+#   pip3 install 'websockets>=12.0' 'aiohttp>=3.9'
+# ---------------------------------------------------------------------------
 
-# Unit tests for the pure codec functions in discordd.
-# The test includes discordd.c directly with DISCORD_NO_MAIN defined so that
-# only the self-contained helper functions (pct_encode, json_str, etc.)
-# are compiled; the TLS/socket code is never called.
-test_discord_codec = executable('test_discord_codec',
-  'tests/test_codec.c',
-  c_args: ['-DDISCORD_NO_MAIN'],
-  dependencies: [wolfssl_dep],
-  include_directories: [])
+if not python_found
+  error(
+    'discordd requires Python 3 dev headers.\n' +
+    'Install python3-dev (apt) / python3-devel (dnf) and pass -Dpython=auto,\n' +
+    'or disable the Discord bridge with -Ddiscord-backend=disabled.')
+endif
 
-test('discord_codec', test_discord_codec)
+install_data(
+  'discordd.py',
+  install_dir:  get_option('prefix') / 'bin',
+  rename:       'discordd',
+  install_mode: 'rwxr-xr-x',
+)
+
+# Unit tests — run without a live Discord connection.
+_python3_exe = find_program('python3', required: false)
+if _python3_exe.found()
+  test(
+    'discord_python',
+    _python3_exe,
+    args:    [meson.current_source_dir() / 'tests/test_discordd.py'],
+    suite:   'discord',
+    timeout: 30,
+  )
+endif
+
+summary({
+  'Discord backend': 'Python (websockets + aiohttp)',
+}, section: 'Dependencies', bool_yn: false)

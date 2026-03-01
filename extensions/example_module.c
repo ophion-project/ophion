@@ -112,8 +112,8 @@ mapi_hlist_av1 test_hlist[] = {
 static void show_example_hook(void *unused);
 
 mapi_hfn_list_av1 test_hfnlist[] = {
-	{ "doing_example_hook", (hookfn) show_example_hook },
-	{ NULL, NULL }
+	{ "doing_example_hook", (hookfn) show_example_hook, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 /* The mapi_cap_list_av2 declares the capabilities this module adds.  This is
