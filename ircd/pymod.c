@@ -667,9 +667,11 @@ py_cmd_dispatch(int handler_type,
 	for (char *p = ucmd; *p; p++)
 		*p = (char)toupper((unsigned char)*p);
 
-	PyObject *key = PyTuple_Pack(2,
-	                             PyUnicode_FromString(ucmd),
-	                             PyLong_FromLong(handler_type));
+	PyObject *py_ucmd  = PyUnicode_FromString(ucmd);
+	PyObject *py_htype = PyLong_FromLong(handler_type);
+	PyObject *key      = PyTuple_Pack(2, py_ucmd, py_htype);
+	Py_XDECREF(py_ucmd);
+	Py_XDECREF(py_htype);
 	if (key == NULL) { py_log_exception("py_cmd_dispatch key build"); return; }
 
 	PyObject *handler = PyDict_GetItem(py_cmd_table, key);
@@ -867,19 +869,23 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			if (min_params < 0) min_params = 0;
 
 			/* Store in global dispatch table */
-			PyObject *key = PyTuple_Pack(2,
-			                             PyUnicode_FromString(cname),
-			                             PyLong_FromLong(handler_type));
+			PyObject *py_cname  = PyUnicode_FromString(cname);
+			PyObject *py_htype  = PyLong_FromLong(handler_type);
+			PyObject *key       = PyTuple_Pack(2, py_cname, py_htype);
+			Py_DECREF(py_cname);
+			Py_DECREF(py_htype);
 			PyDict_SetItem(py_cmd_table, key, callable);
 			Py_DECREF(key);
 
 			msg->handlers[handler_type].handler  = py_cmd_trampolines[handler_type];
 			msg->handlers[handler_type].min_para = (size_t)min_params;
 
-			/* Track for cleanup */
-			PyObject *reg_entry = PyTuple_Pack(2,
-			                                   PyUnicode_FromString(cname),
-			                                   PyLong_FromLong(handler_type));
+			/* Track for cleanup — reuse the same key objects */
+			PyObject *py_cname2 = PyUnicode_FromString(cname);
+			PyObject *py_htype2 = PyLong_FromLong(handler_type);
+			PyObject *reg_entry = PyTuple_Pack(2, py_cname2, py_htype2);
+			Py_DECREF(py_cname2);
+			Py_DECREF(py_htype2);
 			PyList_Append(state->registered_cmds, reg_entry);
 			Py_DECREF(reg_entry);
 		}
@@ -932,9 +938,9 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 
 		/* Track (slot, callable) so unload can remove only this
 		 * module's handlers without disturbing other modules. */
-		PyObject *hook_entry = PyTuple_Pack(2,
-		                                    PyLong_FromLong(slot),
-		                                    callable);
+		PyObject *py_slot   = PyLong_FromLong(slot);
+		PyObject *hook_entry = PyTuple_Pack(2, py_slot, callable);
+		Py_DECREF(py_slot);
 		PyList_Append(state->registered_hooks, hook_entry);
 		Py_DECREF(hook_entry);
 	}
@@ -1013,6 +1019,8 @@ pymod_load(const char *path, struct module *mod)
 	state->module_obj        = py_module;
 	state->registered_cmds   = PyList_New(0);
 	state->registered_hooks  = PyList_New(0);
+	state->cmd_msgs          = NULL;
+	state->n_cmd_msgs        = 0;
 
 	/* Register commands and hooks */
 	if (!register_commands_from_module(py_module, state) ||
