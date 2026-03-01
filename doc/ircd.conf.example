@@ -69,14 +69,13 @@ serverinfo {
 	/*
 	 * TLS/SSL setup (managed by the ssld helper; uses wolfSSL)
 	 *
-	 * Quick setup — run these commands once to generate a self-signed cert:
-	 *   openssl req -x509 -newkey rsa:4096 -keyout etc/ssl.key \
+	 * Quick setup:
+	 *   wolfssl req -x509 -newkey rsa:4096 -keyout etc/ssl.key \
 	 *               -out etc/ssl.pem -days 3650 -nodes \
 	 *               -subj "/CN=irc.example.net"
-	 *   openssl dhparam -out etc/dh.pem 2048   # optional, for DHE ciphers
+	 *   ophion-mkdhparam -bits 2048 -out etc/dh.pem   # instant; optional
 	 *
-	 * For a CA-signed cert, replace the self-signed cert with one from
-	 * Let's Encrypt (certbot) or another CA.
+	 * For a CA-signed cert, use Let's Encrypt (certbot) or another CA.
 	 */
 
 	/* Path to the PEM certificate (may also contain the private key). */
@@ -86,7 +85,7 @@ serverinfo {
 	#ssl_private_key = "etc/ssl.key";
 
 	/* DH parameters for DHE cipher suites (optional but recommended).
-	 * Generate with: openssl dhparam -out etc/dh.pem 2048 */
+	 * Generate instantly with: ophion-mkdhparam -bits 2048 -out etc/dh.pem */
 	#ssl_dh_params = "etc/dh.pem";
 
 	/* Number of ssld helper processes.  For busy servers set to
@@ -325,11 +324,9 @@ operator "god" {
 	 * With certfp_only in flags, certfp alone is sufficient.
 	 *
 	 * Get your fingerprint:
-	 *   openssl x509 -in client.crt -noout -sha256 -fingerprint \
-	 *     | tr -d ':' | tr 'A-Z' 'a-z' \
-	 *     | sed 's/.*=//; s/^/cert_sha256:/'
+	 *   ophion-mkfingerprint spki_sha512 client.crt
 	 */
-	#fingerprint = "cert_sha256:deadbeefdeadbeef...64hexchars...";
+	#fingerprint = "spki_sha512:deadbeefdeadbeef...128hexchars...";
 
 	/* umodes: applied on oper-up. */
 	#umodes = locops, servnotice, operwall, wallop;

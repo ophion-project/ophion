@@ -26,7 +26,7 @@
 #include <libop_config.h>
 #include <op_lib.h>
 
-#ifdef HAVE_OPENSSL
+#ifdef HAVE_WOLFSSL
 
 #include <commio-int.h>
 #include <commio-ssl.h>
@@ -862,4 +862,4 @@ op_ssl_start_connected(op_fde_t *const F, CNCB *const callback, void *const data
 	op_ssl_connect_common(F, sconn);
 }
 
-#endif /* HAVE_OPENSSL */
+#endif /* HAVE_WOLFSSL */

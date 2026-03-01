@@ -110,11 +110,11 @@ Info MyInformation[] = {
 	{"OPER_SPAM_COUNTDOWN", "", OPER_SPAM_COUNTDOWN,
 	 "Anti SpamBot Parameter"},
 
-#ifdef HAVE_LIBCRYPTO
-	{"HAVE_LIBCRYPTO", "ON", 0, "Enable wolfSSL CHALLENGE Support"},
+#ifdef HAVE_WOLFSSL
+	{"HAVE_WOLFSSL", "ON", 0, "wolfSSL TLS/CHALLENGE Support"},
 #else
-	{"HAVE_LIBCRYPTO", "OFF", 0, "Enable wolfSSL CHALLENGE Support"},
-#endif /* HAVE_LIBCRYPTO */
+	{"HAVE_WOLFSSL", "OFF", 0, "wolfSSL TLS/CHALLENGE Support"},
+#endif /* HAVE_WOLFSSL */
 
 #ifdef HAVE_LIBZ
 	{"HAVE_LIBZ", "YES", 0, "zlib (ziplinks) support"},
