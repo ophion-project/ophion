@@ -1441,6 +1441,47 @@ class IrcdConf:
                                             'yes' if registration_open else 'no')
         self.text = self.text.replace(block, new, 1)
 
+    # ---- discord ----------------------------------------------------------
+
+    def upsert_discord(self, enabled=None, token=None, guild_id=None,
+                       channel_maps=None):
+        """Write or update the discord{} block.
+
+        channel_maps is a list of strings like "#general=987654321098765432".
+        Pass an empty list to clear all mappings.
+        """
+        block = self._get_block("discord")
+        if not block:
+            block = 'discord {\n}'
+            self.text += '\n' + block + ';\n'
+        new = block
+        if enabled is not None:
+            new = self._upsert_key_in_block(new, 'enabled', 'yes' if enabled else 'no')
+        if token is not None:
+            new = self._upsert_key_in_block(new, 'token', f'"{token}"')
+        if guild_id is not None:
+            new = self._upsert_key_in_block(new, 'guild_id', f'"{guild_id}"')
+        if channel_maps is not None:
+            # Strip all existing channel_map lines and re-append the new set.
+            new = re.sub(r'\s*channel_map\s*=[^;]*;\n?', '', new)
+            for cm in channel_maps:
+                new = new.rstrip().rstrip('}').rstrip() + f'\n\tchannel_map = "{cm}";\n' + '}'
+        self.text = self.text.replace(block, new, 1)
+
+    def get_discord(self):
+        """Return a dict of current discord{} settings, or None if no block."""
+        block = self._get_block("discord")
+        if not block:
+            return None
+        result = {}
+        for key in ('enabled', 'token', 'guild_id'):
+            m = re.search(rf'{key}\s*=\s*"?([^";]+)"?\s*;', block, re.IGNORECASE)
+            if m:
+                result[key] = m.group(1).strip()
+        result['channel_maps'] = re.findall(
+            r'channel_map\s*=\s*"([^"]+)"\s*;', block, re.IGNORECASE)
+        return result
+
     # ---- persistence ------------------------------------------------------
 
     def save(self, backup=True):
@@ -2494,6 +2535,111 @@ def menu_ircx_modules(conf):
 
 
 # ---------------------------------------------------------------------------
+# Discord bridge menu
+# ---------------------------------------------------------------------------
+
+def menu_discord(conf):
+    section("Discord Bridge")
+    info("The Discord bridge relays messages between IRC channels and a Discord")
+    info("server (guild).  Each Discord user appears as a phantom IRC client.")
+    info("Requires: pip3 install 'websockets>=12.0' 'aiohttp>=3.9'")
+    info("See doc/features/discord.txt for full feature documentation.")
+    print()
+
+    # Show current config if present.
+    existing = conf.get_discord()
+    if existing:
+        cur_enabled = existing.get('enabled', 'no')
+        cur_token   = existing.get('token', '')
+        cur_guild   = existing.get('guild_id', '')
+        cur_maps    = existing.get('channel_maps', [])
+        info(f"Current status: enabled={cur_enabled}")
+        if cur_token:
+            masked = cur_token[:12] + '...' if len(cur_token) > 12 else cur_token
+            info(f"Current token:  {masked}")
+        if cur_guild:
+            info(f"Current guild:  {cur_guild}")
+        for cm in cur_maps:
+            info(f"Channel map:    {cm}")
+        print()
+
+    enable = prompt_yn("Enable the Discord bridge?", default="yes")
+    if not enable:
+        conf.upsert_discord(enabled=False)
+        ok("Discord bridge disabled")
+        return
+
+    print()
+    info("Bot token — obtain from https://discord.com/developers/applications")
+    info("  Application → Bot → Reset Token.  Always prefix with 'Bot '.")
+    info("  Example: Bot MTA5NzA...abc123")
+    token = prompt("Bot token (Bot <value>)",
+                   default=existing.get('token', '') if existing else None)
+    if token and not token.startswith('Bot '):
+        token = 'Bot ' + token
+        info(f"Prefixed token with 'Bot ': {token[:20]}...")
+
+    print()
+    info("Guild ID — right-click the server icon in Discord (Developer Mode)")
+    info("  must be enabled) and choose 'Copy Server ID'.")
+    guild_id = prompt("Guild (server) ID",
+                      default=existing.get('guild_id', '') if existing else None)
+
+    print()
+    info("Channel mappings — format: #irc-channel=discord_channel_snowflake_id")
+    info("  To get a channel ID: right-click the Discord channel → 'Copy Channel ID'.")
+    info("  Enter one mapping per line.  Leave blank when done.")
+    maps = []
+    existing_maps = (existing.get('channel_maps', []) if existing else [])
+    if existing_maps:
+        info("Existing mappings (press Enter to keep, or re-enter all):")
+        for cm in existing_maps:
+            info(f"  {cm}")
+        keep = prompt_yn("Keep existing channel mappings unchanged?", default="yes")
+        if keep:
+            maps = existing_maps
+    if not maps:
+        while True:
+            entry = prompt(
+                "#irc-channel=discord_channel_id (blank to finish)",
+                default="" if maps else None
+            )
+            if not entry:
+                break
+            if '=' not in entry:
+                warn("Format must be: #channel-name=discord_channel_snowflake_id")
+                continue
+            maps.append(entry)
+            ok(f"Added: {entry}")
+
+    if not maps:
+        warn("No channel mappings configured — the bridge will not relay any messages.")
+        warn("Add mappings later by running setup.py again (option 18).")
+
+    conf.upsert_discord(
+        enabled=True,
+        token=token,
+        guild_id=guild_id,
+        channel_maps=maps,
+    )
+    ok("Discord bridge configured")
+    print()
+    info("Required Discord Developer Portal settings:")
+    info("  • Bot permissions: View Channels, Read Message History, Send Messages")
+    info("  • Privileged Gateway Intents: Message Content Intent (must be ON)")
+    print()
+    info("Runtime dependencies (install on the server running ircd):")
+    info("  pip3 install 'websockets>=12.0' 'aiohttp>=3.9'")
+    print()
+    info("New features in this release:")
+    info("  • Discord markdown rendered as IRC bold/italic/underline formatting")
+    info("  • @mention resolution to IRC nicks")
+    info("  • Embed previews: [title: description — url]")
+    info("  • Multi-line messages split into separate IRC lines (up to 10)")
+    info("  • Typing indicators forwarded in both directions")
+
+
+# ---------------------------------------------------------------------------
 # Keep-alive menu
 # ---------------------------------------------------------------------------
 
@@ -3376,6 +3522,13 @@ def menu_main(conf):
         print(f"  Operators : {len(ops)} ({', '.join(ops) or 'none'})")
         print(f"  Servers   : {len(servers)} ({', '.join(servers) or 'none'})")
         print()
+        discord_cfg = conf.get_discord()
+        discord_status = ""
+        if discord_cfg:
+            discord_status = (
+                " [enabled]" if discord_cfg.get("enabled") == "yes"
+                else " [disabled]"
+            )
         print("  ── Configuration ──────────────────────────────────────")
         print("   1) Server info         (name, description, network)")
         print("   2) Listen ports        (add/remove/edit ports, TLS, PROXY, SNI)")
@@ -3387,6 +3540,7 @@ def menu_main(conf):
         print("   8) Channel limits & IRCX PROP / ACCESS")
         print("   9) IRCX Modules        (channel modes, commands, property system)")
         print("  10) Python Modules      (load/unload .py extension modules)")
+        print(f"  18) Discord bridge      (relay IRC ↔ Discord){discord_status}")
         print("  17) Keep-alive crontab  (auto-restart if server stops)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
@@ -3411,7 +3565,7 @@ def menu_main(conf):
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18"]
         if not from_install:
             valid.append("12")
             if has_build:
@@ -3432,6 +3586,7 @@ def menu_main(conf):
         elif choice == "10": menu_python_modules(conf)
         elif choice == "11": menu_other_setups(conf)
         elif choice == "17": menu_keepalive(conf)
+        elif choice == "18": menu_discord(conf)
         elif choice == "12" and not from_install: menu_build_install()
         elif choice == "15" and not from_install: menu_rebuild()
         elif choice == "14": menu_check_config(conf)
@@ -3682,6 +3837,15 @@ def wizard_new(conf, mode):
         info("Skip this step if you have no Python modules to load yet.")
         if prompt_yn("Configure Python modules now?", default="no"):
             menu_python_modules(conf)
+
+    if mode != "simple":
+        section("Discord Bridge")
+        info("The Discord bridge relays messages between IRC and a Discord server.")
+        info("Features: markdown→IRC formatting, @mention resolution, embed previews,")
+        info("multi-line splitting, NickServ account linking.")
+        info("Requires: pip3 install 'websockets>=12.0' 'aiohttp>=3.9'")
+        if prompt_yn("Configure the Discord bridge now?", default="no"):
+            menu_discord(conf)
 
     section("Save Configuration")
     conf.save()

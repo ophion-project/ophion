@@ -6,6 +6,11 @@ option('python', type: 'feature', value: 'auto',
        description: 'Enable Python 3 module support (requires Python 3 dev headers). ' +
                     'Set to disabled to build without Python support.')
 
+option('discord', type: 'feature', value: 'auto',
+       description: 'Install the Discord Gateway bridge daemon (discordd). ' +
+                    'Requires Python 3 support (-Dpython=enabled). ' +
+                    'Set to disabled to skip even when Python is available.')
+
 
 option('nicklen', type: 'integer', value: 32,
        description: 'Maximum nickname length (MAXNICKLEN property).')

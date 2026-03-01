@@ -378,6 +378,9 @@ tls_provider = 'wolfssl ' + (_wolfssl_ver_pc.returncode() == 0
   ? _wolfssl_ver_pc.stdout().strip()
   : '(version unknown)')
 
+_discord_opt = get_option('discord')
+_discord_built = python_found and not _discord_opt.disabled()
+
 summary({
   'TLS provider':           tls_provider,
   'io_uring':               liburing_dep.found(),
@@ -385,6 +388,7 @@ summary({
   'hyperscan (filter ext)': hyperscan_dep.found(),
   'zstd compression':       libzstd_dep.found(),
   'Python 3 modules':       python_found,
+  'Discord bridge':         _discord_built,
 }, section: 'Dependencies', bool_yn: true)
 
 summary({
