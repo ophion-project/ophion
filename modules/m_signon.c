@@ -142,7 +142,7 @@ me_svslogin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	else if(*target_p->name)
 		op_strlcpy(nick, target_p->name, NICKLEN + 1);
 	else
-		strcpy(nick, "*");
+		op_strlcpy(nick, "*", NICKLEN + 1);
 
 	if(clean_username(parv[3]))
 	{

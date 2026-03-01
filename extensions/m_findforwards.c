@@ -97,12 +97,13 @@ m_findforwards(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 		{
 			if(p + strlen(chptr->chname) >= end - 13)
 			{
-				strcpy(p, "<truncated> ");
+				op_strlcpy(p, "<truncated> ", end - p + 1);
 				p += 12;
 				break;
 			}
-			strcpy(p, chptr->chname);
-			p += strlen(chptr->chname);
+			size_t chname_len = strlen(chptr->chname);
+			op_strlcpy(p, chptr->chname, end - p + 1);
+			p += chname_len;
 			*p++ = ' ';
 		}
 	}

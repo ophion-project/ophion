@@ -634,11 +634,11 @@ find_user_host(struct Client *source_p, const char *userhost, char *luser, char 
 		if(*userhost)
 			op_strlcpy(luser, userhost, USERLEN + 1);	/* here is my user */
 		else
-			strcpy(luser, "*");
+			op_strlcpy(luser, "*", USERLEN + 1);
 		if(*hostp)
 			op_strlcpy(lhost, hostp, HOSTLEN + 1);	/* here is my host */
 		else
-			strcpy(lhost, "*");
+			op_strlcpy(lhost, "*", HOSTLEN + 1);
 	}
 	else
 	{

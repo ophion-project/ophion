@@ -1563,14 +1563,14 @@ change_nick_user_host(struct Client *target_p,	const char *nick, const char *use
 			if(is_chanop(mscptr))
 			{
 				*mptr++ = 'o';
-				strcat(modeval, nick);
-				strcat(modeval, " ");
+				op_strlcat(modeval, nick, sizeof(modeval));
+				op_strlcat(modeval, " ", sizeof(modeval));
 			}
 
 			if(is_voiced(mscptr))
 			{
 				*mptr++ = 'v';
-				strcat(modeval, nick);
+				op_strlcat(modeval, nick, sizeof(modeval));
 			}
 
 			*mptr = '\0';

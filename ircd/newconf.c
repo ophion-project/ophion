@@ -466,10 +466,11 @@ conf_set_privset_privs(void *data)
 		{
 			char *privs_old = privs;
 
-			privs = op_malloc(strlen(privs_old) + 1 + strlen(args->v.string) + 1);
-			strcpy(privs, privs_old);
-			strcat(privs, " ");
-			strcat(privs, args->v.string);
+			{
+				size_t privs_len = strlen(privs_old) + 1 + strlen(args->v.string) + 1;
+				privs = op_malloc(privs_len);
+				snprintf(privs, privs_len, "%s %s", privs_old, args->v.string);
+			}
 
 			op_free(privs_old);
 		}

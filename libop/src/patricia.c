@@ -75,7 +75,7 @@ prefix_toa2x(op_prefix_t *prefix, char *buf, int buf_len, int with_len)
 	if(with_len)
 	{
 		snprintf(tmp, sizeof(tmp), "/%d", prefix->bitlen);
-		strcat(buf, tmp);
+		op_strlcat(buf, tmp, buf_len);
 	}
 	return (buf);
 }

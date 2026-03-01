@@ -65,7 +65,7 @@ create_aliases(void)
 		char *cmd = (char*)message + sizeof(*message);
 
 		/* copy the alias name as it will be freed early on a rehash */
-		strcpy(cmd, alias->name);
+		memcpy(cmd, alias->name, strlen(alias->name) + 1);
 		message->cmd = cmd;
 		memcpy(message->handlers, alias_msgtab, sizeof(alias_msgtab));
 
