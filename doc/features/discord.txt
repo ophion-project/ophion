@@ -16,10 +16,22 @@ Feature summary
   ("Username!discord@discord.invalid"), giving per-user identity.
 * Reply context: Discord replies to earlier messages are prefixed with
   "[reply to nick: original text]" for context in IRC.
-* Attachments: filenames and CDN URLs are appended to the IRC message.
+* Attachments: filenames and CDN URLs are appended to the IRC message
+  as "[filename: url]" (up to 5 per message).
 * Sticker names are forwarded as "[sticker: name]" annotations.
-* Typing indicators are forwarded in both directions.
-* Message edits and deletes are reported to IRC.
+* Typing indicators are forwarded in both directions:
+    Discord → IRC:  sent as IRCv3 draft/typing TAGMSG (active state).
+    IRC → Discord:  IRC clients that send @+draft/typing=active TAGMSG
+                    to a bridged channel trigger a Discord typing indicator.
+* Message edits appear in IRC as a NOTICE: "[edit] <new text>".
+* Message deletes appear in IRC as a server NOTICE:
+    "[Discord] (a message was deleted)"
+* Bot messages from Discord are silently dropped to prevent loops.
+* NickServ account linking: Discord users can type "!identify [account]
+  <password>" in a bridged channel.  The ircd relays the credentials to
+  NickServ as a PRIVMSG IDENTIFY.  On success the account association is
+  cached in <prefix>/etc/discord_accounts.db so the user is pre-identified
+  on future sessions (ChanServ auto-op/voice applies from first join).
 * Session resumption: reconnects automatically using Discord Gateway
   resume; exponential backoff (1 s → 60 s) prevents thundering herd.
 * Connection-pooled REST: a single persistent HTTPS connection handles
@@ -129,6 +141,30 @@ IRC → Discord:
 
   Only PRIVMSG to a bridged channel is forwarded.  NOTICEs, CTCP, and
   messages from other phantom clients (echo prevention) are not relayed.
+
+Discord edits/deletes in IRC:
+  Edits appear as a NOTICE from the phantom:
+      * Alice ([edit] Updated text here)
+
+  Deletes appear as a server NOTICE:
+      * <servername> [Discord] (a message was deleted)
+
+NickServ account linking
+------------------------
+Discord users can identify to NickServ by typing in any bridged channel:
+
+    !identify <password>
+    !identify <account> <password>
+
+The ircd relays the credentials to NickServ as a PRIVMSG IDENTIFY.
+On a successful identification, the Discord snowflake → account name
+mapping is written to <prefix>/etc/discord_accounts.db.  On subsequent
+sessions the phantom client is introduced to the network with the account
+pre-set (suser field), so ChanServ auto-op/voice and AUTHONLY (+a)
+channels work from the very first join without re-identifying.
+
+The file format is plain text (one entry per line: snowflake TAB account)
+and is human-editable.  All other !commands are silently ignored.
 
 Operator SNOMASK notices
 ------------------------
