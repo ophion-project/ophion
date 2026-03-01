@@ -5,7 +5,7 @@ RPL_ISUPPORT (005).  This token takes an optional parameter, of the letter
 of the user mode.  If no parameter is specified, the user mode is g.  A
 typical token would be: CALLERID=g
 The rest of this specification will assume the user mode is g, as
-implemented in hybrid, ratbox and charybdis.
+implemented in hybrid, ratbox, charybdis, and Ophion.
 
 Hybrid 7 includes a new and power feature that all users can take advantage
 of to help prevent flooding and unwanted messages.  This new feature is 
@@ -63,7 +63,7 @@ CallerID, and able to message a +g user without being on their accept list.
 
 Being on the accept list may allow a user to bypass more than +g (for example,
 a +R user can use the ACCEPT command to receive messages from unidentified
-users in charybdis).
+users).
 
                               Sample Session
 

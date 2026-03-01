@@ -1,10 +1,40 @@
 project('ophion', 'c',
   version : '0.10',
   license : 'GPL-2.0-or-later',
-  meson_version : '>=0.59',
-  default_options : ['c_std=gnu11'])
+  meson_version : '>=0.60',
+  default_options : [
+    'c_std=gnu11',
+    'warning_level=2',
+    'b_pie=true',
+  ])
 
 cc = meson.get_compiler('c')
+
+# ---------------------------------------------------------------------------
+# Compiler hardening and diagnostic flags
+# ---------------------------------------------------------------------------
+# cc.get_supported_arguments() silently drops flags the compiler does not
+# recognise, so this works on both GCC and Clang without ifdefs.
+_warn_flags = cc.get_supported_arguments(
+  '-Wmissing-prototypes',
+  '-Wstrict-prototypes',
+  '-Wformat-security',
+  '-Wold-style-definition',
+  '-Wno-unused-parameter',      # nossl.c / stub files are intentionally empty
+)
+add_project_arguments(_warn_flags, language: 'c')
+
+_harden_flags = cc.get_supported_arguments(
+  '-fstack-protector-strong',
+  '-fno-strict-aliasing',       # IRC server code uses type-punning idioms
+)
+add_project_arguments(_harden_flags, language: 'c')
+
+# _FORTIFY_SOURCE requires -O1 or higher; meson's 'plain' and 'debug'
+# buildtypes use -O0, so restrict it to optimised builds.
+if get_option('optimization') not in ['0', 'plain']
+  add_project_arguments('-D_FORTIFY_SOURCE=2', language: 'c')
+endif
 
 # configuration_data must be declared before any cdata.set() calls below.
 cdata = configuration_data()
@@ -62,8 +92,6 @@ bison_gen = generator(bison,
 wolfssl_dep = dependency('wolfssl', required: true)
 
 cdata.set('HAVE_WOLFSSL', true)
-cdata.set('HAVE_OPENSSL', true)   # openssl.c compiled against wolfSSL native API
-cdata.set('HAVE_LIBCRYPTO', true)
 
 # Link-time sanity check: wolfSSL_accept must be present.
 _wolfssl_check_prefix = '#include <wolfssl/ssl.h>'
@@ -280,14 +308,15 @@ endif
 if _wssl_libdir != '' and _wssl_libdir != '/usr/lib' and _wssl_libdir != '/usr/lib64'
   _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
 endif
-# Use --disable-new-dtags to emit DT_RPATH instead of DT_RUNPATH.
-# DT_RPATH is inherited by transitively-loaded shared libraries (e.g. libircd.so
-# loading wolfssl), whereas DT_RUNPATH is only consulted for direct deps of the
-# binary itself.
-add_project_link_arguments(
+# Emit DT_RPATH instead of DT_RUNPATH so that transitively-loaded shared
+# libraries (e.g. libircd.so loading wolfssl) also benefit from the path.
+# --disable-new-dtags is GNU ld-specific; use get_supported_link_arguments()
+# so the build stays clean on macOS/LLVM ld.
+_rpath_link_args = cc.get_supported_link_arguments(
   '-Wl,--disable-new-dtags',
   '-Wl,-rpath,' + _ircd_rpath,
-  language: 'c')
+)
+add_project_link_arguments(_rpath_link_args, language: 'c')
 
 subdir('include')
 subdir('libop')
@@ -318,5 +347,14 @@ summary({
   'io_uring':               liburing_dep.found(),
   'sqlite3':                sqlite3_dep.found(),
   'hyperscan (filter ext)': hyperscan_dep.found(),
+  'zstd compression':       libzstd_dep.found(),
   'Python 3 modules':       python_found,
 }, section: 'Dependencies', bool_yn: true)
+
+summary({
+  'Build type':    get_option('buildtype'),
+  'Optimization':  get_option('optimization'),
+  'PIE':           get_option('b_pie'),
+  'LTO':           get_option('b_lto'),
+  'FORTIFY':       get_option('optimization') not in ['0', 'plain'],
+}, section: 'Build', bool_yn: true)

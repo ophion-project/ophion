@@ -931,7 +931,7 @@ as BOPM if open proxy detection is needed.
 - Extend documentation slightly.
 - Remove a BSD advertising clause that permission was granted to remove.
 - Add support for hooking PRIVMSG/NOTICE.
-- Add mbedTLS backend for SSL/TLS.
+- Add wolfSSL backend for SSL/TLS.
 - Remove EGD support.
 - Try other DNS servers if errors or corrupt replies are encountered.
 - Rename genssl.sh script to genssl.

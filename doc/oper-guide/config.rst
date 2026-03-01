@@ -132,9 +132,9 @@ ssl\_private\_key
 ssl\_dh\_params
     Path to a file containing Diffie-Hellman parameters for DHE cipher
     suites. Optional but recommended; without it, clients may fall back to
-    weak built-in DH groups.  Generate with::
+    weak built-in DH groups.  Generate instantly with::
 
-        openssl dhparam -out etc/dh.pem 2048
+        ophion-mkdhparam -bits 2048 -out etc/dh.pem
 
 ssl\_cipher\_list
     Restrict which TLS cipher suites are accepted. The default built-in list
@@ -463,9 +463,7 @@ fingerprint
 
     Compute the fingerprint::
 
-        openssl x509 -in client.crt -noout -sha256 -fingerprint \
-          | tr -d ':' | tr 'A-Z' 'a-z' \
-          | sed 's/.*=//; s/^/cert_sha256:/'
+        ophion-mkfingerprint spki_sha512 client.crt
 
 umodes
     A list of usermodes to apply on successful oper-up.
@@ -805,12 +803,11 @@ configuration message for the global certificate, followed by one message
 per ``listen {}`` block that has ``sni_name`` set.  These messages
 register named SSL contexts inside ssld.
 
-When a new TLS connection arrives, the OpenSSL/GnuTLS/mbedTLS SNI
-callback fires during the handshake.  It looks up the incoming hostname
-in the registered context table.  On a hit, it switches the connection to
-the matching context (certificate + key + cipher preferences) before the
-handshake completes.  On a miss, the default context (global
-``serverinfo`` certificate) is used.
+When a new TLS connection arrives, the wolfSSL SNI callback fires during
+the handshake.  It looks up the incoming hostname in the registered context
+table.  On a hit, it switches the connection to the matching context
+(certificate + key + cipher preferences) before the handshake completes.
+On a miss, the default context (global ``serverinfo`` certificate) is used.
 
 Up to 16 per-listener SNI certificates are supported simultaneously.
 Attempting to register a 17th will log a warning and fall back to the
