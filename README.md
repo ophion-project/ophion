@@ -1028,7 +1028,7 @@ Ophion can load IRC modules written in Python 3.  Python modules live in
 ### Writing a Python module
 
 Drop a `.py` file in `{prefix}/modules/python/`.  Import the `ophion`
-package and use the decorator API to register commands and hooks:
+package and use the decorator API to register commands, hooks, and timers:
 
 ```python
 import ophion
@@ -1040,10 +1040,15 @@ description = "Hello world demo module"
 
 def modinit():
     log(f"hello_world: loaded on {me.name}")
+    # Imperative one-shot: fire once after 5 seconds
+    ophion.schedule_once("hello_startup", _greet, delay=5)
     return True           # return False to abort load
 
 def moddeinit():
     log("hello_world: unloading")
+
+def _greet():
+    ophion.snote("hello_world module is ready")
 
 @ophion.command("HELLO", handlers=["user", "oper"], min_params=0)
 def cmd_hello(client, source, parc, parv):
@@ -1053,6 +1058,11 @@ def cmd_hello(client, source, parc, parv):
 @ophion.hook("channel_join")
 def on_join(data):
     log(f"{data.client.name} joined {data.chptr.name}")
+
+@ophion.timer(interval=300, name="hello_heartbeat")
+def heartbeat():
+    """Fires every 5 minutes while the module is loaded."""
+    log("hello_world: heartbeat")
 ```
 
 ### Command handler signature
@@ -1097,21 +1107,84 @@ command was invoked), not the module list.
 
 ### `ophion` API reference
 
+#### Server and lookup functions
+
 | Symbol | Description |
 |--------|-------------|
-| `me.name` / `me.id` | Server name / SID |
-| `find_client(nick)` | Look up a `Client` by nick |
-| `find_named_client(name)` | Look up a `Client` by name (includes servers) |
-| `find_channel(name)` | Look up a `Channel` |
-| `sendto_one(client, text)` | Send a raw line to one client |
-| `sendto_channel(channel, text)` | Send a raw line to all local members |
+| `me.name` / `me.id` | Local server name / SID |
+| `find_client(nick)` | Look up a `Client` by nick or UID |
+| `find_named_client(name)` | Look up a `Client` by nick only (no UID) |
+| `find_channel(name)` | Look up a `Channel` by name |
+| `sendto_one(client, text)` | Send a raw IRC line to one client |
+| `sendto_channel(channel, text)` | Send a raw IRC line to all local members |
 | `log(msg, level="main")` | Write to the ircd log (`"main"` or `"server"`) |
 | `snote(msg)` | Broadcast a server notice (SNO_GENERAL) to opers |
-| `client.send(text)` | Send a raw line to the client |
-| `client.notice(text)` | Send a `NOTICE` to the client |
-| `client.name` / `.host` / `.id` / `.suser` etc. | Client attributes |
-| `channel.name` / `.topic` / `.member_count` | Channel attributes |
-| `data.client` / `data.chptr` / `data.text` | Hook data fields |
+
+#### Client properties (read-only)
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `client.name` | str | Nick |
+| `client.host` | str | Displayed hostname |
+| `client.sockhost` | str | Real IP/hostname |
+| `client.username` | str | Ident/username |
+| `client.info` | str | Real name (GECOS) |
+| `client.id` | str | UID |
+| `client.suser` | str | Services account name (empty if not logged in) |
+| `client.is_oper` | bool | True if the client has oper privileges |
+| `client.is_person` | bool | True if fully registered IRC user |
+| `client.is_local` | bool | True if directly connected to this server |
+
+#### Client methods
+
+| Method | Description |
+|--------|-------------|
+| `client.send(text)` | Send a raw IRC protocol line |
+| `client.notice(text)` | Send a `NOTICE` from the server |
+| `client.numeric(num, *args)` | Send a numeric reply |
+| `client.set_suser(account)` | Set services account; `""` to log out. Fires `h_account_login`. Local clients only. |
+| `client.set_vhost(host)` | Change displayed hostname. Broadcasts CHGHOST. Local clients only. |
+| `client.disconnect(reason)` | Disconnect the client. Pointer is invalid afterwards. Local clients only. |
+
+#### Channel properties and methods
+
+| Symbol | Description |
+|--------|-------------|
+| `channel.name` | Channel name string |
+| `channel.topic` | Current topic (empty string if none) |
+| `channel.member_count` | Number of local + remote members |
+| `channel.send(text)` | Send a raw line to all local members |
+| `channel.set_topic(text, setter=None)` | Set topic and notify local members. `setter` defaults to `me.name`. |
+
+#### Timer / scheduler API
+
+| Symbol | Description |
+|--------|-------------|
+| `@ophion.timer(interval, name, once)` | Decorator: register a periodic (or one-shot) callback |
+| `ophion.schedule(name, fn, interval)` | Imperative: register or replace a repeating timer |
+| `ophion.schedule_once(name, fn, delay)` | Imperative: one-shot timer |
+| `ophion.cancel_timer(name)` | Cancel a named timer; returns `True` if found |
+
+`interval` / `delay` must be between 1 and 86 400 seconds.  Up to 64 named
+timers may be active simultaneously across all loaded Python modules.  All
+timers registered by a module are **automatically cancelled** when that module
+is unloaded.
+
+#### Hook data fields
+
+The `data` object passed to `@ophion.hook` handlers exposes these attributes
+(accessing a missing attribute returns `None` rather than raising):
+
+| Field | Hooks | Description |
+|-------|-------|-------------|
+| `data.client` | most hooks | Client that triggered the hook |
+| `data.target` | `doing_whois` | Secondary client |
+| `data.chptr` | `channel_join`, `channel_part` | Channel involved |
+| `data.source_p` | `privmsg_*`, `notice_*` | Message sender |
+| `data.target_p` | `privmsg_user` | Message target |
+| `data.text` | `privmsg_*`, `notice_*` | Message text |
+| `data.account_name` | `account_login` | Services account name |
+| `data.approved` | several | Set to `0` to block the action |
 
 ### Building with Python support
 
