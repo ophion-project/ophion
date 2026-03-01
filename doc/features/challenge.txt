@@ -1,84 +1,54 @@
-------------------------------------------------------
--    Oper Challenge/Response System Documentation    -
-- Copyright (C) 2006 Lee Hardy <lee -at- leeh.co.uk> -
-- Copyright (C) 2006 ircd-ratbox development team    -
-------------------------------------------------------
+Oper Authentication in Ophion
+==============================
 
-The challenge/response system allows the ability to oper though public key
-authentication, without the insecurity of oper passwords.
+NOTE: The legacy RSA CHALLENGE/response system (ircd-ratbox, charybdis)
+is NOT used in Ophion.  The CHALLENGE command is retained for protocol
+compatibility only; it no longer issues new RSA challenges or accepts
+RSA key responses.  The rsa_public_key_file operator{} directive has
+been removed; remove it from any configs migrated from charybdis.
 
-The challenge system documented here was redesigned in
-ircd-ratbox-2.2/charybdis-1.1 and is not compatible with earlier versions.
-
-Ophion implements the CHALLENGE command via the m_challenge module, which
-uses wolfSSL (wolfCrypt) for the RSA operations.
-
-This document does not describe the technical details of the challenge
-system.  The ratbox-respond client tool can be used to generate responses;
-see http://respond.ircd-ratbox.org for more information and downloads.
-ratbox-respond requires wolfSSL to build.
+Ophion authenticates IRC operators via SASL during connection registration.
+See doc/features/sasl.txt for complete documentation.
 
 
-- Challenge basics -
---------------------
-When a user requests a challenge to oper up, the ircd takes some random
-data, encodes it using the opers public key, encodes this output in base64
-and sends it to the user as a challenge.  The server then stores a hash of
-the original random data.
+Quick reference
+---------------
 
-The user must then decrypt the data using their private key and generate a
-hash of the decrypted data.  Then the hash is base64 encoded and sent back
-to the server.
+Password-based oper (SASL PLAIN):
 
-If the stored hash the server has matches the reply from the client, they
-are opered up.
+    AUTHENTICATE PLAIN
+    AUTHENTICATE <base64(\0<blockname>\0<password>)>
 
+    Or using the IRCX AUTH shorthand (no CAP REQ needed):
+    AUTH PLAIN I :<base64(\0<blockname>\0<password>)>
 
-- Generating a public/private keypair -
----------------------------------------
-The first step is to use the makekeypair script to generate a public and
-private key.  The public key is set in the ircd config (operator {};
-rsa_public_key_file) instead of a password, and the private key should
-be kept secret.  It is highly recommended that the key is generated with
-a secure password.  Generating keys without a password is fundamentally
-insecure.
+Certificate-only oper (SASL EXTERNAL):
+
+    AUTHENTICATE EXTERNAL
+    AUTHENTICATE =    (auto-discover) or AUTHENTICATE <base64(blockname)>
+
+    Or using the IRCX AUTH shorthand:
+    AUTH EXTERNAL I
 
 
-The commands used in makekeypair to generate keys are as follows:
-	wolfssl genrsa -out private.key -aes256 2048
-	wolfssl rsa -in private.key -out public.key -pubout
-
-If aes256 is not available, the following is used instead:
-	wolfssl genrsa -out private.key -des3 2048
-
-
-- Building ratbox-respond -
+ircd.conf operator{} block
 ---------------------------
-If you are using the unix based ratbox-respond this must be built.  For the
-windows version, ratbox-winrespond, please see http://respond.ircd-ratbox.org
 
-ratbox-respond takes the challenge from the server, and together with your
-private key file generates a response to be sent back.  ratbox-respond
-requires wolfSSL headers and libraries to build.
+    operator "godoper" {
+        user = "*@127.0.0.1";
+        password = "$6$...";          /* crypt(3) hash from mkpasswd */
+        flags = encrypted;
+        snomask = "+Zbfkrsuy";
+        privset = "admin";
+    };
 
-Change into the ratbox-respond directory, and run:
-	./configure
-	make
+    /* Certificate-only — no password needed */
+    operator "certoper" {
+        fingerprint = "spki_sha512:<128-hex-chars>";
+        flags = certfp_only;
+        snomask = "+Zbfkrsuy";
+        privset = "admin";
+    };
 
-This will generate a 'ratbox-respond' binary, which you may place wherever
-you like.  If configure does not detect your wolfSSL installation, pass the
-base directory (containing lib/ and include/wolfssl/) via:
-	./configure --with-wolfssl=/path/to/wolfsslbase
-
-
-- Opering up -
---------------
-Once you have your public key set in ircd and built ratbox-respond, you oper
-up by issuing "/challenge <opername>".  You should then run:
-	/path/to/ratbox-respond /path/to/private.key
-and input the challenge.  This will give you a response to paste back to the
-server.  The ratbox-respond binary also accepts piped input, see
-ratbox-respond/README for more information.
-
-A number of scripts for clients have already been written to automate this
-process, see client-scripts/README for more information.
+See doc/features/sasl.txt for full exchange examples, client configuration
+instructions (WeeChat, irssi, mIRC, HexChat), and fingerprint generation.
