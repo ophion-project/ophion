@@ -101,6 +101,7 @@ modules = [
   'sasl_plain',
   'm_scan',
   'm_setname',
+  'm_spamfilter',
   'm_services',
   'm_set',
   'm_signon',
