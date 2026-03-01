@@ -39,18 +39,14 @@
  * equivalent of the modern IRCv3 "multi-prefix" capability.
  *
  * IRCX behaviour modification:
- *   Clients that have also negotiated IRCX (sent the IRCX command) receive
- *   '!' as the owner/host prefix instead of '.' to match the IRCX channel-
- *   access model:
+ *   Clients that have also negotiated IRCX (sent the IRCX command) have
+ *   NAMESX enabled automatically (see m_ircx_base.c), so they receive all
+ *   active status prefixes in RPL_NAMREPLY without a separate PROTOCTL.
+ *   Prefixes are shown using the standard characters:
  *
- *     '!' — channel host / owner   (CHFL_OWNER)
+ *     '.' — channel host / owner   (CHFL_OWNER)
  *     '@' — channel operator       (CHFL_CHANOP)
  *     '+' — voiced member          (CHFL_VOICE)
- *
- *   This substitution is applied in channel_member_names() in channel.c
- *   whenever IsIRCX(client_p) is true, so it applies to any IRCX client
- *   regardless of whether NAMESX was activated via PROTOCTL or via the
- *   "multi-prefix" CAP.
  *
  * Advertised via 005 ISUPPORT as "NAMESX" so that legacy clients can
  * discover support without probing.
@@ -64,7 +60,7 @@
 #include "supported.h"
 
 static const char namesx_desc[] =
-	"Provides PROTOCTL NAMESX — legacy multi-prefix NAMES with IRCX host-prefix adaptation";
+	"Provides PROTOCTL NAMESX — legacy multi-prefix NAMES support";
 
 static void m_protoctl(struct MsgBuf *, struct Client *, struct Client *,
 		       int, const char **);

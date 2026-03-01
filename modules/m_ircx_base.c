@@ -123,8 +123,7 @@ m_ircx(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	SetIRCX(source_p);
 
 	/* IRCX clients implicitly want NAMESX multi-prefix behaviour: the IRCX
-	 * channel-access model expects all active prefixes to be visible.  Also
-	 * enables the '!' owner-prefix substitution in RPL_NAMREPLY. */
+	 * channel-access model expects all active prefixes to be visible. */
 	SetNAMESX(source_p);
 
 	sendto_one_numeric(client_p, RPL_IRCX, form_str(RPL_IRCX));
