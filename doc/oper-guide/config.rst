@@ -1843,6 +1843,18 @@ channel\_map
     ``"#ircchannel=discord_channel_snowflake_id"``.  Multiple
     ``channel_map`` entries may be listed, one per line.
 
+**Runtime requirements**
+
+The bridge daemon (``discordd``) is a Python 3 script.  The following
+packages must be installed on the server before the bridge can start::
+
+    pip3 install 'websockets>=12.0' 'aiohttp>=3.9'
+
+Python 3 development headers are required only at *build* time (for the
+``-Dpython=enabled`` Meson option); the pip packages above are the
+only runtime dependency.  The bot also requires the **Message Content
+Privileged Intent** to be enabled in the Discord Developer Portal.
+
 Hostname resolution (DNS)
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

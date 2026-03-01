@@ -7,6 +7,79 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### discordd Python rewrite (2026)
+
+- **`discordd/discordd.py`**: the Discord Gateway bridge daemon has been
+  rewritten in Python, replacing the C implementation entirely.
+
+  Improvements over the former C daemon:
+
+  | Area | C daemon | Python daemon |
+  |------|----------|---------------|
+  | JSON parsing | Hand-rolled `strstr` scanner — silently wrong on nested objects and escaped chars | `json.loads()` — correct by spec |
+  | Event loop | `select()` with blocking `sleep()` — ircd commands dropped during reconnect waits | `asyncio` — fully non-blocking |
+  | REST connections | New TCP+TLS handshake per message | `aiohttp.ClientSession` — persistent connection pool |
+  | Rate limiting | None — messages silently lost on HTTP 429 | `X-RateLimit-*` headers tracked; automatic retry |
+  | Reconnect | Immediate every 5 s unconditionally | Exponential backoff: 1 → 2 → 5 → 10 → 30 → 60 s |
+  | Heartbeat | Inline in event loop body | Independent `asyncio.Task` — never blocked by I/O |
+  | WebSocket | Hand-rolled framing — fragmented messages silently discarded | `websockets` library — full RFC 6455 |
+  | Message richness | Content only | Content + reply context + attachments + stickers |
+
+  Runtime requirements (not checked at build time):
+  ```sh
+  pip3 install 'websockets>=12.0' 'aiohttp>=3.9'
+  ```
+
+  Wire protocol additions:
+  - `I` line: relays `!identify` commands from Discord users to NickServ.
+  - `E` line now includes `user_id` and `nick` fields (was content-only).
+
+#### Build hardening (2026)
+
+- **Link-time optimisation** (`b_lto=true`): LTO is now on by default.
+  Pass `-Db_lto=false` for faster debug/CI builds.
+
+- **Full RELRO + BIND_NOW** (`-Wl,-z,relro -Wl,-z,now`): all GOT
+  entries are made read-only after startup, preventing GOT overwrite
+  attacks.
+
+- **Non-executable stack** (`-Wl,-z,noexecstack`): PT_GNU_STACK marked
+  NX on all ELF outputs.
+
+- **Dead section elimination** (`-ffunction-sections -fdata-sections
+  -Wl,--gc-sections`): unreachable functions and data are discarded at
+  link time, reducing binary size.
+
+- **Stack-clash protection** (`-fstack-clash-protection`): large stack
+  allocations are probed to prevent stack-clash attacks.
+
+- **PLT elimination** (`-fno-plt`): shared library calls are resolved
+  via direct GOT dereference, removing PLT as a ROP gadget source.
+
+- **Intel CET** (`-fcf-protection=full`): shadow-stack and
+  indirect-branch tracking enabled on x86; silently no-op on other
+  architectures.
+
+- **FORTIFY_SOURCE 3**: upgraded from level 2 to level 3 (GCC 12+ /
+  glibc 2.34+), adding bounds-checked `printf`/`read` variants.
+  Falls back to level 2 on older toolchains.  Uses
+  `-Wp,-U_FORTIFY_SOURCE` to avoid redefinition warnings from system
+  headers.
+
+- **New diagnostic flags**: `-Wvla`, `-Wimplicit-fallthrough`,
+  `-Wnull-dereference`, `-Wduplicated-cond`, `-Wshadow`.
+
+- **Build summary** (`meson setup`): now reports RELRO+BIND_NOW, stack
+  clash protection, and Intel CET status alongside existing PIE/LTO/FORTIFY.
+
+#### mbedTLS removal (2026)
+
+- **`libop/src/mbedtls.c`** and **`libop/src/mbedtls_ratbox.h`** deleted.
+  The mbedTLS backend was compiled in but never activated (`HAVE_MBEDTLS`
+  was never set by the build system).  wolfSSL is and has always been the
+  sole TLS provider; the dead code was removed to reduce the attack surface
+  and maintenance burden.
+
 #### wolfSSL toolchain (2026)
 
 - **`ophion-mkdhparam`** (`tools/mkdhparam.c`): new built-in DH parameter

@@ -14,12 +14,17 @@ Feature summary
 * Bidirectional message relay between IRC channels and Discord channels.
 * Each Discord user appears in IRC as a phantom client
   ("Username!discord@discord.invalid"), giving per-user identity.
-* Typing indicators are forwarded in both directions (IRC → Discord and
-  Discord → TYPING_START events → could be extended to draft/typing).
-* Message edits and deletes are reported to IRC as NOTICE events
-  (future enhancement hook in place).
-* Session resumption: the daemon reconnects automatically after a
-  network disruption using the Discord Gateway resume mechanism.
+* Reply context: Discord replies to earlier messages are prefixed with
+  "[reply to nick: original text]" for context in IRC.
+* Attachments: filenames and CDN URLs are appended to the IRC message.
+* Sticker names are forwarded as "[sticker: name]" annotations.
+* Typing indicators are forwarded in both directions.
+* Message edits and deletes are reported to IRC.
+* Session resumption: reconnects automatically using Discord Gateway
+  resume; exponential backoff (1 s → 60 s) prevents thundering herd.
+* Connection-pooled REST: a single persistent HTTPS connection handles
+  all outbound Discord API calls; HTTP 429 rate limits are respected
+  automatically.
 * The bridge can be disabled at any time without recompiling; just set
   `enabled = no;` in the config and REHASH.
 
@@ -33,15 +38,23 @@ Requirements
 * The bot application must enable the following Privileged Gateway
   Intents in the Developer Portal:
     - Message Content Intent   (required to read message text)
-* wolfSSL (already required by Ophion's TLS stack).
+* Python 3.8+ with the following packages (installed at runtime, not
+  compile time):
+    pip3 install 'websockets>=12.0' 'aiohttp>=3.9'
 
 Build
 -----
-discordd is built automatically when Ophion is compiled.  No extra
-build flags are required beyond the standard wolfSSL dependency.
+discordd (discordd.py) is a Python script installed automatically as
+part of the Ophion build.  Python 3 development headers are required
+at build time; the websockets and aiohttp packages are only required
+at runtime on the deployed server.
 
-    meson setup build
+    # Build time (Python dev headers required):
+    meson setup build -Dpython=enabled
     ninja -C build
+
+    # Runtime (on the deployed server):
+    pip3 install 'websockets>=12.0' 'aiohttp>=3.9'
 
 
 Configuration
@@ -166,11 +179,12 @@ ircd → discordd:
   T <channel_id>                        Send typing indicator
 
 discordd → ircd:
-  G <guild_name_pct>                              Gateway READY
-  P <chan_id> <user_id> <nick> <msgid> :<text>    New message
-  Y <chan_id> <user_id> <nick>                     Typing start
-  D <chan_id> <msgid>                              Message deleted
-  E <chan_id> <msgid> :<text_pct>                  Message edited
-  W <level> :<message_pct>                         Log (D/I/W/C)
+  G <guild_name_pct>                                   Gateway READY
+  P <chan_id> <user_id> <nick> <msgid> :<text_pct>     New message
+  E <chan_id> <msgid> <user_id> <nick> :<text_pct>     Message edited
+  D <chan_id> <msgid>                                  Message deleted
+  Y <chan_id> <user_id> <nick>                         Typing start
+  I <chan_id> <user_id> <nick_pct> :<args_pct>         !identify relay
+  W <level> :<message_pct>                             Log (D/I/W/C)
 
 Fields with spaces or special characters are percent-encoded (%20, etc).
