@@ -79,10 +79,11 @@ add_monitor(struct Client *client_p, const char *nicks)
 	int cur_onlen, cur_offlen;
 
 	/* these two are same length, just diff numeric */
-	cur_offlen = cur_onlen = mlen = sprintf(onbuf, form_str(RPL_MONONLINE),
-						me.name, client_p->name, "");
-	sprintf(offbuf, form_str(RPL_MONOFFLINE),
-			me.name, client_p->name, "");
+	cur_offlen = cur_onlen = mlen = snprintf(onbuf, sizeof(onbuf),
+						 form_str(RPL_MONONLINE),
+						 me.name, client_p->name, "");
+	snprintf(offbuf, sizeof(offbuf), form_str(RPL_MONOFFLINE),
+		 me.name, client_p->name, "");
 
 	onptr = onbuf + mlen;
 	offptr = offbuf + mlen;
@@ -143,9 +144,11 @@ add_monitor(struct Client *client_p, const char *nicks)
 				cur_onlen++;
 			}
 
-			arglen = sprintf(onptr, "%s!%s@%s",
-					target_p->name, target_p->username,
-					target_p->host);
+			arglen = snprintf(onptr,
+					  (size_t)(onbuf + sizeof(onbuf) - onptr),
+					  "%s!%s@%s",
+					  target_p->name, target_p->username,
+					  target_p->host);
 			onptr += arglen;
 			cur_onlen += arglen;
 		}
@@ -164,7 +167,9 @@ add_monitor(struct Client *client_p, const char *nicks)
 				cur_offlen++;
 			}
 
-			arglen = sprintf(offptr, "%s", name);
+			arglen = (int)op_strlcpy(offptr,
+						 name,
+						 (size_t)(offbuf + sizeof(offbuf) - offptr));
 			offptr += arglen;
 			cur_offlen += arglen;
 		}
@@ -221,8 +226,8 @@ list_monitor(struct Client *client_p)
 		return;
 	}
 
-	cur_len = mlen = sprintf(buf, form_str(RPL_MONLIST),
-				me.name, client_p->name, "");
+	cur_len = mlen = snprintf(buf, sizeof(buf), form_str(RPL_MONLIST),
+				  me.name, client_p->name, "");
 	nbuf = buf + mlen;
 
 	OP_DLINK_FOREACH(ptr, client_p->localClient->monitor_list.head)
@@ -242,7 +247,8 @@ list_monitor(struct Client *client_p)
 			cur_len++;
 		}
 
-		arglen = sprintf(nbuf, "%s", monptr->name);
+		arglen = (int)op_strlcpy(nbuf, monptr->name,
+					 (size_t)(buf + sizeof(buf) - nbuf));
 		cur_len += arglen;
 		nbuf += arglen;
 	}
@@ -263,10 +269,10 @@ show_monitor_status(struct Client *client_p)
 	int mlen, arglen;
 	op_dlink_node *ptr;
 
-	mlen = cur_onlen = sprintf(onbuf, form_str(RPL_MONONLINE),
-					me.name, client_p->name, "");
-	cur_offlen = sprintf(offbuf, form_str(RPL_MONOFFLINE),
-				me.name, client_p->name, "");
+	mlen = cur_onlen = snprintf(onbuf, sizeof(onbuf), form_str(RPL_MONONLINE),
+				    me.name, client_p->name, "");
+	cur_offlen = snprintf(offbuf, sizeof(offbuf), form_str(RPL_MONOFFLINE),
+			      me.name, client_p->name, "");
 
 	onptr = onbuf + mlen;
 	offptr = offbuf + mlen;
@@ -291,9 +297,11 @@ show_monitor_status(struct Client *client_p)
 				cur_onlen++;
 			}
 
-			arglen = sprintf(onptr, "%s!%s@%s",
-					target_p->name, target_p->username,
-					target_p->host);
+			arglen = snprintf(onptr,
+					  (size_t)(onbuf + sizeof(onbuf) - onptr),
+					  "%s!%s@%s",
+					  target_p->name, target_p->username,
+					  target_p->host);
 			onptr += arglen;
 			cur_onlen += arglen;
 		}
@@ -312,7 +320,8 @@ show_monitor_status(struct Client *client_p)
 				cur_offlen++;
 			}
 
-			arglen = sprintf(offptr, "%s", monptr->name);
+			arglen = (int)op_strlcpy(offptr, monptr->name,
+						 (size_t)(offbuf + sizeof(offbuf) - offptr));
 			offptr += arglen;
 			cur_offlen += arglen;
 		}

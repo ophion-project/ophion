@@ -130,10 +130,11 @@ privilegeset_extend(struct PrivilegeSet *parent, const char *name, const char *p
 		op_dlinkAdd(set, &set->node, &privilegeset_list);
 	}
 	set->flags = flags;
-	set->privs = op_malloc(strlen(parent->privs) + 1 + strlen(privs) + 1);
-	strcpy(set->privs, parent->privs);
-	strcat(set->privs, " ");
-	strcat(set->privs, privs);
+	{
+		size_t privs_len = strlen(parent->privs) + 1 + strlen(privs) + 1;
+		set->privs = op_malloc(privs_len);
+		snprintf(set->privs, privs_len, "%s %s", parent->privs, privs);
+	}
 
 	return set;
 }

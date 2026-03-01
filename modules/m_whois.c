@@ -250,9 +250,9 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 			   target_p->name, target_p->username,
 			   target_p->host, target_p->info);
 
-	cur_len = mlen = sprintf(buf, form_str(RPL_WHOISCHANNELS),
-				    get_id(&me, source_p), get_id(source_p, source_p),
-				    target_p->name);
+	cur_len = mlen = snprintf(buf, sizeof(buf), form_str(RPL_WHOISCHANNELS),
+				  get_id(&me, source_p), get_id(source_p, source_p),
+				  target_p->name);
 
 	/* Make sure it won't overflow when sending it to the client
 	 * in full names; note that serverhiding may require more space
@@ -293,10 +293,11 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 					t = buf + mlen;
 				}
 
-				tlen = sprintf(t, "%s%s%s ",
-						hdata.approved ? "" : "!",
-						find_channel_status(msptr, 1),
-						chptr->chname);
+				tlen = snprintf(t, (size_t)(buf + sizeof(buf) - t),
+					"%s%s%s ",
+					hdata.approved ? "" : "!",
+					find_channel_status(msptr, 1),
+					chptr->chname);
 				t += tlen;
 				cur_len += tlen;
 			}

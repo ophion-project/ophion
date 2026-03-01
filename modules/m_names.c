@@ -136,8 +136,8 @@ names_global(struct Client *source_p)
 		chptr = ptr->data;
 		channel_member_names(chptr, source_p, 0);
 	}
-	cur_len = mlen = sprintf(buf, form_str(RPL_NAMREPLY),
-				    me.name, source_p->name, "*", "*");
+	cur_len = mlen = snprintf(buf, sizeof(buf), form_str(RPL_NAMREPLY),
+				  me.name, source_p->name, "*", "*");
 	t = buf + mlen;
 
 	/* Second, do all clients in one big sweep */
@@ -179,7 +179,7 @@ names_global(struct Client *source_p)
 			t = buf + mlen;
 		}
 
-		tlen = sprintf(t, "%s ", target_p->name);
+		tlen = snprintf(t, (size_t)(buf + sizeof(buf) - t), "%s ", target_p->name);
 		cur_len += tlen;
 		t += tlen;
 	}

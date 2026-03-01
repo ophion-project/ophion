@@ -50,10 +50,6 @@ mapi_clist_av1 ison_clist[] = { &ison_msgtab, NULL };
 
 DECLARE_MODULE_AV2(ison, NULL, NULL, ison_clist, NULL, NULL, NULL, NULL, ison_desc);
 
-static char buf[BUFSIZE];
-static char buf2[BUFSIZE];
-
-
 /*
  * m_ison added by Darren Reed 13/8/91 to act as an efficent user indicator
  * with respect to cpu/bandwidth used. Implemented for NOTIFY feature in
@@ -67,18 +63,15 @@ static void
 m_ison(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
 	struct Client *target_p;
+	char buf[BUFSIZE];
 	char *nick;
 	char *p;
-	char *current_insert_point, *current_insert_point2;
+	char *current_insert_point;
 	int len;
 	int i;
 	int done = 0;
 
-	current_insert_point2 = buf2;
-	*buf2 = '\0';
-
-	sprintf(buf, form_str(RPL_ISON), me.name, source_p->name);
-	len = strlen(buf);
+	len = snprintf(buf, sizeof(buf), form_str(RPL_ISON), me.name, source_p->name);
 	current_insert_point = buf + len;
 
 	/* rfc1459 is ambigious about how to handle ISON
@@ -117,7 +110,6 @@ m_ison(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	 *  --Rodder */
 
 	*current_insert_point = '\0';
-	*current_insert_point2 = '\0';
 
 	sendto_one(source_p, "%s", buf);
 }
