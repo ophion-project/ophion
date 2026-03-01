@@ -82,8 +82,8 @@ struct Message list_msgtab = {
 mapi_clist_av1 list_clist[] = { &list_msgtab, NULL };
 
 mapi_hfn_list_av1 list_hfnlist[] = {
-	{"client_exit", (hookfn) safelist_check_cliexit},
-	{NULL, NULL}
+	{"client_exit", (hookfn) safelist_check_cliexit, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(list, _modinit, _moddeinit, list_clist, NULL, list_hfnlist, NULL, NULL, list_desc);
@@ -327,7 +327,7 @@ static void list_one_channel(struct Client *source_p, struct Channel *chptr,
  */
 static bool safelist_sendq_exceeded(struct Client *client_p)
 {
-	return op_sendbuf_len(&client_p->localClient->buf_sendq) > (get_sendq(client_p) / 2);
+	return op_sendbuf_len(&client_p->localClient->buf_sendq) > (size_t)(get_sendq(client_p) / 2);
 }
 
 /*

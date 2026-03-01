@@ -173,10 +173,10 @@ h_prop_key_exists_cb(void *vdata)
 }
 
 mapi_hfn_list_av1 ircx_prop_user_profile_hfnlist[] = {
-	{ "prop_user_write", (hookfn) h_prop_user_write },
-	{ "prop_list_append", (hookfn) h_prop_list_append },
-	{ "prop_key_exists", (hookfn) h_prop_key_exists_cb },
-	{ NULL, NULL }
+	{ "prop_user_write", (hookfn) h_prop_user_write, HOOK_NORMAL },
+	{ "prop_list_append", (hookfn) h_prop_list_append, HOOK_NORMAL },
+	{ "prop_key_exists", (hookfn) h_prop_key_exists_cb, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ircx_prop_user_profile, NULL, NULL, NULL, NULL,

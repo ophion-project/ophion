@@ -49,11 +49,11 @@ static void h_prop_authorize(void *);
 static void h_prop_change_ownerkey(void *);
 
 mapi_hfn_list_av1 ircx_prop_ownerkey_hfnlist[] = {
-	{ "channel_join", (hookfn) h_prop_channel_join },
-	{ "prop_show", (hookfn) h_prop_authorize },
-	{ "prop_chan_write", (hookfn) h_prop_authorize },
-	{ "prop_change", (hookfn) h_prop_change_ownerkey },
-	{ NULL, NULL }
+	{ "channel_join", (hookfn) h_prop_channel_join, HOOK_NORMAL },
+	{ "prop_show", (hookfn) h_prop_authorize, HOOK_NORMAL },
+	{ "prop_chan_write", (hookfn) h_prop_authorize, HOOK_NORMAL },
+	{ "prop_change", (hookfn) h_prop_change_ownerkey, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ircx_prop_ownerkey, NULL, NULL, NULL, NULL, ircx_prop_ownerkey_hfnlist, NULL, NULL, ircx_prop_ownerkey_desc);

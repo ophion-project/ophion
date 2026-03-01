@@ -410,7 +410,7 @@ generate_random_salt(char *salt, int length)
 }
 
 void
-full_usage()
+full_usage(void)
 {
 	printf("mkpasswd [-m|-b|-x|-y] [-l saltlength] [-r rounds] [-s salt] [-p plaintext]\n");
 	printf("-x Generate a SHA256 password\n");
@@ -428,7 +428,7 @@ full_usage()
 }
 
 void
-brief_usage()
+brief_usage(void)
 {
 	printf("mkpasswd - password hash generator\n");
 	printf("  SHA512:  mkpasswd [-y] [-l saltlength] [-s salt] [-p plaintext]\n");

@@ -92,9 +92,9 @@ mapi_cap_list_av2 read_marker_cap_list[] = {
 };
 
 mapi_hfn_list_av1 read_marker_hfnlist[] = {
-	{ "channel_join", (hookfn) hook_channel_join },
-	{ "client_exit", (hookfn) hook_client_exit },
-	{ NULL, NULL }
+	{ "channel_join", (hookfn) hook_channel_join, HOOK_NORMAL },
+	{ "client_exit", (hookfn) hook_client_exit, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(m_read_marker, modinit, moddeinit,

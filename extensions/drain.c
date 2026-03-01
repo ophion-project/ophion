@@ -6,8 +6,8 @@
 
 static void check_new_user(void *data);
 mapi_hfn_list_av1 drain_hfnlist[] = {
-	{ "new_local_user", (hookfn) check_new_user },
-	{ NULL, NULL }
+	{ "new_local_user", (hookfn) check_new_user, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static const char drain_desc[] = "Prevents new, non-exempt users from connecting to this server.";

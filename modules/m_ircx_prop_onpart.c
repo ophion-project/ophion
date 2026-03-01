@@ -48,8 +48,8 @@ static const char ircx_prop_onpart_desc[] = "Provides support for the ONPART cha
 static void h_prop_channel_part(void *);
 
 mapi_hfn_list_av1 ircx_prop_onpart_hfnlist[] = {
-	{ "channel_part", (hookfn) h_prop_channel_part },
-	{ NULL, NULL }
+	{ "channel_part", (hookfn) h_prop_channel_part, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ircx_prop_onpart, NULL, NULL, NULL, NULL, ircx_prop_onpart_hfnlist, NULL, NULL, ircx_prop_onpart_desc);

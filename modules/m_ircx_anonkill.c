@@ -36,8 +36,8 @@ static const char ircx_anonkill_desc[] =
 static void check_umode_change(void *data);
 
 mapi_hfn_list_av1 ircx_anonkill_hfnlist[] = {
-	{ "umode_changed", (hookfn) check_umode_change },
-	{ NULL, NULL }
+	{ "umode_changed", (hookfn) check_umode_change, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static int

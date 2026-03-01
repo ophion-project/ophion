@@ -86,13 +86,13 @@ mapi_clist_av1 services_clist[] = {
 	&su_msgtab, &login_msgtab, &rsfnc_msgtab, &nickdelay_msgtab, NULL
 };
 mapi_hfn_list_av1 services_hfnlist[] = {
-	{ "doing_stats",	(hookfn) h_svc_stats },
-	{ "doing_whois",	(hookfn) h_svc_whois },
-	{ "doing_whois_global",	(hookfn) h_svc_whois },
-	{ "server_introduced",	(hookfn) h_svc_server_introduced },
-	{ "conf_read_start", (hookfn) h_svc_conf_read_start },
-	{ "conf_read_end", (hookfn) h_svc_conf_read_end },
-	{ NULL, NULL }
+	{ "doing_stats",	(hookfn) h_svc_stats, HOOK_NORMAL },
+	{ "doing_whois",	(hookfn) h_svc_whois, HOOK_NORMAL },
+	{ "doing_whois_global",	(hookfn) h_svc_whois, HOOK_NORMAL },
+	{ "server_introduced",	(hookfn) h_svc_server_introduced, HOOK_NORMAL },
+	{ "conf_read_start", (hookfn) h_svc_conf_read_start, HOOK_NORMAL },
+	{ "conf_read_end", (hookfn) h_svc_conf_read_end, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(services, _modinit, _moddeinit, services_clist, NULL, services_hfnlist, NULL, NULL, services_desc);

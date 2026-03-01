@@ -62,10 +62,10 @@ static void hook_gag_burst_finished(void *vdata);
 mapi_hfn_list_av1 ircx_oper_hfnlist[] = {
 	{ "privmsg_channel", (hookfn) hook_gag_privmsg_channel, HOOK_HIGHEST },
 	{ "privmsg_user", (hookfn) hook_gag_privmsg_user, HOOK_HIGHEST },
-	{ "umode_changed", (hookfn) hook_gag_umode_changed },
-	{ "new_local_user", (hookfn) hook_gag_new_local_user },
-	{ "burst_finished", (hookfn) hook_gag_burst_finished },
-	{ NULL, NULL }
+	{ "umode_changed", (hookfn) hook_gag_umode_changed, HOOK_NORMAL },
+	{ "new_local_user", (hookfn) hook_gag_new_local_user, HOOK_NORMAL },
+	{ "burst_finished", (hookfn) hook_gag_burst_finished, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 /* check if a client matches any persistent gag entry */
@@ -364,12 +364,12 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 		/* ungag all currently gagged local users */
 		OP_DLINK_FOREACH(ptr, lclient_list.head)
 		{
-			struct Client *client_p = ptr->data;
-			if (IsGagged(client_p))
+			struct Client *lc = ptr->data;
+			if (IsGagged(lc))
 			{
-				ClearGagged(client_p);
+				ClearGagged(lc);
 				if (user_modes['z'])
-					client_p->umodes &= ~user_modes['z'];
+					lc->umodes &= ~user_modes['z'];
 			}
 		}
 

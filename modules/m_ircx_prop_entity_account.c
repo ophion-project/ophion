@@ -60,11 +60,11 @@ static void h_ircx_account_login(void *);
 static void h_prop_change_account(void *);
 
 mapi_hfn_list_av1 ircx_prop_entity_account_hfnlist[] = {
-	{ "burst_finished",     (hookfn) h_fn_burst_finished     },
-	{ "prop_match",         (hookfn) h_prop_match            },
-	{ "ircx_account_login", (hookfn) h_ircx_account_login    },
-	{ "prop_change",        (hookfn) h_prop_change_account   },
-	{ NULL, NULL }
+	{ "burst_finished",     (hookfn) h_fn_burst_finished, HOOK_NORMAL },
+	{ "prop_match",         (hookfn) h_prop_match, HOOK_NORMAL },
+	{ "ircx_account_login", (hookfn) h_ircx_account_login, HOOK_NORMAL },
+	{ "prop_change",        (hookfn) h_prop_change_account, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static bool

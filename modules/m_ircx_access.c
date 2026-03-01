@@ -174,10 +174,10 @@ mapi_hlist_av1 ircx_access_hlist[] = {
 
 mapi_hfn_list_av1 ircx_access_hfnlist[] = {
 	{ "can_join", (hookfn) h_access_can_join, HOOK_HIGHEST },
-	{ "channel_join", (hookfn) h_access_channel_join },
-	{ "burst_channel", (hookfn) h_access_burst_channel },
-	{ "channel_lowerts", (hookfn) h_access_channel_lowerts },
-	{ NULL, NULL }
+	{ "channel_join", (hookfn) h_access_channel_join, HOOK_NORMAL },
+	{ "burst_channel", (hookfn) h_access_burst_channel, HOOK_NORMAL },
+	{ "channel_lowerts", (hookfn) h_access_channel_lowerts, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ircx_access, ircx_access_init, ircx_access_deinit, ircx_access_clist, ircx_access_hlist, ircx_access_hfnlist, NULL, NULL, ircx_access_desc);
@@ -243,7 +243,7 @@ ae_level_name(unsigned int level)
 	return "???";
 }
 
-static const char
+static char
 ae_level_char(unsigned int level)
 {
 	size_t i;

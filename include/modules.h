@@ -161,4 +161,7 @@ extern void init_modules(void);
 extern op_dlink_list module_list;
 extern op_dlink_list mod_paths;
 
+extern void modules_do_reload(void *info);
+extern void modules_do_restart(void *unused);
+
 #endif /* INCLUDED_modules_h */

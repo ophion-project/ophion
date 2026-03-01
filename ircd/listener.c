@@ -402,7 +402,7 @@ find_listener(struct op_sockaddr_storage *addr, int sctp)
 		if(listener->sctp != sctp)
 			continue;
 
-		for(int i = 0; i < ARRAY_SIZE(listener->addr); i++)
+		for(int i = 0; i < (int)ARRAY_SIZE(listener->addr); i++)
 		{
 			if(GET_SS_FAMILY(&addr[i]) != GET_SS_FAMILY(&listener->addr[i]))
 				goto next;

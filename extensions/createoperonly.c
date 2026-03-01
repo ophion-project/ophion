@@ -22,8 +22,8 @@ static const char restrict_desc[] = "Restricts channel creation to IRC operators
 static void h_can_create_channel_authenticated(hook_data_client_approval *);
 
 mapi_hfn_list_av1 restrict_hfnlist[] = {
-	{ "can_create_channel", (hookfn) h_can_create_channel_authenticated },
-	{ NULL, NULL }
+	{ "can_create_channel", (hookfn) h_can_create_channel_authenticated, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(createoperonly, NULL, NULL, NULL, NULL, restrict_hfnlist, NULL, NULL, restrict_desc);

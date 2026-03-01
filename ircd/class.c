@@ -237,7 +237,7 @@ find_class(const char *classname)
  * side effects	-
  */
 void
-check_class()
+check_class(void)
 {
 	struct Class *cltmp;
 	op_dlink_node *ptr;
@@ -264,7 +264,7 @@ check_class()
  * side effects	-
  */
 void
-initclass()
+initclass(void)
 {
 	default_class = make_class();
 	ClassName(default_class) = op_strdup("default");

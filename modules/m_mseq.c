@@ -108,8 +108,8 @@ mapi_clist_av1 mseq_clist[] = {
 /* ---- Hook list ---------------------------------------------------------- */
 
 mapi_hfn_list_av1 mseq_hfnlist[] = {
-	{ "burst_finished", (hookfn) h_mseq_burst_finished },
-	{ NULL, NULL }
+	{ "burst_finished", (hookfn) h_mseq_burst_finished, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 /* =========================================================================

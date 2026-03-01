@@ -18,8 +18,8 @@ static const char sasl_usercloak_desc[] =
 
 static void check_new_user(void *data);
 mapi_hfn_list_av1 sasl_usercloak_hfnlist[] = {
-	{ "new_local_user", check_new_user },
-	{ NULL, NULL }
+	{ "new_local_user", check_new_user, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 

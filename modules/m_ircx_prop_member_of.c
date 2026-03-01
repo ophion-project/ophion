@@ -48,8 +48,8 @@ static const char ircx_prop_member_of_desc[] = "Provides support for the MEMBER-
 static void h_prop_authorize(void *);
 
 mapi_hfn_list_av1 ircx_prop_member_of_hfnlist[] = {
-	{ "prop_user_write", (hookfn) h_prop_authorize },
-	{ NULL, NULL }
+	{ "prop_user_write", (hookfn) h_prop_authorize, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ircx_prop_member_of, NULL, NULL, NULL, NULL, ircx_prop_member_of_hfnlist, NULL, NULL, ircx_prop_member_of_desc);

@@ -24,8 +24,8 @@ static const char chm_operpeace_desc[] =
 static void hdl_can_kick(hook_data_channel_approval *);
 
 mapi_hfn_list_av1 chm_operpeace_hfnlist[] = {
-	{ "can_kick", (hookfn) hdl_can_kick },
-	{ NULL, NULL }
+	{ "can_kick", (hookfn) hdl_can_kick, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static unsigned int mymode;

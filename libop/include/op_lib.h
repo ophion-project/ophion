@@ -107,6 +107,7 @@ char *op_strerror(int error);
 
 #else  /* !_WIN32 */
 
+char *op_strerror(int error);
 # define op_get_errno()
 
 typedef int        op_platform_fd_t;

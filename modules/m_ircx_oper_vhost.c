@@ -43,8 +43,8 @@ static const char ircx_oper_vhost_desc[] =
 static void h_oper_vhost_umode_changed(void *);
 
 mapi_hfn_list_av1 ircx_oper_vhost_hfnlist[] = {
-	{ "umode_changed", (hookfn) h_oper_vhost_umode_changed },
-	{ NULL, NULL }
+	{ "umode_changed", (hookfn) h_oper_vhost_umode_changed, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ircx_oper_vhost, NULL, NULL,

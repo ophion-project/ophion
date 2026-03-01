@@ -131,10 +131,10 @@ static void check_new_user(void *data);
 static void check_rehash(void *data);
 
 mapi_hfn_list_av1 ip_cloaking_hfnlist[] = {
-	{ "umode_changed", (hookfn) check_umode_change },
-	{ "new_local_user", (hookfn) check_new_user },
-	{ "rehash", (hookfn) check_rehash },
-	{ NULL, NULL }
+	{ "umode_changed", (hookfn) check_umode_change, HOOK_NORMAL },
+	{ "new_local_user", (hookfn) check_new_user, HOOK_NORMAL },
+	{ "rehash", (hookfn) check_rehash, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(ip_cloaking_unified, _modinit, _moddeinit, NULL, NULL,

@@ -558,9 +558,9 @@ struct Message data_msgtab = {
 mapi_clist_av1 ircx_comic_clist[] = { &data_msgtab, NULL };
 
 mapi_hfn_list_av1 ircx_comic_hfnlist[] = {
-	{ "prop_user_write", (hookfn) h_comic_prop_user_write },
-	{ "privmsg_channel", (hookfn) h_comic_privmsg_channel },
-	{ NULL, NULL }
+	{ "prop_user_write", (hookfn) h_comic_prop_user_write, HOOK_NORMAL },
+	{ "privmsg_channel", (hookfn) h_comic_privmsg_channel, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static int

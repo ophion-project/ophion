@@ -153,30 +153,30 @@ dump_map(struct Client *client_p, struct Client *root_p, char *pbuf)
 static void
 flattened_map(struct Client *client_p)
 {
-	char buf[BUFSIZE];
+	char fbuf[BUFSIZE];
 	op_dlink_node *ptr;
 	struct Client *target_p;
 	int i, len;
 	unsigned long cnt = 0;
 
 	/* First display me as the root */
-	op_strlcpy(buf, me.name, BUFSIZE);
-	len = strlen(buf);
-	buf[len] = ' ';
+	op_strlcpy(fbuf, me.name, BUFSIZE);
+	len = strlen(fbuf);
+	fbuf[len] = ' ';
 
 	if(len < USER_COL)
 	{
 		for (i = len + 1; i < USER_COL; i++)
 		{
-			buf[i] = '-';
+			fbuf[i] = '-';
 		}
 	}
 
-	snprintf(buf + USER_COL, BUFSIZE - USER_COL,
+	snprintf(fbuf + USER_COL, BUFSIZE - USER_COL,
 		" | Users: %5lu (%4.1f%%)", op_dlink_list_length(&me.serv->users),
 		100 * (float) op_dlink_list_length(&me.serv->users) / (float) Count.total);
 
-	sendto_one_numeric(client_p, RPL_MAP, form_str(RPL_MAP), buf);
+	sendto_one_numeric(client_p, RPL_MAP, form_str(RPL_MAP), fbuf);
 
 	/* Next, we run through every other server and list them */
 	OP_DLINK_FOREACH(ptr, global_serv_list.head)
@@ -194,26 +194,26 @@ flattened_map(struct Client *client_p)
 			continue;
 
 		if (cnt == op_dlink_list_length(&global_serv_list))
-			op_strlcpy(buf, " `- ", BUFSIZE);
+			op_strlcpy(fbuf, " `- ", BUFSIZE);
 		else
-			op_strlcpy(buf, " |- ", BUFSIZE);
+			op_strlcpy(fbuf, " |- ", BUFSIZE);
 
-		op_strlcat(buf, target_p->name, BUFSIZE);
-		len = strlen(buf);
-		buf[len] = ' ';
+		op_strlcat(fbuf, target_p->name, BUFSIZE);
+		len = strlen(fbuf);
+		fbuf[len] = ' ';
 
 		if(len < USER_COL)
 		{
 			for (i = len + 1; i < USER_COL; i++)
 			{
-				buf[i] = '-';
+				fbuf[i] = '-';
 			}
 		}
 
-		snprintf(buf + USER_COL, BUFSIZE - USER_COL,
+		snprintf(fbuf + USER_COL, BUFSIZE - USER_COL,
 			" | Users: %5lu (%4.1f%%)", op_dlink_list_length(&target_p->serv->users),
 			100 * (float) op_dlink_list_length(&target_p->serv->users) / (float) Count.total);
 
-		sendto_one_numeric(client_p, RPL_MAP, form_str(RPL_MAP), buf);
+		sendto_one_numeric(client_p, RPL_MAP, form_str(RPL_MAP), fbuf);
 	}
 }

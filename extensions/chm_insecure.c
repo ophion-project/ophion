@@ -17,8 +17,8 @@ static const char chm_insecure_desc[] =
 static void h_can_join(hook_data_channel *);
 
 mapi_hfn_list_av1 sslonly_hfnlist[] = {
-	{ "can_join", (hookfn) h_can_join },
-	{ NULL, NULL }
+	{ "can_join", (hookfn) h_can_join, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static unsigned int mymode;

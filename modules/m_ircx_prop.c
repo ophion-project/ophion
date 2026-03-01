@@ -223,7 +223,7 @@ handle_prop_upsert_or_delete(const struct PropMatch *prop_match, struct Client *
 	}
 
 	/* enforce MAXPROP on upsert */
-	if (op_dlink_list_length(prop_match->prop_list) >= ConfigChannel.max_prop)
+	if (op_dlink_list_length(prop_match->prop_list) >= (size_t)ConfigChannel.max_prop)
 	{
 		sendto_one_numeric(source_p, ERR_PROP_TOOMANY, form_str(ERR_PROP_TOOMANY), prop_match->target_name);
 		return;

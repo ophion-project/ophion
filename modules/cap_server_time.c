@@ -40,8 +40,8 @@ static const char cap_server_time_desc[] =
 static void cap_server_time_process(hook_data *);
 
 mapi_hfn_list_av1 cap_server_time_hfnlist[] = {
-	{ "outbound_msgbuf", (hookfn) cap_server_time_process },
-	{ NULL, NULL }
+	{ "outbound_msgbuf", (hookfn) cap_server_time_process, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 mapi_cap_list_av2 cap_server_time_cap_list[] = {
 	{ MAPI_CAP_CLIENT, "server-time", NULL, &CLICAP_SERVER_TIME },

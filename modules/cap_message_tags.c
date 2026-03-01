@@ -62,8 +62,8 @@ struct Message tagmsg_msgtab = {
 mapi_clist_av1 cap_message_tags_clist[] = { &tagmsg_msgtab, NULL };
 
 mapi_hfn_list_av1 cap_message_tags_hfnlist[] = {
-	{ "outbound_msgbuf", (hookfn) cap_message_tags_outbound },
-	{ NULL, NULL }
+	{ "outbound_msgbuf", (hookfn) cap_message_tags_outbound, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 DECLARE_MODULE_AV2(cap_message_tags, NULL, NULL, cap_message_tags_clist, NULL,

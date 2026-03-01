@@ -15,7 +15,7 @@ static void can_kick(void *data);
 
 mapi_hfn_list_av1 override_kick_immunity_hfnlist[] = {
 	{ "can_kick", (hookfn) can_kick, HOOK_HIGHEST },
-	{ NULL, NULL }
+	{ NULL, NULL, HOOK_NORMAL }
 };
 
 static void
