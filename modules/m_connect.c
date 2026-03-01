@@ -114,7 +114,7 @@ mo_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 	 */
 	port = 0;
 	if(parc > 2 && !EmptyString(parv[2]))
-		port = atoi(parv[2]);
+		port = (int)strtol(parv[2], NULL, 10);
 	if(port == 0 && server_p->port)
 		port = server_p->port;
 	else if(port <= 0)
@@ -207,7 +207,7 @@ ms_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 	 */
 	tmpport = server_p->port;
 
-	port = atoi(parv[2]);
+	port = (int)strtol(parv[2], NULL, 10);
 
 	/* if someone sends port 0, and we have a config port.. use it */
 	if(port == 0 && server_p->port)

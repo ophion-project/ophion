@@ -75,7 +75,7 @@ parseargs(int *argc, char * const **argv, struct lgetopt *opts)
 						usage(progname);
 					}
 
-					*((int *) opts[i].argloc) = atoi((*argv)[1]);
+					*((int *) opts[i].argloc) = (int)strtol((*argv)[1], NULL, 10);
 
 					(*argc)--;
 					(*argv)++;
@@ -89,9 +89,7 @@ parseargs(int *argc, char * const **argv, struct lgetopt *opts)
 						usage(progname);
 					}
 
-					*((char **) opts[i].argloc) =
-						malloc(strlen((*argv)[1]) + 1);
-					strcpy(*((char **) opts[i].argloc), (*argv)[1]);
+					*((char **) opts[i].argloc) = op_strdup((*argv)[1]);
 
 					(*argc)--;
 					(*argv)++;

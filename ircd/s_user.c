@@ -381,7 +381,9 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	{
 		if(!(source_p->flags & FLAGS_PINGSENT) && source_p->localClient->random_ping == 0)
 		{
-			source_p->localClient->random_ping = (uint32_t)(((rand() * rand()) << 1) | 1);
+			uint32_t nonce;
+			op_get_random(&nonce, sizeof(nonce));
+			source_p->localClient->random_ping = nonce | 1u;
 			sendto_one(source_p, "PING :%08X",
 				   (unsigned int) source_p->localClient->random_ping);
 			source_p->flags |= FLAGS_PINGSENT;
@@ -1563,14 +1565,14 @@ change_nick_user_host(struct Client *target_p,	const char *nick, const char *use
 			if(is_chanop(mscptr))
 			{
 				*mptr++ = 'o';
-				strcat(modeval, nick);
-				strcat(modeval, " ");
+				op_strlcat(modeval, nick, sizeof(modeval));
+				op_strlcat(modeval, " ", sizeof(modeval));
 			}
 
 			if(is_voiced(mscptr))
 			{
 				*mptr++ = 'v';
-				strcat(modeval, nick);
+				op_strlcat(modeval, nick, sizeof(modeval));
 			}
 
 			*mptr = '\0';

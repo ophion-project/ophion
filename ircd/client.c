@@ -1798,7 +1798,7 @@ close_connection(struct Client *client_p)
 		struct server_conf *server_p = find_server_conf(client_p->name);
 		if (server_p != NULL)
 		{
-			server_p->hold = time(NULL);
+			server_p->hold = op_current_time();
 			server_p->hold += (server_p->hold - client_p->localClient->lasttime >
 					   HANGONGOODLINK) ?
 					  HANGONRETRYDELAY : ConFreq(server_p->class);

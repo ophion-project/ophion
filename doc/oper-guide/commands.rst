@@ -85,8 +85,7 @@ RESTART
 Cause an immediate total shutdown of the IRC server, and restart from
 scratch as if it had just been executed.
 
-This reexecutes the ircd using the compiled-in path, visible as ``SPATH`` in
-``INFO``.
+This reexecutes the ircd using the compiled-in path.
 
 .. note:: This command cannot be used remotely. The server name is
           used only as a safety measure.
@@ -565,9 +564,16 @@ INFO
 
    INFO [nick | server]
 
-Shows information about the authors of the IRC server, and some
-information about this server instance. Opers also get a list of
-configuration options.
+Shows the server's copyright and credits text, along with the build date
+and server uptime.
+
+IRC operators additionally receive the full runtime configuration table —
+a snapshot of every tunable setting as it currently stands — and the libop
+version string. The table reflects live values: it matches what a
+``REHASH`` would leave in effect, not the compiled-in defaults.
+
+The command is rate-limited for regular users (``pace_wait`` seconds between
+requests). Operators are not rate-limited and can query remote servers.
 
 TIME
 ----
@@ -647,8 +653,10 @@ L
     Like l, but show IP address instead of hostname
 
 m
-    Show commands and their usage statistics (total counts, total bytes,
-    counts from server connections)
+    Show registered IRC commands and their usage statistics since the server
+    started. For each command, reports the number of times it was called by
+    clients, the total bytes received, and the number of server-originated
+    calls. Commands that have received no traffic at all are omitted.
 
 n
     Show blacklist blocks (DNS blacklists) with hit counts since last
@@ -703,7 +711,11 @@ z
     Show memory usage statistics
 
 Z
-    Show ziplinks statistics
+    Show performance counters: event loop lag (how many milliseconds the
+    1-second heartbeat event fired late, reported as max and average across
+    all samples since startup) and the sendq EAGAIN count (how many times
+    the kernel TCP send buffer was full when flushing a client's queue).
+    Requires ``oper:general``.
 
 ?
     Show connected servers and link information about them

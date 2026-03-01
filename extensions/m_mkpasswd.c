@@ -188,9 +188,21 @@ make_sha512_salt(int length)
 char *
 generate_poor_salt(char *salt, int length)
 {
+	unsigned char randbuf[22]; /* max salt length used (blowfish) */
 	int i;
 
-	srand(time(NULL));
+	if(length > (int)sizeof(randbuf))
+		length = (int)sizeof(randbuf);
+
+	if(op_get_random(randbuf, length) == 0)
+	{
+		for(i = 0; i < length; i++)
+			salt[i] = saltChars[randbuf[i] % 64];
+		return (salt);
+	}
+
+	/* Last resort: time-seeded PRNG */
+	srand((unsigned)time(NULL));
 	for(i = 0; i < length; i++)
 		salt[i] = saltChars[rand() % 64];
 

@@ -128,8 +128,8 @@ m_topic(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 			char topic[TOPICLEN + 1];
 			char topic_info[USERHOST_REPLYLEN];
 			op_strlcpy(topic, parv[2], sizeof(topic));
-			sprintf(topic_info, "%s!%s@%s",
-					source_p->name, source_p->username, source_p->host);
+			snprintf(topic_info, sizeof(topic_info), "%s!%s@%s",
+				 source_p->name, source_p->username, source_p->host);
 
 			if (ConfigChannel.strip_topic_colors)
 				strip_colour(topic);

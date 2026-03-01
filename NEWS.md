@@ -7,6 +7,29 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### INFO and STATS m cleanup (2026)
+
+**INFO (`m_info.c`)** — The compile-time constants table (`m_info.h`,
+`MyInformation[]`) has been removed. Those build-path and OS-level values
+added noise and went stale quickly. The command now sends:
+
+- Copyright and credits text (unchanged)
+- Build date and server uptime (unchanged)
+- For IRC operators: the full runtime configuration table, reflecting live
+  values from `ConfigFileEntry`, `ConfigChannel`, and `ConfigServerHide`
+- For IRC operators: the libop version string
+
+The operator config table uses `INFO_*` output type constants (replacing the
+old `OUTPUT_*` names) and is organised into labelled sections (General,
+Client behaviour, Flood/rate limiting, Operator settings, Bans, Logging,
+Server notices, Server hiding, Channels, TS/server linking, STATS
+visibility).
+
+**STATS m** — Commands that have received no traffic (client count, server
+count, and byte count all zero) are now omitted from the output. Previously
+every registered command appeared regardless of whether it had ever been
+called, making the list hard to read on a fresh or lightly-loaded server.
+
 #### SNI per-listener server identity and MOTD (2026)
 
 A `listen{}` block can now present a distinct server identity to clients

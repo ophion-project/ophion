@@ -104,7 +104,7 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	int max_entries = ConfigChannel.max_listx;
 	char *chan_pattern = NULL;
 	char filter_buf[CHANNELLEN + 1];
-	time_t now = time(NULL);
+	time_t now = op_current_time();
 
 	/* parse filters */
 	if (parc > 1 && !EmptyString(parv[1]))
@@ -118,14 +118,14 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			if (*tok == '<' && IsDigit(*(tok + 1)))
 			{
 				/* <N: maximum member count */
-				users_max = atoi(tok + 1);
+				users_max = (int)strtol(tok + 1, NULL, 10);
 				if (users_max > 0)
 					users_max--;
 			}
 			else if (*tok == '>' && IsDigit(*(tok + 1)))
 			{
 				/* >N: minimum member count */
-				users_min = atoi(tok + 1) + 1;
+				users_min = (int)strtol(tok + 1, NULL, 10) + 1;
 			}
 			else if ((*tok == 'C' || *tok == 'c') &&
 			         (*(tok + 1) == '>' || *(tok + 1) == '<') &&
@@ -133,7 +133,7 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			{
 				/* C>N: channel created more than N seconds ago
 				 * C<N: channel created less than N seconds ago */
-				long secs = atol(tok + 2);
+				long secs = strtol(tok + 2, NULL, 10);
 				if (*(tok + 1) == '>')
 					created_older_than = secs;
 				else
@@ -145,7 +145,7 @@ m_listx(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			{
 				/* T>N: topic set more than N seconds ago
 				 * T<N: topic set less than N seconds ago */
-				long secs = atol(tok + 2);
+				long secs = strtol(tok + 2, NULL, 10);
 				if (*(tok + 1) == '>')
 					topic_older_than = secs;
 				else

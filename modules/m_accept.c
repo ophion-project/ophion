@@ -63,8 +63,8 @@ m_accept(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 {
 	char *nick;
 	char *p = NULL;
-	static char addbuf[BUFSIZE];
-	static char delbuf[BUFSIZE];
+	char addbuf[BUFSIZE];
+	char delbuf[BUFSIZE];
 	struct Client *target_p;
 	int accept_num;
 
@@ -176,18 +176,18 @@ build_nicklist(struct Client *source_p, char *addbuf, char *delbuf, const char *
 		if(del)
 		{
 			if(*delbuf)
-				(void) strcat(delbuf, ",");
+				op_strlcat(delbuf, ",", BUFSIZE);
 
-			(void) strncat(delbuf, name, BUFSIZE - lendel - 1);
+			op_strlcat(delbuf, name, BUFSIZE);
 			lendel += strlen(name) + 1;
 		}
 		/* adding a client */
 		else
 		{
 			if(*addbuf)
-				(void) strcat(addbuf, ",");
+				op_strlcat(addbuf, ",", BUFSIZE);
 
-			(void) strncat(addbuf, name, BUFSIZE - lenadd - 1);
+			op_strlcat(addbuf, name, BUFSIZE);
 			lenadd += strlen(name) + 1;
 		}
 	}

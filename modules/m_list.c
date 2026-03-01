@@ -221,7 +221,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 				args++;
 				if (IsDigit(*args))
 				{
-					params->users_max = atoi(args);
+					params->users_max = (int)strtol(args, NULL, 10);
 					if (params->users_max == 0)
 						params->users_max = INT_MAX;
 					else
@@ -232,7 +232,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 			{
 				args++;
 				if (IsDigit(*args))
-					params->users_min = atoi(args) + 1;
+					params->users_min = (int)strtol(args, NULL, 10) + 1;
 				else
 					params->users_min = 0;
 			}
@@ -245,7 +245,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					args++;
 					if (IsDigit(*args))
 					{
-						params->created_max = op_current_time() - (60 * atoi(args));
+						params->created_max = op_current_time() - (60 * (int)strtol(args, NULL, 10));
 					}
 				}
 				else if (*args == '<')
@@ -254,7 +254,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					args++;
 					if (IsDigit(*args))
 					{
-						params->created_min = op_current_time() - (60 * atoi(args));
+						params->created_min = op_current_time() - (60 * (int)strtol(args, NULL, 10));
 					}
 				}
 			}
@@ -267,7 +267,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					args++;
 					if (IsDigit(*args))
 					{
-						params->topic_max = op_current_time() - (60 * atoi(args));
+						params->topic_max = op_current_time() - (60 * (int)strtol(args, NULL, 10));
 					}
 				}
 				else if (*args == '<')
@@ -276,7 +276,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 					args++;
 					if (IsDigit(*args))
 					{
-						params->topic_min = op_current_time() - (60 * atoi(args));
+						params->topic_min = op_current_time() - (60 * (int)strtol(args, NULL, 10));
 					}
 				}
 			}

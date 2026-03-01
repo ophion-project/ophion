@@ -164,7 +164,7 @@ setfilter(const char *check, const char *data, const char **error)
 			filter_data_len = 0;
 		}
 		state = FILTER_FILLING;
-		strcpy(check_str, check);
+		op_strlcpy(check_str, check, sizeof(check_str));
 		return 0;
 	}
 
@@ -394,7 +394,8 @@ filter_msg_user(void *data_)
 	if (data->target_p->umodes & filter_umode) {
 		return;
 	}
-	char *text = strcpy(clean_buffer, data->text);
+	op_strlcpy(clean_buffer, data->text, sizeof(clean_buffer));
+	char *text = clean_buffer;
 	strip_colour(text);
 	strip_unprintable(text);
 	unsigned r = match_message("0", s, cmdname[data->msgtype], "0", data->text) |
@@ -435,7 +436,8 @@ filter_msg_channel(void *data_)
 	if (data->chptr->mode.mode & filter_chmode) {
 		return;
 	}
-	char *text = strcpy(clean_buffer, data->text);
+	op_strlcpy(clean_buffer, data->text, sizeof(clean_buffer));
+	char *text = clean_buffer;
 	strip_colour(text);
 	strip_unprintable(text);
 	unsigned r = match_message("0", s, cmdname[data->msgtype], data->chptr->chname, data->text) |
@@ -467,7 +469,8 @@ filter_client_quit(void *data_)
 	if (IsOper(s)) {
 		return;
 	}
-	char *text = strcpy(clean_buffer, data->orig_reason);
+	op_strlcpy(clean_buffer, data->orig_reason, sizeof(clean_buffer));
+	char *text = clean_buffer;
 	strip_colour(text);
 	strip_unprintable(text);
 	unsigned r = match_message("0", s, "QUIT", NULL, data->orig_reason) |

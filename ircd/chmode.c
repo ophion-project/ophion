@@ -1324,7 +1324,7 @@ chm_limit(struct Client *source_p, struct Channel *chptr,
 		lstr = parv[(*parn)];
 		(*parn)++;
 
-		if(EmptyString(lstr) || (limit = atoi(lstr)) <= 0)
+		if(EmptyString(lstr) || (limit = (int)strtol(lstr, NULL, 10)) <= 0)
 			return;
 
 		snprintf(limitstr, sizeof limitstr, "%d", limit);

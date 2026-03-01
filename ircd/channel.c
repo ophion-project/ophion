@@ -1380,9 +1380,9 @@ channel_member_names(struct Channel *chptr, struct Client *client_p,
 	}
 
 	char lbuf[BUFSIZE];
-	int mlen = sprintf(lbuf, form_str(RPL_NAMREPLY),
-			   me.name, client_p->name,
-			   channel_pub_or_secret(chptr), chptr->chname);
+	int mlen = snprintf(lbuf, sizeof(lbuf), form_str(RPL_NAMREPLY),
+			    me.name, client_p->name,
+			    channel_pub_or_secret(chptr), chptr->chname);
 	int cur_len = mlen;
 	char *t = lbuf + mlen;
 
@@ -1411,9 +1411,10 @@ channel_member_names(struct Channel *chptr, struct Client *client_p,
 				cur_len = mlen;
 				t = lbuf + mlen;
 			}
-			tlen = sprintf(t, "%s%s!%s@%s ", status,
-				       target_p->name, target_p->username,
-				       target_p->host);
+			tlen = snprintf(t, (size_t)(lbuf + sizeof(lbuf) - t),
+					"%s%s!%s@%s ", status,
+					target_p->name, target_p->username,
+					target_p->host);
 		} else {
 			size_t needed = strlen(status) + strlen(target_p->name) + 1;
 			if((size_t)cur_len + needed >= BUFSIZE - 1) {
@@ -1422,7 +1423,8 @@ channel_member_names(struct Channel *chptr, struct Client *client_p,
 				cur_len = mlen;
 				t = lbuf + mlen;
 			}
-			tlen = sprintf(t, "%s%s ", status, target_p->name);
+			tlen = snprintf(t, (size_t)(lbuf + sizeof(lbuf) - t),
+					"%s%s ", status, target_p->name);
 		}
 
 		cur_len += tlen;
@@ -1482,24 +1484,28 @@ channel_modes(struct Channel *chptr, struct Client *client_p)
 	if(chptr->mode.limit) {
 		*mp++ = 'l';
 		if(show_params)
-			pp += sprintf(pp, " %d", chptr->mode.limit);
+			pp += snprintf(pp, (size_t)(params + sizeof(params) - pp),
+				       " %d", chptr->mode.limit);
 	}
 	if(*chptr->mode.key) {
 		*mp++ = 'k';
 		if(show_params)
-			pp += sprintf(pp, " %s", chptr->mode.key);
+			pp += snprintf(pp, (size_t)(params + sizeof(params) - pp),
+				       " %s", chptr->mode.key);
 	}
 	if(chptr->mode.join_num) {
 		*mp++ = 'j';
 		if(show_params)
-			pp += sprintf(pp, " %d:%d",
-				      chptr->mode.join_num, chptr->mode.join_time);
+			pp += snprintf(pp, (size_t)(params + sizeof(params) - pp),
+				       " %d:%d",
+				       chptr->mode.join_num, chptr->mode.join_time);
 	}
 	if(*chptr->mode.forward &&
 	   (ConfigChannel.use_forward || !IsClient(client_p))) {
 		*mp++ = 'y';
 		if(show_params)
-			pp += sprintf(pp, " %s", chptr->mode.forward);
+			pp += snprintf(pp, (size_t)(params + sizeof(params) - pp),
+				       " %s", chptr->mode.forward);
 	}
 
 	*mp = '\0';
@@ -1529,9 +1535,9 @@ send_cap_mode_changes(struct Client *client_p, struct Client *source_p,
 	int   nc   = 0; /* mode-letter count in current packet */
 	int   mc   = 0; /* parameter count in current packet */
 
-	int preflen = sprintf(modebuf, ":%s TMODE %ld %s ",
-			      use_id(source_p), (long)chptr->channelts,
-			      chptr->chname);
+	int preflen = snprintf(modebuf, sizeof(modebuf), ":%s TMODE %ld %s ",
+			       use_id(source_p), (long)chptr->channelts,
+			       chptr->chname);
 	int mbl = preflen;
 
 	for(int i = 0; i < mode_count; i++) {
@@ -1572,7 +1578,9 @@ send_cap_mode_changes(struct Client *client_p, struct Client *source_p,
 		nc++;
 
 		if(arg != NULL) {
-			int len = sprintf(pbuf, "%s ", arg);
+			int len = snprintf(pbuf,
+					   (size_t)(parabuf + sizeof(parabuf) - pbuf),
+					   "%s ", arg);
 			pbuf += len;
 			pbl  += len;
 			mc++;

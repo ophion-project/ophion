@@ -38,8 +38,6 @@
 static const char userhost_desc[] =
 	"Provides the USERHOST command to show a user's host";
 
-static char buf[BUFSIZE];
-
 static void m_userhost(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
 struct Message userhost_msgtab = {
@@ -60,13 +58,15 @@ static void
 m_userhost(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
 	struct Client *target_p;
+	char buf[BUFSIZE];
 	char response[NICKLEN * 2 + USERLEN + HOSTLEN + 30];
 	char *t;
 	int i;			/* loop counter */
 	int cur_len;
 	int rl;
 
-	cur_len = sprintf(buf, form_str(RPL_USERHOST), me.name, source_p->name, "");
+	cur_len = snprintf(buf, sizeof(buf), form_str(RPL_USERHOST),
+			   me.name, source_p->name, "");
 	t = buf + cur_len;
 
 	for (i = 1; i <= 5; i++)
@@ -84,25 +84,27 @@ m_userhost(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 			 */
 			if(MyClient(target_p) && (target_p == source_p))
 			{
-				rl = sprintf(response, "%s%s=%c%s@%s ",
-						target_p->name,
-						SeesOper(target_p, source_p) ? "*" : "",
-						(target_p->user->away) ? '-' : '+',
-						target_p->username,
-						target_p->sockhost);
+				rl = snprintf(response, sizeof(response),
+					      "%s%s=%c%s@%s ",
+					      target_p->name,
+					      SeesOper(target_p, source_p) ? "*" : "",
+					      (target_p->user->away) ? '-' : '+',
+					      target_p->username,
+					      target_p->sockhost);
 			}
 			else
 			{
-				rl = sprintf(response, "%s%s=%c%s@%s ",
-						target_p->name,
-						SeesOper(target_p, source_p) ? "*" : "",
-						(target_p->user->away) ? '-' : '+',
-						target_p->username, target_p->host);
+				rl = snprintf(response, sizeof(response),
+					      "%s%s=%c%s@%s ",
+					      target_p->name,
+					      SeesOper(target_p, source_p) ? "*" : "",
+					      (target_p->user->away) ? '-' : '+',
+					      target_p->username, target_p->host);
 			}
 
 			if((rl + cur_len) < (BUFSIZE - 10))
 			{
-				sprintf(t, "%s", response);
+				memcpy(t, response, (size_t)rl);
 				t += rl;
 				cur_len += rl;
 			}

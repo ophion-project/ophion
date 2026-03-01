@@ -932,7 +932,7 @@ proxy_v2_read_cb(op_fde_t *F, void *data)
 				}
 			}
 			else
-				strcpy(errbuf, "ERROR :You have been D-lined.\r\n");
+				op_strlcpy(errbuf, "ERROR :You have been D-lined.\r\n", sizeof(errbuf));
 
 			op_write(F, errbuf, strlen(errbuf));
 			exit_client(client_p, client_p, &me, "D-lined");
@@ -1093,7 +1093,7 @@ accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, voi
 			}
 		}
 		else
-			strcpy(buf, "ERROR :You have been D-lined.\r\n");
+			op_strlcpy(buf, "ERROR :You have been D-lined.\r\n", sizeof(buf));
 
 		op_write(F, buf, strlen(buf));
 		op_close(F);

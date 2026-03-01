@@ -1594,7 +1594,8 @@ inet_ntop4(const unsigned char *src, char *dst, unsigned int size)
 {
 	if(size < 16)
 		return NULL;
-	return strcpy(dst, inetntoa((const char *)src));
+	op_strlcpy(dst, inetntoa((const char *)src), size);
+	return dst;
 }
 
 /* const char *
@@ -1690,7 +1691,7 @@ inet_ntop6(const unsigned char *src, char *dst, unsigned int size)
 			tp += strlen(tp);
 			break;
 		}
-		tp += sprintf(tp, "%x", words[i]);
+		tp += snprintf(tp, sizeof(tmp) - (size_t)(tp - tmp), "%x", words[i]);
 	}
 	/* Was it a trailing run of 0x00's? */
 	if(best.base != -1 && (best.base + best.len) == (IN6ADDRSZ / INT16SZ))
@@ -1967,7 +1968,7 @@ op_inet_pton(int af, const char *src, void *dst)
 		if(inet_pton4(src, dst))
 		{
 			char tmp[HOSTIPLEN];
-			sprintf(tmp, "::ffff:%s", src);
+			snprintf(tmp, sizeof(tmp), "::ffff:%s", src);
 			return (inet_pton6(tmp, dst));
 		}
 		else

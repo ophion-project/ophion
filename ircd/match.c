@@ -331,7 +331,7 @@ int match_ips(const char *s1, const char *s2)
 
 	*len++ = '\0';
 
-	cidrlen = atoi(len);
+	cidrlen = (int)strtol(len, NULL, 10);
 	if (cidrlen <= 0)
 		return 0;
 
@@ -404,7 +404,7 @@ int match_cidr(const char *s1, const char *s2)
 
 	*len++ = '\0';
 
-	cidrlen = atoi(len);
+	cidrlen = (int)strtol(len, NULL, 10);
 	if (cidrlen <= 0)
 		return 0;
 

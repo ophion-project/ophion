@@ -744,6 +744,15 @@ stats_klines(struct Client *source_p)
 		report_Klines (source_p);
 }
 
+/*
+ * stats_messages — /STATS m/M
+ *
+ * Lists every registered IRC command together with its usage counters since
+ * the server started.  Commands that have received no traffic at all are
+ * omitted; they add noise and carry no diagnostic value.
+ *
+ * RPL_STATSCOMMANDS (212): <cmd> <client-count> <bytes> :<server-count>
+ */
 static void
 stats_messages(struct Client *source_p)
 {
@@ -753,10 +762,13 @@ stats_messages(struct Client *source_p)
 	OP_DICTIONARY_FOREACH(msg, &iter, cmd_dict)
 	{
 		s_assert(msg->cmd != NULL);
+
+		if (msg->count == 0 && msg->rcount == 0 && msg->bytes == 0)
+			continue;
+
 		sendto_one_numeric(source_p, RPL_STATSCOMMANDS,
-				   form_str(RPL_STATSCOMMANDS),
-				   msg->cmd, msg->count,
-				   msg->bytes, msg->rcount);
+			form_str(RPL_STATSCOMMANDS),
+			msg->cmd, msg->count, msg->bytes, msg->rcount);
 	}
 }
 

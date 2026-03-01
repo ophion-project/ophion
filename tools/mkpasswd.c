@@ -228,10 +228,7 @@ make_md5_salt_para(char *saltpara)
 	static char salt[21];
 	if(saltpara && (strlen(saltpara) <= 16))
 	{
-		/* sprintf used because of portability requirements, the length
-		 ** is checked above, so it should not be too much of a concern
-		 */
-		sprintf(salt, "$1$%s$", saltpara);
+		snprintf(salt, sizeof(salt), "$1$%s$", saltpara);
 		return salt;
 	}
 	printf("Invalid Salt, please use up to 16 random alphanumeric characters\n");
@@ -265,10 +262,7 @@ make_sha256_salt_para(char *saltpara)
 	static char salt[21];
 	if(saltpara && (strlen(saltpara) <= 16))
 	{
-		/* sprintf used because of portability requirements, the length
-		 ** is checked above, so it should not be too much of a concern
-		 */
-		sprintf(salt, "$5$%s$", saltpara);
+		snprintf(salt, sizeof(salt), "$5$%s$", saltpara);
 		return salt;
 	}
 	printf("Invalid Salt, please use up to 16 random alphanumeric characters\n");
@@ -284,10 +278,7 @@ make_sha512_salt_para(char *saltpara)
 	static char salt[21];
 	if(saltpara && (strlen(saltpara) <= 16))
 	{
-		/* sprintf used because of portability requirements, the length
-		 ** is checked above, so it should not be too much of a concern
-		 */
-		sprintf(salt, "$6$%s$", saltpara);
+		snprintf(salt, sizeof(salt), "$6$%s$", saltpara);
 		return salt;
 	}
 	printf("Invalid Salt, please use up to 16 random alphanumeric characters\n");
@@ -341,11 +332,8 @@ make_bf_salt_para(int rounds, char *saltpara)
 	char tbuf[3];
 	if(saltpara && (strlen(saltpara) <= 22))
 	{
-		/* sprintf used because of portability requirements, the length
-		 ** is checked above, so it should not be too much of a concern
-		 */
-		sprintf(tbuf, "%02d", rounds);
-		sprintf(salt, "$2a$%s$%s$", tbuf, saltpara);
+		snprintf(tbuf, sizeof(tbuf), "%02d", rounds);
+		snprintf(salt, sizeof(salt), "$2a$%s$%s$", tbuf, saltpara);
 		return salt;
 	}
 	printf("Invalid Salt, please use up to 22 random alphanumeric characters\n");
@@ -365,8 +353,8 @@ make_bf_salt(int rounds, int length)
 		printf("Blowfish salt length too long\n");
 		exit(0);
 	}
-	sprintf(tbuf, "%02d", rounds);
-	sprintf(salt, "$2a$%s$", tbuf);
+	snprintf(tbuf, sizeof(tbuf), "%02d", rounds);
+	snprintf(salt, sizeof(salt), "$2a$%s$", tbuf);
 	generate_random_salt(&salt[7], length);
 	salt[length + 7] = '$';
 	salt[length + 8] = '\0';
