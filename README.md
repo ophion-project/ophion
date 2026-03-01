@@ -189,11 +189,7 @@ operator "certoper" {
 Get your certificate fingerprint (SPKI-SHA512 — survives certificate renewal):
 
 ```sh
-openssl x509 -pubkey -noout -in client.crt \
-  | openssl pkey -pubin -outform DER \
-  | openssl dgst -sha512 \
-  | awk '{print "spki_sha512:" $NF}'
-# or: bin/mkfingerprint spki_sha512 client.crt
+ophion-mkfingerprint spki_sha512 client.crt
 ```
 
 See `doc/features/sasl.txt` for the full protocol reference,
@@ -763,10 +759,13 @@ python3 setup.py --mode advanced
  * **Keep-alive crontab** — installs a one-liner cron job that restarts
    Ophion every minute if it is not running (main menu only).
  * **Password hashing** — SHA-512 crypt is computed in-process using
-   the Python standard library, `mkpasswd`, or `openssl passwd -6` as
-   available.  No external tools are required.
- * **CertFP fingerprint** — computes the SHA-512 fingerprint of a PEM
-   certificate file for use in `operator{}` or `connect{}` blocks.
+   the Python standard library or `ophion-mkpasswd`.  No external tools
+   are required.
+ * **CertFP fingerprint** — uses `ophion-mkfingerprint` (wolfCrypt-based)
+   to compute the SHA-512 fingerprint of a PEM certificate for use in
+   `operator{}` or `connect{}` blocks.
+ * **DH parameters** — uses `ophion-mkdhparam` to instantly emit a
+   pre-computed RFC 3526 FFDHE safe-prime group — no slow prime search.
 
 ## Ban Persistence
 

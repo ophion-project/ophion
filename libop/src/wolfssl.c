@@ -1,6 +1,6 @@
 /*
  *  libop: a library used by ircd-ratbox and other things
- *  openssl.c: wolfSSL backend (native wolfSSL API, no OpenSSL compat layer)
+ *  wolfssl.c: wolfSSL native TLS backend
  *
  *  Copyright (C) 2007-2008 ircd-ratbox development team
  *  Copyright (C) 2007-2008 Aaron Sethman <androsyn@ratbox.org>
@@ -32,7 +32,7 @@
 #include <commio-ssl.h>
 
 /* wolfssl/options.h must be included before wolfssl/ssl.h so that all
- * compile-time feature flags (OPENSSL_EXTRA, WOLFSSL_SHA512, etc.) defined
+ * compile-time feature flags (WOLFSSL_SHA512, HAVE_FFDHE, etc.) defined
  * at wolfSSL build time are visible before ssl.h uses them. */
 #include <wolfssl/options.h>
 #include <wolfssl/ssl.h>
@@ -335,7 +335,7 @@ make_certfp(WOLFSSL_X509 *const cert, uint8_t certfp[const OP_SSL_CERTFP_LEN], c
 	case OP_SSL_CERTFP_METH_SPKI_SHA512:
 	{
 		/* Extract the SubjectPublicKeyInfo DER using wolfCrypt's native
-		 * decoded-cert API; this avoids any need for OPENSSL_EXTRA. */
+		 * decoded-cert API. */
 		int cert_der_len = 0;
 		const unsigned char *cert_der = wolfSSL_X509_get_der(cert, &cert_der_len);
 		if(cert_der == NULL || cert_der_len <= 0)

@@ -68,16 +68,20 @@ def assert_test(name, cond, detail=""):
 
 
 # ---------------------------------------------------------------------------
-# Certificate generation via openssl CLI
+# Certificate generation via wolfssl CLI
 # ---------------------------------------------------------------------------
 
 def _generate_selfsigned_cert(tmpdir):
-    """Generate a self-signed RSA cert+key via the openssl CLI."""
+    """Generate a self-signed RSA cert+key via the wolfssl CLI."""
+    import shutil as _shutil
+    ssl_tool = _shutil.which("wolfssl")
+    if not ssl_tool:
+        raise RuntimeError("wolfssl CLI not found; cannot generate test cert.")
     cert_path = os.path.join(tmpdir, "server.crt")
     key_path  = os.path.join(tmpdir, "server.key")
     subprocess.run(
         [
-            "openssl", "req", "-x509",
+            ssl_tool, "req", "-x509",
             "-newkey", "rsa:2048",
             "-keyout", key_path,
             "-out", cert_path,
@@ -93,8 +97,12 @@ def _generate_selfsigned_cert(tmpdir):
 
 def _cert_fingerprint_sha256(cert_path):
     """Return the raw DER-SHA256 fingerprint bytes of a PEM cert file."""
+    import shutil as _shutil
+    ssl_tool = _shutil.which("wolfssl")
+    if not ssl_tool:
+        raise RuntimeError("wolfssl CLI not found; cannot compute fingerprint.")
     result = subprocess.run(
-        ["openssl", "x509", "-in", cert_path, "-outform", "DER"],
+        [ssl_tool, "x509", "-in", cert_path, "-outform", "DER"],
         capture_output=True, check=True,
     )
     return hashlib.sha256(result.stdout).digest()

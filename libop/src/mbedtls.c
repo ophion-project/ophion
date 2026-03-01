@@ -578,7 +578,7 @@ op_setup_ssl_server(const char *const certfile, const char *keyfile,
 
 			do
 			{
-				// Arbitrary, but the same separator as OpenSSL uses
+				// Colon-separated cipher string
 				cipher_idx = strchr(cipher_str, ':');
 
 				// This could legitimately be NULL (last ciphersuite in the list)

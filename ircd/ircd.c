@@ -869,8 +869,6 @@ charybdis_main(int argc, char * const argv[])
 #endif
 #ifdef HAVE_WOLFSSL
 		op_strlcat(features, " wolfssl", sizeof(features));
-#elif defined(HAVE_LIBCRYPTO)
-		op_strlcat(features, " openssl", sizeof(features));
 #endif
 		inotice("I/O backend: %s | optional features:%s",
 		        op_get_iotype(),

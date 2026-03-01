@@ -11,15 +11,12 @@ The challenge system documented here was redesigned in
 ircd-ratbox-2.2/charybdis-1.1 and is not compatible with earlier versions.
 
 Ophion implements the CHALLENGE command via the m_challenge module, which
-uses wolfSSL (an OpenSSL-compatible TLS library) for the RSA operations.
-The challenge/response system works identically to charybdis; the change
-in TLS backend is transparent.
+uses wolfSSL (wolfCrypt) for the RSA operations.
 
 This document does not describe the technical details of the challenge
 system.  The ratbox-respond client tool can be used to generate responses;
 see http://respond.ircd-ratbox.org for more information and downloads.
-ratbox-respond requires OpenSSL or an OpenSSL-compatible library (such as
-wolfSSL) to build.
+ratbox-respond requires wolfSSL to build.
 
 
 - Challenge basics -
@@ -41,18 +38,18 @@ are opered up.
 ---------------------------------------
 The first step is to use the makekeypair script to generate a public and
 private key.  The public key is set in the ircd config (operator {};
-rsa_public_key_file) instead of a password, and the private key should 
-be kept secret.  It is highly recommended that the key is generated with 
+rsa_public_key_file) instead of a password, and the private key should
+be kept secret.  It is highly recommended that the key is generated with
 a secure password.  Generating keys without a password is fundamentally
 insecure.
 
 
 The commands used in makekeypair to generate keys are as follows:
-	openssl genrsa -out private.key -aes256 2048
-	openssl rsa -in private.key -out public.key -pubout
+	wolfssl genrsa -out private.key -aes256 2048
+	wolfssl rsa -in private.key -out public.key -pubout
 
 If aes256 is not available, the following is used instead:
-	openssl genrsa -out private.key -des3 2048
+	wolfssl genrsa -out private.key -des3 2048
 
 
 - Building ratbox-respond -
@@ -62,21 +59,16 @@ windows version, ratbox-winrespond, please see http://respond.ircd-ratbox.org
 
 ratbox-respond takes the challenge from the server, and together with your
 private key file generates a response to be sent back.  ratbox-respond
-requires OpenSSL headers and libraries (or a compatible implementation
-such as wolfSSL) to build.
+requires wolfSSL headers and libraries to build.
 
 Change into the ratbox-respond directory, and run:
 	./configure
 	make
 
 This will generate a 'ratbox-respond' binary, which you may place wherever
-you like.  If configure does not detect your OpenSSL installation, pass the
-base directory (containing lib/ and include/openssl/) via:
-	./configure --enable-openssl=/path/to/opensslbase
-
-On systems using wolfSSL with its OpenSSL compatibility headers, you can
-point ratbox-respond at the wolfSSL include directory:
-	./configure --enable-openssl=/usr/include/wolfssl
+you like.  If configure does not detect your wolfSSL installation, pass the
+base directory (containing lib/ and include/wolfssl/) via:
+	./configure --with-wolfssl=/path/to/wolfsslbase
 
 
 - Opering up -
@@ -90,4 +82,3 @@ ratbox-respond/README for more information.
 
 A number of scripts for clients have already been written to automate this
 process, see client-scripts/README for more information.
-
