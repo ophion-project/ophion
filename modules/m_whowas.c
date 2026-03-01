@@ -89,7 +89,7 @@ m_whowas(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 
 
 	if(parc > 2)
-		max = atoi(parv[2]);
+		max = (int)strtol(parv[2], NULL, 10);
 
 	if(parc > 3)
 		if(hunt_server(client_p, source_p, ":%s WHOWAS %s %s :%s", 3, parc, parv))

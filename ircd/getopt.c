@@ -75,7 +75,7 @@ parseargs(int *argc, char * const **argv, struct lgetopt *opts)
 						usage(progname);
 					}
 
-					*((int *) opts[i].argloc) = atoi((*argv)[1]);
+					*((int *) opts[i].argloc) = (int)strtol((*argv)[1], NULL, 10);
 
 					(*argc)--;
 					(*argv)++;

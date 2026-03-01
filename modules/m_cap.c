@@ -281,7 +281,7 @@ cap_ls(struct Client *source_p, const char *arg)
 		source_p->flags |= FLAGS_CLICAP;
 
 	if (!EmptyString(arg)) {
-		caps_version = atoi(arg);
+		caps_version = (int)strtol(arg, NULL, 10);
 	}
 
 	if (caps_version >= 302) {

@@ -183,7 +183,7 @@ mo_undline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 static void
 me_dline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char **parv)
 {
-	int tdline_time = atoi(parv[1]);
+	int tdline_time = (int)strtol(parv[1], NULL, 10);
 	/* Since this is coming over a server link, assume that the originating
 	 * server did the relevant permission/sanity checks...
 	 */

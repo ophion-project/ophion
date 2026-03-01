@@ -1181,7 +1181,7 @@ valid_wild_card(const char *luser, const char *lhost)
 	/* special case for cidr masks -- jilles */
 	if((p = strrchr(lhost, '/')) != NULL && IsDigit(p[1]))
 	{
-		bitlen = atoi(p + 1);
+		bitlen = (int)strtol(p + 1, NULL, 10);
 		/* much like non-cidr for ipv6, rather arbitrary for ipv4 */
 		if(bitlen > 0
 		   && bitlen >=

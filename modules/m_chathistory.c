@@ -415,7 +415,7 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 	while (*p && *p != '.' && *p != 'Z') p++;
 	if (*p == '.') {
 		p++;
-		*msec_out = atoi(p);
+		*msec_out = (int)strtol(p, NULL, 10);
 	}
 
 	return true;
@@ -723,7 +723,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			return;
 		}
 
-		limit = atoi(parv[4]);
+		limit = (int)strtol(parv[4], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -780,7 +780,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 
 	/* --- LATEST --- */
 	if (irccmp(subcmd, "LATEST") == 0) {
-		limit = atoi(parv[parc - 1]);
+		limit = (int)strtol(parv[parc - 1], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -809,7 +809,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 	}
 	/* --- BEFORE --- */
 	else if (irccmp(subcmd, "BEFORE") == 0) {
-		limit = atoi(parv[parc - 1]);
+		limit = (int)strtol(parv[parc - 1], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -828,7 +828,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 	}
 	/* --- AFTER --- */
 	else if (irccmp(subcmd, "AFTER") == 0) {
-		limit = atoi(parv[parc - 1]);
+		limit = (int)strtol(parv[parc - 1], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -847,7 +847,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 	}
 	/* --- AROUND --- */
 	else if (irccmp(subcmd, "AROUND") == 0) {
-		limit = atoi(parv[parc - 1]);
+		limit = (int)strtol(parv[parc - 1], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -876,7 +876,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			return;
 		}
 
-		limit = atoi(parv[5]);
+		limit = (int)strtol(parv[5], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 

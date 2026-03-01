@@ -586,7 +586,7 @@ check_pidfile(const char *filename)
 
 	if(fgets(buff, 20, fb) != NULL)
 	{
-		pidfromfile = atoi(buff);
+		pidfromfile = (int)strtol(buff, NULL, 10);
 
 		if(pidfromfile <= 0)
 		{

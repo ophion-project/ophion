@@ -64,7 +64,7 @@ ms_svinfo(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	if(source_p != client_p)
 		return;
 
-	if(TS_CURRENT < atoi(parv[2]) || atoi(parv[1]) < TS_MIN)
+	if(TS_CURRENT < (int)strtol(parv[2], NULL, 10) || (int)strtol(parv[1], NULL, 10) < TS_MIN)
 	{
 		/* TS version is too low on one of the sides, drop the link */
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -80,7 +80,7 @@ ms_svinfo(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 	 * since we're here, might as well set op_current_time() while we're at it
 	 */
 	op_set_time();
-	theirtime = atol(parv[4]);
+	theirtime = strtol(parv[4], NULL, 10);
 	deltat = labs(theirtime - op_current_time());
 
 	if(deltat > ConfigFileEntry.ts_max_delta)

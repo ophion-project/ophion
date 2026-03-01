@@ -182,7 +182,7 @@ parse(struct Client *client_p, char *pbuffer, char *bufend)
 	    IsDigit(*(msgbuf.cmd + 2)))
 	{
 		mptr    = NULL;
-		numeric = atoi(msgbuf.cmd);
+		numeric = (int)strtol(msgbuf.cmd, NULL, 10);
 		ServerStats.is_num++;
 	}
 	else
