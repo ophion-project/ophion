@@ -388,7 +388,6 @@ summary({
   'hyperscan (filter ext)': hyperscan_dep.found(),
   'zstd compression':       libzstd_dep.found(),
   'Python 3 modules':       python_found,
-  'Discord bridge':         _discord_built,
 }, section: 'Dependencies', bool_yn: true)
 
 summary({

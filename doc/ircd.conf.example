@@ -182,6 +182,25 @@ listen {
 	sslport = 9999;
 };
 
+/* sni_name: per-listener server identity.
+ *
+ * When sni_name is set, clients on that listener see this hostname instead
+ * of the global serverinfo{name} in RPL_MYINFO (004), RPL_YOURHOST (002),
+ * RPL_WHOISSERVER (312), and MOTD headers.
+ *
+ * Combine with ssl_cert/ssl_key for per-hostname TLS certificates, and
+ * with motd_file for a per-listener MOTD.  sni_name works on plain port
+ * listeners too (no ssl_cert required for IRC-level identity only).
+ */
+#listen {
+#	host      = "192.0.2.6";
+#	sslport   = 6697;
+#	ssl_cert  = "etc/irc2.pem";
+#	ssl_key   = "etc/irc2.key";
+#	sni_name  = "irc2.example.com";   /* IRC identity + TLS cert for this name */
+#	motd_file = "etc/irc2.motd";      /* custom MOTD for clients on this listener */
+#};
+
 /* sts {}: configure IRCv3 strict transport security. */
 sts {
 	/* enabled: whether STS is actually enabled.  Make sure your SSL is working,
