@@ -1019,6 +1019,8 @@ pymod_load(const char *path, struct module *mod)
 	state->module_obj        = py_module;
 	state->registered_cmds   = PyList_New(0);
 	state->registered_hooks  = PyList_New(0);
+	state->cmd_msgs          = NULL;
+	state->n_cmd_msgs        = 0;
 
 	/* Register commands and hooks */
 	if (!register_commands_from_module(py_module, state) ||
