@@ -803,12 +803,11 @@ configuration message for the global certificate, followed by one message
 per ``listen {}`` block that has ``sni_name`` set.  These messages
 register named SSL contexts inside ssld.
 
-When a new TLS connection arrives, the OpenSSL/GnuTLS/mbedTLS SNI
-callback fires during the handshake.  It looks up the incoming hostname
-in the registered context table.  On a hit, it switches the connection to
-the matching context (certificate + key + cipher preferences) before the
-handshake completes.  On a miss, the default context (global
-``serverinfo`` certificate) is used.
+When a new TLS connection arrives, the wolfSSL SNI callback fires during
+the handshake.  It looks up the incoming hostname in the registered context
+table.  On a hit, it switches the connection to the matching context
+(certificate + key + cipher preferences) before the handshake completes.
+On a miss, the default context (global ``serverinfo`` certificate) is used.
 
 Up to 16 per-listener SNI certificates are supported simultaneously.
 Attempting to register a 17th will log a warning and fall back to the
