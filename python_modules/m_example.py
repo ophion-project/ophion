@@ -5,6 +5,8 @@ Shows how to:
   - Register an IRC command with multiple handler slots
   - Attach to server hooks
   - Use the ophion API (sendto_one, find_channel, log, me, etc.)
+  - Schedule repeating and one-shot timers
+  - Mutate client/channel state (set_vhost, set_suser, set_topic, disconnect)
   - Perform setup and teardown in modinit / moddeinit
 
 Load with:   /modload m_example.py
@@ -13,7 +15,9 @@ Unload with: /modunload m_example.py
 Once loaded, any connected client can try:
   /PYPING                → replies with a PONG
   /PYINFO                → server, runtime and Python module overview
-  /PYINFO MODULES        → list loaded Ophion Python modules with commands/hooks
+  /PYINFO MODULES        → list loaded Ophion Python modules with commands/hooks/timers
+  /PYSET VHOST <host>    → change your own displayed hostname (oper only)
+  /PYSET TOPIC <#chan> <text>  → set a channel topic (oper only)
 """
 
 import ophion
@@ -23,7 +27,7 @@ from ophion import me, log, find_client, find_channel
 # Module metadata — read by pymod.c and shown in MODLIST output.
 # Use plain 'version' and 'description', not the dunder forms.
 # ---------------------------------------------------------------------------
-version     = "0.1"
+version     = "0.2"
 description = "Example Python module for Ophion"
 
 
@@ -34,12 +38,32 @@ description = "Example Python module for Ophion"
 def modinit():
     """Called once when the module is loaded."""
     log(f"m_example: loaded on {me.name} (Ophion Python bridge demo)")
+    # Demonstrate an imperative one-shot timer: greet opers 10 s after load.
+    ophion.schedule_once("m_example_startup", _startup_notice, delay=10)
     return True   # return False to abort load
 
 
 def moddeinit():
     """Called once just before the module is unloaded."""
     log("m_example: unloading")
+
+
+def _startup_notice():
+    """Fired once, 10 seconds after the module loads."""
+    ophion.snote("m_example: startup timer fired — Python timers are working")
+
+
+# ---------------------------------------------------------------------------
+# Periodic timer (decorator style): heartbeat every 5 minutes.
+#
+# This is registered with the ircd event loop when the module is loaded
+# and automatically cancelled when the module is unloaded.
+# ---------------------------------------------------------------------------
+
+@ophion.timer(interval=300, name="m_example_heartbeat")
+def heartbeat():
+    """Log a heartbeat message every 5 minutes."""
+    log("m_example: heartbeat tick", level="main")
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +91,7 @@ def cmd_pyping(client, source, parc, parv):
 # platform, process ID, peak RSS, and a count of loaded Ophion Python modules.
 #
 # With argument MODULES: lists every loaded Ophion Python module together
-# with the IRC commands and hook names it has registered.
+# with the IRC commands, hook names, and timers it has registered.
 # ---------------------------------------------------------------------------
 
 @ophion.command("PYINFO", handlers=["user", "oper"], min_params=0)
@@ -92,15 +116,18 @@ def cmd_pyinfo(client, source, parc, parv):
             return
         client.notice(f"--- Ophion Python modules: {len(py_mods)} loaded ---")
         for name, mod in py_mods:
-            ver  = getattr(mod, "version",     "?")
-            desc = getattr(mod, "description", "(no description)")
-            cmds = sorted(getattr(mod, "_ophion_commands", {}).keys())
-            hooks = sorted({h for h, _ in getattr(mod, "_ophion_hooks", [])})
+            ver    = getattr(mod, "version",     "?")
+            desc   = getattr(mod, "description", "(no description)")
+            cmds   = sorted(getattr(mod, "_ophion_commands", {}).keys())
+            hooks  = sorted({h for h, _, _p in getattr(mod, "_ophion_hooks", [])})
+            timers = [t[0] for t in getattr(mod, "_ophion_timers", [])]
             client.notice(f"  {name} v{ver} — {desc}")
             if cmds:
                 client.notice(f"    Commands : {', '.join(cmds)}")
             if hooks:
                 client.notice(f"    Hooks    : {', '.join(hooks)}")
+            if timers:
+                client.notice(f"    Timers   : {', '.join(timers)}")
         return
 
     # --- default: overview ---
@@ -126,6 +153,61 @@ def cmd_pyinfo(client, source, parc, parv):
         + ("  (PYINFO MODULES for details)" if py_mod_count else "")
     )
     client.notice(f"Modpath  : {', '.join(p for p in sys.path if p)}")
+
+
+# ---------------------------------------------------------------------------
+# IRC command: PYSET — demonstrates mutable client/channel API (oper-only)
+#
+# Usage:
+#   /PYSET VHOST <new-hostname>         — change your own vhost
+#   /PYSET TOPIC <#channel> <text>      — set a channel topic
+#   /PYSET SUSER <account>              — pretend to log in as account
+# ---------------------------------------------------------------------------
+
+@ophion.command("PYSET", handlers=["oper"], min_params=2)
+def cmd_pyset(client, source, parc, parv):
+    """Demonstrate mutable client/channel properties (oper only)."""
+    sub = parv[1].upper()
+
+    if sub == "VHOST":
+        if parc < 3:
+            client.notice("Usage: PYSET VHOST <new-hostname>")
+            return
+        try:
+            client.set_vhost(parv[2])
+            client.notice(f"Your hostname is now: {parv[2]}")
+        except ValueError as e:
+            client.notice(f"PYSET VHOST error: {e}")
+
+    elif sub == "TOPIC":
+        if parc < 4:
+            client.notice("Usage: PYSET TOPIC <#channel> <text>")
+            return
+        chan = find_channel(parv[2])
+        if chan is None:
+            client.notice(f"No such channel: {parv[2]}")
+            return
+        try:
+            chan.set_topic(parv[3], setter=f"{client.name}!{client.username}@{client.host}")
+            client.notice(f"Topic set on {chan.name}")
+        except ValueError as e:
+            client.notice(f"PYSET TOPIC error: {e}")
+
+    elif sub == "SUSER":
+        if parc < 3:
+            client.notice("Usage: PYSET SUSER <account>  (empty string to log out)")
+            return
+        try:
+            client.set_suser(parv[2])
+            if parv[2]:
+                client.notice(f"Logged in as account: {parv[2]}")
+            else:
+                client.notice("Logged out (suser cleared)")
+        except ValueError as e:
+            client.notice(f"PYSET SUSER error: {e}")
+
+    else:
+        client.notice("PYSET subcommands: VHOST, TOPIC, SUSER")
 
 
 # ---------------------------------------------------------------------------

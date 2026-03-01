@@ -7,6 +7,64 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### Python module API extensions (2026)
+
+- **Timer/scheduler API** (`ircd/pymod.c`, `python/ophion/__init__.py`):
+  Python modules can now schedule periodic and one-shot callbacks using the
+  same `op_event_add` / `op_event_addonce` infrastructure used by the C core.
+
+  Decorator style:
+  ```python
+  @ophion.timer(interval=300, name="stats_report")
+  def report_stats():
+      ophion.log("running stats report")
+  ```
+
+  Imperative style (from `modinit()` or any handler):
+  ```python
+  ophion.schedule("nick_enforce", enforce_nicks, interval=30)
+  ophion.schedule_once("startup_msg", greet_opers, delay=5)
+  ophion.cancel_timer("nick_enforce")
+  ```
+
+  Up to 64 distinct named timers are supported simultaneously across all
+  loaded Python modules.  All timers registered by a module are automatically
+  cancelled when that module is unloaded, eliminating dangling callbacks.
+  The `_ircd.schedule`, `_ircd.schedule_once`, and `_ircd.cancel_timer`
+  low-level entry points are also directly accessible for advanced use.
+
+- **Mutable Client and Channel API** (`ircd/pymod.c`, `python/ophion/__init__.py`):
+  Python modules previously exposed read-only views of Client and Channel
+  objects.  Three mutating methods have been added to `Client` and one to
+  `Channel`:
+
+  | Method | Description |
+  |--------|-------------|
+  | `client.set_suser(account)` | Set (or clear with `""`) the services account; fires `h_account_login` hook |
+  | `client.set_vhost(host)` | Change displayed hostname; broadcasts CHGHOST/QUIT+JOIN as needed |
+  | `client.disconnect(reason)` | Disconnect a local client; pointer is invalid afterwards |
+  | `channel.set_topic(text, setter=…)` | Set channel topic and notify local members |
+
+  All mutating methods enforce safety checks: `set_suser` and `set_vhost`
+  are restricted to local clients (remote mutation causes S2S desync),
+  hostnames are validated with `valid_hostname()`, account names are bounded
+  to `NICKLEN`, and disconnect reasons are truncated to 512 bytes.
+
+  Example — auto-vhost on account login:
+  ```python
+  @ophion.hook("account_login")
+  def on_login(data):
+      if data.source_p and data.account_name:
+          try:
+              data.source_p.set_vhost(f"{data.account_name}.users.example.net")
+          except ValueError:
+              pass
+  ```
+
+  The `python_modules/m_example.py` example module has been updated with a
+  new `/PYSET VHOST|TOPIC|SUSER` command and a repeating heartbeat timer to
+  demonstrate all new capabilities.
+
 #### Python 3 module support (2026)
 
 - **Loadable Python modules** (`ircd/pymod.c`, `python/ophion/__init__.py`):
