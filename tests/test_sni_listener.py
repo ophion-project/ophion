@@ -137,20 +137,20 @@ def _numeric_param(lines, num, param_index):
     space-separated token after the numeric and nick fields, or None.
 
     IRC format:  :prefix NNN nick param0 param1 ... :trailing
-    After stripping the leading ":prefix", token[0]=NNN, token[1]=nick,
-    token[2]=param0, etc.
+    After stripping the leading ":prefix", the parts array is:
+      parts[0]=prefix, parts[1]=NNN, parts[2]=nick, parts[3]=param0, ...
     """
     tag = f" {num} "
     for line in lines:
         if tag not in line:
             continue
-        # Strip optional :prefix
+        # Strip optional :prefix (removes leading colon but keeps prefix word)
         stripped = line.lstrip(":")
         if ":" in stripped:
             stripped = stripped.split(":", 1)[0]
         parts = stripped.split()
-        # parts[0]=NNN, parts[1]=nick, parts[2..]=params
-        idx = 2 + param_index
+        # parts[0]=prefix, parts[1]=NNN, parts[2]=nick, parts[3..]=params
+        idx = 3 + param_index
         if idx < len(parts):
             return parts[idx]
     return None
