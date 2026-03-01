@@ -63,10 +63,10 @@ Info MyInformation[] = {
 #endif /* UH PATH */
 
 #ifdef SOMAXCONN
-	{"CHARYBDIS_SOMAXCONN", "", SOMAXCONN,
+	{"OPHION_SOMAXCONN", "", SOMAXCONN,
 	 "Maximum Queue Length of Pending Connections"},
 #else
-	{"CHARYBDIS_SOMAXCONN", "", CHARYBDIS_SOMAXCONN,
+	{"OPHION_SOMAXCONN", "", OPHION_SOMAXCONN,
 	 "Maximum Queue Length of Pending Connections"},
 #endif /* SOMAXCONN */
 
