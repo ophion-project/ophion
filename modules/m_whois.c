@@ -28,6 +28,7 @@
 #include "channel.h"
 #include "hash.h"
 #include "ircd.h"
+#include "listener.h"
 #include "numeric.h"
 #include "s_conf.h"
 #include "s_serv.h"
@@ -305,8 +306,13 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 	if(cur_len > mlen + extra_space)
 		sendto_one(source_p, "%s", buf);
 
+	/* For local clients, show the SNI server name they connected to rather
+	 * than the internal me.name; remote clients use their actual server. */
+	const char *target_sname = (MyClient(target_p) && target_p->localClient->listener)
+	                           ? listener_server_name(target_p->localClient->listener)
+	                           : target_p->servptr->name;
 	sendto_one_numeric(source_p, RPL_WHOISSERVER, form_str(RPL_WHOISSERVER),
-			   target_p->name, target_p->servptr->name,
+			   target_p->name, target_sname,
 			   target_p->servptr->info);
 
 	if(target_p->user->away)

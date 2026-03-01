@@ -761,6 +761,7 @@ static char *listener_address[2];
 static char *yy_listener_ssl_cert = NULL;
 static char *yy_listener_ssl_key = NULL;
 static char *yy_listener_sni_name = NULL;
+static char *yy_listener_motd_file = NULL;
 static int   yy_proxy = 0;
 static void conf_apply_listener_config(struct Listener *);
 
@@ -786,9 +787,10 @@ conf_begin_listen(struct TopConf *tc)
 	yy_wsock = 0;
 	yy_defer_accept = 0;
 	yy_proxy = 0;
-	op_free(yy_listener_ssl_cert);  yy_listener_ssl_cert = NULL;
-	op_free(yy_listener_ssl_key);   yy_listener_ssl_key  = NULL;
-	op_free(yy_listener_sni_name);  yy_listener_sni_name = NULL;
+	op_free(yy_listener_ssl_cert);   yy_listener_ssl_cert  = NULL;
+	op_free(yy_listener_ssl_key);    yy_listener_ssl_key   = NULL;
+	op_free(yy_listener_sni_name);   yy_listener_sni_name  = NULL;
+	op_free(yy_listener_motd_file);  yy_listener_motd_file = NULL;
 	return 0;
 }
 
@@ -813,9 +815,10 @@ conf_end_listen(struct TopConf *tc)
 	yy_wsock = 0;
 	yy_defer_accept = 0;
 	yy_proxy = 0;
-	op_free(yy_listener_ssl_cert);  yy_listener_ssl_cert = NULL;
-	op_free(yy_listener_ssl_key);   yy_listener_ssl_key  = NULL;
-	op_free(yy_listener_sni_name);  yy_listener_sni_name = NULL;
+	op_free(yy_listener_ssl_cert);   yy_listener_ssl_cert  = NULL;
+	op_free(yy_listener_ssl_key);    yy_listener_ssl_key   = NULL;
+	op_free(yy_listener_sni_name);   yy_listener_sni_name  = NULL;
+	op_free(yy_listener_motd_file);  yy_listener_motd_file = NULL;
 	return 0;
 }
 
@@ -858,6 +861,13 @@ conf_set_listen_sni_name(void *data)
 	yy_listener_sni_name = op_strdup(data);
 }
 
+static void
+conf_set_listen_motd_file(void *data)
+{
+	op_free(yy_listener_motd_file);
+	yy_listener_motd_file = op_strdup(data);
+}
+
 /* Apply all per-listener config options (SNI cert fields + proxy flag) to a
  * freshly created listener.  Called once per port/sslport line. */
 static void
@@ -877,6 +887,13 @@ conf_apply_listener_config(struct Listener *listener)
 		listener->ssl_key      = yy_listener_ssl_key
 		                         ? op_strdup(yy_listener_ssl_key)  : NULL;
 		listener->ssl_sni_name = op_strdup(yy_listener_sni_name);
+	}
+
+	/* Per-listener MOTD */
+	if(yy_listener_motd_file != NULL)
+	{
+		free_cachefile(listener->motd);
+		listener->motd = cache_file(yy_listener_motd_file, "listener_motd", 0);
 	}
 
 	/* PROXY protocol v2 */
@@ -3095,6 +3112,7 @@ static struct ConfEntry conf_listen_table[] =
 	{ "ssl_cert",      CF_QSTRING,          conf_set_listen_ssl_cert,       0, NULL },
 	{ "ssl_key",       CF_QSTRING,          conf_set_listen_ssl_key,        0, NULL },
 	{ "sni_name",      CF_QSTRING,          conf_set_listen_sni_name,       0, NULL },
+	{ "motd_file",     CF_QSTRING,          conf_set_listen_motd_file,      0, NULL },
 	{ "proxy",         CF_YESNO,            conf_set_listen_proxy,          0, NULL },
 	{ "\0", 0, NULL, 0, NULL }
 };

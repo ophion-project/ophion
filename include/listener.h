@@ -28,6 +28,7 @@
 #include "ircd_defs.h"
 
 struct Client;
+struct cachefile;
 
 struct Listener
 {
@@ -50,6 +51,12 @@ struct Listener
 	char *ssl_cert;      /* path to PEM certificate file */
 	char *ssl_key;       /* path to PEM private key file  */
 	char *ssl_sni_name;  /* hostname to match in SNI      */
+
+	/* Per-listener MOTD (optional).  When set, send_user_motd() sends this
+	 * file to clients connecting through this listener instead of the
+	 * global user_motd.  Configured with motd_file = "path"; in the
+	 * listen{} block. */
+	struct cachefile *motd;
 
 	/* PROXY protocol v2 support.  When non-zero, the first bytes of every
 	 * new connection on this listener must be a PROXY v2 header.  The real

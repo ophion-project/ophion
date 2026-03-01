@@ -1357,7 +1357,9 @@ user_welcome(struct Client *source_p)
 
 	show_lusers(source_p);
 
-	if(ConfigFileEntry.short_motd)
+	/* Use per-listener MOTD when configured, bypassing the short_motd stub
+	 * since the admin has explicitly provided a custom MOTD for this listener. */
+	if(ConfigFileEntry.short_motd && source_p->localClient->listener->motd == NULL)
 	{
 		const char *sname = listener_server_name(source_p->localClient->listener);
 		sendto_one_notice(source_p, ":*** Notice -- motd was last changed at %s", user_motd_changed);

@@ -44,6 +44,7 @@
 #include "hash.h"
 #include "s_assert.h"
 #include "logger.h"
+#include "cache.h"
 
 /* ---------- state ------------------------------------------------------- */
 
@@ -222,6 +223,7 @@ free_listener(struct Listener *listener)
 	op_free(listener->ssl_cert);
 	op_free(listener->ssl_key);
 	op_free(listener->ssl_sni_name);
+	free_cachefile(listener->motd);
 	op_dlinkDelete(&listener->lnode, &listener_list);
 	op_free(listener);
 }

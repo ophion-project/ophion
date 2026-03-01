@@ -323,18 +323,19 @@ send_user_motd(struct Client *source_p)
 	op_dlink_node *ptr;
 	const char *myname = get_id(&me, source_p);
 	const char *nick = get_id(source_p, source_p);
-	if(user_motd == NULL || op_dlink_list_length(&user_motd->contents) == 0)
+	const struct Listener *lst = source_p->localClient
+	                             ? source_p->localClient->listener : NULL;
+	struct cachefile *motd = (lst && lst->motd) ? lst->motd : user_motd;
+	if(motd == NULL || op_dlink_list_length(&motd->contents) == 0)
 	{
 		sendto_one(source_p, form_str(ERR_NOMOTD), myname, nick);
 		return;
 	}
 
 	sendto_one(source_p, form_str(RPL_MOTDSTART), myname, nick,
-		   listener_server_name(source_p->localClient
-		                        ? source_p->localClient->listener
-		                        : NULL));
+		   listener_server_name(lst));
 
-	OP_DLINK_FOREACH(ptr, user_motd->contents.head)
+	OP_DLINK_FOREACH(ptr, motd->contents.head)
 	{
 		lineptr = ptr->data;
 		sendto_one(source_p, form_str(RPL_MOTD), myname, nick, lineptr->data);
