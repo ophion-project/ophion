@@ -29,6 +29,10 @@ Minimal module skeleton
         client = data.client
         ophion.log(f"New user connected: {client.name}")
 
+    @ophion.timer(interval=60, name="my_heartbeat")
+    def heartbeat():
+        ophion.log("tick")
+
 Handler slot names
 ------------------
 "unregistered"  — not yet registered (NICK/USER not complete)
@@ -59,6 +63,34 @@ Sending messages
 ----------------
 Use source.send(text) or ophion.sendto_one(client, text).
 text must be a complete IRC protocol line (no trailing CRLF needed).
+
+Timer / scheduler API
+---------------------
+Register a repeating timer with the @timer decorator:
+
+    @ophion.timer(interval=300, name="stats_report")
+    def report_stats():
+        ophion.log(f"Channels: {len(ophion.channels())}")
+
+Or imperatively (e.g. from modinit):
+
+    ophion.schedule("nick_check", enforce_nicks, interval=30)
+    ophion.schedule_once("startup_msg", greet_opers, delay=5)
+    ophion.cancel_timer("nick_check")
+
+Timers registered by a module are automatically cancelled when the
+module is unloaded.  interval/delay must be between 1 and 86400 seconds.
+
+Mutable Client properties
+--------------------------
+    client.set_suser("AccountName")   # log into a services account
+    client.set_suser("")              # log out (clear suser)
+    client.set_vhost("users.example.net")  # change displayed hostname
+    client.disconnect("Goodbye")      # disconnect; do not use client after
+
+Mutable Channel properties
+---------------------------
+    channel.set_topic("New topic", setter="NickServ!services@services")
 """
 
 import functools
@@ -82,6 +114,10 @@ _ophion_commands: dict = {}
 
 # [ (hook_name, callable, priority), ... ]
 _ophion_hooks: list = []
+
+# [ (name, callable, interval, once), ... ]
+# once=True → one-shot timer; once=False → repeating timer.
+_ophion_timers: list = []
 
 
 # ---------------------------------------------------------------------------
@@ -155,6 +191,103 @@ def hook(name: str, priority: str = "normal"):
             return fn(*args, **kwargs)
         return wrapper
     return decorator
+
+
+def timer(interval: int, name: str = None, *, once: bool = False):
+    """Register the decorated function as a periodic (or one-shot) server timer.
+
+    Parameters
+    ----------
+    interval  How often to call the function, in seconds (1–86400).
+    name      Unique timer name used to identify and cancel it later.
+              Defaults to the decorated function's __name__.
+    once      If True the timer fires exactly once then is discarded.
+              Defaults to False (repeating).
+
+    The timer is registered with the ircd event loop when the module is
+    loaded and cancelled automatically when the module is unloaded.
+    You can also cancel it explicitly with ophion.cancel_timer(name).
+
+    Returns the original function unchanged so it can still be called
+    directly from Python.
+    """
+    def decorator(fn):
+        timer_name = name if name is not None else fn.__name__
+        _ophion_timers.append((timer_name, fn, interval, once))
+        if _ircd is not None:
+            # If _ircd is available (i.e. we are running inside the ircd),
+            # register immediately so the timer starts right away.
+            if once:
+                _ircd.schedule_once(timer_name, fn, interval)
+            else:
+                _ircd.schedule(timer_name, fn, interval)
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+def schedule(name: str, fn, interval: int) -> None:
+    """Register or replace a repeating timer.
+
+    Parameters
+    ----------
+    name      Unique timer name.  If a timer with this name already
+              exists it is replaced.
+    fn        Callable invoked with no arguments each time the timer fires.
+    interval  Repeat interval in seconds (1–86400).
+
+    The timer name is recorded in _ophion_timers so it is automatically
+    cancelled when the module is unloaded.  You can also cancel it
+    explicitly with cancel_timer(name).
+    """
+    if _ircd is None:
+        return
+    _ircd.schedule(name, fn, interval)
+    # Track for module-unload cleanup (avoid duplicates)
+    for i, entry in enumerate(_ophion_timers):
+        if entry[0] == name:
+            _ophion_timers[i] = (name, fn, interval, False)
+            return
+    _ophion_timers.append((name, fn, interval, False))
+
+
+def schedule_once(name: str, fn, delay: int) -> None:
+    """Register a one-shot timer that fires once after *delay* seconds.
+
+    Parameters
+    ----------
+    name   Unique timer name.
+    fn     Callable invoked with no arguments when the timer fires.
+    delay  Delay in seconds before the first (and only) call (1–86400).
+
+    The slot is freed automatically after the timer fires.
+    """
+    if _ircd is None:
+        return
+    _ircd.schedule_once(name, fn, delay)
+    for i, entry in enumerate(_ophion_timers):
+        if entry[0] == name:
+            _ophion_timers[i] = (name, fn, delay, True)
+            return
+    _ophion_timers.append((name, fn, delay, True))
+
+
+def cancel_timer(name: str) -> bool:
+    """Cancel a previously registered timer by name.
+
+    Returns True if the timer was found and cancelled, False if it was
+    not found (already fired, already cancelled, or never registered).
+    """
+    # Remove from the tracking list
+    for i, entry in enumerate(_ophion_timers):
+        if entry[0] == name:
+            del _ophion_timers[i]
+            break
+    if _ircd is None:
+        return False
+    return bool(_ircd.cancel_timer(name))
 
 
 # ---------------------------------------------------------------------------
@@ -279,6 +412,54 @@ class Client:
         """Send a numeric reply.  Formats automatically: NUMERIC nick args."""
         self.send(f":{me.name} {num:03d} {self.name} {' '.join(str(a) for a in args)}")
 
+    # Mutating methods ---------------------------------------------------
+
+    def set_suser(self, account: str) -> None:
+        """Set (or clear) the services account for this local client.
+
+        Fires the account_login hook so that downstream subsystems
+        (Discord bridge, property restore, etc.) react appropriately.
+
+        Parameters
+        ----------
+        account  Account name string.  Pass an empty string "" to log out.
+
+        Raises ValueError for remote clients, non-person clients, or
+        if the account name exceeds the server's nick-length limit.
+        """
+        self._check()
+        _ircd.client_set_suser(self._cap, account)
+
+    def set_vhost(self, host: str) -> None:
+        """Change the displayed hostname of this local client.
+
+        Broadcasts a CHGHOST message (or QUIT+JOIN sequences for clients
+        without the chghost capability) to all channels the client is in.
+
+        Parameters
+        ----------
+        host  New virtual hostname.  Must pass valid_hostname() validation.
+
+        Raises ValueError for remote clients or invalid hostnames.
+        """
+        self._check()
+        _ircd.client_set_vhost(self._cap, host)
+
+    def disconnect(self, reason: str = "") -> None:
+        """Disconnect this local client from the server.
+
+        After calling this method the underlying C struct is freed;
+        do not access this Client object again.
+
+        Parameters
+        ----------
+        reason  Quit message shown to other users (max ~500 chars).
+
+        Raises ValueError for remote clients.
+        """
+        self._check()
+        _ircd.client_disconnect(self._cap, reason)
+
     def __repr__(self):
         try:
             return f"<Client {self.name!r}>"
@@ -326,6 +507,25 @@ class Channel:
         """Send a raw IRC line to all local members of this channel."""
         self._check()
         _ircd.sendto_channel_local(self._cap, text)
+
+    def set_topic(self, text: str, setter: str = None) -> None:
+        """Set the channel topic and notify all local members.
+
+        Parameters
+        ----------
+        text    New topic text.  Automatically truncated to the server's
+                TOPICLEN limit.  Pass an empty string "" to clear the topic.
+        setter  String shown as the topic setter, e.g. "NickServ!svc@services"
+                or just "NickServ".  Defaults to the server name.
+
+        The change is local-only; it does not propagate to remote servers
+        via S2S.  Use a server-to-server TOPIC burst if network-wide
+        propagation is needed.
+        """
+        self._check()
+        if setter is None:
+            setter = me.name
+        _ircd.channel_set_topic(self._cap, setter, text)
 
     def __repr__(self):
         try:

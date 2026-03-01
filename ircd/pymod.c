@@ -57,6 +57,7 @@
 #include "msg.h"
 #include "s_assert.h"
 #include "snomask.h"
+#include "s_user.h"
 
 /* =========================================================================
  * Internal state
@@ -73,6 +74,8 @@ struct pymod_state {
 	PyObject *registered_cmds;  /* list of (str, int) tuples            */
 	/* Hook slots held by this module: list of slot indices (int) */
 	PyObject *registered_hooks; /* list of int slot indices             */
+	/* Timer names registered by this module: list of str */
+	PyObject *registered_timers;
 	/* Actual struct Message objects allocated for this module's commands.
 	 * Stored as a PyCapsule list so we can free them on unload. */
 	struct Message **cmd_msgs;
@@ -135,6 +138,78 @@ static hookfn py_hook_trampolines[PY_MAX_HOOK_NAMES] = {
 	py_hook_tramp_56, py_hook_tramp_57, py_hook_tramp_58, py_hook_tramp_59,
 	py_hook_tramp_60, py_hook_tramp_61, py_hook_tramp_62, py_hook_tramp_63,
 };
+
+/* =========================================================================
+ * Timer pool
+ * ====================================================================== */
+
+#define PY_MAX_TIMERS  64
+#define PY_TIMER_INTERVAL_MAX  86400  /* 24 hours */
+
+struct py_timer_slot {
+	char             name[64];    /* unique name for this timer */
+	PyObject        *callable;    /* Python callable (Py_INCREF'd) */
+	struct ev_entry *ev;          /* ircd event handle, NULL when inactive */
+	bool             active;
+	bool             once;        /* true = one-shot, freed by ircd after fire */
+};
+
+static struct py_timer_slot py_timer_slots[PY_MAX_TIMERS];
+static int                  py_timer_count = 0;
+
+/*
+ * py_timer_fire — C callback invoked by the ircd event loop.
+ * arg points to the py_timer_slot that owns this timer.
+ */
+static void
+py_timer_fire(void *arg)
+{
+	struct py_timer_slot *t = (struct py_timer_slot *)arg;
+	if (!t->active || t->callable == NULL)
+		return;
+
+	PyObject *result = PyObject_CallNoArgs(t->callable);
+	if (result == NULL)
+		py_log_exception("timer callback");
+	Py_XDECREF(result);
+
+	/*
+	 * For one-shot timers the ircd event loop frees the ev_entry after
+	 * this callback returns.  Null it out and release the slot so it can
+	 * be reused.
+	 */
+	if (t->once) {
+		t->ev = NULL;
+		Py_XDECREF(t->callable);
+		t->callable = NULL;
+		t->active   = false;
+	}
+}
+
+/*
+ * py_timer_find_or_alloc — find an existing active slot by name, find a free
+ * inactive slot, or allocate the next unused slot in the pool.
+ * Returns NULL if the pool is exhausted.
+ */
+static struct py_timer_slot *
+py_timer_find_or_alloc(const char *name)
+{
+	/* Look for an existing active slot with this name (replace it) */
+	for (int i = 0; i < py_timer_count; i++) {
+		if (py_timer_slots[i].active &&
+		    strncmp(py_timer_slots[i].name, name, 63) == 0)
+			return &py_timer_slots[i];
+	}
+	/* Reuse an inactive slot */
+	for (int i = 0; i < py_timer_count; i++) {
+		if (!py_timer_slots[i].active)
+			return &py_timer_slots[i];
+	}
+	/* Extend the pool */
+	if (py_timer_count >= PY_MAX_TIMERS)
+		return NULL;
+	return &py_timer_slots[py_timer_count++];
+}
 
 /* =========================================================================
  * Error helpers
@@ -572,6 +647,283 @@ _ircd_hook_data_client_exit(PyObject *self, PyObject *args)
 	return dict;
 }
 
+/* =========================================================================
+ * Timer API — _ircd.schedule / schedule_once / cancel_timer
+ * ====================================================================== */
+
+/*
+ * Internal helper shared by _ircd_schedule and _ircd_schedule_once.
+ * Registers a repeating (once=false) or one-shot (once=true) timer.
+ */
+static PyObject *
+py_do_schedule(PyObject *args, bool once)
+{
+	const char *name;
+	PyObject   *callable;
+	int         interval;
+
+	if (!PyArg_ParseTuple(args, "sOi", &name, &callable, &interval))
+		return NULL;
+
+	if (!PyCallable_Check(callable)) {
+		PyErr_SetString(PyExc_TypeError, "fn must be callable");
+		return NULL;
+	}
+	if (interval < 1 || interval > PY_TIMER_INTERVAL_MAX) {
+		PyErr_Format(PyExc_ValueError,
+		             "interval must be between 1 and %d seconds",
+		             PY_TIMER_INTERVAL_MAX);
+		return NULL;
+	}
+
+	/* Safe-copy name so we can null-terminate at 63 chars */
+	char safe_name[64];
+	op_strlcpy(safe_name, name, sizeof(safe_name));
+
+	struct py_timer_slot *slot = py_timer_find_or_alloc(safe_name);
+	if (slot == NULL) {
+		PyErr_Format(PyExc_RuntimeError,
+		             "Python timer pool exhausted (max %d timers)",
+		             PY_MAX_TIMERS);
+		return NULL;
+	}
+
+	/* Cancel any existing timer occupying this slot */
+	if (slot->active && slot->ev != NULL) {
+		op_event_delete(slot->ev);
+		slot->ev = NULL;
+	}
+	Py_XDECREF(slot->callable);
+
+	op_strlcpy(slot->name, safe_name, sizeof(slot->name));
+	Py_INCREF(callable);
+	slot->callable = callable;
+	slot->active   = true;
+	slot->once     = once;
+
+	if (once)
+		slot->ev = op_event_addonce(safe_name, py_timer_fire,
+		                            slot, (time_t)interval);
+	else
+		slot->ev = op_event_add(safe_name, py_timer_fire,
+		                        slot, (time_t)interval);
+
+	Py_RETURN_NONE;
+}
+
+/* _ircd.schedule(name, fn, interval) — repeating timer */
+static PyObject *
+_ircd_schedule(PyObject *self, PyObject *args)
+{
+	(void)self;
+	return py_do_schedule(args, false);
+}
+
+/* _ircd.schedule_once(name, fn, delay) — one-shot timer */
+static PyObject *
+_ircd_schedule_once(PyObject *self, PyObject *args)
+{
+	(void)self;
+	return py_do_schedule(args, true);
+}
+
+/* _ircd.cancel_timer(name) → True if found and cancelled, False otherwise */
+static PyObject *
+_ircd_cancel_timer(PyObject *self, PyObject *args)
+{
+	const char *name;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "s", &name))
+		return NULL;
+
+	for (int i = 0; i < py_timer_count; i++) {
+		struct py_timer_slot *t = &py_timer_slots[i];
+		if (t->active && strncmp(t->name, name, 63) == 0) {
+			if (t->ev != NULL) {
+				op_event_delete(t->ev);
+				t->ev = NULL;
+			}
+			Py_XDECREF(t->callable);
+			t->callable = NULL;
+			t->active   = false;
+			Py_RETURN_TRUE;
+		}
+	}
+	Py_RETURN_FALSE;
+}
+
+/* =========================================================================
+ * Mutable client API
+ * ====================================================================== */
+
+/*
+ * _ircd.client_set_suser(cap, account)
+ *
+ * Set the services account name on a local client and fire h_account_login
+ * so that subsystems (Discord bridge, property restore, etc.) react.
+ * Pass an empty string to clear the account (log out).
+ * Only valid for local, fully-registered persons.
+ */
+static PyObject *
+_ircd_client_set_suser(PyObject *self, PyObject *args)
+{
+	PyObject   *cap;
+	const char *account;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &account))
+		return NULL;
+
+	struct Client *c = capsule_to_client(cap);
+	if (c == NULL || c->user == NULL) {
+		PyErr_SetString(PyExc_ValueError,
+		                "invalid client or client has no user struct");
+		return NULL;
+	}
+	if (!IsPerson(c)) {
+		PyErr_SetString(PyExc_ValueError,
+		                "client is not a registered person");
+		return NULL;
+	}
+	if (!MyConnect(c)) {
+		PyErr_SetString(PyExc_ValueError,
+		                "can only set suser on local clients "
+		                "(setting it on remote clients causes S2S desync)");
+		return NULL;
+	}
+	if (strlen(account) > NICKLEN) {
+		PyErr_SetString(PyExc_ValueError,
+		                "account name exceeds maximum nick length");
+		return NULL;
+	}
+
+	op_strlcpy(c->user->suser, account, sizeof(c->user->suser));
+
+	/* Fire hook so consumers react correctly */
+	hook_data_account_login hdata;
+	hdata.source_p     = c;
+	hdata.account_name = account[0] ? account : NULL;
+	call_hook(h_account_login, &hdata);
+
+	Py_RETURN_NONE;
+}
+
+/*
+ * _ircd.client_set_vhost(cap, host)
+ *
+ * Change the displayed hostname of a local client.  Broadcasts CHGHOST
+ * (or QUIT+JOIN sequences for clients without chghost cap) as needed.
+ * host must pass valid_hostname() validation.
+ */
+static PyObject *
+_ircd_client_set_vhost(PyObject *self, PyObject *args)
+{
+	PyObject   *cap;
+	const char *host;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &host))
+		return NULL;
+
+	struct Client *c = capsule_to_client(cap);
+	if (c == NULL) {
+		PyErr_SetString(PyExc_ValueError, "invalid client capsule");
+		return NULL;
+	}
+	if (!IsPerson(c) || !MyConnect(c)) {
+		PyErr_SetString(PyExc_ValueError,
+		                "client must be a local connected person");
+		return NULL;
+	}
+	if (!valid_hostname(host)) {
+		PyErr_SetString(PyExc_ValueError,
+		                "host fails valid_hostname() check "
+		                "(must be a valid IRC hostname)");
+		return NULL;
+	}
+
+	/* change_nick_user_host handles CHGHOST broadcast and channel notifications */
+	change_nick_user_host(c, c->name, c->username, host,
+	                      c->tsinfo, "%s", c->info);
+	Py_RETURN_NONE;
+}
+
+/*
+ * _ircd.client_disconnect(cap, reason)
+ *
+ * Disconnect a local client with the given reason string.
+ * After this call the capsule is invalid; do not use the Client proxy again.
+ * Only local clients can be disconnected; remote clients must be KILLed via S2S.
+ */
+static PyObject *
+_ircd_client_disconnect(PyObject *self, PyObject *args)
+{
+	PyObject   *cap;
+	const char *reason;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &reason))
+		return NULL;
+
+	struct Client *c = capsule_to_client(cap);
+	if (c == NULL) {
+		PyErr_SetString(PyExc_ValueError, "invalid client capsule");
+		return NULL;
+	}
+	if (!MyConnect(c)) {
+		PyErr_SetString(PyExc_ValueError,
+		                "can only disconnect local clients");
+		return NULL;
+	}
+
+	/* Truncate reason to prevent overflows in downstream formatting */
+	char safe_reason[512];
+	op_strlcpy(safe_reason, reason, sizeof(safe_reason));
+
+	exit_client(c, &me, &me, safe_reason);
+	Py_RETURN_NONE;
+}
+
+/* =========================================================================
+ * Mutable channel API
+ * ====================================================================== */
+
+/*
+ * _ircd.channel_set_topic(ch_cap, setter, text)
+ *
+ * Set the topic on a channel and notify all local members.
+ * setter is a "nick!user@host" or "nick" string shown in TOPIC broadcasts.
+ * text is truncated to TOPICLEN automatically.
+ */
+static PyObject *
+_ircd_channel_set_topic(PyObject *self, PyObject *args)
+{
+	PyObject   *cap;
+	const char *setter;
+	const char *text;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "Oss", &cap, &setter, &text))
+		return NULL;
+
+	struct Channel *ch = capsule_to_channel(cap);
+	if (ch == NULL) {
+		PyErr_SetString(PyExc_ValueError, "invalid channel capsule");
+		return NULL;
+	}
+
+	char safe_topic[TOPICLEN + 1];
+	op_strlcpy(safe_topic, text, sizeof(safe_topic));
+
+	char safe_setter[USERHOST_REPLYLEN];
+	op_strlcpy(safe_setter, setter, sizeof(safe_setter));
+
+	set_channel_topic(ch, safe_topic, safe_setter, op_current_time());
+
+	/* Notify local channel members of the new topic */
+	sendto_channel_local(NULL, ALL_MEMBERS, ch,
+	                     ":%s TOPIC %s :%s",
+	                     safe_setter, ch->chname,
+	                     ch->topic ? ch->topic : "");
+	Py_RETURN_NONE;
+}
+
 /* sendto_channel_local wrapper:
  * _ircd.sendto_channel_local(channel_cap, text) */
 static PyObject *
@@ -624,6 +976,16 @@ static PyMethodDef ircd_methods[] = {
 	{ "hook_data_privmsg_user",       _ircd_hook_data_privmsg_user,       METH_VARARGS, NULL },
 	{ "hook_data_account_login",      _ircd_hook_data_account_login,      METH_VARARGS, NULL },
 	{ "hook_data_client_exit",        _ircd_hook_data_client_exit,        METH_VARARGS, NULL },
+	/* Timer scheduler */
+	{ "schedule",                     _ircd_schedule,                     METH_VARARGS, NULL },
+	{ "schedule_once",                _ircd_schedule_once,                METH_VARARGS, NULL },
+	{ "cancel_timer",                 _ircd_cancel_timer,                 METH_VARARGS, NULL },
+	/* Mutable client API */
+	{ "client_set_suser",             _ircd_client_set_suser,             METH_VARARGS, NULL },
+	{ "client_set_vhost",             _ircd_client_set_vhost,             METH_VARARGS, NULL },
+	{ "client_disconnect",            _ircd_client_disconnect,            METH_VARARGS, NULL },
+	/* Mutable channel API */
+	{ "channel_set_topic",            _ircd_channel_set_topic,            METH_VARARGS, NULL },
 	{ NULL, NULL, 0, NULL }
 };
 
@@ -950,6 +1312,96 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 }
 
 /*
+ * register_timers_from_module — read _ophion_timers from py_module and
+ * register each entry with the ircd event system.
+ *
+ * _ophion_timers is a list of (name, callable, interval, once) tuples
+ * populated by the @ophion.timer decorator and ophion.schedule() /
+ * ophion.schedule_once() calls made during module initialisation.
+ *
+ * For timers scheduled imperatively from modinit() or command handlers,
+ * the Python ophion.schedule() function calls _ircd.schedule() directly
+ * (immediate C-level registration) and also appends the timer name to
+ * _ophion_timers so that pymod_unload can cancel them.  This function
+ * therefore processes only decorator-registered timers; imperative timers
+ * are already in the C registry but their names still need to be tracked
+ * in state->registered_timers for cleanup.
+ */
+static void
+register_timers_from_module(PyObject *py_module, struct pymod_state *state)
+{
+	PyObject *timers = PyObject_GetAttrString(py_module, "_ophion_timers");
+	if (timers == NULL) {
+		PyErr_Clear();
+		return;
+	}
+	if (!PyList_Check(timers)) {
+		Py_DECREF(timers);
+		return;
+	}
+
+	Py_ssize_t n = PyList_GET_SIZE(timers);
+	for (Py_ssize_t i = 0; i < n; i++) {
+		PyObject *entry = PyList_GET_ITEM(timers, i);
+		/* entry = (name_str, callable, interval_int, once_bool) */
+		if (!PyTuple_Check(entry) || PyTuple_GET_SIZE(entry) < 4)
+			continue;
+
+		PyObject *name_obj  = PyTuple_GET_ITEM(entry, 0);
+		PyObject *callable  = PyTuple_GET_ITEM(entry, 1);
+		PyObject *intv_obj  = PyTuple_GET_ITEM(entry, 2);
+		PyObject *once_obj  = PyTuple_GET_ITEM(entry, 3);
+
+		const char *name = PyUnicode_AsUTF8(name_obj);
+		long interval    = PyLong_AsLong(intv_obj);
+		int  once        = PyObject_IsTrue(once_obj);
+
+		if (!name || !PyCallable_Check(callable) ||
+		    interval < 1 || interval > PY_TIMER_INTERVAL_MAX)
+			continue;
+
+		char safe_name[64];
+		op_strlcpy(safe_name, name, sizeof(safe_name));
+
+		struct py_timer_slot *slot = py_timer_find_or_alloc(safe_name);
+		if (slot == NULL) {
+			ilog(L_MAIN, "pymod: timer pool exhausted, "
+			             "cannot register timer '%s'", safe_name);
+			continue;
+		}
+
+		/* Cancel if replacing an existing timer with this name */
+		if (slot->active && slot->ev != NULL) {
+			op_event_delete(slot->ev);
+			slot->ev = NULL;
+		}
+		Py_XDECREF(slot->callable);
+
+		op_strlcpy(slot->name, safe_name, sizeof(slot->name));
+		Py_INCREF(callable);
+		slot->callable = callable;
+		slot->active   = true;
+		slot->once     = (bool)once;
+
+		if (once)
+			slot->ev = op_event_addonce(safe_name, py_timer_fire,
+			                            slot, (time_t)interval);
+		else
+			slot->ev = op_event_add(safe_name, py_timer_fire,
+			                        slot, (time_t)interval);
+
+		/* Record the name for cleanup on unload */
+		PyObject *nm = PyUnicode_FromString(safe_name);
+		if (nm != NULL) {
+			PyList_Append(state->registered_timers, nm);
+			Py_DECREF(nm);
+		}
+	}
+
+	Py_DECREF(timers);
+}
+
+/*
  * pymod_load — public entry point called by modules.c
  */
 bool
@@ -1016,9 +1468,10 @@ pymod_load(const char *path, struct module *mod)
 
 	/* Allocate state */
 	struct pymod_state *state = op_malloc(sizeof(*state));
-	state->module_obj        = py_module;
+	state->module_obj         = py_module;
 	state->registered_cmds   = PyList_New(0);
 	state->registered_hooks  = PyList_New(0);
+	state->registered_timers = PyList_New(0);
 	state->cmd_msgs          = NULL;
 	state->n_cmd_msgs        = 0;
 
@@ -1028,10 +1481,14 @@ pymod_load(const char *path, struct module *mod)
 	{
 		Py_DECREF(state->registered_cmds);
 		Py_DECREF(state->registered_hooks);
+		Py_DECREF(state->registered_timers);
 		Py_DECREF(py_module);
 		op_free(state);
 		return false;
 	}
+
+	/* Register timers declared via @ophion.timer or ophion.schedule() */
+	register_timers_from_module(py_module, state);
 
 	/* Fill module struct */
 	mod->mapi_version = MAPI_VERSION(MAPI_V3);
@@ -1099,6 +1556,30 @@ pymod_unload(struct module *mod)
 		}
 	}
 	op_free(state->cmd_msgs);
+
+	/* Cancel timers registered by this module. */
+	if (state->registered_timers) {
+		Py_ssize_t n = PyList_GET_SIZE(state->registered_timers);
+		for (Py_ssize_t i = 0; i < n; i++) {
+			PyObject *name_obj = PyList_GET_ITEM(state->registered_timers, i);
+			const char *name   = PyUnicode_AsUTF8(name_obj);
+			if (!name) continue;
+			for (int j = 0; j < py_timer_count; j++) {
+				struct py_timer_slot *t = &py_timer_slots[j];
+				if (t->active && strncmp(t->name, name, 63) == 0) {
+					if (t->ev != NULL) {
+						op_event_delete(t->ev);
+						t->ev = NULL;
+					}
+					Py_XDECREF(t->callable);
+					t->callable = NULL;
+					t->active   = false;
+					break;
+				}
+			}
+		}
+		Py_DECREF(state->registered_timers);
+	}
 
 	/* Remove hook handlers — only the callables that belong to this module. */
 	if (state->registered_hooks) {
