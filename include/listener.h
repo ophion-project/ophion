@@ -65,6 +65,7 @@ extern struct Listener *add_tcp_listener(int port, const char *vaddr_ip, int fam
 extern struct Listener *add_sctp_listener(int port, const char *vaddr_ip1, const char *vaddr_ip2, int ssl, int wsock);
 extern void close_listener(struct Listener *listener);
 extern void close_listeners(void);
+extern const char *listener_server_name(const struct Listener *listener);
 extern const char *get_listener_name(const struct Listener *listener);
 extern void show_ports(struct Client *client);
 extern void free_listener(struct Listener *);

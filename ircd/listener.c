@@ -236,6 +236,22 @@ get_listener_port(const struct Listener *listener)
 }
 
 /*
+ * listener_server_name - effective server name for this listener
+ *
+ * When a listener has an ssl_sni_name configured, that hostname is the one
+ * the server presented in the TLS certificate.  Return it so that IRC-level
+ * messages (RPL_YOURHOST, RPL_MYINFO, MOTD header) are consistent with the
+ * TLS identity the client actually connected to.  Falls back to me.name.
+ */
+const char *
+listener_server_name(const struct Listener *listener)
+{
+	if(listener && listener->ssl_sni_name)
+		return listener->ssl_sni_name;
+	return me.name;
+}
+
+/*
  * get_listener_name - return displayable listener name and port
  */
 const char *
@@ -244,7 +260,7 @@ get_listener_name(const struct Listener *listener)
 	static char buf[BUFSIZE];
 
 	snprintf(buf, sizeof(buf), "%s[%s/%u]",
-		me.name, listener->name, get_listener_port(listener));
+		listener_server_name(listener), listener->name, get_listener_port(listener));
 	return buf;
 }
 

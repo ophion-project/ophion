@@ -1349,7 +1349,9 @@ user_welcome(struct Client *source_p)
 	sendto_one_numeric(source_p, RPL_YOURHOST, form_str(RPL_YOURHOST),
 		   get_listener_name(source_p->localClient->listener), ircd_version);
 	sendto_one_numeric(source_p, RPL_CREATED, form_str(RPL_CREATED), creation);
-	sendto_one_numeric(source_p, RPL_MYINFO, form_str(RPL_MYINFO), me.name, ircd_version, umodebuf, cflagsmyinfo);
+	sendto_one_numeric(source_p, RPL_MYINFO, form_str(RPL_MYINFO),
+		   listener_server_name(source_p->localClient->listener),
+		   ircd_version, umodebuf, cflagsmyinfo);
 
 	show_isupport(source_p);
 
@@ -1357,11 +1359,12 @@ user_welcome(struct Client *source_p)
 
 	if(ConfigFileEntry.short_motd)
 	{
+		const char *sname = listener_server_name(source_p->localClient->listener);
 		sendto_one_notice(source_p, ":*** Notice -- motd was last changed at %s", user_motd_changed);
 		sendto_one_notice(source_p, ":*** Notice -- Please read the motd if you haven't read it");
 
 		sendto_one(source_p, form_str(RPL_MOTDSTART),
-			   me.name, source_p->name, me.name);
+			   me.name, source_p->name, sname);
 
 		sendto_one(source_p, form_str(RPL_MOTD),
 			   me.name, source_p->name, "*** This is the short motd ***");

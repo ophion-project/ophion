@@ -36,6 +36,7 @@
 #include "client.h"
 #include "hash.h"
 #include "cache.h"
+#include "listener.h"
 #include "op_dictionary.h"
 #include "numeric.h"
 #include "send.h"
@@ -328,7 +329,10 @@ send_user_motd(struct Client *source_p)
 		return;
 	}
 
-	sendto_one(source_p, form_str(RPL_MOTDSTART), myname, nick, me.name);
+	sendto_one(source_p, form_str(RPL_MOTDSTART), myname, nick,
+		   listener_server_name(source_p->localClient
+		                        ? source_p->localClient->listener
+		                        : NULL));
 
 	OP_DLINK_FOREACH(ptr, user_motd->contents.head)
 	{
