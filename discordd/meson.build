@@ -1,19 +1,22 @@
 # ---------------------------------------------------------------------------
-# Discord bridge daemon — C or Python backend
+# Discord bridge daemon
 # ---------------------------------------------------------------------------
 #
-# The Python backend (discordd.py) is the preferred implementation:
+# Primary implementation: discordd.py (Python, default)
 #   - asyncio event loop — no blocking sleep() calls
-#   - stdlib json module — robust JSON parsing
-#   - aiohttp ClientSession — connection-pooled REST with rate limiting
-#   - websockets library — correct RFC 6455, handles fragmentation/close
-#   - exponential reconnect backoff via asyncio tasks
+#   - stdlib json.loads — replaces fragile hand-rolled field scanner
+#   - aiohttp ClientSession — connection-pooled REST, X-RateLimit tracking
+#   - websockets asyncio API — correct RFC 6455: fragmentation, pong, close
+#   - asyncio.create_task() heartbeat — fully decoupled from data reads
+#   - Exponential reconnect backoff (1 s → 60 s)
+#   - Richer events: reply context, attachments, stickers, !identify relay
 #
-# Runtime requirements for the Python backend:
+# Runtime requirements:
 #   pip3 install 'websockets>=12.0' 'aiohttp>=3.9'
 #
-# The C backend is the fallback when Python 3 is not available at build time.
-# Both backends speak the same newline-delimited IPC wire protocol.
+# Legacy C backend (pass -Ddiscord-backend=c):
+#   - No extra runtime dependencies; uses wolfSSL for TLS
+#   - All wire protocol commands and events are identical
 # ---------------------------------------------------------------------------
 
 _discord_opt = get_option('discord-backend')
@@ -22,8 +25,9 @@ _use_python = false
 if _discord_opt == 'python'
   if not python_found
     error(
-      'discord-backend=python requires Python 3. ' +
-      'Pass -Dpython=enabled or -Dpython=auto.')
+      'discord-backend=python requires Python 3 dev headers.\n' +
+      'Either install python3-dev (apt) / python3-devel (dnf) and ensure\n' +
+      '-Dpython=auto, or fall back to the C daemon with -Ddiscord-backend=c.')
   endif
   _use_python = true
 elif _discord_opt == 'auto'
