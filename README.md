@@ -20,6 +20,14 @@ charybdis and extended with:
    an existing user nickname,
  * built-in services runtime pause (`SVCPAUSE` / `SVCRESUME`) that
    suspends channel enforcement without touching `ircd.conf`,
+ * a **scored content-based spam filter** (`m_spamfilter`) — rules
+   accumulate scores across multiple matching patterns; only messages
+   whose combined score meets a threshold are acted on, eliminating
+   false positives from single-keyword matches.  Supports glob wildcards
+   and POSIX extended regex, four action levels (warn/block/kill/kline),
+   per-target filtering (channel/private/notice), and live runtime
+   management via the `SPAMFILTER` operator command without REHASH.
+   See `doc/spamfilter.md` for the full reference.
  * an interactive setup and configuration manager (`setup.py` — run from the repo root), and
  * a **Python 3 module bridge** — IRC modules can be written in Python using
    a decorator-based API identical in capability to C `.so` modules.

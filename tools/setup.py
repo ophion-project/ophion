@@ -1484,6 +1484,94 @@ class IrcdConf:
             r'channel_map\s*=\s*"([^"]+)"\s*;', block, re.IGNORECASE)
         return result
 
+    # ---- spamfilter -------------------------------------------------------
+
+    def list_spamfilter_rules(self):
+        """Return a list of dicts, one per spamfilter rule block (has 'match')."""
+        rules = []
+        for content in re.findall(
+                r'spamfilter\s*\{([^}]*)\}', self.text,
+                re.IGNORECASE | re.DOTALL):
+            m = re.search(r'match\s*=\s*"([^"]*)"', content, re.IGNORECASE)
+            if not m:
+                continue
+            rule = {'match': m.group(1)}
+            for key in ('type', 'target', 'action'):
+                km = re.search(rf'{key}\s*=\s*(\w+)\s*;', content, re.IGNORECASE)
+                rule[key] = km.group(1) if km else ''
+            rm = re.search(r'reason\s*=\s*"([^"]*)"', content, re.IGNORECASE)
+            rule['reason'] = rm.group(1) if rm else ''
+            sm = re.search(r'score\s*=\s*(\d+)\s*;', content, re.IGNORECASE)
+            rule['score'] = sm.group(1) if sm else '100'
+            rules.append(rule)
+        return rules
+
+    def get_spamfilter_settings(self):
+        """Return the global spamfilter settings dict, or None if not set."""
+        for content in re.findall(
+                r'spamfilter\s*\{([^}]*)\}', self.text,
+                re.IGNORECASE | re.DOTALL):
+            if re.search(r'match\s*=', content, re.IGNORECASE):
+                continue   # rule block — skip
+            result = {}
+            m = re.search(r'threshold\s*=\s*(\d+)\s*;', content, re.IGNORECASE)
+            result['threshold'] = int(m.group(1)) if m else 100
+            for key, default in (('exempt_opers', 'yes'),
+                                  ('exempt_registered', 'no')):
+                m = re.search(rf'{key}\s*=\s*(yes|no)\s*;', content, re.IGNORECASE)
+                result[key] = m.group(1) if m else default
+            return result
+        return None
+
+    def upsert_spamfilter_settings(self, threshold=100, exempt_opers=True,
+                                   exempt_registered=False):
+        """Replace the settings-only spamfilter{} block (or append if absent)."""
+        eo = 'yes' if exempt_opers else 'no'
+        er = 'yes' if exempt_registered else 'no'
+        new_block = (
+            'spamfilter {\n'
+            f'\tthreshold         = {threshold};\n'
+            f'\texempt_opers      = {eo};\n'
+            f'\texempt_registered = {er};\n'
+            '};'
+        )
+        replaced = [False]
+
+        def _replace(m):
+            if re.search(r'match\s*=', m.group(1), re.IGNORECASE):
+                return m.group(0)   # preserve rule blocks
+            replaced[0] = True
+            return new_block
+
+        self.text = re.sub(
+            r'spamfilter\s*\{([^}]*)\}\s*;?', _replace,
+            self.text, flags=re.IGNORECASE | re.DOTALL)
+        if not replaced[0]:
+            self.text += '\n' + new_block + '\n'
+
+    def add_spamfilter_rule(self, match, type_='glob', target='all',
+                            action='block', reason='', score=100):
+        """Append a new spamfilter rule block to the config."""
+        lines = ['spamfilter {',
+                 f'\tmatch  = "{match}";',
+                 f'\ttype   = {type_};',
+                 f'\ttarget = {target};',
+                 f'\taction = {action};']
+        if reason:
+            lines.append(f'\treason = "{reason}";')
+        lines += [f'\tscore  = {score};', '};']
+        self.text += '\n' + '\n'.join(lines) + '\n'
+
+    def remove_spamfilter_rule(self, match):
+        """Remove all spamfilter rule blocks whose match value equals match.
+        Returns the number of blocks removed."""
+        pat = re.compile(
+            r'spamfilter\s*\{[^}]*match\s*=\s*"' + re.escape(match) + r'"[^}]*\}\s*;?\n?',
+            re.IGNORECASE | re.DOTALL)
+        count = len(pat.findall(self.text))
+        self.text = pat.sub('', self.text)
+        return count
+
     # ---- persistence ------------------------------------------------------
 
     def save(self, backup=True):
@@ -2642,6 +2730,150 @@ def menu_discord(conf):
 
 
 # ---------------------------------------------------------------------------
+# Spam filter menu
+# ---------------------------------------------------------------------------
+
+def menu_spamfilters(conf):
+    """Interactive menu for managing spamfilter{} blocks in ircd.conf.
+
+    Provides full management of the content-based spam filter module
+    (m_spamfilter): global settings (threshold, exemptions) and per-rule
+    blocks (glob/regex patterns, targets, actions, scoring).
+
+    Runtime rules added via the IRC SPAMFILTER command are NOT stored in
+    ircd.conf and are not managed here — they live only in server memory.
+    """
+    while True:
+        section("Spam Filter (m_spamfilter)")
+        info("Static rules are stored in ircd.conf and reloaded on REHASH.")
+        info("Runtime rules added via /SPAMFILTER ADD are not managed here.")
+        print()
+
+        # Show current state.
+        settings = conf.get_spamfilter_settings()
+        rules    = conf.list_spamfilter_rules()
+        if settings:
+            info(f"Settings : threshold={settings['threshold']}  "
+                 f"exempt_opers={settings['exempt_opers']}  "
+                 f"exempt_registered={settings['exempt_registered']}")
+        else:
+            info("Settings : (using defaults — threshold=100, exempt_opers=yes)")
+        info(f"Rules    : {len(rules)} defined")
+        if rules:
+            for i, r in enumerate(rules, 1):
+                tag = f"[{r['type']}/{r['target']}/{r['action']}/score={r['score']}]"
+                print(f"    {i:>2}. {tag:38s}  {r['match']}")
+        print()
+        print("  1) Edit global settings  (threshold, oper/registered exemptions)")
+        print("  2) Add rule")
+        print("  3) Remove rule")
+        print("  4) List rules (full detail)")
+        print("  0) Back")
+
+        choice = prompt("Choice", default="0", choices=["0","1","2","3","4"])
+        if choice == "0":
+            break
+
+        elif choice == "1":
+            subsection("Global Spam Filter Settings")
+            cur = settings or {}
+            info("Threshold: total score required to trigger an action.")
+            info("  Each matching rule contributes its score.  Only when the")
+            info("  combined score reaches this value does the server act.")
+            threshold = prompt_int("Threshold", default=cur.get('threshold', 100),
+                                   min_val=1, max_val=10000)
+            print()
+            exempt_opers = prompt_yn(
+                "Exempt IRC operators from filtering?",
+                default="yes" if cur.get('exempt_opers', 'yes') == 'yes' else "no")
+            exempt_registered = prompt_yn(
+                "Exempt services-authenticated users?",
+                default="yes" if cur.get('exempt_registered', 'no') == 'yes' else "no")
+            conf.upsert_spamfilter_settings(
+                threshold=threshold,
+                exempt_opers=exempt_opers,
+                exempt_registered=exempt_registered)
+            ok("Global spam filter settings saved")
+
+        elif choice == "2":
+            subsection("Add Spam Filter Rule")
+
+            match = prompt("Match pattern")
+            if not match:
+                warn("Pattern cannot be empty."); continue
+            print()
+
+            print("  Pattern type:")
+            print("  1) glob   — simple wildcards (* any sequence, ? one char)")
+            print("  2) regex  — POSIX extended regular expression (case-insensitive)")
+            type_ch = prompt("Type", default="1", choices=["1","2"])
+            type_ = "glob" if type_ch == "1" else "regex"
+            print()
+
+            print("  Target:")
+            print("  1) all      — channel PRIVMSG, private PRIVMSG, and NOTICE")
+            print("  2) channel  — channel PRIVMSG only")
+            print("  3) private  — private PRIVMSG only")
+            print("  4) notice   — NOTICE only")
+            tgt_ch = prompt("Target", default="1", choices=["1","2","3","4"])
+            target = {"1": "all", "2": "channel", "3": "private", "4": "notice"}[tgt_ch]
+            print()
+
+            print("  Action when triggered:")
+            print("  1) block  — drop message; sender gets 404 error")
+            print("  2) warn   — let message through; notify opers via snomask")
+            print("  3) kill   — disconnect the sender")
+            print("  4) kline  — add 1-hour temp K-line and disconnect sender")
+            act_ch = prompt("Action", default="1", choices=["1","2","3","4"])
+            action = {"1": "block", "2": "warn", "3": "kill", "4": "kline"}[act_ch]
+            print()
+
+            reason = prompt("Reason (shown to opers/in logs, optional)", default="")
+            score  = prompt_int("Score (1–10000, default 100)", default=100,
+                                min_val=1, max_val=10000)
+
+            conf.add_spamfilter_rule(
+                match=match, type_=type_, target=target,
+                action=action, reason=reason, score=score)
+            ok(f"Rule added: [{type_}/{target}/{action}/score={score}]  {match}")
+            info("Changes take effect after REHASH or server restart.")
+
+        elif choice == "3":
+            rules = conf.list_spamfilter_rules()
+            if not rules:
+                info("No rules defined."); continue
+            print()
+            for i, r in enumerate(rules, 1):
+                print(f"    {i:>2}. [{r['type']}/{r['target']}/{r['action']}]  {r['match']}")
+            print()
+            idx = prompt_int("Rule number to remove (0 to cancel)",
+                             default=0, min_val=0, max_val=len(rules))
+            if idx == 0:
+                continue
+            r = rules[idx - 1]
+            if prompt_yn(f"Remove rule {idx} ({r['match']})?", default="no"):
+                removed = conf.remove_spamfilter_rule(r['match'])
+                ok(f"Removed {removed} rule(s) matching \"{r['match']}\"")
+
+        elif choice == "4":
+            rules = conf.list_spamfilter_rules()
+            if not rules:
+                info("No rules defined.")
+                continue
+            print()
+            for i, r in enumerate(rules, 1):
+                print(f"  Rule {i}:")
+                print(f"    match  = \"{r['match']}\"")
+                print(f"    type   = {r['type'] or '(default: glob)'}")
+                print(f"    target = {r['target'] or '(default: all)'}")
+                print(f"    action = {r['action'] or '(default: block)'}")
+                print(f"    score  = {r['score']}")
+                if r['reason']:
+                    print(f"    reason = \"{r['reason']}\"")
+                print()
+
+
+# ---------------------------------------------------------------------------
 # Keep-alive menu
 # ---------------------------------------------------------------------------
 
@@ -3548,6 +3780,9 @@ def menu_main(conf):
         print("   9) IRCX Modules        (channel modes, commands, property system)")
         print("  10) Python Modules      (load/unload .py extension modules)")
         print(f"  18) Discord bridge      (relay IRC ↔ Discord){discord_status}")
+        sf_rules = conf.list_spamfilter_rules()
+        sf_tag = f" [{len(sf_rules)} rule(s)]" if sf_rules else ""
+        print(f"  19) Spam filter         (scored rules, glob/regex, REHASH-safe){sf_tag}")
         print("  17) Keep-alive crontab  (auto-restart if server stops)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
@@ -3572,7 +3807,7 @@ def menu_main(conf):
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18","19"]
         if not from_install:
             valid.append("12")
             if has_build:
@@ -3594,6 +3829,7 @@ def menu_main(conf):
         elif choice == "11": menu_other_setups(conf)
         elif choice == "17": menu_keepalive(conf)
         elif choice == "18": menu_discord(conf)
+        elif choice == "19": menu_spamfilters(conf)
         elif choice == "12" and not from_install: menu_build_install()
         elif choice == "15" and not from_install: menu_rebuild()
         elif choice == "14": menu_check_config(conf)
@@ -3853,6 +4089,14 @@ def wizard_new(conf, mode):
         info("Requires: pip3 install 'websockets>=12.0' 'aiohttp>=3.9'")
         if prompt_yn("Configure the Discord bridge now?", default="no"):
             menu_discord(conf)
+
+    section("Spam Filter")
+    info("The spam filter (m_spamfilter) blocks content matching configurable patterns.")
+    info("Rules use scored matching: a message is only acted on when the combined")
+    info("score of all matching rules reaches a threshold, preventing false positives.")
+    info("Operators can also add/remove rules live via /SPAMFILTER without REHASH.")
+    if prompt_yn("Configure spam filter rules now?", default="no"):
+        menu_spamfilters(conf)
 
     section("Save Configuration")
     conf.save()

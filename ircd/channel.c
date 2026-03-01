@@ -1365,7 +1365,10 @@ channel_member_names(struct Channel *chptr, struct Client *client_p,
 		goto end_of_names;
 
 	const bool is_member = IsMember(client_p, chptr) != 0;
-	const bool multi_pfx = IsCapable(client_p, CLICAP_MULTI_PREFIX) != 0;
+	/* NAMESX (PROTOCTL) and multi-prefix (CAP) are equivalent: both request
+	 * all status prefixes per member rather than just the highest. */
+	const bool multi_pfx = IsCapable(client_p, CLICAP_MULTI_PREFIX) != 0
+	                       || IsNAMESX(client_p) != 0;
 	const bool uhnames   = IsCapable(client_p, CLICAP_USERHOST_IN_NAMES) != 0;
 
 	/* Auditorium: non-op members only see ops and themselves. */

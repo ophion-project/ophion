@@ -11,6 +11,9 @@ Files:
 
 ircd.conf.example       - A minimal working ircd.conf example
 reference.conf          - Full reference configuration documenting every directive
+spamfilter.md           - Spam filter (m_spamfilter) operator reference:
+                          scored rules, glob/regex patterns, graduated actions,
+                          runtime SPAMFILTER command (ADD/DEL/CLEAR/LIST)
 ircd.motd               - A default ircd.motd used at install time
 credits-past.txt        - Credits for the predecessors to Ophion
 logfiles.txt            - Description of formatting of some logfiles
