@@ -930,8 +930,13 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 
 		PyList_Append(py_hook_registry[slot].handlers, callable);
 
-		/* Track which slots this module uses */
-		PyList_Append(state->registered_hooks, PyLong_FromLong(slot));
+		/* Track (slot, callable) so unload can remove only this
+		 * module's handlers without disturbing other modules. */
+		PyObject *hook_entry = PyTuple_Pack(2,
+		                                    PyLong_FromLong(slot),
+		                                    callable);
+		PyList_Append(state->registered_hooks, hook_entry);
+		Py_DECREF(hook_entry);
 	}
 
 	Py_DECREF(hooks);
@@ -1087,30 +1092,26 @@ pymod_unload(struct module *mod)
 	}
 	op_free(state->cmd_msgs);
 
-	/* Remove hook handlers */
+	/* Remove hook handlers — only the callables that belong to this module. */
 	if (state->registered_hooks) {
 		Py_ssize_t n = PyList_GET_SIZE(state->registered_hooks);
 		for (Py_ssize_t i = 0; i < n; i++) {
-			int slot = (int)PyLong_AsLong(PyList_GET_ITEM(state->registered_hooks, i));
-			if (slot < 0 || slot >= py_hook_count) continue;
+			PyObject *entry    = PyList_GET_ITEM(state->registered_hooks, i);
+			int slot           = (int)PyLong_AsLong(PyTuple_GET_ITEM(entry, 0));
+			PyObject *callable = PyTuple_GET_ITEM(entry, 1);
 
-			/* We can't easily remove individual items from the handlers
-			 * list by identity without more bookkeeping; instead rebuild
-			 * the list excluding any callables from this module. For now,
-			 * clear all — if multiple Python modules share the same hook
-			 * slot, the remaining ones will re-register on their next load.
-			 * TODO: per-module callable tracking for shared hooks. */
-			Py_ssize_t nh = PyList_GET_SIZE(py_hook_registry[slot].handlers);
+			if (slot < 0 || slot >= py_hook_count) continue;
+			PyObject *handlers = py_hook_registry[slot].handlers;
+			if (handlers == NULL) continue;
+
+			/* Walk backwards so index removal doesn't shift items we
+			 * haven't visited yet.  Compare by identity: these are
+			 * exactly the PyObject* we appended at load time. */
+			Py_ssize_t nh = PyList_GET_SIZE(handlers);
 			for (Py_ssize_t j = nh - 1; j >= 0; j--) {
-				/* A callable belongs to this module if it's owned by
-				 * the module's __dict__ — check via module object's
-				 * globals.  Simple: compare PyObject_GetAttrString. */
-				/* For now accept the conservative approach: if only one
-				 * Python module uses this slot, clear it entirely. */
+				if (PyList_GET_ITEM(handlers, j) == callable)
+					PyList_SetSlice(handlers, j, j + 1, NULL);
 			}
-			PyList_SetSlice(py_hook_registry[slot].handlers, 0,
-			                PyList_GET_SIZE(py_hook_registry[slot].handlers),
-			                NULL);
 		}
 		Py_DECREF(state->registered_hooks);
 	}
