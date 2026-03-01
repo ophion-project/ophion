@@ -570,6 +570,8 @@ general {
 	kline_with_reason = yes;
 	hide_tkdline_duration = no;
 	kline_reason = "K-Lined";
+	/* Legacy: forward PASS to NickServ for clients without SASL.
+	 * Unused when built-in services (services{} block) are enabled. */
 	identify_service = "NickServ@services.int";
 	identify_command = "IDENTIFY";
 	non_redundant_klines = yes;

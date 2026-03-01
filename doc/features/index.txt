@@ -2,15 +2,16 @@ Here is an overview of the docs in the doc/features directory.
 
 account-notify.txt	- Description of the account-notify system
 away-notify.txt		- Description of the away-notify system
-challenge.txt		- Overview of the challenge/response system for
-                          obtaining operator status
+challenge.txt		- Oper authentication in Ophion; note that the legacy
+                          RSA CHALLENGE/response system has been replaced by
+                          SASL (see sasl.txt)
 collision_fnc.txt	- Overview of the SAVE nick collision method
 extban.txt		- Description of extended bans
 extended-join.txt	- Description of the extended-join system
 modeg.txt		- Description of UMODE +g, the caller ID system
 monitor.txt		- Description of the MONITOR system
-sasl.txt		- Description of the SASL services authentication
-			  system
+sasl.txt		- SASL oper authentication: PLAIN (password) and
+			  EXTERNAL (TLS certificate fingerprint) mechanisms
 services.txt		- Overview of features added by services
 tgchange.txt		- Overview of the target change system
 discord.txt		- Discord bridge configuration and usage
