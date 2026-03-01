@@ -14,18 +14,30 @@ Feature summary
 * Bidirectional message relay between IRC channels and Discord channels.
 * Each Discord user appears in IRC as a phantom client
   ("Username!discord@discord.invalid"), giving per-user identity.
+* Discord markdown rendered as IRC formatting: **bold** → IRC bold
+  (\x02), __underline__ → IRC underline (\x1f), *italic*/_italic_ → IRC
+  italic (\x1d), ~~strikethrough~~ → plain text, ||spoiler|| → [text],
+  `inline code` and ```code blocks``` → plain text.
+* @mention resolution: <@userid> mentions are resolved to @nick when the
+  user has been seen in the session, else shown as @u<id>.  Channel
+  mentions (<#id>) become #id; role mentions become @role.
 * Reply context: Discord replies to earlier messages are prefixed with
   "[reply to nick: original text]" for context in IRC.
 * Attachments: filenames and CDN URLs are appended to the IRC message
   as "[filename: url]" (up to 5 per message).
+* Embed previews: Discord link/rich embeds are summarised as
+  "[title: description — url]" (up to 3 embeds per message).
 * Sticker names are forwarded as "[sticker: name]" annotations.
+* Multi-line messages: Discord messages containing newlines are split
+  into multiple IRC PRIVMSG lines (up to 10 lines per message).
 * Typing indicators are forwarded in both directions:
     Discord → IRC:  sent as IRCv3 draft/typing TAGMSG (active state).
     IRC → Discord:  IRC clients that send @+draft/typing=active TAGMSG
                     to a bridged channel trigger a Discord typing indicator.
-* Message edits appear in IRC as a NOTICE: "[edit] <new text>".
-* Message deletes appear in IRC as a server NOTICE:
-    "[Discord] (a message was deleted)"
+* Message edits appear in IRC as a NOTICE from the phantom nick:
+      * Alice ([edit] Updated text here)
+* Message deletes appear as a server NOTICE:
+      * <servername> [Discord] (a message was deleted)
 * Bot messages from Discord are silently dropped to prevent loops.
 * NickServ account linking: Discord users can type "!identify [account]
   <password>" in a bridged channel.  The ircd relays the credentials to
@@ -134,6 +146,15 @@ Discord → IRC:
   spaces replaced by underscores and non-IRC characters stripped.  The
   user@host is always `discord@discord.invalid`.
 
+  Discord markdown is converted to IRC formatting codes on the fly, so
+  IRC clients that support colour/bold/italic will render the formatting
+  natively.  Mentions, spoilers, and code blocks are rendered as
+  readable plain text for clients that do not support those codes.
+
+  Multi-line Discord messages are split into one PRIVMSG per line
+  (up to 10 lines).  Reply context, attachments, embeds, and stickers
+  are appended to the last line as bracketed annotations.
+
 IRC → Discord:
   Messages are posted to the mapped Discord channel as bold nick prefix:
 
@@ -143,7 +164,7 @@ IRC → Discord:
   messages from other phantom clients (echo prevention) are not relayed.
 
 Discord edits/deletes in IRC:
-  Edits appear as a NOTICE from the phantom:
+  Edits appear as a NOTICE from the phantom (markdown converted):
       * Alice ([edit] Updated text here)
 
   Deletes appear as a server NOTICE:

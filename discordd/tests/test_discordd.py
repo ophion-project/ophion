@@ -379,5 +379,279 @@ class TestWireProtocol(unittest.TestCase):
         self.assertEqual(t[0], 'G')
 
 
+# ---------------------------------------------------------------------------
+# discord_md_to_irc
+# ---------------------------------------------------------------------------
+
+class TestDiscordMdToIrc(unittest.TestCase):
+
+    def test_plain_text_unchanged(self):
+        self.assertEqual(dd.discord_md_to_irc('hello world', {}), 'hello world')
+
+    def test_bold(self):
+        result = dd.discord_md_to_irc('**bold**', {})
+        self.assertIn('\x02', result)
+        self.assertIn('bold', result)
+        self.assertNotIn('**', result)
+
+    def test_italic_asterisk(self):
+        result = dd.discord_md_to_irc('*italic*', {})
+        self.assertIn('\x1d', result)
+        self.assertNotIn('*', result)
+
+    def test_italic_underscore(self):
+        result = dd.discord_md_to_irc('_italic_', {})
+        self.assertIn('\x1d', result)
+        self.assertNotIn('_italic_', result)
+
+    def test_underline(self):
+        result = dd.discord_md_to_irc('__under__', {})
+        self.assertIn('\x1f', result)
+        self.assertIn('under', result)
+
+    def test_bold_and_italic_combined(self):
+        result = dd.discord_md_to_irc('**bold** and *italic*', {})
+        self.assertIn('\x02', result)
+        self.assertIn('\x1d', result)
+        self.assertIn('bold', result)
+        self.assertIn('italic', result)
+
+    def test_strikethrough_text_kept(self):
+        result = dd.discord_md_to_irc('~~strike~~', {})
+        self.assertIn('strike', result)
+        self.assertNotIn('~~', result)
+
+    def test_spoiler_bracketed(self):
+        result = dd.discord_md_to_irc('||secret||', {})
+        self.assertIn('[secret]', result)
+        self.assertNotIn('||', result)
+
+    def test_inline_code_strips_backticks(self):
+        result = dd.discord_md_to_irc('`code here`', {})
+        self.assertEqual(result, 'code here')
+
+    def test_code_block_stripped(self):
+        result = dd.discord_md_to_irc('```python\nprint("hi")\n```', {})
+        self.assertNotIn('```', result)
+        self.assertIn('print', result)
+
+    def test_code_block_no_lang(self):
+        result = dd.discord_md_to_irc('```plain text```', {})
+        self.assertNotIn('```', result)
+        self.assertIn('plain text', result)
+
+    def test_user_mention_resolved(self):
+        result = dd.discord_md_to_irc('<@123>', {'123': 'alice'})
+        self.assertIn('@alice', result)
+        self.assertNotIn('<@', result)
+
+    def test_user_mention_bang_form(self):
+        result = dd.discord_md_to_irc('<@!456>', {'456': 'bob'})
+        self.assertIn('@bob', result)
+
+    def test_user_mention_fallback(self):
+        result = dd.discord_md_to_irc('<@789>', {})
+        self.assertIn('@u789', result)
+
+    def test_channel_mention(self):
+        result = dd.discord_md_to_irc('<#999>', {})
+        self.assertIn('#999', result)
+        self.assertNotIn('<#', result)
+
+    def test_role_mention(self):
+        result = dd.discord_md_to_irc('<@&111>', {})
+        self.assertIn('@role', result)
+        self.assertNotIn('<@&', result)
+
+    def test_no_mutation_of_user_map(self):
+        user_map = {'1': 'alice'}
+        dd.discord_md_to_irc('<@1> <@2>', user_map)
+        self.assertEqual(user_map, {'1': 'alice'})
+
+
+# ---------------------------------------------------------------------------
+# DiscordGateway._describe_embeds
+# ---------------------------------------------------------------------------
+
+class TestDescribeEmbeds(unittest.TestCase):
+
+    def test_title_only(self):
+        result = dd.DiscordGateway._describe_embeds([{'title': 'My Title'}])
+        self.assertIn('My Title', result)
+
+    def test_title_and_url(self):
+        result = dd.DiscordGateway._describe_embeds(
+            [{'title': 'Click here', 'url': 'https://example.com'}])
+        self.assertIn('Click here', result)
+        self.assertIn('https://example.com', result)
+
+    def test_description_only(self):
+        result = dd.DiscordGateway._describe_embeds([{'description': 'Some text'}])
+        self.assertIn('Some text', result)
+
+    def test_title_and_description(self):
+        result = dd.DiscordGateway._describe_embeds(
+            [{'title': 'T', 'description': 'D'}])
+        self.assertIn('T', result)
+        self.assertIn('D', result)
+
+    def test_empty_embed_skipped(self):
+        result = dd.DiscordGateway._describe_embeds([{}])
+        self.assertEqual(result, '')
+
+    def test_max_three_embeds(self):
+        embeds = [{'title': f'E{i}'} for i in range(5)]
+        result = dd.DiscordGateway._describe_embeds(embeds)
+        self.assertIn('E0', result)
+        self.assertIn('E2', result)
+        self.assertNotIn('E3', result)
+
+    def test_empty_list(self):
+        self.assertEqual(dd.DiscordGateway._describe_embeds([]), '')
+
+
+# ---------------------------------------------------------------------------
+# User tracking and @mention resolution
+# ---------------------------------------------------------------------------
+
+class TestUserTracking(unittest.TestCase):
+
+    def test_message_create_tracks_user(self):
+        gw, state, pipe = _make_gw()
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg1',
+            'content':    'Hello!',
+            'author':     {'id': '100', 'username': 'alice', 'bot': False},
+        })
+        self.assertEqual(state.users.get('100'), 'alice')
+
+    def test_bot_not_tracked(self):
+        gw, state, pipe = _make_gw()
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg1',
+            'content':    'beep boop',
+            'author':     {'id': '200', 'username': 'BotUser', 'bot': True},
+        })
+        self.assertNotIn('200', state.users)
+
+    def test_mention_resolved_in_message(self):
+        gw, state, pipe = _make_gw()
+        state.users['99'] = 'bob'
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg2',
+            'content':    'Hey <@99>!',
+            'author':     {'id': '100', 'username': 'alice'},
+        })
+        p_line = next(l for l in pipe.lines if l.startswith('P '))
+        decoded = dd.pct_decode(p_line.split(':', 1)[1])
+        self.assertIn('@bob', decoded)
+
+    def test_unknown_mention_uses_fallback(self):
+        gw, state, pipe = _make_gw()
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg3',
+            'content':    'Hello <@999>!',
+            'author':     {'id': '100', 'username': 'alice'},
+        })
+        p_line = next(l for l in pipe.lines if l.startswith('P '))
+        decoded = dd.pct_decode(p_line.split(':', 1)[1])
+        self.assertIn('@u999', decoded)
+
+    def test_typing_falls_back_to_user_map(self):
+        gw, state, pipe = _make_gw()
+        state.users['42'] = 'carol'
+        gw._handle_dispatch('TYPING_START', {
+            'channel_id': 'ch1',
+            'user_id':    '42',
+            'member':     {},   # No user sub-object — should fall back to users map.
+        })
+        y_line = next(l for l in pipe.lines if l.startswith('Y '))
+        self.assertIn('carol', y_line)
+
+
+# ---------------------------------------------------------------------------
+# Multi-line message splitting
+# ---------------------------------------------------------------------------
+
+class TestMultilineMessages(unittest.TestCase):
+
+    def test_single_line_emits_one_P(self):
+        gw, state, pipe = _make_gw()
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg1',
+            'content':    'single line',
+            'author':     {'id': 'u1', 'username': 'alice'},
+        })
+        p_lines = [l for l in pipe.lines if l.startswith('P ch1 ')]
+        self.assertEqual(len(p_lines), 1)
+
+    def test_multiline_emits_multiple_P(self):
+        gw, state, pipe = _make_gw()
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg1',
+            'content':    'line one\nline two\nline three',
+            'author':     {'id': 'u1', 'username': 'alice'},
+        })
+        p_lines = [l for l in pipe.lines if l.startswith('P ch1 ')]
+        self.assertEqual(len(p_lines), 3)
+
+    def test_max_ten_lines(self):
+        gw, state, pipe = _make_gw()
+        content = '\n'.join(f'line {i}' for i in range(15))
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg1',
+            'content':    content,
+            'author':     {'id': 'u1', 'username': 'alice'},
+        })
+        p_lines = [l for l in pipe.lines if l.startswith('P ch1 ')]
+        self.assertLessEqual(len(p_lines), 10)
+
+    def test_embed_in_message(self):
+        gw, state, pipe = _make_gw()
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg1',
+            'content':    'Check this',
+            'author':     {'id': 'u1', 'username': 'alice'},
+            'embeds':     [{'title': 'My Embed', 'url': 'https://example.com'}],
+        })
+        p_lines = [l for l in pipe.lines if l.startswith('P ch1 ')]
+        all_text = ' '.join(dd.pct_decode(l.split(':', 1)[1]) for l in p_lines)
+        self.assertIn('My Embed', all_text)
+
+    def test_bold_in_message(self):
+        gw, state, pipe = _make_gw()
+        gw._handle_dispatch('MESSAGE_CREATE', {
+            'channel_id': 'ch1',
+            'id':         'msg1',
+            'content':    '**important**',
+            'author':     {'id': 'u1', 'username': 'alice'},
+        })
+        p_line = next(l for l in pipe.lines if l.startswith('P ch1 '))
+        decoded = dd.pct_decode(p_line.split(':', 1)[1])
+        self.assertIn('\x02', decoded)
+        self.assertIn('important', decoded)
+
+    def test_edit_applies_markdown(self):
+        gw, state, pipe = _make_gw()
+        gw._handle_dispatch('MESSAGE_UPDATE', {
+            'channel_id': 'ch1',
+            'id':         'msg1',
+            'content':    '**edited bold**',
+            'author':     {'id': 'u1', 'username': 'alice'},
+        })
+        e_line = next(l for l in pipe.lines if l.startswith('E ch1 '))
+        decoded = dd.pct_decode(e_line.split(':', 1)[1])
+        self.assertIn('\x02', decoded)
+        self.assertIn('edited bold', decoded)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
