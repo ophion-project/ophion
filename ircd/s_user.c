@@ -1359,9 +1359,11 @@ user_welcome(struct Client *source_p)
 
 	/* Use per-listener MOTD when configured, bypassing the short_motd stub
 	 * since the admin has explicitly provided a custom MOTD for this listener. */
-	if(ConfigFileEntry.short_motd && source_p->localClient->listener->motd == NULL)
 	{
-		const char *sname = listener_server_name(source_p->localClient->listener);
+	const struct Listener *lst = source_p->localClient->listener;
+	if(ConfigFileEntry.short_motd && (lst == NULL || lst->motd == NULL))
+	{
+		const char *sname = listener_server_name(lst);
 		sendto_one_notice(source_p, ":*** Notice -- motd was last changed at %s", user_motd_changed);
 		sendto_one_notice(source_p, ":*** Notice -- Please read the motd if you haven't read it");
 
@@ -1375,6 +1377,7 @@ user_welcome(struct Client *source_p)
 	}
 	else
 		send_user_motd(source_p);
+	}
 }
 
 /* oper_up()

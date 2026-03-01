@@ -889,12 +889,12 @@ conf_apply_listener_config(struct Listener *listener)
 		listener->ssl_sni_name = op_strdup(yy_listener_sni_name);
 	}
 
-	/* Per-listener MOTD */
-	if(yy_listener_motd_file != NULL)
-	{
-		free_cachefile(listener->motd);
-		listener->motd = cache_file(yy_listener_motd_file, "listener_motd", 0);
-	}
+	/* Per-listener MOTD — always update so a motd_file removed on REHASH
+	 * takes effect immediately (sets motd to NULL = use global). */
+	free_cachefile(listener->motd);
+	listener->motd = yy_listener_motd_file
+	                 ? cache_file(yy_listener_motd_file, "listener_motd", 0)
+	                 : NULL;
 
 	/* PROXY protocol v2 */
 	listener->proxy = yy_proxy;
