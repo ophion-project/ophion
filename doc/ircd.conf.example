@@ -748,3 +748,22 @@ services {
 	/* Allow anyone to /REGISTER a new account. Set to no to freeze signups. */
 	registration_open = yes;
 };
+
+/*
+ * discord {}: Discord Gateway bridge (optional).
+ *
+ * Uncomment and fill in token/guild_id/channel_map to enable.
+ * Requires: pip3 install 'websockets>=12.0' 'aiohttp>=3.9'
+ * See doc/features/discord.txt for full documentation.
+ *
+ * Bot requirements (Discord Developer Portal):
+ *   - Bot token with Send Messages + Read Message History permissions.
+ *   - Privileged Gateway Intent: Message Content Intent enabled.
+ */
+#discord {
+#	enabled = yes;
+#	token = "Bot YOUR_BOT_TOKEN_HERE";   /* keep secret */
+#	guild_id = "123456789012345678";
+#	channel_map = "#general=987654321098765432";
+#	channel_map = "#dev=111222333444555666";
+#};

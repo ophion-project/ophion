@@ -66,6 +66,59 @@ MAXNICK          = 30
 # Exponential reconnect delays in seconds (capped at last entry).
 _RECONNECT_DELAYS: List[int] = [1, 2, 5, 10, 30, 60]
 
+# IRC text formatting control codes
+_IRC_BOLD      = '\x02'
+_IRC_ITALIC    = '\x1d'
+_IRC_UNDERLINE = '\x1f'
+_IRC_RESET     = '\x0f'
+
+# ---------------------------------------------------------------------------
+# Discord markdown → IRC formatting conversion
+# ---------------------------------------------------------------------------
+
+# Order matters: code blocks before inline code, bold before italic, etc.
+_MD_CODE_BLOCK  = re.compile(r'```(?:\w+\n)?(.*?)```', re.DOTALL)
+_MD_CODE_INLINE = re.compile(r'`([^`]+)`')
+_MD_BOLD        = re.compile(r'\*\*(.+?)\*\*', re.DOTALL)
+_MD_UNDERLINE   = re.compile(r'__(.+?)__', re.DOTALL)
+_MD_ITALIC_AST  = re.compile(r'\*(.+?)\*', re.DOTALL)
+_MD_ITALIC_UND  = re.compile(r'(?<!\w)_(.+?)_(?!\w)', re.DOTALL)
+_MD_STRIKE      = re.compile(r'~~(.+?)~~', re.DOTALL)
+_MD_SPOILER     = re.compile(r'\|\|(.+?)\|\|', re.DOTALL)
+_MD_MENTION_U   = re.compile(r'<@!?(\d+)>')
+_MD_MENTION_C   = re.compile(r'<#(\d+)>')
+_MD_MENTION_R   = re.compile(r'<@&(\d+)>')
+
+
+def discord_md_to_irc(text: str, user_map: Dict[str, str]) -> str:
+    """Convert Discord markdown and mention syntax to IRC formatting codes."""
+    # Strip code block fences; keep inner content stripped of fence/lang line.
+    text = _MD_CODE_BLOCK.sub(lambda m: m.group(1).strip(), text)
+    # Bold (**text**) → IRC bold.  Must run before italic (*text*).
+    text = _MD_BOLD.sub(_IRC_BOLD + r'\1' + _IRC_BOLD, text)
+    # Underline (__text__) → IRC underline.  Must run before italic (_text_).
+    text = _MD_UNDERLINE.sub(_IRC_UNDERLINE + r'\1' + _IRC_UNDERLINE, text)
+    # Italic (*text* and _text_).
+    text = _MD_ITALIC_AST.sub(_IRC_ITALIC + r'\1' + _IRC_ITALIC, text)
+    text = _MD_ITALIC_UND.sub(_IRC_ITALIC + r'\1' + _IRC_ITALIC, text)
+    # Inline code — strip backticks, keep content verbatim.
+    text = _MD_CODE_INLINE.sub(r'\1', text)
+    # Strikethrough (~~text~~) — no IRC equivalent; show the text only.
+    text = _MD_STRIKE.sub(r'\1', text)
+    # Spoilers (||text||) — bracket so IRC users can see the content.
+    text = _MD_SPOILER.sub(r'[\1]', text)
+    # User mentions: resolve to @nick when known, else @u<id>.
+    def _resolve_user(m: re.Match) -> str:
+        uid = m.group(1)
+        return '@' + user_map.get(uid, f'u{uid}')
+    text = _MD_MENTION_U.sub(_resolve_user, text)
+    # Channel mentions: map to #<channel-id>.
+    text = _MD_MENTION_C.sub(r'#\1', text)
+    # Role mentions: generic label (no IRC equivalent for role pings).
+    text = _MD_MENTION_R.sub('@role', text)
+    return text
+
+
 # ---------------------------------------------------------------------------
 # Percent-encoding helpers (wire protocol: space / newline / CR / % → %XX)
 # ---------------------------------------------------------------------------
@@ -176,6 +229,7 @@ class BridgeState:
     token:     str = ''
     guild_id:  str = ''
     chanmap:   Dict[str, str] = field(default_factory=dict)
+    users:     Dict[str, str] = field(default_factory=dict)  # uid → nick
 
     # Gateway session
     session_id:  str   = ''
@@ -365,6 +419,33 @@ class DiscordGateway:
                 parts.append(f'[{name}: {url}]')
         return '  '.join(parts)
 
+    @staticmethod
+    def _describe_embeds(embeds: list) -> str:
+        """Format up to 3 embeds as '[title: desc — url]' tokens."""
+        parts = []
+        for emb in embeds[:3]:
+            title = (emb.get('title') or '').strip()
+            desc  = (emb.get('description') or '')[:120].strip()
+            url   = (emb.get('url') or '').strip()
+            inner = title
+            if desc and desc != inner:
+                inner = f'{inner}: {desc}' if inner else desc
+            if url and url != inner:
+                inner = f'{inner} — {url}' if inner else url
+            if inner:
+                parts.append(f'[{inner}]')
+        return '  '.join(parts)
+
+    def _send_multiline(self, cid: str, uid: str, nick: str, mid: str,
+                        text: str) -> None:
+        """Send one P line per non-empty text line; at most 10 lines."""
+        lines = [ln for ln in text.splitlines() if ln.strip()][:10]
+        if not lines:
+            lines = ['\u200b']
+        for ln in lines:
+            self._pipe.writeline('P {} {} {} {} :{}'.format(
+                cid, uid, nick, mid, pct_encode(ln)))
+
     def _handle_dispatch(self, event: str, data: dict) -> None:
         p  = self._pipe
         st = self._state
@@ -395,6 +476,10 @@ class DiscordGateway:
             uid  = author.get('id', '0')
             nick = self._author_nick(author)
 
+            # Track user_id → nick for @mention resolution in future messages.
+            if uid != '0':
+                st.users[uid] = nick
+
             # Handle !commands — never forwarded to IRC as regular messages.
             if content.startswith('!'):
                 if content.startswith('!identify '):
@@ -416,8 +501,9 @@ class DiscordGateway:
                 ref_text   = (ref.get('content') or '')[:80]
                 parts.append(f'[reply to {ref_nick}: {ref_text}]')
 
+            # Convert Discord markdown/mentions to IRC formatting codes.
             if content:
-                parts.append(content)
+                parts.append(discord_md_to_irc(content, st.users))
 
             # Append attachment descriptions.
             atts = data.get('attachments') or []
@@ -429,9 +515,15 @@ class DiscordGateway:
             for s in stickers[:2]:
                 parts.append(f'[sticker: {s.get("name", "?")}]')
 
+            # Embed previews (title, description, url).
+            embeds = data.get('embeds') or []
+            if embeds:
+                embed_text = self._describe_embeds(embeds)
+                if embed_text:
+                    parts.append(embed_text)
+
             text = '  '.join(parts) if parts else '\u200b'   # zero-width space
-            p.writeline('P {} {} {} {} :{}'.format(
-                cid, uid, nick, mid, pct_encode(text)))
+            self._send_multiline(cid, uid, nick, mid, text)
 
         elif event == 'MESSAGE_UPDATE':
             cid     = data.get('channel_id', '')
@@ -443,7 +535,8 @@ class DiscordGateway:
             uid    = author.get('id', '0')
             nick   = self._author_nick(author)
             p.writeline('E {} {} {} {} :{}'.format(
-                cid, mid, uid, nick, pct_encode(content)))
+                cid, mid, uid, nick,
+                pct_encode(discord_md_to_irc(content, st.users))))
 
         elif event == 'MESSAGE_DELETE':
             cid = data.get('channel_id', '')
@@ -458,6 +551,7 @@ class DiscordGateway:
             user   = member.get('user') or {}
             uname  = (user.get('global_name') or
                       user.get('username') or
+                      st.users.get(uid) or
                       f'u{uid}')
             nick   = sanitise_nick(uname)
             p.writeline(f'Y {cid} {uid} {nick}')
