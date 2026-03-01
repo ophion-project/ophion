@@ -867,19 +867,23 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			if (min_params < 0) min_params = 0;
 
 			/* Store in global dispatch table */
-			PyObject *key = PyTuple_Pack(2,
-			                             PyUnicode_FromString(cname),
-			                             PyLong_FromLong(handler_type));
+			PyObject *py_cname  = PyUnicode_FromString(cname);
+			PyObject *py_htype  = PyLong_FromLong(handler_type);
+			PyObject *key       = PyTuple_Pack(2, py_cname, py_htype);
+			Py_DECREF(py_cname);
+			Py_DECREF(py_htype);
 			PyDict_SetItem(py_cmd_table, key, callable);
 			Py_DECREF(key);
 
 			msg->handlers[handler_type].handler  = py_cmd_trampolines[handler_type];
 			msg->handlers[handler_type].min_para = (size_t)min_params;
 
-			/* Track for cleanup */
-			PyObject *reg_entry = PyTuple_Pack(2,
-			                                   PyUnicode_FromString(cname),
-			                                   PyLong_FromLong(handler_type));
+			/* Track for cleanup — reuse the same key objects */
+			PyObject *py_cname2 = PyUnicode_FromString(cname);
+			PyObject *py_htype2 = PyLong_FromLong(handler_type);
+			PyObject *reg_entry = PyTuple_Pack(2, py_cname2, py_htype2);
+			Py_DECREF(py_cname2);
+			Py_DECREF(py_htype2);
 			PyList_Append(state->registered_cmds, reg_entry);
 			Py_DECREF(reg_entry);
 		}
