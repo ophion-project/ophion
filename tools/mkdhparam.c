@@ -211,8 +211,8 @@ static int
 emit_named_group(int wssl_group_id, const char *label, FILE *out)
 {
     DhKey  key;
-    unsigned char pBuf[1024], gBuf[16];
-    word32 pSz = sizeof(pBuf), gSz = sizeof(gBuf);
+    unsigned char pBuf[1024], qBuf[1024], gBuf[16];
+    word32 pSz = sizeof(pBuf), qSz = sizeof(qBuf), gSz = sizeof(gBuf);
     unsigned char der[2200];
     int der_len, rc;
 
@@ -230,7 +230,7 @@ emit_named_group(int wssl_group_id, const char *label, FILE *out)
         return -1;
     }
 
-    rc = wc_DhExportParamsRaw(&key, pBuf, &pSz, NULL, NULL, gBuf, &gSz);
+    rc = wc_DhExportParamsRaw(&key, pBuf, &pSz, qBuf, &qSz, gBuf, &gSz);
     wc_FreeDhKey(&key);
     if (rc != 0) {
         fprintf(stderr, "mkdhparam: wc_DhExportParamsRaw failed (%d)\n", rc);
@@ -257,8 +257,8 @@ generate_dh_params(int bits, FILE *out)
 {
     DhKey  key;
     WC_RNG rng;
-    unsigned char pBuf[1024], gBuf[16];
-    word32 pSz = sizeof(pBuf), gSz = sizeof(gBuf);
+    unsigned char pBuf[1024], qBuf[1024], gBuf[16];
+    word32 pSz = sizeof(pBuf), qSz = sizeof(qBuf), gSz = sizeof(gBuf);
     unsigned char der[2200];
     int der_len, rc;
 
@@ -287,7 +287,7 @@ generate_dh_params(int bits, FILE *out)
         return -1;
     }
 
-    rc = wc_DhExportParamsRaw(&key, pBuf, &pSz, NULL, NULL, gBuf, &gSz);
+    rc = wc_DhExportParamsRaw(&key, pBuf, &pSz, qBuf, &qSz, gBuf, &gSz);
     wc_FreeDhKey(&key);
     wc_FreeRng(&rng);
     if (rc != 0) {
