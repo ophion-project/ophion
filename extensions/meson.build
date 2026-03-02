@@ -28,7 +28,7 @@ extensions = [
 
 foreach extension : extensions
   shared_module(extension,
-    '@0@.c'.format(extension),
+    extension + '.c',
     c_args: ['-fvisibility=hidden'],
     link_with: [libop_lib, ircd_lib],
     include_directories: [libop_inc, base_inc],

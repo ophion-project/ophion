@@ -1,4 +1,3 @@
-oper_help_dir = help_dir / 'opers'
 user_help_dir = help_dir / 'users'
 
 # files in oper help that are common with user help

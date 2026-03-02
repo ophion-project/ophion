@@ -2,7 +2,8 @@ ircd_version_c = custom_target(
   'version.c',
   input: 'version.c.SH',
   output: 'version.c',
-  command: ['sh', '@INPUT@', '@OUTPUT@']
+  command: ['sh', '@INPUT@', '@OUTPUT@'],
+  env: {'GIT_DIR': meson.project_source_root() / '.git'}
 )
 
 ircd_lib = shared_library('ircd',

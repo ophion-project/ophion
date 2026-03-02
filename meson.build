@@ -51,11 +51,7 @@ add_project_arguments(_harden_flags, language: 'c')
 # -Wp,-U_FORTIFY_SOURCE clears any system-set value to avoid redefinition warnings.
 if get_option('optimization') not in ['0', 'plain']
   _fs3 = cc.get_supported_arguments('-Wp,-U_FORTIFY_SOURCE,-D_FORTIFY_SOURCE=3')
-  if _fs3.length() > 0
-    add_project_arguments(_fs3, language: 'c')
-  else
-    add_project_arguments('-D_FORTIFY_SOURCE=2', language: 'c')
-  endif
+  add_project_arguments(_fs3.length() > 0 ? _fs3 : ['-D_FORTIFY_SOURCE=2'], language: 'c')
 endif
 
 # configuration_data must be declared before any cdata.set() calls below.
@@ -71,13 +67,10 @@ libdl_dep = cc.find_library('dl', has_headers: ['dlfcn.h'], required: false)
 _opt_uring = get_option('io-uring')
 liburing_dep = dependency('liburing', required: _opt_uring)
 if not liburing_dep.found() and _opt_uring.allowed()
-  _uring_lib = cc.find_library('uring', required: false)
-  if _uring_lib.found() and cc.has_header('liburing.h')
-    liburing_dep = declare_dependency(dependencies: _uring_lib)
-  endif
+  liburing_dep = cc.find_library('uring', has_headers: ['liburing.h'], required: false)
 endif
 if liburing_dep.found()
-  cdata.set('HAVE_LIBURING', true)
+  cdata.set('HAVE_LIBURING', 1)
 endif
 
 # librt
@@ -101,7 +94,7 @@ bison_gen = generator(bison,
 # wc_GetPubKeyDerFromCert) and wolfSSL_X509_get_der, all available in a plain build.
 wolfssl_dep = dependency('wolfssl', required: true)
 
-cdata.set('HAVE_WOLFSSL', true)
+cdata.set('HAVE_WOLFSSL', 1)
 
 # Link-time sanity check: wolfSSL_accept must be present.
 if not cc.has_function('wolfSSL_accept',
@@ -116,11 +109,7 @@ endif
 # (e.g. Alpine, some Gentoo configs) that don't ship a sqlite3.pc file.
 sqlite3_dep = dependency('sqlite3', required: false)
 if not sqlite3_dep.found()
-  _sqlite3_lib = cc.find_library('sqlite3', has_headers: ['sqlite3.h'],
-                                 required: false)
-  if _sqlite3_lib.found()
-    sqlite3_dep = _sqlite3_lib
-  endif
+  sqlite3_dep = cc.find_library('sqlite3', has_headers: ['sqlite3.h'], required: false)
 endif
 if not sqlite3_dep.found()
   error('sqlite3 not found. Install libsqlite3-dev (apt) / sqlite-devel (dnf) / sqlite (pacman) / sqlite-dev (apk).')
@@ -131,26 +120,20 @@ endif
 # header is 'hs/hs.h' on most distros).
 hyperscan_dep = dependency('hyperscan', required: false)
 if not hyperscan_dep.found()
-  _hs_lib = cc.find_library('hs', required: false)
-  if _hs_lib.found() and cc.has_header('hs/hs.h')
-    hyperscan_dep = _hs_lib
-  endif
+  hyperscan_dep = cc.find_library('hs', has_headers: ['hs/hs.h'], required: false)
 endif
 if hyperscan_dep.found()
-  cdata.set('HAVE_HYPERSCAN', true)
+  cdata.set('HAVE_HYPERSCAN', 1)
 endif
 
 # zstd — optional; enables CAP_ZSTD server-link compression.
 # Try pkg-config; fall back to direct library probe (header is 'zstd.h').
 libzstd_dep = dependency('libzstd', required: false)
 if not libzstd_dep.found()
-  _zstd_lib = cc.find_library('zstd', required: false)
-  if _zstd_lib.found() and cc.has_header('zstd.h')
-    libzstd_dep = _zstd_lib
-  endif
+  libzstd_dep = cc.find_library('zstd', has_headers: ['zstd.h'], required: false)
 endif
 if libzstd_dep.found()
-  cdata.set('HAVE_LIBZSTD', true)
+  cdata.set('HAVE_LIBZSTD', 1)
 endif
 
 # Python 3 — optional; enables Python module support (pymod.c).
@@ -164,7 +147,7 @@ if get_option('python').allowed()
     if _python_dep.found()
       python_dep = [_python_dep]
       python_found = true
-      cdata.set('HAVE_PYTHON3', true)
+      cdata.set('HAVE_PYTHON3', 1)
     endif
   endif
 endif
@@ -258,8 +241,7 @@ prefix = get_option('prefix')
 cdata.set_quoted('PREFIX', prefix)
 cdata.set_quoted('IRCD_PREFIX', prefix)
 
-libexec_dir = prefix / get_option('bindir')
-cdata.set_quoted('PKGLIBEXECDIR', libexec_dir)
+cdata.set_quoted('PKGLIBEXECDIR', prefix / get_option('bindir'))
 
 etc_dir = prefix / 'etc'
 cdata.set_quoted('ETC_DIR', etc_dir)
@@ -292,7 +274,7 @@ if _wssl_libdir == ''
     endif
   endforeach
 endif
-if _wssl_libdir != '' and _wssl_libdir not in ['/usr/lib', '/usr/lib64', '/lib', '/lib64']
+if _wssl_libdir != '' and _wssl_libdir != _ircd_rpath and _wssl_libdir not in ['/usr/lib', '/usr/lib64', '/lib', '/lib64']
   _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
 endif
 # Security hardening linker flags.
