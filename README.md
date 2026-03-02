@@ -774,6 +774,9 @@ python3 setup.py --mode advanced
    `operator{}` or `connect{}` blocks.
  * **DH parameters** — uses `ophion-mkdhparam` to instantly emit a
    pre-computed RFC 3526 FFDHE safe-prime group — no slow prime search.
+   `ophion-mkdhparam` is a wolfCrypt-native DH parameter generator;
+   wolfSSL ships no equivalent of `openssl dhparam`, so this tool fills
+   a genuine gap for any project using wolfSSL as its TLS library.
 
 ## Ban Persistence
 
