@@ -283,9 +283,30 @@ generate_dh_params(int bits, FILE *out)
 
     rc = wc_DhGenerateParams(&rng, bits, &key);
     if (rc != 0) {
-        fprintf(stderr, "mkdhparam: wc_DhGenerateParams failed (%d)\n", rc);
         wc_FreeDhKey(&key);
         wc_FreeRng(&rng);
+#if defined(WOLFSSL_FFDHE_3072) || defined(HAVE_FFDHE)
+        if (rc == DH_KEY_SZ_E) {
+            /* This wolfSSL build was compiled with MAX_DHKEY_SZ < bits.
+             * Fall back to the equivalent pre-computed RFC 3526 named group,
+             * which is cryptographically equivalent to a freshly generated
+             * safe prime of the same size. */
+            int named_id = (bits == 4096) ? WOLFSSL_FFDHE_4096 :
+                           (bits == 3072) ? WOLFSSL_FFDHE_3072 : 0;
+            const char *label = (bits == 4096) ?
+                                     "RFC 3526 Group 16 (4096-bit MODP)" :
+                                 (bits == 3072) ?
+                                     "RFC 3526 Group 15 (3072-bit MODP)" : NULL;
+            if (named_id) {
+                fprintf(stderr,
+                    "mkdhparam: wolfCrypt cannot generate %d-bit parameters on "
+                    "this build (DH_KEY_SZ_E — MAX_DHKEY_SZ limit); falling "
+                    "back to pre-computed RFC 3526 group.\n", bits);
+                return emit_named_group(named_id, label, out);
+            }
+        }
+#endif
+        fprintf(stderr, "mkdhparam: wc_DhGenerateParams failed (%d)\n", rc);
         return -1;
     }
 
