@@ -10,6 +10,7 @@ project('ophion', 'c',
   ])
 
 cc = meson.get_compiler('c')
+fs = import('fs')
 
 # ---------------------------------------------------------------------------
 # Compiler hardening and diagnostic flags
@@ -103,12 +104,10 @@ wolfssl_dep = dependency('wolfssl', required: true)
 cdata.set('HAVE_WOLFSSL', true)
 
 # Link-time sanity check: wolfSSL_accept must be present.
-_wolfssl_check_prefix = '#include <wolfssl/ssl.h>'
-
 if not cc.has_function('wolfSSL_accept',
-    prefix: _wolfssl_check_prefix,
+    prefix: '#include <wolfssl/ssl.h>',
     dependencies: wolfssl_dep)
-  error('wolfssl library is missing \'wolfSSL_accept\'.\n' +
+  error("wolfssl library is missing 'wolfSSL_accept'.\n" +
         'Ensure wolfssl is correctly installed.')
 endif
 
@@ -156,10 +155,9 @@ endif
 
 # Python 3 — optional; enables Python module support (pymod.c).
 # Pass -Dpython=disabled to skip even when Python 3 dev headers are present.
-_opt_python = get_option('python')
 python_found = false
 python_dep = []
-if _opt_python.allowed()
+if get_option('python').allowed()
   _python3 = import('python').find_installation('python3', required: false)
   if _python3.found()
     _python_dep = _python3.dependency(embed: true, required: false)
@@ -232,8 +230,8 @@ check_functions = [
 ]
 
 foreach f : check_functions
-  if cc.has_function(f.get(1), prefix : '#include <' + f.get(2) + '>') and cc.has_header_symbol(f.get(2), f.get(1))
-    cdata.set(f.get(0), 1)
+  if cc.has_function(f[1], prefix: '#include <' + f[2] + '>') and cc.has_header_symbol(f[2], f[1])
+    cdata.set(f[0], 1)
   endif
 endforeach
 
@@ -244,9 +242,9 @@ gnu_ext_functions = [
   ['HAVE_PIPE2',   'pipe2',   'unistd.h'],
 ]
 foreach f : gnu_ext_functions
-  if cc.has_function(f.get(1),
-       prefix : '#define _GNU_SOURCE 1\n#include <' + f.get(2) + '>')
-    cdata.set(f.get(0), 1)
+  if cc.has_function(f[1],
+       prefix: '#define _GNU_SOURCE 1\n#include <' + f[2] + '>')
+    cdata.set(f[0], 1)
   endif
 endforeach
 
@@ -288,13 +286,13 @@ _ircd_rpath = prefix / get_option('libdir')
 _wssl_libdir = wolfssl_dep.get_variable(pkgconfig: 'libdir', default_value: '')
 if _wssl_libdir == ''
   foreach _d : ['/usr/local/lib', '/usr/local/lib64']
-    if run_command('test', '-e', _d / 'libwolfssl.so', check: false).returncode() == 0
+    if fs.is_file(_d / 'libwolfssl.so')
       _wssl_libdir = _d
       break
     endif
   endforeach
 endif
-if _wssl_libdir != '' and _wssl_libdir != '/usr/lib' and _wssl_libdir != '/usr/lib64'
+if _wssl_libdir != '' and _wssl_libdir not in ['/usr/lib', '/usr/lib64', '/lib', '/lib64']
   _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
 endif
 # Security hardening linker flags.
@@ -316,11 +314,12 @@ add_project_link_arguments(_sec_link_args, language: 'c')
 # libraries (e.g. libircd.so loading wolfssl) also benefit from the path.
 # --disable-new-dtags is GNU ld-specific; use get_supported_link_arguments()
 # so the build stays clean on macOS/LLVM ld.
-_rpath_link_args = cc.get_supported_link_arguments(
-  '-Wl,--disable-new-dtags',
-  '-Wl,-rpath,' + _ircd_rpath,
-)
-add_project_link_arguments(_rpath_link_args, language: 'c')
+add_project_link_arguments(
+  cc.get_supported_link_arguments(
+    '-Wl,--disable-new-dtags',
+    '-Wl,-rpath,' + _ircd_rpath,
+  ),
+  language: 'c')
 
 subdir('include')
 subdir('libop')

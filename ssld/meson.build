@@ -1,4 +1,4 @@
-ssld_exe = executable('ssld',
+executable('ssld',
   'ssld.c',
   link_with: [libop_lib],
   install: true,

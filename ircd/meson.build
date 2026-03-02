@@ -5,13 +5,6 @@ ircd_version_c = custom_target(
   command: ['sh', '@INPUT@', '@OUTPUT@']
 )
 
-# Conditionally include zstd link-compression source and dependency.
-ircd_zstd_src  = libzstd_dep.found() ? ['zstd_link.c'] : []
-ircd_zstd_deps = libzstd_dep.found() ? [libzstd_dep]   : []
-
-# Conditionally include Python bridge source and dependency.
-ircd_python_src = python_found ? ['pymod.c'] : []
-
 ircd_lib = shared_library('ircd',
   'services_db.c',
   'services_core.c',
@@ -69,12 +62,12 @@ ircd_lib = shared_library('ircd',
   'tgchange.c',
   'whowas.c',
   'wsproc.c',
-  'msgpack_link.c',  # msgpack framing is always compiled (no external dependency)
-  ircd_zstd_src,
-  ircd_python_src,
+  'msgpack_link.c',            # msgpack framing is always compiled (no external dependency)
+  libzstd_dep.found() ? ['zstd_link.c'] : [],
+  python_found    ? ['pymod.c']         : [],
   serno_h,
   ircd_version_c,
-  dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep] + ircd_zstd_deps + python_dep,
+  dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep, libzstd_dep] + python_dep,
   include_directories: [libop_inc, base_inc],
   install: true,
   link_with: [libop_lib])
