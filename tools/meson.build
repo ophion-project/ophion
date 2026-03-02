@@ -44,8 +44,18 @@ executable(meson.project_name() + '-mkfingerprint',
 # False positives (stubs returning NOT_COMPILED_IN) only arise on minimal
 # builds that lack OPENSSL_EXTRA — which is already caught by the hard check
 # above, so any wolfSSL that reaches these probes is correctly built.
+#
+# wolfSSL ≥ 5.8.0: settings.h no longer unconditionally includes options.h.
+# It only does so when EXTERNAL_OPTS_OPENVPN or WOLFSSL_USE_OPTIONS_H is
+# defined (the latter is typically injected by wolfssl's own CFLAGS from
+# pkg-config when the library is built, but not by downstream probes).
+# wc_DhGenerateParams is declared inside #ifdef WOLFSSL_KEY_GEN in dh.h, so
+# without options.h being included first, WOLFSSL_KEY_GEN is never defined and
+# the function is never declared, causing a compile-time failure in the probe.
+# Fix: include <wolfssl/options.h> explicitly before <wolfssl/wolfcrypt/dh.h>.
 
 _wssl_dh_generate = cc.links('''
+  #include <wolfssl/options.h>
   #include <wolfssl/wolfcrypt/dh.h>
   int main(void) {
     void *p = (void *)&wc_DhGenerateParams;
@@ -54,6 +64,7 @@ _wssl_dh_generate = cc.links('''
 ''', dependencies: wolfssl_dep, name: 'wolfSSL DH prime generation')
 
 _wssl_ffdhe = cc.links('''
+  #include <wolfssl/options.h>
   #include <wolfssl/wolfcrypt/dh.h>
   int main(void) {
     void *p = (void *)&wc_DhSetNamedKey;
