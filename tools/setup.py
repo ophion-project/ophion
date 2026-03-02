@@ -1601,7 +1601,7 @@ def menu_serverinfo(conf, mode):
         desc = prompt("Description", default="Ophion IRC Server")
         net  = prompt("Network name", default="IRCXNet")
     if mode == "advanced":
-        nicklen     = prompt_int("Max nick length", default=30, min_val=9, max_val=32)
+        nicklen     = prompt_int("Max nick length", default=32, min_val=9, max_val=64)
         max_clients = prompt_int("Max clients", default=4096, min_val=1)
     conf.upsert_serverinfo(name=name, description=desc, network_name=net,
                            nicklen=nicklen, default_max_clients=max_clients)
@@ -3009,7 +3009,7 @@ def menu_build_install(prefix=None):
     ok(f"Ophion installed to {prefix}")
     ok(f"  Binary  : {prefix}/bin/ophion")
     ok(f"  Config  : {prefix}/etc/ircd.conf")
-    ok(f"  Modules : {prefix}/lib/ophion/modules/")
+    ok(f"  Modules : {prefix}/modules/")
     print()
     info(f"Start the server:")
     info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf")
@@ -3420,7 +3420,7 @@ def menu_rebuild():
     build_dir = os.path.join(src_root, "build")
     if not os.path.exists(os.path.join(build_dir, "build.ninja")):
         err(f"No existing build found at: {build_dir}")
-        err("Use option 11 (Build & Install) to do a full build first.")
+        err("Use option 12 (Build & Install) to do a full build first.")
         return
 
     prefix = _read_build_prefix(build_dir)
@@ -4255,7 +4255,7 @@ def main():
             for _m in sorted(_missing):
                 print(f"    • {_m}  —  {_OPHION_DEPS[_m][7]}")
             print()
-            info("You can install them via option 11 (Build & Install) in the main")
+            info("You can install them via option 12 (Build & Install) in the main")
             info("menu, or run:  ophion-setup --build")
             info("Continuing to configuration setup regardless...")
             print()
