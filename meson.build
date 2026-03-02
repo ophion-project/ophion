@@ -101,9 +101,7 @@ bison_gen = generator(bison,
 # are mutually exclusive.  Distro packages that switched to coexist-only mode
 # (e.g. Arch wolfssl ≥ 5.8.4) do NOT provide OPENSSL_EXTRA and will not work.
 # In that case, rebuild wolfSSL from source:
-#   ./configure --enable-opensslall --enable-ecc --enable-sha512 \
-#               --enable-tls13 --enable-ffdhe3072 --enable-ffdhe4096 \
-#               --enable-dhkeysize
+#   ./configure --enable-opensslall --enable-keygen --prefix=/usr
 wolfssl_dep = dependency('wolfssl', required: true)
 
 cdata.set('HAVE_WOLFSSL', 1)
@@ -132,9 +130,7 @@ Since wolfSSL 5.8.0, --enable-opensslall and --enable-opensslcoexist are
 mutually exclusive.  Distro packages that use coexist-only mode do not work.
 
 Rebuild wolfSSL from source:
-  ./configure --enable-opensslall --enable-ecc --enable-sha512 \\
-              --enable-tls13 --enable-ffdhe3072 --enable-ffdhe4096 \\
-              --enable-dhkeysize
+  ./configure --enable-opensslall --enable-keygen --prefix=/usr
   make && sudo make install''')
 endif
 
