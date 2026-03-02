@@ -16,21 +16,23 @@ configure_file(
   install_mode: 'rwxr-xr-x',
 )
 
-mkpasswd_exe = executable(meson.project_name() + '-mkpasswd',
+executable(meson.project_name() + '-mkpasswd',
   'mkpasswd.c',
   link_with: [libop_lib],
   install: true,
+  install_dir: get_option('bindir'),
   install_rpath: _ircd_rpath,
   include_directories: [libop_inc])
 
-mkfingerprint_exe = executable(meson.project_name() + '-mkfingerprint',
+executable(meson.project_name() + '-mkfingerprint',
   'mkfingerprint.c',
   link_with: [libop_lib, ircd_lib],
   install: true,
+  install_dir: get_option('bindir'),
   install_rpath: _ircd_rpath,
   include_directories: [libop_inc, base_inc])
 
-mkdhparam_exe = executable(meson.project_name() + '-mkdhparam',
+executable(meson.project_name() + '-mkdhparam',
   'mkdhparam.c',
   dependencies: [wolfssl_dep],
   install: true,

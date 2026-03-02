@@ -10,6 +10,7 @@ project('ophion', 'c',
   ])
 
 cc = meson.get_compiler('c')
+fs = import('fs')
 
 # ---------------------------------------------------------------------------
 # Compiler hardening and diagnostic flags
@@ -50,24 +51,14 @@ add_project_arguments(_harden_flags, language: 'c')
 # -Wp,-U_FORTIFY_SOURCE clears any system-set value to avoid redefinition warnings.
 if get_option('optimization') not in ['0', 'plain']
   _fs3 = cc.get_supported_arguments('-Wp,-U_FORTIFY_SOURCE,-D_FORTIFY_SOURCE=3')
-  if _fs3.length() > 0
-    add_project_arguments(_fs3, language: 'c')
-  else
-    add_project_arguments('-D_FORTIFY_SOURCE=2', language: 'c')
-  endif
+  add_project_arguments(_fs3.length() > 0 ? _fs3 : ['-D_FORTIFY_SOURCE=2'], language: 'c')
 endif
 
 # configuration_data must be declared before any cdata.set() calls below.
 cdata = configuration_data()
 
 # libdl
-libdl_lib = cc.find_library('dl', has_headers: ['dlfcn.h'], required: false)
-if libdl_lib.found()
-  libdl_deps = [libdl_lib]
-else
-  libdl_deps = []
-endif
-libdl_dep = declare_dependency(dependencies: libdl_deps)
+libdl_dep = cc.find_library('dl', has_headers: ['dlfcn.h'], required: false)
 
 # liburing (io_uring backend)
 # Try pkg-config/cmake first; fall back to manual header+library detection
@@ -76,23 +67,14 @@ libdl_dep = declare_dependency(dependencies: libdl_deps)
 _opt_uring = get_option('io-uring')
 liburing_dep = dependency('liburing', required: _opt_uring)
 if not liburing_dep.found() and _opt_uring.allowed()
-  _uring_lib = cc.find_library('uring', required: false)
-  if _uring_lib.found() and cc.has_header('liburing.h')
-    liburing_dep = declare_dependency(dependencies: _uring_lib)
-  endif
+  liburing_dep = cc.find_library('uring', has_headers: ['liburing.h'], required: false)
 endif
 if liburing_dep.found()
-  cdata.set('HAVE_LIBURING', true)
+  cdata.set('HAVE_LIBURING', 1)
 endif
 
 # librt
-librt_lib = cc.find_library('rt', has_headers: ['signal.h', 'time.h'], required: false)
-if librt_lib.found()
-  librt_deps = [librt_lib]
-else
-  librt_deps = []
-endif
-librt_dep = declare_dependency(dependencies: librt_deps)
+librt_dep = cc.find_library('rt', has_headers: ['signal.h', 'time.h'], required: false)
 
 # flex / bison
 flex = find_program('flex', required: true)
@@ -112,30 +94,22 @@ bison_gen = generator(bison,
 # wc_GetPubKeyDerFromCert) and wolfSSL_X509_get_der, all available in a plain build.
 wolfssl_dep = dependency('wolfssl', required: true)
 
-cdata.set('HAVE_WOLFSSL', true)
+cdata.set('HAVE_WOLFSSL', 1)
 
 # Link-time sanity check: wolfSSL_accept must be present.
-_wolfssl_check_prefix = '#include <wolfssl/ssl.h>'
-
 if not cc.has_function('wolfSSL_accept',
-    prefix: _wolfssl_check_prefix,
+    prefix: '#include <wolfssl/ssl.h>',
     dependencies: wolfssl_dep)
-  error('wolfssl library is missing \'wolfSSL_accept\'.\n' +
+  error("wolfssl library is missing 'wolfSSL_accept'.\n" +
         'Ensure wolfssl is correctly installed.')
 endif
-
-libssl_dep = wolfssl_dep
 
 # sqlite3 — required by ircd (services_db.c and bans_db.c).
 # Try pkg-config first; fall back to direct library+header probe for distros
 # (e.g. Alpine, some Gentoo configs) that don't ship a sqlite3.pc file.
 sqlite3_dep = dependency('sqlite3', required: false)
 if not sqlite3_dep.found()
-  _sqlite3_lib = cc.find_library('sqlite3', has_headers: ['sqlite3.h'],
-                                 required: false)
-  if _sqlite3_lib.found()
-    sqlite3_dep = _sqlite3_lib
-  endif
+  sqlite3_dep = cc.find_library('sqlite3', has_headers: ['sqlite3.h'], required: false)
 endif
 if not sqlite3_dep.found()
   error('sqlite3 not found. Install libsqlite3-dev (apt) / sqlite-devel (dnf) / sqlite (pacman) / sqlite-dev (apk).')
@@ -146,41 +120,34 @@ endif
 # header is 'hs/hs.h' on most distros).
 hyperscan_dep = dependency('hyperscan', required: false)
 if not hyperscan_dep.found()
-  _hs_lib = cc.find_library('hs', required: false)
-  if _hs_lib.found() and cc.has_header('hs/hs.h')
-    hyperscan_dep = _hs_lib
-  endif
+  hyperscan_dep = cc.find_library('hs', has_headers: ['hs/hs.h'], required: false)
 endif
 if hyperscan_dep.found()
-  cdata.set('HAVE_HYPERSCAN', true)
+  cdata.set('HAVE_HYPERSCAN', 1)
 endif
 
 # zstd — optional; enables CAP_ZSTD server-link compression.
 # Try pkg-config; fall back to direct library probe (header is 'zstd.h').
 libzstd_dep = dependency('libzstd', required: false)
 if not libzstd_dep.found()
-  _zstd_lib = cc.find_library('zstd', required: false)
-  if _zstd_lib.found() and cc.has_header('zstd.h')
-    libzstd_dep = _zstd_lib
-  endif
+  libzstd_dep = cc.find_library('zstd', has_headers: ['zstd.h'], required: false)
 endif
 if libzstd_dep.found()
-  cdata.set('HAVE_LIBZSTD', true)
+  cdata.set('HAVE_LIBZSTD', 1)
 endif
 
 # Python 3 — optional; enables Python module support (pymod.c).
 # Pass -Dpython=disabled to skip even when Python 3 dev headers are present.
-_opt_python = get_option('python')
 python_found = false
 python_dep = []
-if _opt_python.allowed()
+if get_option('python').allowed()
   _python3 = import('python').find_installation('python3', required: false)
   if _python3.found()
     _python_dep = _python3.dependency(embed: true, required: false)
     if _python_dep.found()
       python_dep = [_python_dep]
       python_found = true
-      cdata.set('HAVE_PYTHON3', true)
+      cdata.set('HAVE_PYTHON3', 1)
     endif
   endif
 endif
@@ -190,38 +157,20 @@ cdata.set_quoted('BRANDING_NAME', meson.project_name())
 cdata.set_quoted('BRANDING_VERSION', meson.project_version())
 
 # nicklen / topiclen / whowas size
-max_nicklen = get_option('nicklen')
-max_topiclen = get_option('topiclen')
-max_nickname_history_length = get_option('whowas-history-length')
+cdata.set('NICKLEN',                get_option('nicklen'))
+cdata.set('TOPICLEN',               get_option('topiclen'))
+cdata.set('NICKNAMEHISTORYLENGTH',  get_option('whowas-history-length'))
 
-cdata.set('NICKLEN', max_nicklen)
-cdata.set('TOPICLEN', max_topiclen)
-cdata.set('NICKNAMEHISTORYLENGTH', max_nickname_history_length)
-
-# heap sizes
-small_heap_size = 256
-medium_heap_size = 1024
-large_heap_size = 4096
-huge_heap_size = 8192
-jumbo_heap_size = 32768
-
-small_heaps = ['PCLIENT_HEAP_SIZE', 'ND_HEAP_SIZE', 'CONFITEM_HEAP_SIZE', 'AWAY_HEAP_SIZE']
-medium_heaps = ['LCLIENT_HEAP_SIZE', 'MONITOR_HEAP_SIZE', 'FD_HEAP_SIZE']
-large_heaps = ['BAN_HEAP_SIZE', 'TOPIC_HEAP_SIZE', 'LINEBUF_HEAP_SIZE']
-huge_heaps = ['CHANNEL_HEAP_SIZE', 'CLIENT_HEAP_SIZE', 'USER_HEAP_SIZE', 'DNODE_HEAP_SIZE']
-jumbo_heaps = ['MEMBER_HEAP_SIZE']
-
-heaps = [
-  [small_heaps, small_heap_size],
-  [medium_heaps, medium_heap_size],
-  [large_heaps, large_heap_size],
-  [huge_heaps, huge_heap_size],
-  [jumbo_heaps, jumbo_heap_size]
+# heap sizes — [size_bytes, [define, ...]]
+foreach heap : [
+  [256,   ['PCLIENT_HEAP_SIZE', 'ND_HEAP_SIZE', 'CONFITEM_HEAP_SIZE', 'AWAY_HEAP_SIZE']],
+  [1024,  ['LCLIENT_HEAP_SIZE', 'MONITOR_HEAP_SIZE', 'FD_HEAP_SIZE']],
+  [4096,  ['BAN_HEAP_SIZE', 'TOPIC_HEAP_SIZE', 'LINEBUF_HEAP_SIZE']],
+  [8192,  ['CHANNEL_HEAP_SIZE', 'CLIENT_HEAP_SIZE', 'USER_HEAP_SIZE', 'DNODE_HEAP_SIZE']],
+  [32768, ['MEMBER_HEAP_SIZE']],
 ]
-
-foreach heap : heaps
-  foreach heap_item : heap.get(0)
-    cdata.set(heap_item, heap.get(1))
+  foreach name : heap[1]
+    cdata.set(name, heap[0])
   endforeach
 endforeach
 
@@ -264,8 +213,8 @@ check_functions = [
 ]
 
 foreach f : check_functions
-  if cc.has_function(f.get(1), prefix : '#include <' + f.get(2) + '>') and cc.has_header_symbol(f.get(2), f.get(1))
-    cdata.set(f.get(0), 1)
+  if cc.has_function(f[1], prefix: '#include <' + f[2] + '>') and cc.has_header_symbol(f[2], f[1])
+    cdata.set(f[0], 1)
   endif
 endforeach
 
@@ -276,9 +225,9 @@ gnu_ext_functions = [
   ['HAVE_PIPE2',   'pipe2',   'unistd.h'],
 ]
 foreach f : gnu_ext_functions
-  if cc.has_function(f.get(1),
-       prefix : '#define _GNU_SOURCE 1\n#include <' + f.get(2) + '>')
-    cdata.set(f.get(0), 1)
+  if cc.has_function(f[1],
+       prefix: '#define _GNU_SOURCE 1\n#include <' + f[2] + '>')
+    cdata.set(f[0], 1)
   endif
 endforeach
 
@@ -292,8 +241,7 @@ prefix = get_option('prefix')
 cdata.set_quoted('PREFIX', prefix)
 cdata.set_quoted('IRCD_PREFIX', prefix)
 
-libexec_dir = prefix / 'bin'
-cdata.set_quoted('PKGLIBEXECDIR', libexec_dir)
+cdata.set_quoted('PKGLIBEXECDIR', prefix / get_option('bindir'))
 
 etc_dir = prefix / 'etc'
 cdata.set_quoted('ETC_DIR', etc_dir)
@@ -315,18 +263,18 @@ cdata.set_quoted('PROGRAM_PREFIX', '')
 # project's own shared libraries (libircd.so, libop.so) and any external
 # dependencies (e.g. wolfssl) that live outside the standard lib search path.
 # Placed here — after all deps are found — so wolfssl_dep.get_variable() works.
-_ircd_rpath = get_option('prefix') / get_option('libdir')
+_ircd_rpath = prefix / get_option('libdir')
 # Try pkg-config first; fall back to probing common source-install prefixes.
 _wssl_libdir = wolfssl_dep.get_variable(pkgconfig: 'libdir', default_value: '')
 if _wssl_libdir == ''
   foreach _d : ['/usr/local/lib', '/usr/local/lib64']
-    if run_command('test', '-e', _d / 'libwolfssl.so', check: false).returncode() == 0
+    if fs.is_file(_d / 'libwolfssl.so')
       _wssl_libdir = _d
       break
     endif
   endforeach
 endif
-if _wssl_libdir != '' and _wssl_libdir != '/usr/lib' and _wssl_libdir != '/usr/lib64'
+if _wssl_libdir != '' and _wssl_libdir != _ircd_rpath and _wssl_libdir not in ['/usr/lib', '/usr/lib64', '/lib', '/lib64']
   _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
 endif
 # Security hardening linker flags.
@@ -348,11 +296,12 @@ add_project_link_arguments(_sec_link_args, language: 'c')
 # libraries (e.g. libircd.so loading wolfssl) also benefit from the path.
 # --disable-new-dtags is GNU ld-specific; use get_supported_link_arguments()
 # so the build stays clean on macOS/LLVM ld.
-_rpath_link_args = cc.get_supported_link_arguments(
-  '-Wl,--disable-new-dtags',
-  '-Wl,-rpath,' + _ircd_rpath,
-)
-add_project_link_arguments(_rpath_link_args, language: 'c')
+add_project_link_arguments(
+  cc.get_supported_link_arguments(
+    '-Wl,--disable-new-dtags',
+    '-Wl,-rpath,' + _ircd_rpath,
+  ),
+  language: 'c')
 
 subdir('include')
 subdir('libop')
@@ -373,13 +322,8 @@ install_data('.ophion-keep', install_dir: log_dir)
 # drop .py files in without having to create it manually.
 install_emptydir(module_dir / 'python')
 
-_wolfssl_ver_pc = run_command('pkg-config', '--modversion', 'wolfssl', check: false)
-tls_provider = 'wolfssl ' + (_wolfssl_ver_pc.returncode() == 0
-  ? _wolfssl_ver_pc.stdout().strip()
-  : '(version unknown)')
-
-_discord_opt = get_option('discord')
-_discord_built = python_found and not _discord_opt.disabled()
+_wssl_ver = wolfssl_dep.version()
+tls_provider = 'wolfssl ' + (_wssl_ver != 'unknown' ? _wssl_ver : '(version unknown)')
 
 summary({
   'TLS provider':           tls_provider,

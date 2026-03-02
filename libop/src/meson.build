@@ -2,16 +2,9 @@ libop_version_c = custom_target(
   'version.c',
   input: 'version.c.SH',
   output: 'version.c',
-  command: ['sh', '@INPUT@', '@OUTPUT@']
+  command: ['sh', '@INPUT@', '@OUTPUT@'],
+  env: {'GIT_DIR': meson.project_source_root() / '.git'}
 )
-
-tls_dep = declare_dependency(dependencies: wolfssl_dep)
-
-if liburing_dep.found()
-  uring_dep = declare_dependency(dependencies: liburing_dep)
-else
-  uring_dep = declare_dependency()
-endif
 
 libop_lib = shared_library('op',
   'unix.c',
@@ -42,7 +35,7 @@ libop_lib = shared_library('op',
   'arc4random.c',
   libop_version_c,
   libop_serno_h,
-  dependencies: [librt_dep, tls_dep, uring_dep],
+  dependencies: [librt_dep, wolfssl_dep, liburing_dep],
   install: true,
   include_directories: [libop_inc]
 )

@@ -133,7 +133,7 @@ modules = [
 
 foreach module : modules
   shared_module(module,
-    '@0@.c'.format(module),
+    module + '.c',
     c_args: ['-fvisibility=hidden'],
     link_with: [libop_lib, ircd_lib],
     include_directories: [libop_inc, base_inc],
@@ -142,17 +142,15 @@ foreach module : modules
     install_dir: autoload_dir)
 endforeach
 
-if wolfssl_dep.found()
-  shared_module('m_challenge',
-    'm_challenge.c',
-    c_args: ['-fvisibility=hidden'],
-    dependencies: [wolfssl_dep],
-    link_with: [libop_lib, ircd_lib],
-    include_directories: [libop_inc, base_inc],
-    name_prefix: '',
-    install: true,
-    install_dir: autoload_dir)
-endif
+shared_module('m_challenge',
+  'm_challenge.c',
+  c_args: ['-fvisibility=hidden'],
+  dependencies: [wolfssl_dep],
+  link_with: [libop_lib, ircd_lib],
+  include_directories: [libop_inc, base_inc],
+  name_prefix: '',
+  install: true,
+  install_dir: autoload_dir)
 
 if libzstd_dep.found()
   shared_module('m_startcompress',

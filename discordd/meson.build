@@ -51,22 +51,21 @@ endif
 
 install_data(
   'discordd.py',
-  install_dir:  get_option('prefix') / 'bin',
+  install_dir:  get_option('bindir'),
   rename:       'discordd',
   install_mode: 'rwxr-xr-x',
 )
 
 # Unit tests — run without a live Discord connection.
-_python3_exe = find_program('python3', required: false)
-if _python3_exe.found()
-  test(
-    'discord_python',
-    _python3_exe,
-    args:    [meson.current_source_dir() / 'tests/test_discordd.py'],
-    suite:   'discord',
-    timeout: 30,
-  )
-endif
+# _python3 comes from the root meson.build; subdir_done() above ensures we
+# only reach this point when python_found is true.
+test(
+  'discord_python',
+  _python3,
+  args:    [meson.current_source_dir() / 'tests/test_discordd.py'],
+  suite:   'discord',
+  timeout: 30,
+)
 
 summary({
   'Discord bridge': 'Python (websockets + aiohttp)',

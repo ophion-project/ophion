@@ -1,4 +1,4 @@
-wsockd_exe = executable('wsockd',
+executable('wsockd',
   'wsockd.c',
   'sha1.c',
   link_with: [libop_lib],
