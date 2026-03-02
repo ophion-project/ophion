@@ -2028,6 +2028,11 @@ def _gen_dh(tls_dir):
 
     DH params are only needed for TLS 1.2 DHE cipher suites; TLS 1.3 uses
     ECDHE exclusively and does not need them.
+
+    By default the pre-computed RFC 3526 Group 14 is used (instant, equally
+    secure).  If ophion-mkdhparam was built against a wolfSSL with
+    --enable-dhkeysize you can generate a fresh prime instead:
+        ophion-mkdhparam -generate -bits 2048 -out <file>
     """
     mkdhparam = shutil.which("ophion-mkdhparam")
     if not mkdhparam:
@@ -2041,6 +2046,9 @@ def _gen_dh(tls_dir):
                        capture_output=True)
     if r.returncode == 0:
         ok(f"DH params: {dh_path}")
+        info("Tip: to generate a fresh prime instead of the pre-computed group, run:")
+        info(f"  ophion-mkdhparam -generate -bits 2048 -out {dh_path}")
+        info("(requires wolfSSL built with --enable-dhkeysize)")
     else:
         warn(f"DH parameter generation failed: {r.stderr.decode(errors='replace').strip()}")
 
