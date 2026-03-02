@@ -89,18 +89,53 @@ bison_gen = generator(bison,
   arguments: ['@INPUT@', '--defines=@OUTPUT1@', '--output=@OUTPUT0@'])
 
 # TLS: wolfSSL is the sole TLS provider, used via its native API.
-# --enable-opensslextra is NOT required; only the plain wolfSSL build is needed.
-# Certificate fingerprinting uses wolfCrypt (wc_ShaHash/wc_Sha256Hash/wc_Sha512Hash,
-# wc_GetPubKeyDerFromCert) and wolfSSL_X509_get_der, all available in a plain build.
+#
+# wolfssl.c uses several functions that are gated by OPENSSL_EXTRA in the
+# wolfSSL headers (wolfSSL_X509_free, wolfSSL_X509_load_certificate_file, and
+# wolfSSL_CTX_set1_curves_list).  wolfSSL must therefore be built with:
+#   --enable-opensslall   (sets OPENSSL_ALL → OPENSSL_EXTRA in settings.h)
+# or at minimum:
+#   --enable-opensslextra (sets OPENSSL_EXTRA directly)
+#
+# Note: since wolfSSL 5.8.0, --enable-opensslall and --enable-opensslcoexist
+# are mutually exclusive.  Distro packages that switched to coexist-only mode
+# (e.g. Arch wolfssl ≥ 5.8.4) do NOT provide OPENSSL_EXTRA and will not work.
+# In that case, rebuild wolfSSL from source:
+#   ./configure --enable-opensslall --enable-ecc --enable-sha512 \
+#               --enable-tls13 --enable-ffdhe3072 --enable-ffdhe4096 \
+#               --enable-dhkeysize
 wolfssl_dep = dependency('wolfssl', required: true)
 
 cdata.set('HAVE_WOLFSSL', 1)
 
-# Link-time sanity check: wolfSSL_accept must be present.
-if not cc.has_function('wolfSSL_accept',
-    prefix: '#include <wolfssl/ssl.h>',
-    dependencies: wolfssl_dep)
-  error('wolfssl library is missing \'wolfSSL_accept\'.\nEnsure wolfssl is correctly installed.')
+# Verify that wolfSSL was built with OPENSSL_EXTRA (or OPENSSL_ALL which implies
+# it via settings.h).  wolfSSL_X509_free is only declared in ssl.h when one of
+# {OPENSSL_EXTRA, OPENSSL_EXTRA_X509_SMALL, KEEP_PEER_CERT, KEEP_OUR_CERT,
+# SESSION_CERTS} is defined, and is used unconditionally in wolfssl.c.
+# Use cc.links() so that settings.h gets to map OPENSSL_ALL → OPENSSL_EXTRA
+# before ssl.h evaluates its guards.
+if not cc.links('''
+    #include <wolfssl/options.h>
+    #include <wolfssl/wolfcrypt/settings.h>
+    #ifndef OPENSSL_EXTRA
+    #error "wolfSSL built without OPENSSL_EXTRA"
+    #endif
+    #include <wolfssl/ssl.h>
+    int main(void) { void *p = (void *)&wolfSSL_X509_free; return !p; }
+  ''', dependencies: wolfssl_dep, name: 'wolfSSL OPENSSL_EXTRA / X509 support')
+  error('''wolfSSL is missing OPENSSL_EXTRA support.
+
+wolfssl.c requires wolfSSL_X509_free and related X509 functions that are only
+compiled when wolfSSL is built with --enable-opensslall or --enable-opensslextra.
+
+Since wolfSSL 5.8.0, --enable-opensslall and --enable-opensslcoexist are
+mutually exclusive.  Distro packages that use coexist-only mode do not work.
+
+Rebuild wolfSSL from source:
+  ./configure --enable-opensslall --enable-ecc --enable-sha512 \\
+              --enable-tls13 --enable-ffdhe3072 --enable-ffdhe4096 \\
+              --enable-dhkeysize
+  make && sudo make install''')
 endif
 
 # sqlite3 — required by ircd (services_db.c and bans_db.c).

@@ -522,7 +522,13 @@ build_ssl_ctx(const char *certfile, const char *keyfile,
 	(void) wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_SINGLE_ECDH_USE);
 	#endif
 
+	/* wolfSSL_CTX_set1_curves_list requires OPENSSL_EXTRA + ECC/Curve25519/448.
+	 * Skip when unavailable; wolfSSL's built-in defaults include all modern
+	 * curves (X25519, P-256, P-384) so no TLS compatibility is lost. */
+#if (defined(OPENSSL_EXTRA) || defined(HAVE_CURL)) && \
+    (defined(HAVE_ECC) || defined(HAVE_CURVE25519) || defined(HAVE_CURVE448))
 	(void) wolfSSL_CTX_set1_curves_list(ctx, op_default_curves);
+#endif
 
 	return ctx;
 }
