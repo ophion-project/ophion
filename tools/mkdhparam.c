@@ -286,8 +286,8 @@ generate_dh_params(int bits, FILE *out)
         /* wc_DhGenerateParams only supports up to 3072-bit on this build;
          * cap down and retry. */
         fprintf(stderr,
-            "mkdhparam: wolfCrypt cannot generate %d-bit parameters on this "
-            "build; capping to 3072-bit.\n", bits);
+            "mkdhparam: wolfCrypt DH generation limit is 3072-bit on this "
+            "build; using 3072.\n");
         bits = 3072;
         rc = wc_DhGenerateParams(&rng, bits, &key);
     }
