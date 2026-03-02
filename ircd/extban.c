@@ -540,6 +540,62 @@ eb_combi(const char *data, struct Client *client_p, struct Channel *chptr, long 
 		return have_result ? EXTBAN_MATCH : EXTBAN_NOMATCH;
 }
 
+/* $t:SECONDS:mask  -- timed ban.
+ *
+ * Wire format (as stored and propagated): $t:ABS_TIMESTAMP:innermask
+ *
+ * Local clients set $t:DURATION:mask where DURATION is seconds; chm_ban
+ * rewrites this to the absolute form before calling add_id().  Remote
+ * servers always send the absolute form.
+ *
+ * During ban matching, if the timestamp has passed, EXTBAN_NOMATCH is
+ * returned — the ban is effectively expired and the reaper will remove
+ * it on the next tick.  The inner mask may be a plain nick!user@host or
+ * another extban; in either case it is matched normally.
+ */
+static int
+eb_timed(const char *data, struct Client *client_p,
+         struct Channel *chptr, long mode_type)
+{
+	char ts_buf[24];
+	const char *colon;
+	size_t ts_len;
+	time_t expire_at;
+	const char *inner;
+
+	if (data == NULL)
+		return EXTBAN_INVALID;
+
+	/* data = "ABS_TIMESTAMP:innermask" */
+	colon = strchr(data, ':');
+	if (colon == NULL || colon == data)
+		return EXTBAN_INVALID;
+
+	ts_len = (size_t)(colon - data);
+	if (ts_len >= sizeof(ts_buf))
+		return EXTBAN_INVALID;
+
+	memcpy(ts_buf, data, ts_len);
+	ts_buf[ts_len] = '\0';
+	expire_at = (time_t)strtoul(ts_buf, NULL, 10);
+	if (expire_at == 0)
+		return EXTBAN_INVALID;
+
+	/* If the ban has expired, treat it as a non-match.  The reaper will
+	 * remove it and send the MODE -b shortly. */
+	if (op_current_time() >= expire_at)
+		return EXTBAN_NOMATCH;
+
+	inner = colon + 1;
+	if (*inner == '\0')
+		return EXTBAN_INVALID;
+
+	if (*inner == '$')
+		return match_extban(inner, client_p, chptr, mode_type);
+
+	return client_matches_mask(client_p, inner) ? EXTBAN_MATCH : EXTBAN_NOMATCH;
+}
+
 /*
  * extban_init - register all built-in extban type handlers.
  * Must be called once at startup, after chmode_init().
@@ -560,4 +616,5 @@ extban_init(void)
 	extban_table['c'] = eb_channel;  /* $c - member of channel */
 	extban_table['&'] = eb_and;      /* $& - logical AND combination */
 	extban_table['|'] = eb_or;       /* $| - logical OR combination */
+	extban_table['t'] = eb_timed;    /* $t - timed ban (auto-expiring) */
 }
