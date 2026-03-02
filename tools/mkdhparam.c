@@ -22,14 +22,16 @@
  *   -out FILE    Write PEM to FILE (creates/truncates); default: stdout
  *   -generate    Use wolfCrypt to generate fresh random DH parameters instead
  *                of the pre-computed RFC 3526 group (slower — several seconds
- *                for 2048 bits, potentially minutes for 4096 bits).
+ *                for 2048 bits, potentially minutes for 3072 bits).
  *                Requires wolfSSL built with DH prime generation support
  *                (--enable-dhkeysize / WOLFSSL_DH_GENERATE_PARAMS).
+ *                Note: wolfCrypt prime generation is capped at 3072-bit;
+ *                requests for larger sizes are automatically reduced to 3072.
  *
  * Examples
  * --------
  *   ophion-mkdhparam -bits 2048 -out /etc/ophion/dh.pem
- *   ophion-mkdhparam -bits 4096 -generate -out dh4096.pem
+ *   ophion-mkdhparam -bits 3072 -generate -out dh3072.pem
  */
 
 #include <stdio.h>
@@ -282,7 +284,7 @@ generate_dh_params(int bits, FILE *out)
     }
 
     rc = wc_DhGenerateParams(&rng, bits, &key);
-    if (rc == DH_KEY_SZ_E && bits > 3072) {
+    if (rc == BAD_FUNC_ARG && bits > 3072) {
         /* wc_DhGenerateParams only supports up to 3072-bit on this build;
          * cap down and retry. */
         fprintf(stderr,

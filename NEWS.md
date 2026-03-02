@@ -158,12 +158,13 @@ and the per-listener MOTD against a live server instance.
   generator using wolfCrypt.  By default it instantly emits a pre-computed
   RFC 3526 / RFC 7919 FFDHE safe-prime group — no prime-search delay.
   Supports 2048, 3072, and 4096-bit groups.  A `-generate` flag triggers
-  wolfCrypt prime generation for sites requiring unique parameters.
+  wolfCrypt prime generation for sites requiring unique parameters; prime
+  generation is capped at 3072-bit (wolfCrypt limitation).
   Installed as `ophion-mkdhparam` in the bin directory.
 
   ```sh
   ophion-mkdhparam -bits 2048 -out etc/dh.pem
-  ophion-mkdhparam -bits 4096 -generate -out etc/dh4096.pem
+  ophion-mkdhparam -bits 3072 -generate -out etc/dh3072.pem
   ```
 
 - **Renamed `libop/src/wolfssl.c`**: wolfSSL TLS backend source file
