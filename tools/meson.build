@@ -34,27 +34,18 @@ executable(meson.project_name() + '-mkfingerprint',
 
 # Probe wolfSSL for optional DH capabilities used by ophion-mkdhparam.
 #
-# cc.has_function() is unreliable here: wc_DhGenerateParams always links
-# (wolfSSL compiles it unconditionally, returning NOT_COMPILED_IN when the
-# feature is disabled), so a bare link test cannot distinguish a real
-# implementation from a stub.  Instead use cc.links() which combines:
-#   1. A compile-time check that wolfSSL's options.h advertises the capability.
-#   2. A link-time check that the symbol is actually exported.
+# wolfSSL's --enable-opensslall adds -DHAVE_FFDHE_3072 and -DWOLFSSL_DH_EXTRA
+# to AM_CFLAGS when building the library, but these are NOT written to
+# options.h (only OPENSSL_ALL is written there via AC_DEFINE).  Any probe
+# that reads options.h for these defines will therefore always return NO on
+# an opensslall build, even though the symbols are fully compiled in.
 #
-# wolfSSL option flags actually written to options.h by the relevant
-# configure flags:
-#   --enable-dhkeysize  →  WOLFSSL_DH_EXTRA  (+ WOLFSSL_DH_GENERATE_PARAMS
-#                                               on older releases)
-#   --enable-ffdhe      →  HAVE_FFDHE_3072, HAVE_FFDHE_2048, …
-#                          (NOT the WOLFSSL_FFDHE_* or HAVE_FFDHE names)
+# Use plain link tests: the symbol is present iff the feature is compiled in.
+# False positives (stubs returning NOT_COMPILED_IN) only arise on minimal
+# builds that lack OPENSSL_EXTRA — which is already caught by the hard check
+# above, so any wolfSSL that reaches these probes is correctly built.
 
-# DH prime generation: require at least one of the known wolfSSL enable flags
-# in options.h AND confirm wc_DhGenerateParams links.
 _wssl_dh_generate = cc.links('''
-  #include <wolfssl/options.h>
-  #if !defined(WOLFSSL_DH_GENERATE_PARAMS) && !defined(WOLFSSL_DH_EXTRA)
-  #error "wc_DhGenerateParams not available in this wolfSSL build"
-  #endif
   #include <wolfssl/wolfcrypt/dh.h>
   int main(void) {
     void *p = (void *)&wc_DhGenerateParams;
@@ -62,14 +53,7 @@ _wssl_dh_generate = cc.links('''
   }
 ''', dependencies: wolfssl_dep, name: 'wolfSSL DH prime generation')
 
-# FFDHE pre-computed groups: require HAVE_FFDHE_3072 (the per-size flag that
-# wolfSSL actually writes to options.h) or the older WOLFSSL_FFDHE_3072 /
-# HAVE_FFDHE names, AND confirm wc_DhSetNamedKey links.
 _wssl_ffdhe = cc.links('''
-  #include <wolfssl/options.h>
-  #if !defined(HAVE_FFDHE_3072) && !defined(WOLFSSL_FFDHE_3072) && !defined(HAVE_FFDHE)
-  #error "FFDHE not available in this wolfSSL build"
-  #endif
   #include <wolfssl/wolfcrypt/dh.h>
   int main(void) {
     void *p = (void *)&wc_DhSetNamedKey;
