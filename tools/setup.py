@@ -2030,8 +2030,7 @@ def _gen_dh(tls_dir):
     ECDHE exclusively and does not need them.
 
     By default the pre-computed RFC 3526 Group 14 is used (instant, equally
-    secure).  If ophion-mkdhparam was built against a wolfSSL with
-    --enable-dhkeysize you can generate a fresh prime instead:
+    secure).  To generate a fresh prime instead (max 3072-bit):
         ophion-mkdhparam -generate -bits 2048 -out <file>
     """
     mkdhparam = shutil.which("ophion-mkdhparam")
@@ -2048,7 +2047,7 @@ def _gen_dh(tls_dir):
         ok(f"DH params: {dh_path}")
         info("Tip: to generate a fresh prime instead of the pre-computed group, run:")
         info(f"  ophion-mkdhparam -generate -bits 2048 -out {dh_path}")
-        info("(requires wolfSSL built with --enable-dhkeysize)")
+        info("(-generate supports up to 3072-bit; requires wolfSSL DH prime generation)")
     else:
         warn(f"DH parameter generation failed: {r.stderr.decode(errors='replace').strip()}")
 

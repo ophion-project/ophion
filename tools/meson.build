@@ -89,6 +89,6 @@ executable(meson.project_name() + '-mkdhparam',
   install_rpath: _ircd_rpath)
 
 summary({
-  'FFDHE groups (3072 / 4096)': _wssl_ffdhe,
-  'DH prime generation (-generate)': _wssl_dh_generate,
+  'FFDHE named groups (3072 / 4096)': _wssl_ffdhe,
+  'DH prime generation (-generate, max 3072-bit)': _wssl_dh_generate,
 }, section: 'ophion-mkdhparam', bool_yn: true)
