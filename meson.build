@@ -180,30 +180,16 @@ cdata.set('NICKLEN',                get_option('nicklen'))
 cdata.set('TOPICLEN',               get_option('topiclen'))
 cdata.set('NICKNAMEHISTORYLENGTH',  get_option('whowas-history-length'))
 
-# heap sizes
-small_heap_size = 256
-medium_heap_size = 1024
-large_heap_size = 4096
-huge_heap_size = 8192
-jumbo_heap_size = 32768
-
-small_heaps = ['PCLIENT_HEAP_SIZE', 'ND_HEAP_SIZE', 'CONFITEM_HEAP_SIZE', 'AWAY_HEAP_SIZE']
-medium_heaps = ['LCLIENT_HEAP_SIZE', 'MONITOR_HEAP_SIZE', 'FD_HEAP_SIZE']
-large_heaps = ['BAN_HEAP_SIZE', 'TOPIC_HEAP_SIZE', 'LINEBUF_HEAP_SIZE']
-huge_heaps = ['CHANNEL_HEAP_SIZE', 'CLIENT_HEAP_SIZE', 'USER_HEAP_SIZE', 'DNODE_HEAP_SIZE']
-jumbo_heaps = ['MEMBER_HEAP_SIZE']
-
-heaps = [
-  [small_heaps, small_heap_size],
-  [medium_heaps, medium_heap_size],
-  [large_heaps, large_heap_size],
-  [huge_heaps, huge_heap_size],
-  [jumbo_heaps, jumbo_heap_size]
+# heap sizes — [size_bytes, [define, ...]]
+foreach heap : [
+  [256,   ['PCLIENT_HEAP_SIZE', 'ND_HEAP_SIZE', 'CONFITEM_HEAP_SIZE', 'AWAY_HEAP_SIZE']],
+  [1024,  ['LCLIENT_HEAP_SIZE', 'MONITOR_HEAP_SIZE', 'FD_HEAP_SIZE']],
+  [4096,  ['BAN_HEAP_SIZE', 'TOPIC_HEAP_SIZE', 'LINEBUF_HEAP_SIZE']],
+  [8192,  ['CHANNEL_HEAP_SIZE', 'CLIENT_HEAP_SIZE', 'USER_HEAP_SIZE', 'DNODE_HEAP_SIZE']],
+  [32768, ['MEMBER_HEAP_SIZE']],
 ]
-
-foreach heap : heaps
-  foreach heap_item : heap.get(0)
-    cdata.set(heap_item, heap.get(1))
+  foreach name : heap[1]
+    cdata.set(name, heap[0])
   endforeach
 endforeach
 
@@ -274,7 +260,7 @@ prefix = get_option('prefix')
 cdata.set_quoted('PREFIX', prefix)
 cdata.set_quoted('IRCD_PREFIX', prefix)
 
-libexec_dir = prefix / 'bin'
+libexec_dir = prefix / get_option('bindir')
 cdata.set_quoted('PKGLIBEXECDIR', libexec_dir)
 
 etc_dir = prefix / 'etc'
@@ -297,7 +283,7 @@ cdata.set_quoted('PROGRAM_PREFIX', '')
 # project's own shared libraries (libircd.so, libop.so) and any external
 # dependencies (e.g. wolfssl) that live outside the standard lib search path.
 # Placed here — after all deps are found — so wolfssl_dep.get_variable() works.
-_ircd_rpath = get_option('prefix') / get_option('libdir')
+_ircd_rpath = prefix / get_option('libdir')
 # Try pkg-config first; fall back to probing common source-install prefixes.
 _wssl_libdir = wolfssl_dep.get_variable(pkgconfig: 'libdir', default_value: '')
 if _wssl_libdir == ''
