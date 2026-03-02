@@ -257,8 +257,8 @@ generate_dh_params(int bits, FILE *out)
 {
     DhKey  key;
     WC_RNG rng;
-    unsigned char pBuf[1024], qBuf[1024], gBuf[16];
-    word32 pSz = sizeof(pBuf), qSz = sizeof(qBuf), gSz = sizeof(gBuf);
+    unsigned char pBuf[1024], gBuf[16];
+    word32 pSz, gSz;
     unsigned char der[2200];
     int der_len, rc;
 
@@ -287,13 +287,30 @@ generate_dh_params(int bits, FILE *out)
         return -1;
     }
 
-    rc = wc_DhExportParamsRaw(&key, pBuf, &pSz, qBuf, &qSz, gBuf, &gSz);
-    wc_FreeDhKey(&key);
-    wc_FreeRng(&rng);
-    if (rc != 0) {
-        fprintf(stderr, "mkdhparam: wc_DhExportParamsRaw failed (%d)\n", rc);
-        return -1;
+    /* wc_DhGenerateParams populates key.p (and key.q) but does not set key.g,
+     * so wc_DhExportParamsRaw fails trying to export an uninitialised mp_int.
+     * Export key.p directly via the mp_int API instead, and hardcode g=2
+     * (wolfSSL always uses generator 2 for safe-prime DH). */
+    {
+        int pSz_int = mp_unsigned_bin_size(&key.p);
+        if (pSz_int <= 0 || (size_t)pSz_int > sizeof(pBuf)) {
+            fprintf(stderr, "mkdhparam: generated prime size %d out of range\n",
+                    pSz_int);
+            wc_FreeDhKey(&key);
+            wc_FreeRng(&rng);
+            return -1;
+        }
+        rc = mp_to_unsigned_bin(&key.p, pBuf);
+        wc_FreeDhKey(&key);
+        wc_FreeRng(&rng);
+        if (rc != 0) {
+            fprintf(stderr, "mkdhparam: mp_to_unsigned_bin failed (%d)\n", rc);
+            return -1;
+        }
+        pSz = (word32)pSz_int;
     }
+    gBuf[0] = 0x02;   /* generator 2, always used by wc_DhGenerateParams */
+    gSz = 1;
 
     der_len = build_pkcs3_der(der, sizeof(der), pBuf, pSz, gBuf, gSz);
     if (der_len < 0)
