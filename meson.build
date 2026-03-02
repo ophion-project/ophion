@@ -100,8 +100,7 @@ cdata.set('HAVE_WOLFSSL', 1)
 if not cc.has_function('wolfSSL_accept',
     prefix: '#include <wolfssl/ssl.h>',
     dependencies: wolfssl_dep)
-  error("wolfssl library is missing 'wolfSSL_accept'.\n" +
-        'Ensure wolfssl is correctly installed.')
+  error('wolfssl library is missing \'wolfSSL_accept\'.\nEnsure wolfssl is correctly installed.')
 endif
 
 # sqlite3 — required by ircd (services_db.c and bans_db.c).
