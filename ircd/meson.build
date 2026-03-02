@@ -10,8 +10,7 @@ ircd_zstd_src  = libzstd_dep.found() ? ['zstd_link.c'] : []
 ircd_zstd_deps = libzstd_dep.found() ? [libzstd_dep]   : []
 
 # Conditionally include Python bridge source and dependency.
-ircd_python_src  = python_found ? ['pymod.c'] : []
-ircd_python_deps = python_dep
+ircd_python_src = python_found ? ['pymod.c'] : []
 
 ircd_lib = shared_library('ircd',
   'services_db.c',
@@ -75,7 +74,7 @@ ircd_lib = shared_library('ircd',
   ircd_python_src,
   serno_h,
   ircd_version_c,
-  dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep] + ircd_zstd_deps + ircd_python_deps,
+  dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep] + ircd_zstd_deps + python_dep,
   include_directories: [libop_inc, base_inc],
   install: true,
   link_with: [libop_lib])

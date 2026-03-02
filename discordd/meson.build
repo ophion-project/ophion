@@ -51,7 +51,7 @@ endif
 
 install_data(
   'discordd.py',
-  install_dir:  get_option('prefix') / 'bin',
+  install_dir:  get_option('bindir'),
   rename:       'discordd',
   install_mode: 'rwxr-xr-x',
 )

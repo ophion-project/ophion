@@ -112,8 +112,6 @@ if not cc.has_function('wolfSSL_accept',
         'Ensure wolfssl is correctly installed.')
 endif
 
-libssl_dep = wolfssl_dep
-
 # sqlite3 — required by ircd (services_db.c and bans_db.c).
 # Try pkg-config first; fall back to direct library+header probe for distros
 # (e.g. Alpine, some Gentoo configs) that don't ship a sqlite3.pc file.
@@ -178,13 +176,9 @@ cdata.set_quoted('BRANDING_NAME', meson.project_name())
 cdata.set_quoted('BRANDING_VERSION', meson.project_version())
 
 # nicklen / topiclen / whowas size
-max_nicklen = get_option('nicklen')
-max_topiclen = get_option('topiclen')
-max_nickname_history_length = get_option('whowas-history-length')
-
-cdata.set('NICKLEN', max_nicklen)
-cdata.set('TOPICLEN', max_topiclen)
-cdata.set('NICKNAMEHISTORYLENGTH', max_nickname_history_length)
+cdata.set('NICKLEN',                get_option('nicklen'))
+cdata.set('TOPICLEN',               get_option('topiclen'))
+cdata.set('NICKNAMEHISTORYLENGTH',  get_option('whowas-history-length'))
 
 # heap sizes
 small_heap_size = 256
@@ -363,9 +357,6 @@ install_emptydir(module_dir / 'python')
 
 _wssl_ver = wolfssl_dep.version()
 tls_provider = 'wolfssl ' + (_wssl_ver != 'unknown' ? _wssl_ver : '(version unknown)')
-
-_discord_opt = get_option('discord')
-_discord_built = python_found and not _discord_opt.disabled()
 
 summary({
   'TLS provider':           tls_provider,
