@@ -225,6 +225,8 @@ discord_sanitise_nick(const char *src, char *dst, size_t dstsz)
 static void
 build_channel_maps(void)
 {
+	op_dlink_node *ptr;
+
 	/* Tear down old maps */
 	if (discord_to_irc)
 		op_dictionary_destroy(discord_to_irc, NULL, NULL);
@@ -330,6 +332,8 @@ restart_discordd_cb(op_helper *helper)
 static void
 discord_configure(void)
 {
+	op_dlink_node *ptr;
+
 	if (discord_helper == NULL || !discord_config.enabled)
 		return;
 
@@ -497,6 +501,7 @@ discord_phantom_join_channel(struct Client *phantom, const char *chname)
 static void
 discord_exit_all_phantoms(void)
 {
+	struct Client *client_p;
 	op_dictionary_iter iter;
 
 	if (phantom_by_uid == NULL)
