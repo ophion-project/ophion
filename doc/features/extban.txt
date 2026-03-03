@@ -70,6 +70,8 @@ immediately stops matching; the ban-expiry reaper removes the entry and
 broadcasts MODE -b/e/I/Z to all members and linked servers within 60 seconds.
 
 Maximum duration: 1 year (31,536,000 seconds).  Duration of zero is rejected.
+Absolute-form masks (timestamp > 31,536,000) are stored and forwarded as-is
+and are never re-rewritten, so re-adding a listed entry is safe.
 
 Examples:
   MODE #chan +b $t:300:nick!*@*         — ban expires in 5 minutes
@@ -240,7 +242,9 @@ data: the text after the colon, NULL if there was no colon
 client_p: the client to check; this is always a local client, which may be
 on or off channel
 chptr: the channel
-mode_type: CHFL_BAN, CHFL_QUIET, CHFL_EXCEPTION or CHFL_INVEX
+mode_type: CHFL_BAN, CHFL_QUIET, CHFL_EXCEPTION, CHFL_INVEX, or CHFL_ACL.
+CHFL_ACL is passed when the extban is evaluated against an ACCESS entry
+(VOICE/HOST/OWNER/ADMIN) rather than a channel mode list entry.
 
 The return value:
 EXTBAN_INVALID: the mask is invalid, it never matches even if negated and

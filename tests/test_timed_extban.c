@@ -1,12 +1,13 @@
 /*
  * test_timed_extban.c - unit tests for the $t timed extban core logic.
  *
- * Exercises the three independently testable pieces without requiring a
+ * Exercises four independently testable pieces without requiring a
  * running ircd:
  *
  *   §1  Duration rewrite   $t:SECS:mask → $t:ABS_TS:mask
  *   §2  expire_at parse    banstr → Ban.expire_at
  *   §3  Expiry check       eb_timed semantics (past / future / invalid)
+ *   §4  Reaper parse       access_list sweep (expire_channel_bans logic)
  *
  * Build (standalone, needs only libc):
  *   cc -Wall -Wextra -o test_timed_extban tests/test_timed_extban.c && \
@@ -143,6 +144,28 @@ timed_extban_check(const char *data, time_t now)
 }
 
 /* -------------------------------------------------------------------------
+ * §4  Access-list reaper parse logic
+ *
+ * Replicates the expire_channel_bans() loop over chptr->access_list:
+ *   returns 1 if the access entry mask has expired and should be deleted,
+ *   0 if it should be kept (non-$t:, invalid, or not yet expired).
+ * ---------------------------------------------------------------------- */
+
+static int
+access_mask_should_reap(const char *mask, time_t now)
+{
+	if (strncasecmp(mask, "$t:", 3) != 0)
+		return 0;
+
+	char *ep;
+	unsigned long ts = strtoul(mask + 3, &ep, 10);
+	if (ts == 0 || ep == mask + 3 || *ep != ':')
+		return 0;
+
+	return now >= (time_t)ts;
+}
+
+/* -------------------------------------------------------------------------
  * Main
  * ---------------------------------------------------------------------- */
 
@@ -172,6 +195,15 @@ main(void)
 		char expected2[256];
 		snprintf(expected2, sizeof expected2, "$t:%lu:*!*@*", (unsigned long)(now + 31536000));
 		CHECK(strcmp(buf, expected2) == 0);
+	END_SECTION
+
+	SECTION("§1  rewrite: absolute timestamp → not rewritten (no double-rewrite)")
+		/* An access entry already in absolute form must not be re-rewritten
+		 * when re-submitted.  now = 2025-01-01; ts = 2025-01-01 + 5min < 1 year
+		 * but this value (1735689900) is >> 31536000 so it won't be treated as
+		 * a duration. */
+		int ok = timed_extban_rewrite("$t:1735689900:nick!*@*", now, buf, sizeof buf);
+		CHECK(ok == 0);
 	END_SECTION
 
 	SECTION("§1  rewrite: duration exceeds 1 year → rejected")
@@ -297,6 +329,62 @@ main(void)
 		snprintf(data, sizeof data, "%lu:$a:spammer", (unsigned long)(now + 300));
 		int r = timed_extban_check(data, now);
 		CHECK(r == EB_MATCH);
+	END_SECTION
+
+	/* -----------------------------------------------------------------
+	 * §4  Access-list reaper parse logic
+	 *
+	 * Replicates the expire_channel_bans() access_list sweep:
+	 *   - skip non-$t: masks
+	 *   - skip masks with invalid/zero timestamps
+	 *   - reap (return 1) if now >= expire_at
+	 *   - keep (return 0) if now < expire_at
+	 * -------------------------------------------------------------- */
+	SECTION("§4  reaper: plain hostmask → keep")
+		CHECK(access_mask_should_reap("nick!*@*", now) == 0);
+	END_SECTION
+
+	SECTION("§4  reaper: non-timed extban → keep")
+		CHECK(access_mask_should_reap("$a:foo", now) == 0);
+	END_SECTION
+
+	SECTION("§4  reaper: active $t: mask → keep")
+		char am[64];
+		snprintf(am, sizeof am, "$t:%lu:nick!*@*", (unsigned long)(now + 3600));
+		CHECK(access_mask_should_reap(am, now) == 0);
+	END_SECTION
+
+	SECTION("§4  reaper: expired $t: mask → reap")
+		char am[64];
+		snprintf(am, sizeof am, "$t:%lu:nick!*@*", (unsigned long)(now - 1));
+		CHECK(access_mask_should_reap(am, now) == 1);
+	END_SECTION
+
+	SECTION("§4  reaper: exactly at expiry boundary → reap")
+		char am[64];
+		snprintf(am, sizeof am, "$t:%lu:nick!*@*", (unsigned long)now);
+		CHECK(access_mask_should_reap(am, now) == 1);
+	END_SECTION
+
+	SECTION("§4  reaper: zero timestamp → keep (invalid)")
+		CHECK(access_mask_should_reap("$t:0:nick!*@*", now) == 0);
+	END_SECTION
+
+	SECTION("§4  reaper: missing inner mask → keep (invalid format)")
+		/* "$t:1735689900" has no second colon so *ep != ':' → skipped */
+		CHECK(access_mask_should_reap("$t:1735689900", now) == 0);
+	END_SECTION
+
+	SECTION("§4  reaper: case-insensitive $T: prefix → reap when expired")
+		char am[64];
+		snprintf(am, sizeof am, "$T:%lu:*!*@*", (unsigned long)(now - 60));
+		CHECK(access_mask_should_reap(am, now) == 1);
+	END_SECTION
+
+	SECTION("§4  reaper: nested extban inner mask → reap when expired")
+		char am[64];
+		snprintf(am, sizeof am, "$t:%lu:$a:spammer", (unsigned long)(now - 1));
+		CHECK(access_mask_should_reap(am, now) == 1);
 	END_SECTION
 
 	/* -----------------------------------------------------------------
