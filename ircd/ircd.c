@@ -449,23 +449,6 @@ ircd_die_cb(const char *str)
  * PRNG seeding
  * ---------------------------------------------------------------------- */
 
-static int
-seed_with_urandom(void)
-{
-	unsigned int seed;
-	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
-	if(fd < 0)
-		return 0;
-
-	bool ok = (read(fd, &seed, sizeof(seed)) == (ssize_t)sizeof(seed));
-	close(fd);
-
-	if(ok)
-		srand(seed);
-
-	return ok ? 1 : 0;
-}
-
 static void
 seed_with_clock(void)
 {
@@ -480,14 +463,14 @@ seed_random(void *unused)
 	(void)unused;
 	unsigned int seed;
 
-	if(op_get_random(&seed, sizeof(seed)) == 0)
+	/* op_get_random() returns 1 on success, 0 on failure. */
+	if(op_get_random(&seed, sizeof(seed)) == 1)
 	{
 		srand(seed);
 		return;
 	}
 
-	if(!seed_with_urandom())
-		seed_with_clock();
+	seed_with_clock();
 }
 
 /* -------------------------------------------------------------------------
@@ -532,26 +515,28 @@ initialize_global_set_options(void)
 	/* All built-in feature flags default to enabled.
 	 * A features {} block in ircd.conf can disable individual ones.
 	 * This must be called before read_conf_files(). */
-	ConfigFeatures.channel_nocolour = 1;
-	ConfigFeatures.channel_noctcp   = 1;
-	ConfigFeatures.channel_operonly = 1;
-	ConfigFeatures.channel_sslonly  = 1;
-	ConfigFeatures.umode_callerid   = 1;
-	ConfigFeatures.umode_regonlymsg = 1;
-	ConfigFeatures.umode_noctcp     = 1;
-	ConfigFeatures.extban_account   = 1;
-	ConfigFeatures.extban_ssl       = 1;
-	ConfigFeatures.extban_oper      = 1;
-	ConfigFeatures.extban_realname  = 1;
-	ConfigFeatures.extban_server    = 1;
-	ConfigFeatures.extban_hostmask  = 1;
-	ConfigFeatures.extban_extgecos  = 1;
-	ConfigFeatures.extban_usermode  = 1;
-	ConfigFeatures.extban_group     = 1;
-	ConfigFeatures.extban_canjoin   = 1;
-	ConfigFeatures.extban_channel   = 1;
-	ConfigFeatures.extban_combi     = 1;
-	ConfigFeatures.extban_timed     = 1;
+	ConfigFeatures = (struct config_features_entry){
+		.channel_nocolour = 1,
+		.channel_noctcp   = 1,
+		.channel_operonly = 1,
+		.channel_sslonly  = 1,
+		.umode_callerid   = 1,
+		.umode_regonlymsg = 1,
+		.umode_noctcp     = 1,
+		.extban_account   = 1,
+		.extban_ssl       = 1,
+		.extban_oper      = 1,
+		.extban_realname  = 1,
+		.extban_server    = 1,
+		.extban_hostmask  = 1,
+		.extban_extgecos  = 1,
+		.extban_usermode  = 1,
+		.extban_group     = 1,
+		.extban_canjoin   = 1,
+		.extban_channel   = 1,
+		.extban_combi     = 1,
+		.extban_timed     = 1,
+	};
 
 	GlobalSetOptions.maxclients = ServerInfo.default_max_clients;
 	if(GlobalSetOptions.maxclients > (maxconnections - MAX_BUFFER) ||
@@ -632,7 +617,7 @@ relocate_paths(void)
  * Command-line options
  * ---------------------------------------------------------------------- */
 
-static int printVersion = 0;
+static bool printVersion = false;
 
 struct lgetopt myopts[] = {
 	{"configfile",  &ConfigFileEntry.configfile,  STRING, "File to use for ircd.conf"},
@@ -691,24 +676,10 @@ ophion_main(int argc, char * const argv[])
 	init_operhash();
 	account_init();
 
-	/* Zero all global client and server lists. */
-	memset(&me,              0, sizeof(me));
-	memset(&meLocalUser,     0, sizeof(meLocalUser));
+	/* File-scope globals are BSS-initialized to zero; wire up the
+	 * one non-zero linkage and add the server itself to the client list. */
 	me.localClient = &meLocalUser;
-
-	memset(&global_client_list, 0, sizeof(global_client_list));
-	memset(&unknown_list,       0, sizeof(unknown_list));
-	memset(&lclient_list,       0, sizeof(lclient_list));
-	memset(&serv_list,          0, sizeof(serv_list));
-	memset(&global_serv_list,   0, sizeof(global_serv_list));
-	memset(&local_oper_list,    0, sizeof(local_oper_list));
-	memset(&oper_list,          0, sizeof(oper_list));
 	op_dlinkAddTail(&me, &me.node, &global_client_list);
-
-	memset(&Count,       0, sizeof(Count));
-	memset(&ServerInfo,  0, sizeof(ServerInfo));
-	memset(&AdminInfo,   0, sizeof(AdminInfo));
-	memset(&ServerStats, 0, sizeof(ServerStats));
 
 	if(printVersion)
 	{
