@@ -1,8 +1,9 @@
 /*
- * charybdis: an advanced ircd
- * substitution.c: parses substitution-keyword expansions
+ *  ophion: an advanced internet relay chat daemon.
+ *  substitution.c: parses substitution-keyword expansions.
  *
- * Copyright (c) 2006-2007 William Pitcock <nenolod@nenolod.net>
+ *  Copyright (c) 2006-2007 William Pitcock <nenolod@nenolod.net>
+ *  Copyright (C) 2024 ophion development team
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -38,25 +39,15 @@
 #include "substitution.h"
 #include "s_assert.h"
 
-/*
- * Simple mappings for $foo -> 'bar'.
- * Everything is a string, so typing doesn't really matter too
- * horribly much right now.
- */
+/* Simple mappings for $foo -> 'bar'. */
 struct substitution_variable
 {
 	char *name;
 	char *value;
 };
 
-/*
- * substitution_append_var
- *
- * Inputs       - A variable list (op_dlink_list), name -> value for mapping to make
- * Output       - none
- * Side Effects - Adds a name->value mapping to a list.
- */
-void substitution_append_var(op_dlink_list *varlist, const char *name, const char *value)
+void
+substitution_append_var(op_dlink_list *varlist, const char *name, const char *value)
 {
 	struct substitution_variable *tmp = op_malloc(sizeof(struct substitution_variable));
 
@@ -66,20 +57,14 @@ void substitution_append_var(op_dlink_list *varlist, const char *name, const cha
 	op_dlinkAddAlloc(tmp, varlist);
 }
 
-/*
- * substitution_free
- *
- * Inputs       - A op_dlink_list of markup variables to free.
- * Outputs      - none
- * Side Effects - Empties a list of markup variables.
- */
-void substitution_free(op_dlink_list *varlist)
+void
+substitution_free(op_dlink_list *varlist)
 {
 	op_dlink_node *nptr, *nptr2;
 
 	OP_DLINK_FOREACH_SAFE(nptr, nptr2, varlist->head)
 	{
-		struct substitution_variable *tmp = (struct substitution_variable *) nptr->data;
+		struct substitution_variable *tmp = nptr->data;
 
 		op_dlinkDestroy(nptr, varlist);
 		op_free(tmp->name);
@@ -88,54 +73,55 @@ void substitution_free(op_dlink_list *varlist)
 	}
 }
 
-/*
- * substitution_parse
- *
- * Inputs       - A markup string, op_dlink-list of markup values
- * Output       - A string which has been markup-replaced.
- * Side Effects - Strings larger than BUFSIZE are terminated.
- */
-char *substitution_parse(const char *fmt, op_dlink_list *varlist)
+char *
+substitution_parse(const char *fmt, op_dlink_list *varlist)
 {
 	static char buf[BUFSIZE];
 	const char *ptr;
 	char *bptr = buf;
 
-	for (ptr = fmt; *ptr != '\0' && bptr - buf < BUFSIZE; ptr++) {
-		if (*ptr != '$') {
+	for(ptr = fmt; *ptr != '\0' && bptr - buf < BUFSIZE; ptr++)
+	{
+		if(*ptr != '$')
+		{
 			*bptr++ = *ptr;
-		} else if (*(ptr + 1) == '{') {
+		}
+		else if(*(ptr + 1) == '{')
+		{
 			char varname[BUFSIZE] = { 0 };
 			char *vptr = varname;
 			op_dlink_node *nptr;
 
 			/* break out ${var} */
-			for (ptr += 2; *ptr != '\0'; ptr++) {
-				if (*ptr == '$') {
+			for(ptr += 2; *ptr != '\0'; ptr++)
+			{
+				if(*ptr == '$')
+				{
 					ptr--;
 					break;
-				} else if (*ptr == '}') {
-					break;
-				} else if (vptr < &varname[sizeof(varname) - 1]) {
-					*vptr++ = *ptr;
 				}
+				else if(*ptr == '}')
+					break;
+				else if(vptr < &varname[sizeof(varname) - 1])
+					*vptr++ = *ptr;
 			}
 
-			OP_DLINK_FOREACH(nptr, varlist->head) {
-				struct substitution_variable *val = (struct substitution_variable *) nptr->data;
+			OP_DLINK_FOREACH(nptr, varlist->head)
+			{
+				struct substitution_variable *val = nptr->data;
 
-				if (!op_strcasecmp(varname, val->name)) {
+				if(!op_strcasecmp(varname, val->name))
+				{
 					op_strlcpy(bptr, val->value, sizeof(buf) - (bptr - buf));
 					bptr += strlen(val->value);
-					if (bptr >= &buf[sizeof(buf)]) {
+					if(bptr >= &buf[sizeof(buf)])
 						bptr = &buf[sizeof(buf) - 1];
-					}
 					break;
 				}
 			}
 
 			/* don't increment ptr into a following string if the '}' is missing */
-			if (*ptr == '\0')
+			if(*ptr == '\0')
 				break;
 		}
 	}

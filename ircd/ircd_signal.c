@@ -1,21 +1,24 @@
-/************************************************************************
- *   IRC - Internet Relay Chat, src/ircd_signal.c
- *   Copyright (C) 1990 Jarkko Oikarinen and
- *                      University of Oulu, Computing Center
+/*
+ *  ophion: an advanced internet relay chat daemon.
+ *  ircd_signal.c: Signal handlers.
  *
- *   This program is free software; you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation; either version 1, or (at your option)
- *   any later version.
+ *  Copyright (C) 1990 Jarkko Oikarinen and
+ *                     University of Oulu, Computing Center
+ *  Copyright (C) 2024 ophion development team
  *
- *   This program is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 1, or (at your option)
+ *  any later version.
  *
- *   You should have received a copy of the GNU General Public License
- *   along with this program; if not, write to the Free Software
- *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program; if not, write to the Free Software
+ *  Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
 #include "stdinc.h"
@@ -32,31 +35,20 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 
-/*
- * dummy_handler - don't know if this is really needed but if alarm is still
- * being used we probably will
- */
 static void
 dummy_handler(int sig)
 {
-	/* Empty */
 }
-
 
 static void
 sigchld_handler(int sig)
 {
-	int status, olderrno;
-
-	olderrno = errno;
-	while (waitpid(-1, &status, WNOHANG) > 0)
+	int olderrno = errno;
+	while(waitpid(-1, NULL, WNOHANG) > 0)
 		;
 	errno = olderrno;
 }
 
-/*
- * sigterm_handler - exit the server
- */
 static void
 sigterm_handler(int sig) __attribute__((noreturn));
 
@@ -66,18 +58,12 @@ sigterm_handler(int sig)
 	ircd_shutdown("Received SIGTERM");
 }
 
-/*
- * sighup_handler - reread the server configuration
- */
 static void
 sighup_handler(int sig)
 {
 	dorehash = true;
 }
 
-/*
- * sigusr1_handler - reread the motd file
- */
 static void
 sigusr1_handler(int sig)
 {
@@ -90,9 +76,6 @@ sigusr2_handler(int sig)
 	dorehashbans = true;
 }
 
-/*
- * sigint_handler - restart the server
- */
 static void
 sigint_handler(int sig)
 {
@@ -103,20 +86,15 @@ sigint_handler(int sig)
 		ilog(L_MAIN, "Server exiting on SIGINT");
 		exit(0);
 	}
-	else
+
+	ilog(L_MAIN, "Server Restarting on SIGINT");
+	if(!restarting)
 	{
-		ilog(L_MAIN, "Server Restarting on SIGINT");
-		if(!restarting)
-		{
-			restarting = true;
-			server_reboot();
-		}
+		restarting = true;
+		server_reboot();
 	}
 }
 
-/*
- * setup_signals - initialize signal handlers for server
- */
 void
 setup_signals(void)
 {
@@ -133,10 +111,10 @@ setup_signals(void)
 	sigaddset(&act.sa_mask, SIGTRAP);
 #endif
 
-# ifdef SIGWINCH
+#ifdef SIGWINCH
 	sigaddset(&act.sa_mask, SIGWINCH);
 	sigaction(SIGWINCH, &act, 0);
-# endif
+#endif
 	sigaction(SIGPIPE, &act, 0);
 #ifdef SIGTRAP
 	sigaction(SIGTRAP, &act, 0);
@@ -182,14 +160,14 @@ setup_signals(void)
 
 #else
 void
-setup_signals()
+setup_signals(void)
 {
-/* this is a stub for mingw32 */
+	/* stub for mingw32 */
 }
 
 void
-setup_reboot_signals()
+setup_reboot_signals(void)
 {
-/* this is a stub for mingw32 */
+	/* stub for mingw32 */
 }
 #endif

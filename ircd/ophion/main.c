@@ -1,9 +1,9 @@
 /* This file is in the public domain. */
 
-extern int charybdis_main(int argc, const char *argv[]);
+extern int ophion_main(int argc, char * const argv[]);
 
 int
-main(int argc, const char *argv[])
+main(int argc, char * const argv[])
 {
-	return charybdis_main(argc, argv);
+	return ophion_main(argc, argv);
 }

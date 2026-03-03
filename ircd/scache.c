@@ -1,10 +1,11 @@
 /*
- *  charybdis
+ *  ophion: an advanced internet relay chat daemon.
  *  scache.c: Server names cache.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  *  Copyright (C) 1996-2002 Hybrid Development Team
  *  Copyright (C) 2002-2005 ircd-ratbox development team
+ *  Copyright (C) 2024 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -33,21 +34,6 @@
 #include "s_assert.h"
 #include "op_radixtree.h"
 
-/*
- * ircd used to store full servernames in anUser as well as in the
- * whowas info.  there can be some 40k such structures alive at any
- * given time, while the number of unique server names a server sees
- * in its lifetime is at most a few hundred.  by tokenizing server
- * names internally, the server can easily save 2 or 3 megs of RAM.
- * -orabidoo
- *
- * reworked to serve for flattening/delaying /links also
- * -- jilles
- *
- * reworked to make use of op_radixtree.
- * -- kaniini
- */
-
 #define SC_ONLINE 1
 #define SC_HIDDEN 2
 
@@ -72,14 +58,11 @@ clear_scache_hash_table(void)
 static struct scache_entry *
 find_or_add(const char *name)
 {
-	struct scache_entry *ptr;
-
-	ptr = op_radixtree_retrieve(scache_tree, name);
-	if (ptr != NULL)
+	struct scache_entry *ptr = op_radixtree_retrieve(scache_tree, name);
+	if(ptr != NULL)
 		return ptr;
 
-	ptr = (struct scache_entry *) op_malloc(sizeof(struct scache_entry));
-	s_assert(0 != ptr);
+	ptr = op_malloc(sizeof(struct scache_entry));
 
 	op_strlcpy(ptr->name, name, sizeof(ptr->name));
 	ptr->info[0] = '\0';
@@ -96,12 +79,11 @@ find_or_add(const char *name)
 struct scache_entry *
 scache_connect(const char *name, const char *info, int hidden)
 {
-	struct scache_entry *ptr;
+	struct scache_entry *ptr = find_or_add(name);
 
-	ptr = find_or_add(name);
 	op_strlcpy(ptr->info, info, sizeof(ptr->info));
 	ptr->flags |= SC_ONLINE;
-	if (hidden)
+	if(hidden)
 		ptr->flags |= SC_HIDDEN;
 	else
 		ptr->flags &= ~SC_HIDDEN;
@@ -112,42 +94,38 @@ scache_connect(const char *name, const char *info, int hidden)
 void
 scache_split(struct scache_entry *ptr)
 {
-	if (ptr == NULL)
+	if(ptr == NULL)
 		return;
 	ptr->flags &= ~SC_ONLINE;
 	ptr->last_split = op_current_time();
 }
 
-const char *scache_get_name(struct scache_entry *ptr)
+const char *
+scache_get_name(struct scache_entry *ptr)
 {
 	return ptr->name;
 }
 
-/* scache_send_flattened_links()
- *
- * inputs	- client to send to
- * outputs	- the cached links, us, and RPL_ENDOFLINKS
- * side effects	-
- */
 void
 scache_send_flattened_links(struct Client *source_p)
 {
 	struct scache_entry *scache_ptr;
 	op_radixtree_iteration_state iter;
-	int show;
 
 	OP_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
 	{
-		if (!irccmp(scache_ptr->name, me.name))
-			show = FALSE;
-		else if (scache_ptr->flags & SC_HIDDEN &&
-				!ConfigServerHide.disable_hidden)
-			show = FALSE;
-		else if (scache_ptr->flags & SC_ONLINE)
+		bool show;
+		if(!irccmp(scache_ptr->name, me.name))
+			show = false;
+		else if(scache_ptr->flags & SC_HIDDEN && !ConfigServerHide.disable_hidden)
+			show = false;
+		else if(scache_ptr->flags & SC_ONLINE)
 			show = scache_ptr->known_since < op_current_time() - ConfigServerHide.links_delay;
 		else
-			show = scache_ptr->last_split > op_current_time() - ConfigServerHide.links_delay && scache_ptr->last_split - scache_ptr->known_since > ConfigServerHide.links_delay;
-		if (show)
+			show = scache_ptr->last_split > op_current_time() - ConfigServerHide.links_delay &&
+			       scache_ptr->last_split - scache_ptr->known_since > ConfigServerHide.links_delay;
+
+		if(show)
 			sendto_one_numeric(source_p, RPL_LINKS, form_str(RPL_LINKS),
 					   scache_ptr->name, me.name, 1, scache_ptr->info);
 	}
@@ -159,12 +137,6 @@ scache_send_flattened_links(struct Client *source_p)
 
 #define MISSING_TIMEOUT 86400
 
-/* scache_send_missing()
- *
- * inputs	- client to send to
- * outputs	- recently split servers
- * side effects	-
- */
 void
 scache_send_missing(struct Client *source_p)
 {
@@ -173,21 +145,14 @@ scache_send_missing(struct Client *source_p)
 
 	OP_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
 	{
-		if (!(scache_ptr->flags & SC_ONLINE) && scache_ptr->last_split > op_current_time() - MISSING_TIMEOUT)
+		if(!(scache_ptr->flags & SC_ONLINE) && scache_ptr->last_split > op_current_time() - MISSING_TIMEOUT)
 			sendto_one_numeric(source_p, RPL_MAP, "** %s (recently split)",
 					   scache_ptr->name);
 	}
 }
 
-/*
- * count_scache
- * inputs	- pointer to where to leave number of servers cached
- *		- pointer to where to leave total memory usage
- * output	- NONE
- * side effects	-
- */
 void
-count_scache(size_t * number_servers_cached, size_t * mem_servers_cached)
+count_scache(size_t *number_servers_cached, size_t *mem_servers_cached)
 {
 	struct scache_entry *scache_ptr;
 	op_radixtree_iteration_state iter;
@@ -197,8 +162,7 @@ count_scache(size_t * number_servers_cached, size_t * mem_servers_cached)
 
 	OP_RADIXTREE_FOREACH(scache_ptr, &iter, scache_tree)
 	{
-		*number_servers_cached = *number_servers_cached + 1;
-		*mem_servers_cached = *mem_servers_cached +
-			sizeof(struct scache_entry);
+		(*number_servers_cached)++;
+		*mem_servers_cached += sizeof(struct scache_entry);
 	}
 }

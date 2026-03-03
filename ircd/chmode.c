@@ -306,6 +306,15 @@ add_id(struct Client *source_p, struct Channel *chptr, const char *banid, const 
 	actualBan = allocate_ban(realban, who, forward);
 	actualBan->when = op_current_time();
 
+	/* Populate expire_at for timed extbans ($t:ABS_TS:inner). */
+	if(strncasecmp(realban, "$t:", 3) == 0)
+	{
+		char *ep;
+		unsigned long ts = strtoul(realban + 3, &ep, 10);
+		if(ts > 0 && ep != realban + 3 && *ep == ':')
+			actualBan->expire_at = (time_t)ts;
+	}
+
 	op_dlinkAdd(actualBan, &actualBan->node, list);
 
 	/* invalidate the can_send() cache */
@@ -896,6 +905,38 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 		*forward++ = '\0';
 		if (*forward == '\0')
 			forward = NULL;
+	}
+
+	/* For local clients, rewrite $t:DURATION:inner to $t:ABS_TS:inner so the
+	 * absolute expiry timestamp is stored and propagated.  DURATION is in
+	 * seconds; the maximum accepted value mirrors valid_temp_time() (1 year). */
+	static char timed_buf[BUFSIZE];
+	if(dir == MODE_ADD && MyClient(source_p) && strncasecmp(mask, "$t:", 3) == 0)
+	{
+		const char *p = mask + 3;
+		char *endptr;
+		unsigned long dur = strtoul(p, &endptr, 10);
+		/* Accept a plain positive integer number of seconds (≤ 1 year). */
+		if(dur > 0 && dur <= (unsigned long)(60 * 60 * 24 * 365) &&
+		   endptr != p && *endptr == ':')
+		{
+			time_t abs_ts = op_current_time() + (time_t)dur;
+			int n = snprintf(timed_buf, sizeof(timed_buf),
+					 "$t:%lu:%s", (unsigned long)abs_ts, endptr + 1);
+			if(n > 0 && (size_t)n < sizeof(timed_buf))
+			{
+				if(forward != NULL)
+				{
+					/* Embed forward back so mc_push shows the full mask. */
+					timed_buf[n] = '$';
+					op_strlcpy(timed_buf + n + 1, forward,
+						   sizeof(timed_buf) - n - 1);
+					forward = timed_buf + n + 1;
+					timed_buf[n] = '\0';
+				}
+				mask = timed_buf;
+			}
+		}
 	}
 
 	/* if we're adding a NEW id */

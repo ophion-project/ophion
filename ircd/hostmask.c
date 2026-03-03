@@ -1,11 +1,12 @@
 /*
- *  charybdis: an advanced internet relay chat daemon (ircd).
+ *  ophion: an advanced internet relay chat daemon.
  *  hostmask.c: Code to efficiently find IP & hostmask based configs.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  *  Copyright (C) 1996-2002 Hybrid Development Team
  *  Copyright (C) 2002-2005 ircd-ratbox development team
  *  Copyright (C) 2005-2008 charybdis development team
+ *  Copyright (C) 2024 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -40,88 +41,70 @@ static int
 _parse_netmask(const char *text, struct op_sockaddr_storage *naddr, int *nb, bool strict)
 {
 	char *ip = LOCAL_COPY(text);
-	char *ptr;
 	char *endp;
-	struct op_sockaddr_storage *addr, xaddr;
-	int *b, xb;
-	if(nb == NULL)
-		b = &xb;
-	else
-		b = nb;
-
-	if(naddr == NULL)
-		addr = &xaddr;
-	else
-		addr = naddr;
+	struct op_sockaddr_storage xaddr;
+	int xb;
+	struct op_sockaddr_storage *addr = naddr ? naddr : &xaddr;
+	int *b = nb ? nb : &xb;
 
 	if(strpbrk(ip, "*?") != NULL)
-	{
 		return HM_HOST;
-	}
+
 	if(strchr(ip, ':'))
 	{
-		if((ptr = strchr(ip, '/')))
+		char *ptr = strchr(ip, '/');
+		if(ptr)
 		{
-			*ptr = '\0';
-			ptr++;
+			*ptr++ = '\0';
 			long n = strtol(ptr, &endp, 10);
-			if (endp == ptr || n < 0)
+			if(endp == ptr || n < 0)
 				return HM_HOST;
-			if (n > 128 || *endp != '\0')
+			if(n > 128 || *endp != '\0')
 			{
-				if (strict)
+				if(strict)
 					return HM_ERROR;
-				else
-					n = 128;
+				n = 128;
 			}
 			*b = n;
-		} else
-			*b = 128;
-		if(op_inet_pton_sock(ip, addr) > 0)
-			return HM_IPV6;
+		}
 		else
-			return HM_HOST;
-	} else
+			*b = 128;
+		return op_inet_pton_sock(ip, addr) > 0 ? HM_IPV6 : HM_HOST;
+	}
+
 	if(strchr(text, '.'))
 	{
-		if((ptr = strchr(ip, '/')))
+		char *ptr = strchr(ip, '/');
+		if(ptr)
 		{
-			*ptr = '\0';
-			ptr++;
+			*ptr++ = '\0';
 			long n = strtol(ptr, &endp, 10);
-			if (endp == ptr || n < 0)
+			if(endp == ptr || n < 0)
 				return HM_HOST;
-			if (n > 32 || *endp != '\0')
+			if(n > 32 || *endp != '\0')
 			{
-				if (strict)
+				if(strict)
 					return HM_ERROR;
-				else
-					n = 32;
+				n = 32;
 			}
 			*b = n;
-		} else
-			*b = 32;
-		if(op_inet_pton_sock(ip, addr) > 0)
-			return HM_IPV4;
+		}
 		else
-			return HM_HOST;
+			*b = 32;
+		return op_inet_pton_sock(ip, addr) > 0 ? HM_IPV4 : HM_HOST;
 	}
+
 	return HM_HOST;
 }
 
-/* int parse_netmask(const char *, struct op_sockaddr_storage *, int *);
- * Input: A hostmask, or an IPV4/6 address.
- * Output: An integer describing whether it is an IPV4, IPV6 address or a
- *         hostmask, an address(if it is an IP mask),
- *         a bitlength(if it is IP mask).
- * Side effects: None
- */
-int parse_netmask(const char *mask, struct op_sockaddr_storage *addr, int *blen)
+int
+parse_netmask(const char *mask, struct op_sockaddr_storage *addr, int *blen)
 {
 	return _parse_netmask(mask, addr, blen, false);
 }
 
-int parse_netmask_strict(const char *mask, struct op_sockaddr_storage *addr, int *blen)
+int
+parse_netmask_strict(const char *mask, struct op_sockaddr_storage *addr, int *blen)
 {
 	return _parse_netmask(mask, addr, blen, true);
 }
@@ -132,14 +115,9 @@ struct AddressRec *atable[ATABLE_SIZE];
 void
 init_host_hash(void)
 {
-	memset(&atable, 0, sizeof(atable));
+	memset(atable, 0, sizeof(atable));
 }
 
-/* unsigned long hash_ipv4(struct op_sockaddr_storage*)
- * Input: An IP address.
- * Output: A hash value of the IP address.
- * Side effects: None
- */
 static unsigned long
 hash_ipv4(struct sockaddr *saddr, int bits)
 {
@@ -154,17 +132,13 @@ hash_ipv4(struct sockaddr *saddr, int bits)
 	return 0;
 }
 
-/* unsigned long hash_ipv6(struct op_sockaddr_storage*)
- * Input: An IP address.
- * Output: A hash value of the IP address.
- * Side effects: None
- */
 static unsigned long
 hash_ipv6(struct sockaddr *saddr, int bits)
 {
 	struct sockaddr_in6 *addr = (struct sockaddr_in6 *)(void *)saddr;
-	unsigned long v = 0, n;
-	for (n = 0; n < 16; n++)
+	unsigned long v = 0;
+
+	for(unsigned int n = 0; n < 16; n++)
 	{
 		if(bits >= 8)
 		{
@@ -182,37 +156,23 @@ hash_ipv6(struct sockaddr *saddr, int bits)
 	return v & (ATABLE_SIZE - 1);
 }
 
-/* int hash_text(const char *start)
- * Input: The start of the text to hash.
- * Output: The hash of the string between 1 and (TH_MAX-1)
- * Side-effects: None.
- */
 static int
 hash_text(const char *start)
 {
-	const char *p = start;
 	unsigned long h = 0;
 
-	while(*p)
-	{
-		h = (h << 4) - (h + (unsigned char) irctolower(*p++));
-	}
+	for(const char *p = start; *p; p++)
+		h = (h << 4) - (h + (unsigned char)irctolower(*p));
 
 	return (h & (ATABLE_SIZE - 1));
 }
 
-/* unsigned long get_hash_mask(const char *)
- * Input: The text to hash.
- * Output: The hash of the string right of the first '.' past the last
- *         wildcard in the string.
- * Side-effects: None.
- */
 static unsigned long
 get_mask_hash(const char *text)
 {
 	const char *hp = "", *p;
 
-	for (p = text + strlen(text) - 1; p >= text; p--)
+	for(p = text + strlen(text) - 1; p >= text; p--)
 		if(*p == '*' || *p == '?')
 			return hash_text(hp);
 		else if(*p == '.')
@@ -220,54 +180,41 @@ get_mask_hash(const char *text)
 	return hash_text(text);
 }
 
-/* struct ConfItem* find_conf_by_address(const char*, struct op_sockaddr_storage*,
- *         int type, int fam, const char *username)
- *
- * This process needs to be kept in sync with check_one_kline().
- *
- * Input: The hostname, the address, the type of mask to find, the address
- *        family, the username.
- * Output: The matching value with the highest precedence.
- * Side-effects: None
- * Note: Setting bit 0 of the type means that the username is ignored.
- */
 struct ConfItem *
 find_conf_by_address(const char *name, const char *sockhost,
-			const char *orighost,
-			struct sockaddr *addr, int type, int fam,
-			const char *username, const char *auth_user)
+		const char *orighost,
+		struct sockaddr *addr, int type, int fam,
+		const char *username, const char *auth_user)
 {
 	unsigned long hprecv = 0;
 	struct ConfItem *hprec = NULL;
-	struct AddressRec *arec;
 	struct sockaddr_in ip4;
 	struct sockaddr *pip4 = NULL;
-	int b;
 
 	if(username == NULL)
 		username = "";
 
 	if(addr)
 	{
-		if (fam == AF_INET)
+		if(fam == AF_INET)
 			pip4 = addr;
 
-		if (fam == AF_INET6)
+		if(fam == AF_INET6)
 		{
-			if (type == CONF_KILL && op_ipv4_from_ipv6((struct sockaddr_in6 *)addr, &ip4))
+			if(type == CONF_KILL && op_ipv4_from_ipv6((struct sockaddr_in6 *)addr, &ip4))
 				pip4 = (struct sockaddr *)&ip4;
 
-			for (b = 128; b >= 0; b -= 16)
+			for(int b = 128; b >= 0; b -= 16)
 			{
-				for (arec = atable[hash_ipv6(addr, b)]; arec; arec = arec->next)
+				for(struct AddressRec *arec = atable[hash_ipv6(addr, b)]; arec; arec = arec->next)
 					if(arec->type == (type & ~0x1) &&
 					   arec->masktype == HM_IPV6 &&
 					   comp_with_mask_sock(addr, (struct sockaddr *)&arec->Mask.ipa.addr,
 						arec->Mask.ipa.bits) &&
-						(type & 0x1 || match(arec-> username, username)) &&
-						(type != CONF_CLIENT || !arec->auth_user ||
-						(auth_user && match(arec->auth_user, auth_user))) &&
-						arec->precedence > hprecv)
+					   (type & 0x1 || match(arec->username, username)) &&
+					   (type != CONF_CLIENT || !arec->auth_user ||
+					   (auth_user && match(arec->auth_user, auth_user))) &&
+					   arec->precedence > hprecv)
 					{
 						hprecv = arec->precedence;
 						hprec = arec->aconf;
@@ -275,19 +222,19 @@ find_conf_by_address(const char *name, const char *sockhost,
 			}
 		}
 
-		if (pip4 != NULL)
+		if(pip4 != NULL)
 		{
-			for (b = 32; b >= 0; b -= 8)
+			for(int b = 32; b >= 0; b -= 8)
 			{
-				for (arec = atable[hash_ipv4(pip4, b)]; arec; arec = arec->next)
+				for(struct AddressRec *arec = atable[hash_ipv4(pip4, b)]; arec; arec = arec->next)
 					if(arec->type == (type & ~0x1) &&
 					   arec->masktype == HM_IPV4 &&
 					   comp_with_mask_sock(pip4, (struct sockaddr *)&arec->Mask.ipa.addr,
-							       arec->Mask.ipa.bits) &&
-						(type & 0x1 || match(arec->username, username)) &&
-						(type != CONF_CLIENT || !arec->auth_user ||
-						(auth_user && match(arec->auth_user, auth_user))) &&
-						arec->precedence > hprecv)
+						arec->Mask.ipa.bits) &&
+					   (type & 0x1 || match(arec->username, username)) &&
+					   (type != CONF_CLIENT || !arec->auth_user ||
+					   (auth_user && match(arec->auth_user, auth_user))) &&
+					   arec->precedence > hprecv)
 					{
 						hprecv = arec->precedence;
 						hprec = arec->aconf;
@@ -298,12 +245,9 @@ find_conf_by_address(const char *name, const char *sockhost,
 
 	if(orighost != NULL)
 	{
-		const char *p;
-
-		for (p = orighost; p != NULL;)
+		for(const char *p = orighost; p != NULL;)
 		{
-			for (arec = atable[hash_text(p)]; arec; arec = arec->next)
-
+			for(struct AddressRec *arec = atable[hash_text(p)]; arec; arec = arec->next)
 				if((arec->type == (type & ~0x1)) &&
 				   (arec->masktype == HM_HOST) &&
 				   arec->precedence > hprecv &&
@@ -321,15 +265,15 @@ find_conf_by_address(const char *name, const char *sockhost,
 			else
 				break;
 		}
-		for (arec = atable[0]; arec; arec = arec->next)
+		for(struct AddressRec *arec = atable[0]; arec; arec = arec->next)
 		{
 			if(arec->type == (type & ~0x1) &&
 			   arec->masktype == HM_HOST &&
 			   arec->precedence > hprecv &&
 			   (match(arec->Mask.hostname, orighost) ||
 			    (sockhost && match(arec->Mask.hostname, sockhost))) &&
-			    (type != CONF_CLIENT || !arec->auth_user ||
-			    (auth_user && match(arec->auth_user, auth_user))) &&
+			   (type != CONF_CLIENT || !arec->auth_user ||
+			   (auth_user && match(arec->auth_user, auth_user))) &&
 			   (type & 0x1 || match(arec->username, username)))
 			{
 				hprecv = arec->precedence;
@@ -340,12 +284,9 @@ find_conf_by_address(const char *name, const char *sockhost,
 
 	if(name != NULL)
 	{
-		const char *p;
-		/* And yes - we have to check p after strchr and p after increment for
-		 * NULL -kre */
-		for (p = name; p != NULL;)
+		for(const char *p = name; p != NULL;)
 		{
-			for (arec = atable[hash_text(p)]; arec; arec = arec->next)
+			for(struct AddressRec *arec = atable[hash_text(p)]; arec; arec = arec->next)
 				if((arec->type == (type & ~0x1)) &&
 				   (arec->masktype == HM_HOST) &&
 				   arec->precedence > hprecv &&
@@ -363,15 +304,15 @@ find_conf_by_address(const char *name, const char *sockhost,
 			else
 				break;
 		}
-		for (arec = atable[0]; arec; arec = arec->next)
+		for(struct AddressRec *arec = atable[0]; arec; arec = arec->next)
 		{
 			if(arec->type == (type & ~0x1) &&
 			   arec->masktype == HM_HOST &&
 			   arec->precedence > hprecv &&
 			   (match(arec->Mask.hostname, name) ||
 			    (sockhost && match(arec->Mask.hostname, sockhost))) &&
-			    (type != CONF_CLIENT || !arec->auth_user ||
-			    (auth_user && match(arec->auth_user, auth_user))) &&
+			   (type != CONF_CLIENT || !arec->auth_user ||
+			   (auth_user && match(arec->auth_user, auth_user))) &&
 			   (type & 0x1 || match(arec->username, username)))
 			{
 				hprecv = arec->precedence;
@@ -382,39 +323,24 @@ find_conf_by_address(const char *name, const char *sockhost,
 	return hprec;
 }
 
-/* struct ConfItem* find_address_conf(const char*, const char*,
- * 	                               struct op_sockaddr_storage*, int);
- * Input: The hostname, username, address, address family.
- * Output: The applicable ConfItem.
- * Side-effects: None
- */
 struct ConfItem *
 find_address_conf(const char *host, const char *sockhost, const char *user,
 		const char *notildeuser, struct sockaddr *ip, int aftype, char *auth_user)
 {
-	struct ConfItem *iconf, *kconf;
-	const char *vuser;
-
-	/* Find the best I-line... If none, return NULL -A1kmm */
-	if(!(iconf = find_conf_by_address(host, sockhost, NULL, ip, CONF_CLIENT, aftype, user, auth_user)))
+	struct ConfItem *iconf = find_conf_by_address(host, sockhost, NULL, ip, CONF_CLIENT, aftype, user, auth_user);
+	if(iconf == NULL)
 		return NULL;
-	/* Find what their visible username will be.
-	 * Note that the username without tilde may contain one char more.
-	 * -- jilles */
-	vuser = IsNoTilde(iconf) ? notildeuser : user;
 
-	/* If they are exempt from K-lines, return the best I-line. -A1kmm */
+	const char *vuser = IsNoTilde(iconf) ? notildeuser : user;
+
 	if(IsConfExemptKline(iconf))
 		return iconf;
 
-	/* if theres a spoof, check it against klines.. */
 	if(IsConfDoSpoofIp(iconf))
 	{
 		char *p = strchr(iconf->info.name, '@');
+		struct ConfItem *kconf;
 
-		/* note, we dont need to pass sockhost here, as its
-		 * guaranteed to not match by whats below.. --anfl
-		 */
 		if(p)
 		{
 			*p = '\0';
@@ -427,20 +353,14 @@ find_address_conf(const char *host, const char *sockhost, const char *user,
 		if(kconf)
 			return kconf;
 
-		/* everything else checks real hosts, if they're kline_spoof_ip we're done */
 		if(IsConfKlineSpoof(iconf))
 			return iconf;
 	}
 
-	/* Find the best K-line... -A1kmm */
-	kconf = find_conf_by_address(host, sockhost, NULL, ip, CONF_KILL, aftype, user, NULL);
-
-	/* If they are K-lined, return the K-line */
+	struct ConfItem *kconf = find_conf_by_address(host, sockhost, NULL, ip, CONF_KILL, aftype, user, NULL);
 	if(kconf)
 		return kconf;
 
-	/* if no_tilde, check the username without tilde against klines too
-	 * -- jilles */
 	if(user != vuser)
 	{
 		kconf = find_conf_by_address(host, sockhost, NULL, ip, CONF_KILL, aftype, vuser, NULL);
@@ -451,16 +371,10 @@ find_address_conf(const char *host, const char *sockhost, const char *user,
 	return iconf;
 }
 
-/* struct ConfItem* find_dline(struct op_sockaddr_storage*, int)
- * Input: An address, an address family.
- * Output: The best matching D-line or exempt line.
- * Side effects: None.
- */
 struct ConfItem *
 find_dline(struct sockaddr *addr, int aftype)
 {
 	struct ConfItem *aconf;
-	struct sockaddr_in addr2;
 
 	aconf = find_conf_by_address(NULL, NULL, NULL, addr, CONF_EXEMPTDLINE | 1, aftype, NULL, NULL);
 	if(aconf)
@@ -468,61 +382,53 @@ find_dline(struct sockaddr *addr, int aftype)
 	aconf = find_conf_by_address(NULL, NULL, NULL, addr, CONF_DLINE | 1, aftype, NULL, NULL);
 	if(aconf)
 		return aconf;
-	if(addr->sa_family == AF_INET6 &&
-			op_ipv4_from_ipv6((const struct sockaddr_in6 *)(const void *)addr, &addr2))
+	if(addr->sa_family == AF_INET6)
 	{
-		aconf = find_conf_by_address(NULL, NULL, NULL, (struct sockaddr *)&addr2, CONF_DLINE | 1, AF_INET, NULL, NULL);
-		if(aconf)
-			return aconf;
+		struct sockaddr_in addr2;
+		if(op_ipv4_from_ipv6((const struct sockaddr_in6 *)(const void *)addr, &addr2))
+		{
+			aconf = find_conf_by_address(NULL, NULL, NULL, (struct sockaddr *)&addr2, CONF_DLINE | 1, AF_INET, NULL, NULL);
+			if(aconf)
+				return aconf;
+		}
 	}
 	return NULL;
 }
 
-/* void find_exact_conf_by_address(const char*, int, const char *)
- * Input:
- * Output: ConfItem if found
- * Side-effects: None
- */
 struct ConfItem *
 find_exact_conf_by_address(const char *address, int type, const char *username)
 {
-	int masktype, bits;
-	unsigned long hv;
-	struct AddressRec *arec;
 	struct op_sockaddr_storage addr;
 
 	if(address == NULL)
 		address = "/NOMATCH!/";
-	masktype = parse_netmask(address, &addr, &bits);
+
+	int bits;
+	int masktype = parse_netmask(address, &addr, &bits);
+	unsigned long hv;
+
 	if(masktype == HM_IPV6)
-	{
-		/* We have to do this, since we do not re-hash for every bit -A1kmm. */
 		hv = hash_ipv6((struct sockaddr *)&addr, bits - bits % 16);
-	}
 	else if(masktype == HM_IPV4)
-	{
-		/* We have to do this, since we do not re-hash for every bit -A1kmm. */
 		hv = hash_ipv4((struct sockaddr *)&addr, bits - bits % 8);
-	}
 	else
-	{
 		hv = get_mask_hash(address);
-	}
-	for (arec = atable[hv]; arec; arec = arec->next)
+
+	for(struct AddressRec *arec = atable[hv]; arec; arec = arec->next)
 	{
-		if (arec->type == type &&
-				arec->masktype == masktype &&
-				(arec->username == NULL || username == NULL ? arec->username == username : !irccmp(arec->username, username)))
+		if(arec->type == type &&
+		   arec->masktype == masktype &&
+		   (arec->username == NULL || username == NULL ? arec->username == username : !irccmp(arec->username, username)))
 		{
-			if (masktype == HM_HOST)
+			if(masktype == HM_HOST)
 			{
-				if (!irccmp(arec->Mask.hostname, address))
+				if(!irccmp(arec->Mask.hostname, address))
 					return arec->aconf;
 			}
 			else
 			{
-				if (arec->Mask.ipa.bits == bits &&
-					comp_with_mask_sock((struct sockaddr *)&arec->Mask.ipa.addr, (struct sockaddr *)&addr, bits))
+				if(arec->Mask.ipa.bits == bits &&
+				   comp_with_mask_sock((struct sockaddr *)&arec->Mask.ipa.addr, (struct sockaddr *)&addr, bits))
 					return arec->aconf;
 			}
 		}
@@ -530,28 +436,22 @@ find_exact_conf_by_address(const char *address, int type, const char *username)
 	return NULL;
 }
 
-/* void add_conf_by_address(const char*, int, const char *,
- *         struct ConfItem *aconf)
- * Input:
- * Output: None
- * Side-effects: Adds this entry to the hash table.
- */
 void
 add_conf_by_address(const char *address, int type, const char *username, const char *auth_user, struct ConfItem *aconf)
 {
 	static unsigned long prec_value = 0xFFFFFFFF;
-	int bits;
-	unsigned long hv;
-	struct AddressRec *arec;
 
 	if(address == NULL)
 		address = "/NOMATCH!/";
-	arec = op_malloc(sizeof(struct AddressRec));
+
+	struct AddressRec *arec = op_malloc(sizeof(struct AddressRec));
+	int bits;
 	arec->masktype = parse_netmask(address, &arec->Mask.ipa.addr, &bits);
+
+	unsigned long hv;
 	if(arec->masktype == HM_IPV6)
 	{
 		arec->Mask.ipa.bits = bits;
-		/* We have to do this, since we do not re-hash for every bit -A1kmm. */
 		bits -= bits % 16;
 		arec->next = atable[(hv = hash_ipv6((struct sockaddr *)&arec->Mask.ipa.addr, bits))];
 		atable[hv] = arec;
@@ -559,7 +459,6 @@ add_conf_by_address(const char *address, int type, const char *username, const c
 	else if(arec->masktype == HM_IPV4)
 	{
 		arec->Mask.ipa.bits = bits;
-		/* We have to do this, since we do not re-hash for every bit -A1kmm. */
 		bits -= bits % 8;
 		arec->next = atable[(hv = hash_ipv4((struct sockaddr *)&arec->Mask.ipa.addr, bits))];
 		atable[hv] = arec;
@@ -577,35 +476,29 @@ add_conf_by_address(const char *address, int type, const char *username, const c
 	arec->type = type;
 }
 
-/* void delete_one_address(const char*, struct ConfItem*)
- * Input: An address string, the associated ConfItem.
- * Output: None
- * Side effects: Deletes an address record. Frees the ConfItem if there
- *               is nothing referencing it, sets it as illegal otherwise.
- */
 void
 delete_one_address_conf(const char *address, struct ConfItem *aconf)
 {
-	int masktype, bits;
-	unsigned long hv;
-	struct AddressRec *arec, *arecl = NULL;
 	struct op_sockaddr_storage addr;
-	masktype = parse_netmask(address, &addr, &bits);
+	int bits;
+	int masktype = parse_netmask(address, &addr, &bits);
+	unsigned long hv;
+
 	if(masktype == HM_IPV6)
 	{
-		/* We have to do this, since we do not re-hash for every bit -A1kmm. */
 		bits -= bits % 16;
 		hv = hash_ipv6((struct sockaddr *)&addr, bits);
 	}
 	else if(masktype == HM_IPV4)
 	{
-		/* We have to do this, since we do not re-hash for every bit -A1kmm. */
 		bits -= bits % 8;
 		hv = hash_ipv4((struct sockaddr *)&addr, bits);
 	}
 	else
 		hv = get_mask_hash(address);
-	for (arec = atable[hv]; arec; arec = arec->next)
+
+	struct AddressRec *arecl = NULL;
+	for(struct AddressRec *arec = atable[hv]; arec; arec = arec->next)
 	{
 		if(arec->aconf == aconf)
 		{
@@ -623,30 +516,22 @@ delete_one_address_conf(const char *address, struct ConfItem *aconf)
 	}
 }
 
-/* void clear_out_address_conf(void)
- * Input: None
- * Output: None
- * Side effects: Clears out all address records in the hash table,
- *               frees them, and frees the ConfItems if nothing references
- *               them, otherwise sets them as illegal.
- */
-void
-clear_out_address_conf(void)
+static void
+clear_address_conf(bool keep_auths)
 {
-	int i;
-	struct AddressRec **store_next;
-	struct AddressRec *arec, *arecn;
-
-	for (i = 0; i < ATABLE_SIZE; i++)
+	for(int i = 0; i < ATABLE_SIZE; i++)
 	{
-		store_next = &atable[i];
-		for (arec = atable[i]; arec; arec = arecn)
+		struct AddressRec **store_next = &atable[i];
+		struct AddressRec *arecn;
+
+		for(struct AddressRec *arec = atable[i]; arec; arec = arecn)
 		{
 			arecn = arec->next;
-			/* We keep the temporary K-lines and destroy the
-			 * permanent ones, just to be confusing :) -A1kmm */
-			if(arec->aconf->flags & CONF_FLAGS_TEMPORARY ||
-			   (arec->type != CONF_CLIENT && arec->type != CONF_EXEMPTDLINE))
+			bool keep = (arec->aconf->flags & CONF_FLAGS_TEMPORARY) ||
+			            (keep_auths
+			                ? (arec->type == CONF_CLIENT || arec->type == CONF_EXEMPTDLINE)
+			                : (arec->type != CONF_CLIENT && arec->type != CONF_EXEMPTDLINE));
+			if(keep)
 			{
 				*store_next = arec;
 				store_next = &arec->next;
@@ -661,110 +546,69 @@ clear_out_address_conf(void)
 		}
 		*store_next = NULL;
 	}
+}
+
+void
+clear_out_address_conf(void)
+{
+	clear_address_conf(false);
 }
 
 void
 clear_out_address_conf_bans(void)
 {
-	int i;
-	struct AddressRec **store_next;
-	struct AddressRec *arec, *arecn;
-
-	for (i = 0; i < ATABLE_SIZE; i++)
-	{
-		store_next = &atable[i];
-		for (arec = atable[i]; arec; arec = arecn)
-		{
-			arecn = arec->next;
-			/* We keep the temporary K-lines and destroy the
-			 * permanent ones, just to be confusing :) -A1kmm */
-			if(arec->aconf->flags & CONF_FLAGS_TEMPORARY ||
-			   (arec->type == CONF_CLIENT || arec->type == CONF_EXEMPTDLINE))
-			{
-				*store_next = arec;
-				store_next = &arec->next;
-			}
-			else
-			{
-				arec->aconf->status |= CONF_ILLEGAL;
-				if(!arec->aconf->clients)
-					free_conf(arec->aconf);
-				op_free(arec);
-			}
-		}
-		*store_next = NULL;
-	}
+	clear_address_conf(true);
 }
 
-
-/*
- * show_iline_prefix()
- *
- * inputs       - pointer to struct Client requesting output
- *              - pointer to struct ConfItem
- *              - name to which iline prefix will be prefixed to
- * output       - pointer to static string with prefixes listed in ascii form
- * side effects - NONE
- */
 char *
-show_iline_prefix(struct Client *sptr, struct ConfItem *aconf, char *name)
+show_iline_prefix(struct Client *source_p, struct ConfItem *aconf, char *name)
 {
 	static char prefix_of_host[USERLEN + 15];
-	char *prefix_ptr;
+	char *prefix_ptr = prefix_of_host;
 
-	prefix_ptr = prefix_of_host;
 	if(IsNoTilde(aconf))
 		*prefix_ptr++ = '-';
 	if(IsConfDoSpoofIp(aconf))
 		*prefix_ptr++ = '=';
-	if(IsOper(sptr) && IsConfExemptFlood(aconf))
+	if(IsOper(source_p) && IsConfExemptFlood(aconf))
 		*prefix_ptr++ = '|';
-	if(IsOper(sptr) && IsConfExemptDNSBL(aconf) && !IsConfExemptKline(aconf))
+	if(IsOper(source_p) && IsConfExemptDNSBL(aconf) && !IsConfExemptKline(aconf))
 		*prefix_ptr++ = '$';
-	if(IsOper(sptr) && IsConfExemptKline(aconf))
+	if(IsOper(source_p) && IsConfExemptKline(aconf))
 		*prefix_ptr++ = '^';
-	if(IsOper(sptr) && IsConfExemptLimits(aconf))
+	if(IsOper(source_p) && IsConfExemptLimits(aconf))
 		*prefix_ptr++ = '>';
 	*prefix_ptr = '\0';
-	strncpy(prefix_ptr, name, USERLEN);
-	return (prefix_of_host);
+	op_strlcpy(prefix_ptr, name, USERLEN + 1);
+	return prefix_of_host;
 }
 
-/* report_auth()
- *
- * Inputs: pointer to client to report to
- * Output: None
- * Side effects: Reports configured auth{} blocks to client_p
- */
 void
 report_auth(struct Client *client_p)
 {
-	char *name, *host, *user, *classname;
-	const char *pass;
-	struct AddressRec *arec;
-	struct ConfItem *aconf;
-	int i, port;
+	for(int i = 0; i < ATABLE_SIZE; i++)
+		for(struct AddressRec *arec = atable[i]; arec; arec = arec->next)
+		{
+			if(arec->type != CONF_CLIENT)
+				continue;
 
-	for (i = 0; i < ATABLE_SIZE; i++)
-		for (arec = atable[i]; arec; arec = arec->next)
-			if(arec->type == CONF_CLIENT)
-			{
-				aconf = arec->aconf;
+			struct ConfItem *aconf = arec->aconf;
 
-				if(!IsOperGeneral(client_p) && IsConfDoSpoofIp(aconf))
-					continue;
+			if(!IsOperGeneral(client_p) && IsConfDoSpoofIp(aconf))
+				continue;
 
-				get_printable_conf(aconf, &name, &host, &pass, &user, &port,
-						   &classname);
+			char *name, *host, *user, *classname;
+			const char *pass;
+			int port;
+			get_printable_conf(aconf, &name, &host, &pass, &user, &port, &classname);
 
-				if(!EmptyString(aconf->spasswd))
-					pass = aconf->spasswd;
+			if(!EmptyString(aconf->spasswd))
+				pass = aconf->spasswd;
 
-				sendto_one_numeric(client_p, RPL_STATSILINE,
-						   form_str(RPL_STATSILINE),
-						   name, pass, show_iline_prefix(client_p, aconf, user),
-						   show_ip_conf(aconf, client_p) ? host : "255.255.255.255",
-						   port, classname);
-			}
+			sendto_one_numeric(client_p, RPL_STATSILINE,
+					   form_str(RPL_STATSILINE),
+					   name, pass, show_iline_prefix(client_p, aconf, user),
+					   show_ip_conf(aconf, client_p) ? host : "255.255.255.255",
+					   port, classname);
+		}
 }
-

@@ -106,6 +106,8 @@ init_channels(void)
 	h_can_join          = register_hook("can_join");
 	h_can_send          = register_hook("can_send");
 	h_get_channel_access = register_hook("get_channel_access");
+
+	op_event_addish("expire_channel_bans", expire_channel_bans, NULL, 60);
 }
 
 /* -------------------------------------------------------------------------
@@ -1594,6 +1596,127 @@ send_cap_mode_changes(struct Client *client_p, struct Client *source_p,
 	if(nc != 0)
 		sendto_server(client_p, chptr, NOCAPS, NOCAPS,
 			      "%s %s", modebuf, parabuf);
+}
+
+/* -------------------------------------------------------------------------
+ * Timed ban expiry
+ * ---------------------------------------------------------------------- */
+
+/*
+ * expire_channel_bans - periodic reaper for timed ($t:) channel bans.
+ *
+ * Iterates every channel's ban, exception, invex, and quiet lists.  For
+ * each entry whose expire_at is set and in the past, the ban is removed
+ * and a MODE -b/e/I/Z is broadcast to local members and propagated to
+ * linked servers via TMODE.
+ *
+ * Registered at startup (init_channels) and called every 60 seconds.
+ */
+void
+expire_channel_bans(void *unused)
+{
+	(void)unused;
+
+	static const struct {
+		size_t   list_off;   /* offsetof(Channel, banlist/exceptlist/...) */
+		long     mode_type;  /* CHFL_BAN etc. */
+		char     mode_char;  /* 'b', 'e', 'I', 'Z' */
+	} lists[] = {
+		{ offsetof(struct Channel, banlist),    CHFL_BAN,       'b' },
+		{ offsetof(struct Channel, exceptlist), CHFL_EXCEPTION, 'e' },
+		{ offsetof(struct Channel, invexlist),  CHFL_INVEX,     'I' },
+		{ offsetof(struct Channel, quietlist),  CHFL_QUIET,     'Z' },
+	};
+
+	op_dlink_node *cptr, *cnext;
+	time_t now = op_current_time();
+
+	OP_DLINK_FOREACH_SAFE(cptr, cnext, global_channel_list.head)
+	{
+		struct Channel *chptr = cptr->data;
+
+		for(size_t li = 0; li < sizeof(lists)/sizeof(lists[0]); li++)
+		{
+			op_dlink_list *list =
+				(op_dlink_list *)((char *)chptr + lists[li].list_off);
+			op_dlink_node *bptr, *bnext;
+
+			OP_DLINK_FOREACH_SAFE(bptr, bnext, list->head)
+			{
+				struct Ban *ban = bptr->data;
+
+				if(ban->expire_at == 0 || now < ban->expire_at)
+					continue;
+
+				/* Remove from list and invalidate ban cache. */
+				op_dlinkDelete(&ban->node, list);
+				if(lists[li].mode_type == CHFL_BAN ||
+				   lists[li].mode_type == CHFL_EXCEPTION ||
+				   lists[li].mode_type == CHFL_QUIET)
+					chptr->bants++;
+
+				/* Build the full display string (includes $forward if set). */
+				char banstr[BANLEN];
+				if(ban->forward)
+					snprintf(banstr, sizeof(banstr), "%s$%s",
+						 ban->banstr, ban->forward);
+				else
+					op_strlcpy(banstr, ban->banstr, sizeof(banstr));
+
+				/* Broadcast to local channel members. */
+				sendto_channel_local(&me, ALL_MEMBERS, chptr,
+						     ":%s MODE %s -%c %s",
+						     me.name, chptr->chname,
+						     lists[li].mode_char, banstr);
+
+				/* Propagate to linked servers via TMODE. */
+				sendto_server(NULL, chptr, NOCAPS, NOCAPS,
+					      ":%s TMODE %ld %s -%c %s",
+					      me.id, (long)chptr->channelts,
+					      chptr->chname,
+					      lists[li].mode_char, banstr);
+
+				free_ban(ban);
+			}
+		}
+
+		/* Reap expired $t: entries from the access_list
+		 * (VOICE/HOST/OWNER entries stored by the ACCESS command).
+		 * These are not in a mode list, so they must be reaped here. */
+		{
+			op_dlink_node *aptr, *anext;
+			OP_DLINK_FOREACH_SAFE(aptr, anext, chptr->access_list.head)
+			{
+				struct AccessEntry *ae = aptr->data;
+
+				if(strncasecmp(ae->mask, "$t:", 3) != 0)
+					continue;
+
+				char *ep;
+				unsigned long ts = strtoul(ae->mask + 3, &ep, 10);
+				if(ts == 0 || ep == ae->mask + 3 || *ep != ':')
+					continue;
+
+				if(now < (time_t)ts)
+					continue;
+
+				/* Save before freeing. */
+				char saved_mask[BANLEN + 1];
+				long saved_when = (long)ae->when;
+				op_strlcpy(saved_mask, ae->mask, sizeof(saved_mask));
+
+				/* Propagate deletion to linked servers via TACCESS
+				 * (empty level field signals a deletion). */
+				sendto_server(NULL, chptr, CAP_TS6, NOCAPS,
+					":%s TACCESS %s %ld %ld %s :",
+					me.id, chptr->chname,
+					(long)chptr->channelts,
+					saved_when, saved_mask);
+
+				channel_access_delete(chptr, saved_mask);
+			}
+		}
+	}
 }
 
 /* -------------------------------------------------------------------------

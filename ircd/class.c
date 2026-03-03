@@ -1,30 +1,29 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  class.c: Controls connection classes.
+ * ophion: next-generation ircd.
+ * class.c: Connection class management.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
+ * Copyright (C) 1996-2002 Hybrid Development Team
+ * Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2025-2026 ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
 #include "stdinc.h"
 #include "defaults.h"
-
 #include "class.h"
 #include "client.h"
 #include "ircd.h"
@@ -34,112 +33,63 @@
 #include "send.h"
 #include "match.h"
 
-#define BAD_PING                -2
-
 op_dlink_list class_list;
 struct Class *default_class;
 
 struct Class *
 make_class(void)
 {
-	struct Class *tmp;
+	struct Class *cls = op_malloc(sizeof(struct Class));
 
-	tmp = op_malloc(sizeof(struct Class));
+	ConFreq(cls)  = DEFAULT_CONNECTFREQUENCY;
+	PingFreq(cls) = DEFAULT_PINGFREQUENCY;
+	MaxUsers(cls) = 1;
+	MaxSendq(cls) = DEFAULT_SENDQ;
+	cls->ip_limits = op_malloc(IPLIM_HTAB_SIZE * sizeof(iplim_ent_t));
 
-	ConFreq(tmp) = DEFAULT_CONNECTFREQUENCY;
-	PingFreq(tmp) = DEFAULT_PINGFREQUENCY;
-	MaxUsers(tmp) = 1;
-	MaxSendq(tmp) = DEFAULT_SENDQ;
-
-	tmp->ip_limits = op_malloc(IPLIM_HTAB_SIZE * sizeof(iplim_ent_t));
-	return tmp;
+	return cls;
 }
 
 void
-free_class(struct Class *tmp)
+free_class(struct Class *cls)
 {
-	op_free(tmp->ip_limits);
-
-	op_free(tmp->class_name);
-	op_free(tmp);
-
+	op_free(cls->ip_limits);
+	op_free(cls->class_name);
+	op_free(cls);
 }
 
-/*
- * get_conf_ping
- *
- * inputs	- pointer to struct ConfItem
- * output	- ping frequency
- * side effects - NONE
- */
-static int
-get_conf_ping(struct ConfItem *aconf)
-{
-	if((aconf) && ClassPtr(aconf))
-		return (ConfPingFreq(aconf));
-
-	return (BAD_PING);
-}
-
-/*
- * get_client_class
- *
- * inputs	- pointer to client struct
- * output	- pointer to name of class
- * side effects - NONE
- */
 const char *
 get_client_class(struct Client *target_p)
 {
-	const char *retc = "unknown";
-
 	if(target_p == NULL || IsMe(target_p))
-		return retc;
+		return "unknown";
 
 	if(IsServer(target_p))
-	{
-		struct server_conf *server_p = target_p->localClient->att_sconf;
-		return server_p->class_name;
-	}
-	else
-	{
-		struct ConfItem *aconf;
-		aconf = target_p->localClient->att_conf;
+		return target_p->localClient->att_sconf->class_name;
 
-		if((aconf == NULL) || (aconf->className == NULL))
-			retc = "default";
-		else
-			retc = aconf->className;
-	}
+	struct ConfItem *aconf = target_p->localClient->att_conf;
 
-	return (retc);
+	if(aconf == NULL || aconf->className == NULL)
+		return "default";
+
+	return aconf->className;
 }
 
-/*
- * get_client_ping
- *
- * inputs	- pointer to client struct
- * output	- ping frequency
- * side effects - NONE
- */
 int
 get_client_ping(struct Client *target_p)
 {
-	int ping = 0;
+	int ping;
 
 	if(IsServer(target_p))
 	{
-		struct server_conf *server_p = target_p->localClient->att_sconf;
-		ping = PingFreq(server_p->class);
+		ping = PingFreq(target_p->localClient->att_sconf->class);
 	}
 	else
 	{
-		struct ConfItem *aconf;
+		struct ConfItem *aconf = target_p->localClient->att_conf;
 
-		aconf = target_p->localClient->att_conf;
-
-		if(aconf != NULL)
-			ping = get_conf_ping(aconf);
+		if(aconf != NULL && ClassPtr(aconf))
+			ping = ConfPingFreq(aconf);
 		else
 			ping = DEFAULT_PINGFREQUENCY;
 	}
@@ -150,119 +100,72 @@ get_client_ping(struct Client *target_p)
 	return ping;
 }
 
-/*
- * get_con_freq
- *
- * inputs	- pointer to class struct
- * output	- connection frequency
- * side effects - NONE
- */
 int
 get_con_freq(struct Class *clptr)
 {
-	if(clptr)
-		return (ConFreq(clptr));
-	return (DEFAULT_CONNECTFREQUENCY);
+	return clptr ? ConFreq(clptr) : DEFAULT_CONNECTFREQUENCY;
 }
 
-/* add_class()
- *
- * input	- class to add
- * output	-
- * side effects - class is added to class_list if new, else old class
- *                is updated with new values.
- */
 void
 add_class(struct Class *classptr)
 {
-	struct Class *tmpptr;
-
-	tmpptr = find_class(classptr->class_name);
+	struct Class *tmpptr = find_class(classptr->class_name);
 
 	if(tmpptr == default_class)
 	{
 		op_dlinkAddAlloc(classptr, &class_list);
 		CurrUsers(classptr) = 0;
+		return;
 	}
-	else
-	{
-		MaxUsers(tmpptr) = MaxUsers(classptr);
-		MaxLocal(tmpptr) = MaxLocal(classptr);
-		MaxGlobal(tmpptr) = MaxGlobal(classptr);
-		MaxIdent(tmpptr) = MaxIdent(classptr);
-		PingFreq(tmpptr) = PingFreq(classptr);
-		MaxSendq(tmpptr) = MaxSendq(classptr);
-		ConFreq(tmpptr) = ConFreq(classptr);
-		CidrIpv4Bitlen(tmpptr) = CidrIpv4Bitlen(classptr);
-		CidrIpv6Bitlen(tmpptr) = CidrIpv6Bitlen(classptr);
-		CidrAmount(tmpptr) = CidrAmount(classptr);
 
-		free_class(classptr);
-	}
+	MaxUsers(tmpptr)      = MaxUsers(classptr);
+	MaxLocal(tmpptr)      = MaxLocal(classptr);
+	MaxGlobal(tmpptr)     = MaxGlobal(classptr);
+	MaxIdent(tmpptr)      = MaxIdent(classptr);
+	PingFreq(tmpptr)      = PingFreq(classptr);
+	MaxSendq(tmpptr)      = MaxSendq(classptr);
+	ConFreq(tmpptr)       = ConFreq(classptr);
+	CidrIpv4Bitlen(tmpptr)= CidrIpv4Bitlen(classptr);
+	CidrIpv6Bitlen(tmpptr)= CidrIpv6Bitlen(classptr);
+	CidrAmount(tmpptr)    = CidrAmount(classptr);
+
+	free_class(classptr);
 }
 
-
-/*
- * find_class
- *
- * inputs	- string name of class
- * output	- corresponding class pointer
- * side effects	- NONE
- */
 struct Class *
 find_class(const char *classname)
 {
-	struct Class *cltmp;
-	op_dlink_node *ptr;
-
 	if(classname == NULL)
 		return default_class;
 
+	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, class_list.head)
 	{
-		cltmp = ptr->data;
-
-		if(!strcmp(ClassName(cltmp), classname))
-			return cltmp;
+		struct Class *cls = ptr->data;
+		if(!strcmp(ClassName(cls), classname))
+			return cls;
 	}
 
 	return default_class;
 }
 
-/*
- * check_class
- *
- * inputs	- NONE
- * output	- NONE
- * side effects	-
- */
 void
 check_class(void)
 {
-	struct Class *cltmp;
-	op_dlink_node *ptr;
-	op_dlink_node *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, class_list.head)
 	{
-		cltmp = ptr->data;
-
-		if(MaxUsers(cltmp) < 0)
+		struct Class *cls = ptr->data;
+		if(MaxUsers(cls) < 0)
 		{
 			op_dlinkDestroy(ptr, &class_list);
-			if(CurrUsers(cltmp) <= 0)
-				free_class(cltmp);
+			if(CurrUsers(cls) <= 0)
+				free_class(cls);
 		}
 	}
 }
 
-/*
- * initclass
- *
- * inputs	- NONE
- * output	- NONE
- * side effects	-
- */
 void
 initclass(void)
 {
@@ -270,50 +173,30 @@ initclass(void)
 	ClassName(default_class) = op_strdup("default");
 }
 
-/*
- * report_classes
- *
- * inputs	- pointer to client to report to
- * output	- NONE
- * side effects	- class report is done to this client
- */
 void
 report_classes(struct Client *source_p)
 {
-	struct Class *cltmp;
 	op_dlink_node *ptr;
 
 	OP_DLINK_FOREACH(ptr, class_list.head)
 	{
-		cltmp = ptr->data;
-
-		sendto_one_numeric(source_p, RPL_STATSYLINE,
-				form_str(RPL_STATSYLINE),
-				ClassName(cltmp), PingFreq(cltmp),
-				ConFreq(cltmp), MaxUsers(cltmp),
-				MaxSendq(cltmp),
-				MaxLocal(cltmp), MaxIdent(cltmp),
-				MaxGlobal(cltmp), MaxIdent(cltmp),
-				CurrUsers(cltmp));
+		struct Class *cls = ptr->data;
+		sendto_one_numeric(source_p, RPL_STATSYLINE, form_str(RPL_STATSYLINE),
+			ClassName(cls), PingFreq(cls), ConFreq(cls),
+			MaxUsers(cls), MaxSendq(cls),
+			MaxLocal(cls), MaxIdent(cls),
+			MaxGlobal(cls), MaxIdent(cls),
+			CurrUsers(cls));
 	}
 
-	/* also output the default class */
 	sendto_one_numeric(source_p, RPL_STATSYLINE, form_str(RPL_STATSYLINE),
-			ClassName(default_class), PingFreq(default_class),
-			ConFreq(default_class), MaxUsers(default_class),
-			MaxSendq(default_class),
-			MaxLocal(default_class), MaxIdent(default_class),
-			MaxGlobal(default_class), MaxIdent(default_class),
-			CurrUsers(default_class));
+		ClassName(default_class), PingFreq(default_class), ConFreq(default_class),
+		MaxUsers(default_class), MaxSendq(default_class),
+		MaxLocal(default_class), MaxIdent(default_class),
+		MaxGlobal(default_class), MaxIdent(default_class),
+		CurrUsers(default_class));
 }
 
-/*
- * get_sendq
- *
- * inputs	- pointer to client
- * output	- sendq for this client as found from its class
- * side effects	- NONE
- */
 long
 get_sendq(struct Client *client_p)
 {
@@ -321,18 +204,12 @@ get_sendq(struct Client *client_p)
 		return DEFAULT_SENDQ;
 
 	if(IsServer(client_p))
-	{
-		struct server_conf *server_p;
-		server_p = client_p->localClient->att_sconf;
-		return MaxSendq(server_p->class);
-	}
-	else
-	{
-		struct ConfItem *aconf = client_p->localClient->att_conf;
+		return MaxSendq(client_p->localClient->att_sconf->class);
 
-		if(aconf != NULL && aconf->status & CONF_CLIENT)
-			return ConfMaxSendq(aconf);
-	}
+	struct ConfItem *aconf = client_p->localClient->att_conf;
+
+	if(aconf != NULL && aconf->status & CONF_CLIENT)
+		return ConfMaxSendq(aconf);
 
 	return DEFAULT_SENDQ;
 }

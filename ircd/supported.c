@@ -1,20 +1,21 @@
 /*
- *  charybdis: A slightly useful ircd.
- *  supported.c: isupport (005) numeric
+ *  ophion: an advanced internet relay chat daemon.
+ *  supported.c: isupport (005) numeric.
  *
- * Copyright (C) 2006 Jilles Tjoelker
+ *  Copyright (C) 2006 Jilles Tjoelker
+ *  Copyright (C) 2024 ophion development team
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
  * met:
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
- * 3.The name of the author may not be used to endorse or promote products
- *   derived from this software without specific prior written permission.
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 3. The name of the author may not be used to endorse or promote products
+ *    derived from this software without specific prior written permission.
  *
  * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
  * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
@@ -27,47 +28,6 @@
  * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
  * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
- */
-
-/* From the old supported.h which is
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2004 ircd-ratbox development team
- */
-/*
- * - from mirc's versions.txt
- *
- *  mIRC now supports the numeric 005 tokens: CHANTYPES=# and
- *  PREFIX=(ohv)@%+ and can handle a dynamic set of channel and
- *  nick prefixes.
- *
- *  mIRC assumes that @ is supported on all networks, any mode
- *  left of @ is assumed to have at least equal power to @, and
- *  any mode right of @ has less power.
- *
- *  mIRC has internal support for @%+ modes.
- *
- *  $nick() can now handle all mode letters listed in PREFIX.
- *
- *  Also added support for CHANMODES=A,B,C,D token (not currently
- *  supported by any servers), which lists all modes supported
- *  by a channel, where:
- *
- *    A = modes that take a parameter, and add or remove nicks
- *        or addresses to a list, such as +bIe for the ban,
- *        invite, and exception lists.
- *
- *    B = modes that change channel settings, but which take
- *        a parameter when they are set and unset, such as
- *        +k key, and -k key.
- *
- *    C = modes that change channel settings, but which take
- *        a parameter only when they are set, such as +l N,
- *        and -l.
- *
- *    D = modes that change channel settings, such as +imnpst
- *        and take no parameters.
- *
- *  All unknown/unlisted modes are treated as type D.
  */
 
 #include "stdinc.h"
@@ -94,9 +54,7 @@ struct isupportitem
 void
 add_isupport(const char *name, const char *(*func)(const void *), const void *param)
 {
-	struct isupportitem *item;
-
-	item = op_malloc(sizeof(struct isupportitem));
+	struct isupportitem *item = op_malloc(sizeof(struct isupportitem));
 	item->name = name;
 	item->func = func;
 	item->param = param;
@@ -107,21 +65,17 @@ const void *
 change_isupport(const char *name, const char *(*func)(const void *), const void *param)
 {
 	op_dlink_node *ptr;
-	struct isupportitem *item;
 	const void *oldvalue = NULL;
 
 	OP_DLINK_FOREACH(ptr, isupportlist.head)
 	{
-		item = ptr->data;
+		struct isupportitem *item = ptr->data;
 
-		if (!strcmp(item->name, name))
+		if(!strcmp(item->name, name))
 		{
 			oldvalue = item->param;
-
-			// item->name = name;
 			item->func = func;
 			item->param = param;
-
 			break;
 		}
 	}
@@ -133,13 +87,12 @@ void
 delete_isupport(const char *name)
 {
 	op_dlink_node *ptr, *next_ptr;
-	struct isupportitem *item;
 
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, isupportlist.head)
 	{
-		item = ptr->data;
+		struct isupportitem *item = ptr->data;
 
-		if (!strcmp(item->name, name))
+		if(!strcmp(item->name, name))
 		{
 			op_dlinkDelete(ptr, &isupportlist);
 			op_free(item);
@@ -152,38 +105,35 @@ void
 show_isupport(struct Client *client_p)
 {
 	op_dlink_node *ptr;
-	struct isupportitem *item;
-	const char *value;
 	char buf[512];
-	int extra_space;
-	unsigned int nchars, nparams;
-	int l;
+	int extra_space = strlen(client_p->name);
 
-	extra_space = strlen(client_p->name);
 	/* UID */
-	if (!MyClient(client_p) && extra_space < 9)
+	if(!MyClient(client_p) && extra_space < 9)
 		extra_space = 9;
 	/* :<me.name> 005 <nick> <params> :are supported by this server */
 	/* form_str(RPL_ISUPPORT) is %s :are supported by this server */
 	extra_space += strlen(me.name) + 1 + strlen(form_str(RPL_ISUPPORT));
 
-	nchars = extra_space, nparams = 0, buf[0] = '\0';
+	unsigned int nchars = extra_space, nparams = 0;
+	buf[0] = '\0';
+
 	OP_DLINK_FOREACH(ptr, isupportlist.head)
 	{
-		item = ptr->data;
-		value = (*item->func)(item->param);
-		if (value == NULL)
+		struct isupportitem *item = ptr->data;
+		const char *value = (*item->func)(item->param);
+		if(value == NULL)
 			continue;
-		l = strlen(item->name) + (EmptyString(value) ? 0 : 1 + strlen(value));
-		if (nchars + l + (nparams > 0) >= sizeof buf || nparams + 1 > 12)
+		int l = strlen(item->name) + (EmptyString(value) ? 0 : 1 + strlen(value));
+		if(nchars + l + (nparams > 0) >= sizeof buf || nparams + 1 > 12)
 		{
 			sendto_one_numeric(client_p, RPL_ISUPPORT, form_str(RPL_ISUPPORT), buf);
 			nchars = extra_space, nparams = 0, buf[0] = '\0';
 		}
-		if (nparams > 0)
+		if(nparams > 0)
 			op_strlcat(buf, " ", sizeof buf), nchars++;
 		op_strlcat(buf, item->name, sizeof buf);
-		if (!EmptyString(value))
+		if(!EmptyString(value))
 		{
 			op_strlcat(buf, "=", sizeof buf);
 			op_strlcat(buf, value, sizeof buf);
@@ -191,7 +141,7 @@ show_isupport(struct Client *client_p)
 		nchars += l;
 		nparams++;
 	}
-	if (nparams > 0)
+	if(nparams > 0)
 		sendto_one_numeric(client_p, RPL_ISUPPORT, form_str(RPL_ISUPPORT), buf);
 }
 
@@ -206,14 +156,12 @@ isupport_intptr(const void *ptr)
 const char *
 isupport_boolean(const void *ptr)
 {
-
 	return *(const int *)ptr ? "" : NULL;
 }
 
 const char *
 isupport_string(const void *ptr)
 {
-
 	return (const char *)ptr;
 }
 
@@ -226,9 +174,7 @@ isupport_stringptr(const void *ptr)
 const char *
 isupport_umode(const void *ptr)
 {
-	const char *str;
-
-	str = ptr;
+	const char *str = ptr;
 	return ConfigFileEntry.oper_only_umodes &
 		user_modes[(unsigned char)*str] ? NULL : str;
 }
@@ -281,11 +227,10 @@ isupport_targmax(const void *ptr)
 static const char *
 isupport_extban(const void *ptr)
 {
-	const char *p;
 	static char result[200];
 
-	p = get_extban_string();
-	if (EmptyString(p))
+	const char *p = get_extban_string();
+	if(EmptyString(p))
 		return NULL;
 	snprintf(result, sizeof result, "$,%s", p);
 	return result;
@@ -330,14 +275,13 @@ init_isupport(void)
 void
 chantypes_update(void)
 {
-	unsigned char *p;
 	memset(allowed_chantypes, '\0', sizeof allowed_chantypes);
 
-	p = (unsigned char *) allowed_chantypes;
+	unsigned char *p = (unsigned char *)allowed_chantypes;
 
-	for (unsigned int i = 0; i < 256; i++)
+	for(unsigned int i = 0; i < 256; i++)
 	{
-		if (IsChanPrefix(i))
-			*p++ = (unsigned char) i;
+		if(IsChanPrefix(i))
+			*p++ = (unsigned char)i;
 	}
 }

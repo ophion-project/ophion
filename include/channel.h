@@ -255,10 +255,11 @@ struct membership {
 
 /* A ban, exception, invite-exception, or quiet-list entry. */
 struct Ban {
-	char          *banstr;   /* the mask string */
-	char          *who;      /* setter nick!user@host */
-	time_t         when;     /* timestamp when set */
-	char          *forward;  /* forward channel for this ban, or NULL */
+	char          *banstr;    /* the mask string */
+	char          *who;       /* setter nick!user@host */
+	time_t         when;      /* timestamp when set */
+	time_t         expire_at; /* unix timestamp when ban expires; 0 = permanent */
+	char          *forward;   /* forward channel for this ban, or NULL */
 	op_dlink_node  node;
 };
 
@@ -428,6 +429,7 @@ void        free_ban(struct Ban *bptr);
 
 void destroy_channel(struct Channel *chptr);
 void free_channel_list(op_dlink_list *list);
+void expire_channel_bans(void *unused);
 
 /* -------------------------------------------------------------------------
  * Function declarations — mode-change log (CAP_MSEQ)

@@ -1,23 +1,23 @@
 /*
- * charybdis: an advanced Internet Relay Chat Daemon(ircd).
+ *  ophion: an advanced internet relay chat daemon.
+ *  logger.c: Log file management.
  *
- * Copyright (C) 2003 Lee H <lee@leeh.co.uk>
- * Copyright (C) 2003-2005 ircd-ratbox development team
- * Copyright (C) 2008 William Pitcock <nenolod@sacredspiral.co.uk>
+ *  Copyright (C) 2003 Lee H <lee@leeh.co.uk>
+ *  Copyright (C) 2003-2005 ircd-ratbox development team
+ *  Copyright (C) 2008 William Pitcock <nenolod@sacredspiral.co.uk>
+ *  Copyright (C) 2024 ophion development team
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
  * met:
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- *
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
- *
- * 3.The name of the author may not be used to endorse or promote products
- *   derived from this software without specific prior written permission.
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 3. The name of the author may not be used to endorse or promote products
+ *    derived from this software without specific prior written permission.
  *
  * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
  * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
@@ -61,7 +61,7 @@ struct log_struct
 
 static struct log_struct log_table[LAST_LOGFILE] =
 {
-	{ NULL, 				&log_main	},
+	{ NULL,					&log_main	},
 	{ &ConfigFileEntry.fname_userlog,	&log_user	},
 	{ &ConfigFileEntry.fname_fuserlog,	&log_fuser	},
 	{ &ConfigFileEntry.fname_operlog,	&log_oper	},
@@ -77,17 +77,18 @@ static struct log_struct log_table[LAST_LOGFILE] =
 static void
 verify_logfile_access(const char *filename)
 {
-	char *dirname, *d;
 	char buf[512];
-	d = op_dirname(filename);
-	dirname = LOCAL_COPY(d);
+	char *d = op_dirname(filename);
+	char *dirname = LOCAL_COPY(d);
 	op_free(d);
 
 	if(access(dirname, F_OK) == -1)
 	{
 		if(mkdir(dirname, 0750) != 0 && errno != EEXIST)
 		{
-			snprintf(buf, sizeof(buf), "WARNING: Unable to access logfile %s - parent directory %s does not exist and could not be created: %s", filename, dirname, strerror(errno));
+			snprintf(buf, sizeof(buf),
+				"WARNING: Unable to access logfile %s - parent directory %s does not exist and could not be created: %s",
+				filename, dirname, strerror(errno));
 			if(testing_conf || server_state_foreground)
 				fprintf(stderr, "%s\n", buf);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s", buf);
@@ -99,8 +100,9 @@ verify_logfile_access(const char *filename)
 	{
 		if(access(dirname, W_OK) == -1)
 		{
-			snprintf(buf, sizeof(buf), "WARNING: Unable to access logfile %s - access to parent directory %s failed: %s",
-				    filename, dirname, strerror(errno));
+			snprintf(buf, sizeof(buf),
+				"WARNING: Unable to access logfile %s - access to parent directory %s failed: %s",
+				filename, dirname, strerror(errno));
 			if(testing_conf || server_state_foreground)
 				fprintf(stderr, "%s\n", buf);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s", buf);
@@ -114,9 +116,7 @@ verify_logfile_access(const char *filename)
 		if(testing_conf || server_state_foreground)
 			fprintf(stderr, "%s\n", buf);
 		sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s", buf);
-		return;
 	}
-	return;
 }
 
 void
@@ -124,24 +124,19 @@ init_main_logfile(void)
 {
 	verify_logfile_access(logFileName);
 	if(log_main == NULL)
-	{
 		log_main = fopen(logFileName, "a");
-	}
 }
 
 void
 open_logfiles(void)
 {
-	int i;
-
 	close_logfiles();
 
 	log_main = fopen(logFileName, "a");
 
 	/* log_main is handled above, so just do the rest */
-	for(i = 1; i < LAST_LOGFILE; i++)
+	for(int i = 1; i < LAST_LOGFILE; i++)
 	{
-		/* reopen those with paths */
 		if(!EmptyString(*log_table[i].name))
 		{
 			verify_logfile_access(*log_table[i].name);
@@ -153,13 +148,11 @@ open_logfiles(void)
 void
 close_logfiles(void)
 {
-	int i;
-
 	if(log_main != NULL)
 		fclose(log_main);
 
 	/* log_main is handled above, so just do the rest */
-	for(i = 1; i < LAST_LOGFILE; i++)
+	for(int i = 1; i < LAST_LOGFILE; i++)
 	{
 		if(*log_table[i].logfile != NULL)
 		{
@@ -184,8 +177,7 @@ ilog(ilogfile dest, const char *format, ...)
 	vsnprintf(buf, sizeof(buf), format, args);
 	va_end(args);
 
-	snprintf(buf2, sizeof(buf2), "%s %s\n",
-			smalldate(op_current_time()), buf);
+	snprintf(buf2, sizeof(buf2), "%s %s\n", smalldate(op_current_time()), buf);
 
 	if(fputs(buf2, logfile) < 0)
 	{
@@ -200,7 +192,7 @@ ilog(ilogfile dest, const char *format, ...)
 static void
 _iprint(const char *domain, const char *buf)
 {
-	if (domain == NULL || buf == NULL)
+	if(domain == NULL || buf == NULL)
 		return;
 
 	fprintf(stderr, "%8s: %s\n", domain, buf);
@@ -292,9 +284,7 @@ const char *
 smalldate(time_t ltime)
 {
 	static char buf[MAX_DATE_STRING];
-	struct tm *lt;
-
-	lt = localtime(&ltime);
+	struct tm *lt = localtime(&ltime);
 
 	snprintf(buf, sizeof(buf), "%d/%d/%d %02d.%02d",
 		    lt->tm_year + 1900, lt->tm_mon + 1,
@@ -306,13 +296,8 @@ smalldate(time_t ltime)
 void
 ilog_error(const char *error)
 {
-	int e;
-	const char *errstr;
+	int e = errno;
 
-	e = errno;
-	errstr = strerror(e);
-
-	ilog(L_IOERROR, "%s: %d (%s)", error, e, errstr);
-	sendto_realops_snomask(SNO_DEBUG, L_ALL, "%s: %d (%s)",
-			error, e, errstr);
+	ilog(L_IOERROR, "%s: %d (%s)", error, e, strerror(e));
+	sendto_realops_snomask(SNO_DEBUG, L_ALL, "%s: %d (%s)", error, e, strerror(e));
 }
