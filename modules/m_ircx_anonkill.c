@@ -1,6 +1,26 @@
 /*
- * modules/m_ircx_anonkill.c
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_anonkill.c: user mode +K for anonymous (SYSTEM) kills.
  *
+ * Copyright (C) 2026 ophion development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * Anonymous kill module. Provides user mode +K which causes KILL
  * messages to show "SYSTEM" instead of the operator's name, similar
  * to Microsoft Exchange Chat / IRCX behavior.
@@ -65,8 +85,8 @@ DECLARE_MODULE_AV2(ircx_anonkill, _modinit, _moddeinit,
 static void
 check_umode_change(void *vdata)
 {
-	hook_data_umode_changed *data = vdata;
-	struct Client *source_p = data->client;
+	hook_data_umode_changed *data     = vdata;
+	struct Client           *source_p = data->client;
 
 	if (!MyClient(source_p))
 		return;

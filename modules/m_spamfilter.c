@@ -1,30 +1,23 @@
 /*
- * modules/m_spamfilter.c — Content-based spam filtering for Ophion IRC
- * Copyright (c) 2026 ophion development team
+ * ophion: an advanced internet relay chat daemon.
+ * m_spamfilter.c: Content-based spam filtering for Ophion IRC.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 /*
@@ -192,7 +185,7 @@ static int   yy_sf_type     = SF_TYPE_GLOB;
 static int   yy_sf_target   = SF_TARGET_ALL;
 static int   yy_sf_action   = SF_ACTION_BLOCK;
 static int   yy_sf_score    = 100;
-static bool  yy_sf_has_rule = false;   /* true once a 'match' directive is seen */
+static bool  yy_sf_has_rule = false;
 
 /* -------------------------------------------------------------------------
  * String tables (for config parsing and display)
@@ -201,7 +194,7 @@ static bool  yy_sf_has_rule = false;   /* true once a 'match' directive is seen 
 static const char *
 sf_action_name(int action)
 {
-	switch(action) {
+	switch (action) {
 	case SF_ACTION_WARN:  return "warn";
 	case SF_ACTION_BLOCK: return "block";
 	case SF_ACTION_KILL:  return "kill";
@@ -219,7 +212,7 @@ sf_type_name(int type)
 static const char *
 sf_target_name(int target)
 {
-	switch(target) {
+	switch (target) {
 	case SF_TARGET_CHANNEL: return "channel";
 	case SF_TARGET_PRIVATE: return "private";
 	case SF_TARGET_NOTICE:  return "notice";
@@ -232,11 +225,10 @@ sf_target_name(int target)
  * Rule lifecycle helpers
  * ---------------------------------------------------------------------- */
 
-/* Free a rule struct and all its heap-allocated fields. */
 static void
 sf_free_rule(struct sf_rule *r)
 {
-	if(r->regex_compiled)
+	if (r->regex_compiled)
 		regfree(&r->regex);
 	op_free(r->match);
 	op_free(r->reason);
@@ -255,14 +247,13 @@ sf_compile_regex(struct sf_rule *r, char *errbuf_out, size_t errbuf_sz)
 {
 	const char *pattern = r->match;
 
-	/* Strip PCRE-style case-insensitive prefix if present. */
-	if(strncmp(pattern, "(?i)", 4) == 0)
+	if (strncmp(pattern, "(?i)", 4) == 0)
 		pattern += 4;
 
 	int err = regcomp(&r->regex, pattern,
 			  REG_EXTENDED | REG_ICASE | REG_NOSUB);
-	if(err) {
-		if(errbuf_out)
+	if (err) {
+		if (errbuf_out)
 			regerror(err, &r->regex, errbuf_out, errbuf_sz);
 		return -1;
 	}
@@ -291,8 +282,8 @@ sf_make_rule(const char *match, int type, int target, int action,
 	r->score   = score;
 	r->runtime = runtime;
 
-	if(type == SF_TYPE_REGEX) {
-		if(sf_compile_regex(r, errbuf_out, errbuf_sz) != 0) {
+	if (type == SF_TYPE_REGEX) {
+		if (sf_compile_regex(r, errbuf_out, errbuf_sz) != 0) {
 			sf_free_rule(r);
 			return NULL;
 		}
@@ -311,12 +302,11 @@ sf_clear_conf_rules(void)
 	op_dlink_node *ptr, *nptr;
 	OP_DLINK_FOREACH_SAFE(ptr, nptr, sf_rules.head) {
 		struct sf_rule *r = ptr->data;
-		if(!r->runtime) {
+		if (!r->runtime) {
 			op_dlinkDelete(ptr, &sf_rules);
 			sf_free_rule(r);
 		}
 	}
-	/* Reset global settings to defaults; conf will override as needed. */
 	sf_threshold         = 100;
 	sf_exempt_opers      = true;
 	sf_exempt_registered = false;
@@ -332,14 +322,13 @@ sf_clear_runtime_rules(void)
 	op_dlink_node *ptr, *nptr;
 	OP_DLINK_FOREACH_SAFE(ptr, nptr, sf_rules.head) {
 		struct sf_rule *r = ptr->data;
-		if(r->runtime) {
+		if (r->runtime) {
 			op_dlinkDelete(ptr, &sf_rules);
 			sf_free_rule(r);
 		}
 	}
 }
 
-/* Remove and free every rule (both conf and runtime). Used at unload. */
 static void
 sf_clear_all_rules(void)
 {
@@ -371,14 +360,12 @@ sf_conf_begin(struct TopConf *tc)
 static int
 sf_conf_end(struct TopConf *tc)
 {
-	/* Blocks without 'match' only adjust global settings; no rule is created. */
-	if(!yy_sf_has_rule)
+	if (!yy_sf_has_rule)
 		return 0;
 
 	struct sf_rule *r = op_malloc(sizeof *r);
 	memset(r, 0, sizeof *r);
 
-	/* Transfer ownership of the accumulated yy_ strings into the rule. */
 	r->match   = yy_sf_match;  yy_sf_match  = NULL;
 	r->reason  = yy_sf_reason; yy_sf_reason = NULL;
 	r->type    = yy_sf_type;
@@ -387,9 +374,9 @@ sf_conf_end(struct TopConf *tc)
 	r->score   = yy_sf_score;
 	r->runtime = false;
 
-	if(r->type == SF_TYPE_REGEX) {
+	if (r->type == SF_TYPE_REGEX) {
 		char errbuf[256];
-		if(sf_compile_regex(r, errbuf, sizeof errbuf) != 0) {
+		if (sf_compile_regex(r, errbuf, sizeof errbuf) != 0) {
 			conf_report_error("spamfilter: bad regex \"%s\": %s",
 					  r->match, errbuf);
 			sf_free_rule(r);
@@ -413,9 +400,9 @@ static void
 sf_conf_set_type(void *data)
 {
 	const char *s = data;
-	if(irccmp(s, "glob") == 0)
+	if (irccmp(s, "glob") == 0)
 		yy_sf_type = SF_TYPE_GLOB;
-	else if(irccmp(s, "regex") == 0)
+	else if (irccmp(s, "regex") == 0)
 		yy_sf_type = SF_TYPE_REGEX;
 	else
 		conf_report_error("spamfilter: unknown type '%s' "
@@ -426,13 +413,13 @@ static void
 sf_conf_set_target(void *data)
 {
 	const char *s = data;
-	if(irccmp(s, "channel") == 0)
+	if (irccmp(s, "channel") == 0)
 		yy_sf_target = SF_TARGET_CHANNEL;
-	else if(irccmp(s, "private") == 0)
+	else if (irccmp(s, "private") == 0)
 		yy_sf_target = SF_TARGET_PRIVATE;
-	else if(irccmp(s, "notice") == 0)
+	else if (irccmp(s, "notice") == 0)
 		yy_sf_target = SF_TARGET_NOTICE;
-	else if(irccmp(s, "all") == 0)
+	else if (irccmp(s, "all") == 0)
 		yy_sf_target = SF_TARGET_ALL;
 	else
 		conf_report_error("spamfilter: unknown target '%s' "
@@ -443,13 +430,13 @@ static void
 sf_conf_set_action(void *data)
 {
 	const char *s = data;
-	if(irccmp(s, "warn") == 0)
+	if (irccmp(s, "warn") == 0)
 		yy_sf_action = SF_ACTION_WARN;
-	else if(irccmp(s, "block") == 0)
+	else if (irccmp(s, "block") == 0)
 		yy_sf_action = SF_ACTION_BLOCK;
-	else if(irccmp(s, "kill") == 0)
+	else if (irccmp(s, "kill") == 0)
 		yy_sf_action = SF_ACTION_KILL;
-	else if(irccmp(s, "kline") == 0)
+	else if (irccmp(s, "kline") == 0)
 		yy_sf_action = SF_ACTION_KLINE;
 	else
 		conf_report_error("spamfilter: unknown action '%s' "
@@ -467,7 +454,7 @@ static void
 sf_conf_set_score(void *data)
 {
 	int v = *(int *)data;
-	if(v < 1 || v > 10000) {
+	if (v < 1 || v > 10000) {
 		conf_report_error("spamfilter: score %d out of range [1,10000]; "
 				  "using 100", v);
 		v = 100;
@@ -479,7 +466,7 @@ static void
 sf_conf_set_threshold(void *data)
 {
 	int v = *(int *)data;
-	if(v < 1) {
+	if (v < 1) {
 		conf_report_error("spamfilter: threshold must be >= 1; "
 				  "using 100");
 		v = 100;
@@ -499,7 +486,6 @@ sf_conf_set_exempt_registered(void *data)
 	sf_exempt_registered = *(int *)data != 0;
 }
 
-/* Config directive descriptor table */
 static struct ConfEntry sf_conf_table[] = {
 	{ "match",             CF_QSTRING, sf_conf_set_match,             0, NULL },
 	{ "type",              CF_STRING,  sf_conf_set_type,              0, NULL },
@@ -528,13 +514,12 @@ static int
 sf_check(struct Client *source_p, const char *text, int target_flag,
 	 const char **reason_out)
 {
-	/* Apply global exemptions before evaluating any rules. */
-	if(sf_exempt_opers && IsOper(source_p))
+	if (sf_exempt_opers && IsOper(source_p))
 		return -1;
 
-	if(sf_exempt_registered
-	   && source_p->user
-	   && !EmptyString(source_p->user->suser))
+	if (sf_exempt_registered
+	    && source_p->user
+	    && !EmptyString(source_p->user->suser))
 		return -1;
 
 	int   total_score    = 0;
@@ -545,39 +530,35 @@ sf_check(struct Client *source_p, const char *text, int target_flag,
 	OP_DLINK_FOREACH(ptr, sf_rules.head) {
 		struct sf_rule *r = ptr->data;
 
-		if(!(r->target & target_flag))
+		if (!(r->target & target_flag))
 			continue;
 
 		bool hit = false;
-		if(r->type == SF_TYPE_GLOB)
+		if (r->type == SF_TYPE_GLOB)
 			hit = match(r->match, text) != 0;
-		else if(r->regex_compiled)
+		else if (r->regex_compiled)
 			hit = regexec(&r->regex, text, 0, NULL, 0) == 0;
 
-		if(!hit)
+		if (!hit)
 			continue;
 
 		total_score += r->score;
-		if(r->action > highest_action) {
+		if (r->action > highest_action) {
 			highest_action = r->action;
 			reason = r->reason;
 		}
 	}
 
-	if(total_score < sf_threshold)
+	if (total_score < sf_threshold)
 		return -1;
 
-	if(reason_out)
+	if (reason_out)
 		*reason_out = reason ? reason : "Spam filter";
 	return highest_action;
 }
 
 /* -------------------------------------------------------------------------
  * Enforce an action against a sender.
- *
- * For warn and block, opers are notified.  The actual blocking (setting
- * data->approved) is done by the hook caller so that it precedes any
- * exit_client() call here.
  * ---------------------------------------------------------------------- */
 
 static void
@@ -591,13 +572,11 @@ sf_enforce(struct Client *source_p, int action,
 		source_p->name, source_p->username, source_p->host,
 		context, sf_action_name(action), display);
 
-	switch(action) {
+	switch (action) {
 	case SF_ACTION_WARN:
-		/* Opers notified above; message is allowed through. */
 		break;
 
 	case SF_ACTION_BLOCK:
-		/* Caller handles blocking by setting data->approved. */
 		break;
 
 	case SF_ACTION_KILL:
@@ -615,7 +594,7 @@ sf_enforce(struct Client *source_p, int action,
 		struct ConfItem *aconf = make_conf();
 		aconf->status   = CONF_KILL;
 		aconf->created  = op_current_time();
-		aconf->hold     = op_current_time() + 3600;   /* 1-hour ban */
+		aconf->hold     = op_current_time() + 3600;
 		aconf->lifetime = aconf->hold;
 		aconf->user     = op_strdup(source_p->username);
 		aconf->host     = op_strdup(source_p->orighost);
@@ -638,8 +617,7 @@ h_sf_privmsg_channel(void *vdata)
 {
 	hook_data_privmsg_channel *data = vdata;
 
-	/* Only filter locally-originated messages not already blocked. */
-	if(data->approved != 0 || !MyClient(data->source_p))
+	if (data->approved != 0 || !MyClient(data->source_p))
 		return;
 
 	int target_flag = (data->msgtype == MESSAGE_TYPE_NOTICE)
@@ -647,16 +625,10 @@ h_sf_privmsg_channel(void *vdata)
 
 	const char *reason = NULL;
 	int action = sf_check(data->source_p, data->text, target_flag, &reason);
-	if(action < 0)
-		return;   /* clean message */
+	if (action < 0)
+		return;
 
-	if(action != SF_ACTION_WARN) {
-		/*
-		 * Send ERR_CANNOTSENDTOCHAN (404) to the sender BEFORE calling
-		 * sf_enforce(), because enforce() may call exit_client() for kill/
-		 * kline actions which frees source_p.  Setting data->approved tells
-		 * the msg_channel handler to silently discard the message.
-		 */
+	if (action != SF_ACTION_WARN) {
 		sendto_one_numeric(data->source_p, ERR_CANNOTSENDTOCHAN,
 				   form_str(ERR_CANNOTSENDTOCHAN),
 				   data->chptr->chname);
@@ -670,7 +642,7 @@ h_sf_privmsg_user(void *vdata)
 {
 	hook_data_privmsg_user *data = vdata;
 
-	if(data->approved != 0 || !MyClient(data->source_p))
+	if (data->approved != 0 || !MyClient(data->source_p))
 		return;
 
 	int target_flag = (data->msgtype == MESSAGE_TYPE_NOTICE)
@@ -678,10 +650,10 @@ h_sf_privmsg_user(void *vdata)
 
 	const char *reason = NULL;
 	int action = sf_check(data->source_p, data->text, target_flag, &reason);
-	if(action < 0)
+	if (action < 0)
 		return;
 
-	if(action != SF_ACTION_WARN) {
+	if (action != SF_ACTION_WARN) {
 		sendto_one_numeric(data->source_p, ERR_CANNOTSENDTOCHAN,
 				   form_str(ERR_CANNOTSENDTOCHAN),
 				   data->target_p->name);
@@ -693,7 +665,6 @@ h_sf_privmsg_user(void *vdata)
 /*
  * Hook: fires at the start of every config read (including REHASH).
  * Clears all config-file rules so they are rebuilt from the new config.
- * Runtime rules are preserved across REHASHes.
  */
 static void
 h_sf_conf_read_start(void *unused)
@@ -710,18 +681,13 @@ h_sf_conf_read_start(void *unused)
  *   SPAMFILTER ADD <type> <target> <action> <match> [:<reason>]
  *   SPAMFILTER DEL <match>
  *   SPAMFILTER CLEAR
- *
- * All subcommands require IRC operator status.
- * Runtime rules survive REHASH but are lost on server restart.
- * Config-file rules cannot be modified via this command.
  * ---------------------------------------------------------------------- */
 
 static void
 mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	      struct Client *source_p, int parc, const char **parv)
 {
-	/* All subcommands are oper-only. */
-	if(!IsOper(source_p)) {
+	if (!IsOper(source_p)) {
 		sendto_one(source_p, form_str(ERR_NOPRIVS),
 			   me.name, source_p->name, "spamfilter");
 		return;
@@ -729,10 +695,7 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	const char *subcmd = parv[1];
 
-	/* ------------------------------------------------------------------
-	 * SPAMFILTER LIST
-	 * ---------------------------------------------------------------- */
-	if(irccmp(subcmd, "LIST") == 0) {
+	if (irccmp(subcmd, "LIST") == 0) {
 		int n = 0;
 		op_dlink_node *ptr;
 		OP_DLINK_FOREACH(ptr, sf_rules.head) {
@@ -758,11 +721,8 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	/* ------------------------------------------------------------------
-	 * SPAMFILTER ADD <type> <target> <action> <match> [:<reason>]
-	 * ---------------------------------------------------------------- */
-	if(irccmp(subcmd, "ADD") == 0) {
-		if(parc < 6) {
+	if (irccmp(subcmd, "ADD") == 0) {
+		if (parc < 6) {
 			sendto_one_notice(source_p,
 				":Usage: SPAMFILTER ADD <type> <target> "
 				"<action> <match> [:<reason>]");
@@ -775,11 +735,10 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		const char *s_match  = parv[5];
 		const char *s_reason = (parc > 6) ? parv[6] : NULL;
 
-		/* Parse type */
 		int type;
-		if(irccmp(s_type, "glob") == 0)
+		if (irccmp(s_type, "glob") == 0)
 			type = SF_TYPE_GLOB;
-		else if(irccmp(s_type, "regex") == 0)
+		else if (irccmp(s_type, "regex") == 0)
 			type = SF_TYPE_REGEX;
 		else {
 			sendto_one_notice(source_p,
@@ -788,15 +747,14 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		/* Parse target */
 		int target;
-		if(irccmp(s_target, "channel") == 0)
+		if (irccmp(s_target, "channel") == 0)
 			target = SF_TARGET_CHANNEL;
-		else if(irccmp(s_target, "private") == 0)
+		else if (irccmp(s_target, "private") == 0)
 			target = SF_TARGET_PRIVATE;
-		else if(irccmp(s_target, "notice") == 0)
+		else if (irccmp(s_target, "notice") == 0)
 			target = SF_TARGET_NOTICE;
-		else if(irccmp(s_target, "all") == 0)
+		else if (irccmp(s_target, "all") == 0)
 			target = SF_TARGET_ALL;
 		else {
 			sendto_one_notice(source_p,
@@ -806,15 +764,14 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		/* Parse action */
 		int action;
-		if(irccmp(s_action, "warn") == 0)
+		if (irccmp(s_action, "warn") == 0)
 			action = SF_ACTION_WARN;
-		else if(irccmp(s_action, "block") == 0)
+		else if (irccmp(s_action, "block") == 0)
 			action = SF_ACTION_BLOCK;
-		else if(irccmp(s_action, "kill") == 0)
+		else if (irccmp(s_action, "kill") == 0)
 			action = SF_ACTION_KILL;
-		else if(irccmp(s_action, "kline") == 0)
+		else if (irccmp(s_action, "kline") == 0)
 			action = SF_ACTION_KLINE;
 		else {
 			sendto_one_notice(source_p,
@@ -825,10 +782,9 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 		char errbuf[256] = "";
 		struct sf_rule *r = sf_make_rule(s_match, type, target, action,
-						 100 /* default score */,
-						 s_reason, true /* runtime */,
+						 100, s_reason, true,
 						 errbuf, sizeof errbuf);
-		if(!r) {
+		if (!r) {
 			sendto_one_notice(source_p,
 				":SPAMFILTER ADD: bad regex \"%s\": %s",
 				s_match, errbuf);
@@ -860,11 +816,8 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	/* ------------------------------------------------------------------
-	 * SPAMFILTER DEL <match>
-	 * ---------------------------------------------------------------- */
-	if(irccmp(subcmd, "DEL") == 0) {
-		if(parc < 3) {
+	if (irccmp(subcmd, "DEL") == 0) {
+		if (parc < 3) {
 			sendto_one_notice(source_p,
 				":Usage: SPAMFILTER DEL <match>");
 			return;
@@ -876,16 +829,16 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		op_dlink_node *ptr, *nptr;
 		OP_DLINK_FOREACH_SAFE(ptr, nptr, sf_rules.head) {
 			struct sf_rule *r = ptr->data;
-			if(!r->runtime)
-				continue;   /* static rules are read-only */
-			if(strcmp(r->match, s_match) != 0)
+			if (!r->runtime)
+				continue;
+			if (strcmp(r->match, s_match) != 0)
 				continue;
 			op_dlinkDelete(ptr, &sf_rules);
 			sf_free_rule(r);
 			removed++;
 		}
 
-		if(removed > 0) {
+		if (removed > 0) {
 			sendto_one_notice(source_p,
 				":SPAMFILTER DEL: removed %d runtime rule(s) "
 				"matching \"%s\"", removed, s_match);
@@ -905,10 +858,7 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	/* ------------------------------------------------------------------
-	 * SPAMFILTER CLEAR
-	 * ---------------------------------------------------------------- */
-	if(irccmp(subcmd, "CLEAR") == 0) {
+	if (irccmp(subcmd, "CLEAR") == 0) {
 		sf_clear_runtime_rules();
 		sendto_one_notice(source_p,
 			":SPAMFILTER CLEAR: all runtime rules removed");
@@ -920,7 +870,6 @@ mo_spamfilter(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	/* Unknown subcommand */
 	sendto_one_notice(source_p,
 		":SPAMFILTER: unknown subcommand \"%s\" "
 		"(expected: LIST, ADD, DEL, CLEAR)", subcmd);

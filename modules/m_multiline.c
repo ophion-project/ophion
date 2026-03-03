@@ -1,32 +1,23 @@
 /*
- * modules/m_multiline.c
- * IRCv3 draft/multiline capability
+ * ophion: an advanced internet relay chat daemon.
+ * m_multiline.c: IRCv3 draft/multiline capability.
  *
- * Copyright (c) 2024 ophion contributors
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 /*
@@ -157,8 +148,7 @@ DECLARE_MODULE_AV2(m_multiline, modinit, moddeinit,
 static struct ml_batch *
 find_batch(struct Client *client_p)
 {
-	struct ml_batch *b;
-	for (b = open_batches; b != NULL; b = b->next)
+	for (struct ml_batch *b = open_batches; b != NULL; b = b->next)
 		if (b->client_p == client_p)
 			return b;
 	return NULL;
@@ -180,10 +170,7 @@ create_batch(struct Client *client_p, const char *ref, const char *target)
 static void
 destroy_batch(struct ml_batch *batch)
 {
-	struct ml_batch **pp;
-	int i;
-
-	for (pp = &open_batches; *pp != NULL; pp = &(*pp)->next)
+	for (struct ml_batch **pp = &open_batches; *pp != NULL; pp = &(*pp)->next)
 	{
 		if (*pp == batch)
 		{
@@ -192,7 +179,7 @@ destroy_batch(struct ml_batch *batch)
 		}
 	}
 
-	for (i = 0; i < batch->nlines; i++)
+	for (int i = 0; i < batch->nlines; i++)
 		op_free(batch->lines[i].text);
 
 	op_free(batch);
@@ -209,14 +196,14 @@ generate_batch_id(char *buf, size_t buflen)
 {
 	static const char chars[] =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-	uint32_t r = (uint32_t)op_current_time() ^ (uint32_t)(uintptr_t)buf;
-	r ^= ++batch_id_counter;
+	uint32_t rval = (uint32_t)op_current_time() ^ (uint32_t)(uintptr_t)buf;
+	rval ^= ++batch_id_counter;
 
 	size_t i;
 	for (i = 0; i < buflen - 1 && i < 12; i++)
 	{
-		r = r * 1103515245 + 12345;
-		buf[i] = chars[(r >> 16) % (sizeof(chars) - 1)];
+		rval = rval * 1103515245 + 12345;
+		buf[i] = chars[(rval >> 16) % (sizeof(chars) - 1)];
 	}
 	buf[i] = '\0';
 }
@@ -253,12 +240,11 @@ hook_client_exit(void *data)
 {
 	hook_data_client_exit *info = data;
 	struct Client *target_p = info->target;
-	struct ml_batch *b;
 
 	if (!IsClient(target_p))
 		return;
 
-	b = find_batch(target_p);
+	struct ml_batch *b = find_batch(target_p);
 	if (b != NULL)
 		destroy_batch(b);
 }
@@ -287,7 +273,6 @@ send_multiline_batch_to_one(struct Client *dest_p, struct Client *source_p,
                              struct ml_batch *batch, bool label_on_start)
 {
 	char batch_id[16];
-	int i;
 
 	generate_batch_id(batch_id, sizeof(batch_id));
 
@@ -312,7 +297,7 @@ send_multiline_batch_to_one(struct Client *dest_p, struct Client *source_p,
 	}
 
 	/* Per-line messages: batch/concat tags injected via outbound_msgbuf hook */
-	for (i = 0; i < batch->nlines; i++)
+	for (int i = 0; i < batch->nlines; i++)
 	{
 		g_ml_batch_ref = batch_id;
 		g_ml_concat    = batch->lines[i].concat;
@@ -345,13 +330,12 @@ send_multiline_batch_to_one(struct Client *dest_p, struct Client *source_p,
 static int
 build_fallback_lines(struct ml_batch *batch, char **out, int max)
 {
-	int n = 0;
 	size_t buflen = MULTILINE_MAX_BYTES + 512;
 	char *buf = op_malloc(buflen);
 	size_t pos = 0;
-	int i;
+	int n = 0;
 
-	for (i = 0; i < batch->nlines; i++)
+	for (int i = 0; i < batch->nlines; i++)
 	{
 		const char *text = batch->lines[i].text;
 		size_t len = strlen(text);
@@ -389,15 +373,10 @@ build_fallback_lines(struct ml_batch *batch, char **out, int max)
 static void
 dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 {
-	struct Channel *chptr;
-	int result;
 	char batch_id[16];
-	const char *cmdname;
 	char *fallback[MULTILINE_MAX_LINES];
-	int nfallback;
-	int i;
 
-	chptr = find_channel(batch->target);
+	struct Channel *chptr = find_channel(batch->target);
 	if (chptr == NULL)
 	{
 		if (batch->msgtype != MESSAGE_TYPE_NOTICE)
@@ -407,7 +386,7 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 	}
 
 	/* Permission check */
-	result = can_send(chptr, source_p, NULL);
+	int result = can_send(chptr, source_p, NULL);
 	if (!result)
 	{
 		if (chptr->mode.mode & MODE_OPMODERATE &&
@@ -441,7 +420,7 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 	if (MyClient(source_p) && batch->msgtype != MESSAGE_TYPE_NOTICE)
 		source_p->localClient->last = op_current_time();
 
-	cmdname = (batch->msgtype == MESSAGE_TYPE_NOTICE) ? "NOTICE" : "PRIVMSG";
+	const char *cmdname = (batch->msgtype == MESSAGE_TYPE_NOTICE) ? "NOTICE" : "PRIVMSG";
 
 	generate_batch_id(batch_id, sizeof(batch_id));
 
@@ -455,7 +434,7 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 		batch_id, chptr->chname);
 
 	/* Individual lines with @batch= tag (injected via outbound hook) */
-	for (i = 0; i < batch->nlines; i++)
+	for (int i = 0; i < batch->nlines; i++)
 	{
 		g_ml_batch_ref = batch_id;
 		g_ml_concat = batch->lines[i].concat;
@@ -477,8 +456,8 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 
 	/* --- Send fallback to non-multiline local members --- */
 
-	nfallback = build_fallback_lines(batch, fallback, MULTILINE_MAX_LINES);
-	for (i = 0; i < nfallback; i++)
+	int nfallback = build_fallback_lines(batch, fallback, MULTILINE_MAX_LINES);
+	for (int i = 0; i < nfallback; i++)
 	{
 		sendto_channel_local_with_capability_butone(source_p, ALL_MEMBERS,
 			0, CLICAP_MULTILINE, chptr,
@@ -488,7 +467,7 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 	}
 
 	/* --- Send fallback to remote servers --- */
-	for (i = 0; i < nfallback; i++)
+	for (int i = 0; i < nfallback; i++)
 	{
 		sendto_server(source_p, chptr, 0, 0,
 			":%s %s %s :%s",
@@ -506,7 +485,7 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 		}
 		else
 		{
-			for (i = 0; i < nfallback; i++)
+			for (int i = 0; i < nfallback; i++)
 				sendto_one(source_p,
 					":%s!%s@%s %s %s :%s",
 					source_p->name, source_p->username, source_p->host,
@@ -515,7 +494,7 @@ dispatch_channel(struct Client *source_p, struct ml_batch *batch)
 	}
 
 	/* Free fallback lines */
-	for (i = 0; i < nfallback; i++)
+	for (int i = 0; i < nfallback; i++)
 		op_free(fallback[i]);
 }
 
@@ -527,10 +506,7 @@ static void
 dispatch_user(struct Client *source_p, struct ml_batch *batch)
 {
 	struct Client *target_p;
-	const char *cmdname;
 	char *fallback[MULTILINE_MAX_LINES];
-	int nfallback;
-	int i;
 
 	if (MyClient(source_p))
 		target_p = find_named_person(batch->target);
@@ -545,7 +521,7 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 		return;
 	}
 
-	cmdname = (batch->msgtype == MESSAGE_TYPE_NOTICE) ? "NOTICE" : "PRIVMSG";
+	const char *cmdname = (batch->msgtype == MESSAGE_TYPE_NOTICE) ? "NOTICE" : "PRIVMSG";
 
 	/* Reset idle time */
 	if (MyClient(source_p) && batch->msgtype != MESSAGE_TYPE_NOTICE)
@@ -574,7 +550,7 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 		sendto_one_numeric(source_p, RPL_AWAY, form_str(RPL_AWAY),
 			target_p->name, target_p->user->away);
 
-	nfallback = build_fallback_lines(batch, fallback, MULTILINE_MAX_LINES);
+	int nfallback = build_fallback_lines(batch, fallback, MULTILINE_MAX_LINES);
 
 	if (MyClient(target_p))
 	{
@@ -592,7 +568,7 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 		else
 		{
 			/* Non-multiline local target: send individual lines */
-			for (i = 0; i < nfallback; i++)
+			for (int i = 0; i < nfallback; i++)
 				sendto_anywhere(target_p, source_p, cmdname,
 					":%s", fallback[i]);
 		}
@@ -600,7 +576,7 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 	else
 	{
 		/* Remote target: send individual fallback lines */
-		for (i = 0; i < nfallback; i++)
+		for (int i = 0; i < nfallback; i++)
 			sendto_anywhere(target_p, source_p, cmdname,
 				":%s", fallback[i]);
 	}
@@ -617,13 +593,13 @@ dispatch_user(struct Client *source_p, struct ml_batch *batch)
 		}
 		else
 		{
-			for (i = 0; i < nfallback; i++)
+			for (int i = 0; i < nfallback; i++)
 				sendto_anywhere_echo(target_p, source_p, cmdname,
 					":%s", fallback[i]);
 		}
 	}
 
-	for (i = 0; i < nfallback; i++)
+	for (int i = 0; i < nfallback; i++)
 		op_free(fallback[i]);
 }
 
@@ -636,9 +612,8 @@ dispatch_batch(struct Client *source_p, struct ml_batch *batch)
 {
 	/* Validate: batch must have at least one non-blank line */
 	bool has_content = false;
-	int i;
 
-	for (i = 0; i < batch->nlines; i++)
+	for (int i = 0; i < batch->nlines; i++)
 	{
 		if (batch->lines[i].text[0] != '\0')
 		{
@@ -802,8 +777,8 @@ batch_handler(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	if (ref[0] == '+')
 	{
 		/* BATCH +ref draft/multiline target */
-		const char *refid = ref + 1;
-		const char *type = (msgbuf_p->n_para >= 3) ? msgbuf_p->para[2] : "";
+		const char *refid  = ref + 1;
+		const char *type   = (msgbuf_p->n_para >= 3) ? msgbuf_p->para[2] : "";
 		const char *target = (msgbuf_p->n_para >= 4) ? msgbuf_p->para[3] : "";
 
 		/* Only handle draft/multiline type */

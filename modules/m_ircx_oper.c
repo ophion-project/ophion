@@ -1,6 +1,26 @@
 /*
- * modules/m_ircx_oper.c
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_oper.c: IRCX operator tools: GAG mode (+z) and OPFORCE commands.
  *
+ * Copyright (C) 2026 ophion development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * Unified IRCX operator tools per draft-pfenning-irc-extensions-04.
  *
  * Provides:
@@ -45,10 +65,10 @@ static const char ircx_oper_desc[] =
  * Per IRCX spec, gagged users have ALL messages silently discarded.
  */
 struct gag_entry {
-	char *mask;	/* user@host mask */
-	char *setter;	/* who set the gag */
-	time_t when;	/* when it was set */
-	time_t hold;	/* expiry time (0 = permanent) */
+	char *mask;    /* user@host mask */
+	char *setter;  /* who set the gag */
+	time_t when;   /* when it was set */
+	time_t hold;   /* expiry time (0 = permanent) */
 	op_dlink_node node;
 };
 
@@ -59,12 +79,13 @@ static void hook_gag_privmsg_user(void *vdata);
 static void hook_gag_umode_changed(void *vdata);
 static void hook_gag_new_local_user(void *vdata);
 static void hook_gag_burst_finished(void *vdata);
+
 mapi_hfn_list_av1 ircx_oper_hfnlist[] = {
 	{ "privmsg_channel", (hookfn) hook_gag_privmsg_channel, HOOK_HIGHEST },
-	{ "privmsg_user", (hookfn) hook_gag_privmsg_user, HOOK_HIGHEST },
-	{ "umode_changed", (hookfn) hook_gag_umode_changed, HOOK_NORMAL },
-	{ "new_local_user", (hookfn) hook_gag_new_local_user, HOOK_NORMAL },
-	{ "burst_finished", (hookfn) hook_gag_burst_finished, HOOK_NORMAL },
+	{ "privmsg_user",    (hookfn) hook_gag_privmsg_user,    HOOK_HIGHEST },
+	{ "umode_changed",   (hookfn) hook_gag_umode_changed,   HOOK_NORMAL  },
+	{ "new_local_user",  (hookfn) hook_gag_new_local_user,  HOOK_NORMAL  },
+	{ "burst_finished",  (hookfn) hook_gag_burst_finished,  HOOK_NORMAL  },
 	{ NULL, NULL, HOOK_NORMAL }
 };
 
@@ -72,16 +93,15 @@ mapi_hfn_list_av1 ircx_oper_hfnlist[] = {
 static struct gag_entry *
 find_gag_match(struct Client *client_p)
 {
-	op_dlink_node *ptr;
 	char buf[USERLEN + HOSTLEN + 2];
 
 	snprintf(buf, sizeof buf, "%s@%s", client_p->username, client_p->host);
 
+	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
 
-		/* skip expired entries */
 		if (ge->hold && ge->hold <= op_current_time())
 			continue;
 
@@ -116,16 +136,15 @@ static void
 add_gag_entry(struct Client *source_p, const char *mask, const char *setter,
               time_t hold, bool persist)
 {
-	struct gag_entry *ge;
+	struct gag_entry *ge = op_malloc(sizeof(struct gag_entry));
 
-	ge = op_malloc(sizeof(struct gag_entry));
-	ge->mask = op_strdup(mask);
+	ge->mask   = op_strdup(mask);
 	ge->setter = op_strdup(setter);
-	ge->when = op_current_time();
-	ge->hold = hold;
+	ge->when   = op_current_time();
+	ge->hold   = hold;
 	op_dlinkAdd(ge, &ge->node, &gag_list);
 
-	if(persist)
+	if (persist)
 	{
 		bans_db_add(BAN_GAG, mask, NULL,
 		            source_p ? get_oper_name(source_p) : setter,
@@ -258,8 +277,10 @@ hook_gag_umode_changed(void *vdata)
 
 	/* sync FLAGS_GAGGED with user mode */
 	if (source_p->umodes & user_modes['z'])
+	{
 		SetGagged(source_p);
-	else if (!(source_p->umodes & user_modes['z']))
+	}
+	else
 	{
 		/* only allow oper to remove +z (GAG) */
 		if ((data->oldumodes & user_modes['z']) && !IsOper(source_p))
@@ -282,9 +303,8 @@ static void
 hook_gag_new_local_user(void *vdata)
 {
 	struct Client *source_p = vdata;
-	struct gag_entry *ge;
 
-	ge = find_gag_match(source_p);
+	struct gag_entry *ge = find_gag_match(source_p);
 	if (ge != NULL)
 	{
 		SetGagged(source_p);
@@ -307,8 +327,6 @@ hook_gag_new_local_user(void *vdata)
 static void
 m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	struct Client *target_p;
-
 	if (!IsOper(source_p))
 	{
 		sendto_one_numeric(source_p, ERR_NOPRIVILEGES, form_str(ERR_NOPRIVILEGES));
@@ -325,9 +343,8 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	/* GAG LIST - show all persistent gag entries */
 	if (!op_strcasecmp(parv[1], "LIST"))
 	{
-		op_dlink_node *ptr;
-
 		sendto_one_notice(source_p, ":--- Persistent gag list ---");
+		op_dlink_node *ptr;
 		OP_DLINK_FOREACH(ptr, gag_list.head)
 		{
 			struct gag_entry *ge = ptr->data;
@@ -337,7 +354,8 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 
 			if (ge->hold)
 				sendto_one_notice(source_p, ":%s (by %s, expires in %lds)",
-					ge->mask, ge->setter, (long)(ge->hold - op_current_time()));
+					ge->mask, ge->setter,
+					(long)(ge->hold - op_current_time()));
 			else
 				sendto_one_notice(source_p, ":%s (by %s, permanent)",
 					ge->mask, ge->setter);
@@ -383,7 +401,7 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 		return;
 	}
 
-	target_p = find_named_person(parv[1]);
+	struct Client *target_p = find_named_person(parv[1]);
 	if (target_p == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOSUCHNICK,
@@ -404,7 +422,7 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	else if (parc >= 3 && !op_strcasecmp(parv[2], "ON"))
 		set_gag = 1;
 	else
-		set_gag = !IsGagged(target_p);	/* toggle */
+		set_gag = !IsGagged(target_p); /* toggle */
 
 	if (set_gag)
 	{
@@ -427,8 +445,10 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 			use_id(source_p), mask, get_oper_name(source_p));
 
 		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
-			"%s has gagged %s (%s)", get_oper_name(source_p), target_p->name, mask);
-		sendto_one_notice(source_p, ":%s is now gagged (persistent: %s)", target_p->name, mask);
+			"%s has gagged %s (%s)",
+			get_oper_name(source_p), target_p->name, mask);
+		sendto_one_notice(source_p, ":%s is now gagged (persistent: %s)",
+			target_p->name, mask);
 		/* per IRCX spec: user is NOT notified */
 	}
 	else
@@ -451,7 +471,8 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 			use_id(source_p), mask);
 
 		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
-			"%s has ungagged %s", get_oper_name(source_p), target_p->name);
+			"%s has ungagged %s",
+			get_oper_name(source_p), target_p->name);
 		sendto_one_notice(source_p, ":%s is no longer gagged", target_p->name);
 	}
 }
@@ -459,12 +480,10 @@ m_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 static void
 me_gag(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	struct Client *target_p;
-
 	if (parc < 3)
 		return;
 
-	target_p = find_person(parv[1]);
+	struct Client *target_p = find_person(parv[1]);
 	if (target_p == NULL)
 		return;
 
@@ -530,14 +549,12 @@ me_gag_clear(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *so
 static void
 me_gag_add(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	const char *mask, *setter;
-	time_t hold = 0;
-
 	if (parc < 3)
 		return;
 
-	mask = parv[1];
-	setter = parv[2];
+	const char *mask   = parv[1];
+	const char *setter = parv[2];
+	time_t hold = 0;
 	if (parc >= 4)
 		hold = atol(parv[3]);
 
@@ -567,7 +584,7 @@ me_gag_del(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 }
 
 /*
- * restore_gag_from_db — bans_db_gag_fn callback used during module init.
+ * restore_gag_from_db - bans_db_gag_fn callback used during module init.
  *
  * Called once per GAG row by bans_db_load_gags().  Adds each entry to the
  * in-memory gag_list without writing it back to the database (persist=false),
@@ -578,9 +595,8 @@ static void
 restore_gag_from_db(const char *mask, const char *setter,
                     const char *reason, time_t expire_at)
 {
+	/* Skip duplicates -- can happen if the module is reloaded. */
 	op_dlink_node *ptr;
-
-	/* Skip duplicates — can happen if the module is reloaded. */
 	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
@@ -599,8 +615,8 @@ hook_gag_burst_finished(void *vdata)
 {
 	hook_data_client *hclientinfo = vdata;
 	struct Client *server_p = hclientinfo->client;
-	op_dlink_node *ptr;
 
+	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;
@@ -629,8 +645,6 @@ hook_gag_burst_finished(void *vdata)
 static void
 m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	struct Channel *chptr;
-
 	if (!IsOper(source_p) || !IsOperAdmin(source_p))
 	{
 		sendto_one_numeric(source_p, ERR_NOPRIVILEGES, form_str(ERR_NOPRIVILEGES));
@@ -643,6 +657,8 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 			me.name, source_p->name, "OPFORCE");
 		return;
 	}
+
+	struct Channel *chptr;
 
 	if (!op_strcasecmp(parv[1], "JOIN"))
 	{
@@ -824,21 +840,9 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 			parv[3] : "Channel closed by server administrator";
 
 		/* determine kick source: anonymous if oper has +K */
-		const char *kickfrom;
-		const char *kickfrom_id;
-		bool anonymous = false;
-
-		if (user_modes['K'] && (source_p->umodes & user_modes['K']))
-		{
-			kickfrom = me.name;
-			kickfrom_id = me.id;
-			anonymous = true;
-		}
-		else
-		{
-			kickfrom = me.name;
-			kickfrom_id = me.id;
-		}
+		bool anonymous = (user_modes['K'] && (source_p->umodes & user_modes['K']));
+		const char *kickfrom    = me.name;
+		const char *kickfrom_id = me.id;
 
 		/* kick all members */
 		op_dlink_node *ptr, *next_ptr;
@@ -889,7 +893,8 @@ m_opforce(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		return;
 	}
 
-	sendto_one_notice(source_p, ":Usage: OPFORCE {JOIN|OP|KICK|MODE|CLOSE|FLOOD} <channel> [args]");
+	sendto_one_notice(source_p,
+		":Usage: OPFORCE {JOIN|OP|KICK|MODE|CLOSE|FLOOD} <channel> [args]");
 }
 
 /*
@@ -983,7 +988,11 @@ struct Message svsjoin_msgtab = {
 	{mg_unreg, mg_not_oper, mg_ignore, mg_ignore, mg_ignore, {m_svsjoin, 3}}
 };
 
-mapi_clist_av1 ircx_oper_clist[] = { &gag_msgtab, &gag_clear_msgtab, &gag_add_msgtab, &gag_del_msgtab, &opforce_msgtab, &svsjoin_msgtab, NULL };
+mapi_clist_av1 ircx_oper_clist[] = {
+	&gag_msgtab, &gag_clear_msgtab, &gag_add_msgtab,
+	&gag_del_msgtab, &opforce_msgtab, &svsjoin_msgtab,
+	NULL
+};
 
 static int
 ircx_oper_init(void)
@@ -1002,19 +1011,17 @@ ircx_oper_init(void)
 	 */
 	bans_db_load_gags(restore_gag_from_db);
 
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
-		op_dlink_node *ptr;
-		OP_DLINK_FOREACH(ptr, lclient_list.head)
+		struct Client *cp = ptr->data;
+		if (!MyClient(cp) || IsGagged(cp))
+			continue;
+		if (find_gag_match(cp) != NULL)
 		{
-			struct Client *cp = ptr->data;
-			if (!MyClient(cp) || IsGagged(cp))
-				continue;
-			if (find_gag_match(cp) != NULL)
-			{
-				SetGagged(cp);
-				if (user_modes['z'])
-					cp->umodes |= user_modes['z'];
-			}
+			SetGagged(cp);
+			if (user_modes['z'])
+				cp->umodes |= user_modes['z'];
 		}
 	}
 
@@ -1024,8 +1031,6 @@ ircx_oper_init(void)
 static void
 ircx_oper_deinit(void)
 {
-	op_dlink_node *ptr, *next;
-
 	user_modes['z'] = 0;
 	construct_umodebuf();
 
@@ -1033,6 +1038,7 @@ ircx_oper_deinit(void)
 		op_event_delete(expire_gag_ev);
 
 	/* free all gag entries */
+	op_dlink_node *ptr, *next;
 	OP_DLINK_FOREACH_SAFE(ptr, next, gag_list.head)
 	{
 		struct gag_entry *ge = ptr->data;

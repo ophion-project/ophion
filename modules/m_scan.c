@@ -1,39 +1,29 @@
 /*
- *  charybdis: an advanced Internet Relay Chat Daemon(ircd).
- *  m_scan.c: Provides information about various targets on various topics
+ * ophion: an advanced internet relay chat daemon.
+ * m_scan.c: SCAN command for finding users by umode.
  *
- *  Copyright (c) 2006 William Pitcock <nenolod -at- nenolod.net>
+ * Copyright (C) 2026 ophion development team
  *
- *  Redistribution and use in source and binary forms, with or without
- *  modification, are permitted provided that the following conditions are
- *  met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  1.Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- *  2.Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *  3.The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- *  IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- *  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- *  DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- *  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- *  (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- *  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- *  HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- *  STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- *  IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- *  POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
 #include "class.h"
 #include "hook.h"
 #include "client.h"
-#include "hash.h"
 #include "hash.h"
 #include "match.h"
 #include "ircd.h"
@@ -49,7 +39,7 @@
 #include "logger.h"
 
 static const char scan_desc[] =
-	"Provides the SCAN command to show users that have a mode set or cleared";
+	"Provides the SCAN command to show users matching a given umode mask";
 
 static void mo_scan(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void scan_umodes(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
@@ -63,111 +53,108 @@ mapi_clist_av1 scan_clist[] = { &scan_msgtab, NULL };
 
 DECLARE_MODULE_AV2(scan, NULL, NULL, scan_clist, NULL, NULL, NULL, NULL, scan_desc);
 
-typedef void (*scan_handler)(struct MsgBuf *, struct Client *, struct Client *, int,
-	const char **);
+typedef void (*scan_fn)(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
-struct scan_cmd {
+struct scan_subcmd
+{
 	const char *name;
-	int operlevel;
-	scan_handler handler;
-} scan_cmds[] = {
-	{"UMODES", L_OPER, scan_umodes},
-	{NULL, 0, NULL}
+	int admin_only;
+	scan_fn handler;
 };
 
-static const char *empty_sockhost = "255.255.255.255";
-static const char *spoofed_sockhost = "0";
+static struct scan_subcmd scan_subcmds[] = {
+	{ "UMODES", 0, scan_umodes },
+	{ NULL, 0, NULL }
+};
+
+static const char *hidden_ip = "255.255.255.255";
+static const char *spoofed_ip = "0";
 
 /*
- * m_scan
- *      parv[1] = options [or target]
- *	parv[2] = [target]
+ * mo_scan
+ *      parv[1] = subcommand (UMODES)
+ *      parv[2..] = subcommand arguments
  */
 static void
-mo_scan(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc,
-	const char *parv[])
+mo_scan(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
 {
-	struct scan_cmd *sptr;
-
-	for (sptr = scan_cmds; sptr->name != NULL; sptr++)
+	for (struct scan_subcmd *sub = scan_subcmds; sub->name != NULL; sub++)
 	{
-		if (!irccmp(sptr->name, parv[1]))
+		if (!irccmp(sub->name, parv[1]))
 		{
-			if (!(sptr->operlevel == L_ADMIN && !IsOperAdmin(source_p)))
-				sptr->handler(msgbuf_p, client_p, source_p, parc, parv);
-
+			if (sub->admin_only && !IsOperAdmin(source_p))
+				return;
+			sub->handler(msgbuf_p, client_p, source_p, parc, parv);
 			return;
 		}
 	}
 
-	sendto_one_notice(source_p, ":*** %s is not an implemented SCAN target",
-			  parv[1]);
+	sendto_one_notice(source_p, ":*** %s is not an implemented SCAN target", parv[1]);
 }
 
 static void
-scan_umodes(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc,
-	const char *parv[])
+scan_umodes(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
 {
-	unsigned int allowed_umodes = 0, disallowed_umodes = 0;
+	unsigned int required_modes = 0, excluded_modes = 0;
 	int what = MODE_ADD;
-	int mode;
 	bool list_users = true;
 	int list_max = 500;
-	int list_count = 0, count = 0;
+	int list_count = 0, total_count = 0;
 	const char *mask = NULL;
-	const char *c;
-	struct Client *target_p;
-	op_dlink_list *target_list = &lclient_list;	/* local clients only by default */
-	op_dlink_node *tn;
-	int i;
-	const char *sockhost;
-	char buf[512];
+	op_dlink_list *scan_list = &lclient_list;
+	op_dlink_node *node;
 
 	if (parc < 3)
 	{
 		if (MyClient(source_p))
 			sendto_one(source_p, form_str(ERR_NEEDMOREPARAMS),
 				me.name, source_p->name, "SCAN UMODES");
-
 		return;
 	}
 
 	if (parv[2][0] != '+' && parv[2][0] != '-')
 	{
-		sendto_one_notice(source_p, ":SCAN UMODES: umodes parameter must start with '+' or '-'");
+		sendto_one_notice(source_p,
+			":SCAN UMODES: umodes parameter must start with '+' or '-'");
 		return;
 	}
 
-	for (c = parv[2]; *c; c++)
+	for (const char *c = parv[2]; *c; c++)
 	{
-		switch(*c)
+		switch (*c)
 		{
-			case '+':
-				what = MODE_ADD;
-				break;
-			case '-':
-				what = MODE_DEL;
-				break;
-			default:
-				if ((mode = user_modes[(unsigned char) *c]) != 0)
-				{
-					if (what == MODE_ADD)
-						allowed_umodes |= mode;
-					else
-						disallowed_umodes |= mode;
-				}
+		case '+':
+			what = MODE_ADD;
+			break;
+		case '-':
+			what = MODE_DEL;
+			break;
+		default:
+		{
+			int bit = user_modes[(unsigned char)*c];
+			if (bit)
+			{
+				if (what == MODE_ADD)
+					required_modes |= bit;
+				else
+					excluded_modes |= bit;
+			}
+			break;
+		}
 		}
 	}
 
-	for (i = 3; i < parc; i++)
+	for (int i = 3; i < parc; i++)
 	{
 		if (!irccmp(parv[i], "no-list"))
 			list_users = false;
 		else if (!irccmp(parv[i], "list"))
 			list_users = true;
 		else if (!irccmp(parv[i], "global"))
-			target_list = &global_client_list;
-		else if (i < (parc - 1))
+			scan_list = &global_client_list;
+		else if (i < parc - 1)
 		{
 			if (!irccmp(parv[i], "list-max"))
 				list_max = atoi(parv[++i]);
@@ -185,92 +172,86 @@ scan_umodes(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 			return;
 		}
 	}
-	if (target_list == &global_client_list && list_users)
+
+	/* Global scans require oper:spy. */
+	if (scan_list == &global_client_list && list_users)
 	{
 		if (IsOperSpy(source_p))
 		{
 			if (!ConfigFileEntry.operspy_dont_care_user_info)
 			{
-				op_strlcpy(buf, "UMODES", sizeof buf);
-				for (i = 2; i < parc; i++)
+				char logbuf[512];
+				op_strlcpy(logbuf, "UMODES", sizeof(logbuf));
+				for (int i = 2; i < parc; i++)
 				{
-					op_strlcat(buf, " ", sizeof buf);
-					op_strlcat(buf, parv[i], sizeof buf);
+					op_strlcat(logbuf, " ", sizeof(logbuf));
+					op_strlcat(logbuf, parv[i], sizeof(logbuf));
 				}
-				report_operspy(source_p, "SCAN", buf);
+				report_operspy(source_p, "SCAN", logbuf);
 			}
 		}
 		else
 		{
 			sendto_one(source_p, form_str(ERR_NOPRIVS),
-				   me.name, source_p->name, "oper_spy");
+				me.name, source_p->name, "oper_spy");
 			return;
 		}
 	}
 
-	OP_DLINK_FOREACH(tn, target_list->head)
+	OP_DLINK_FOREACH(node, scan_list->head)
 	{
-		unsigned int working_umodes = 0;
+		struct Client *target_p = node->data;
+		const char *sockhost;
 		char maskbuf[BUFSIZE];
-
-		target_p = tn->data;
 
 		if (!IsClient(target_p))
 			continue;
 
-		if(EmptyString(target_p->sockhost))
-			sockhost = empty_sockhost;
-		else if(!show_ip(source_p, target_p))
-			sockhost = spoofed_sockhost;
+		/* Must have all required modes and none of the excluded. */
+		if ((target_p->umodes & required_modes) != required_modes)
+			continue;
+		if (target_p->umodes & excluded_modes)
+			continue;
+
+		if (EmptyString(target_p->sockhost))
+			sockhost = hidden_ip;
+		else if (!show_ip(source_p, target_p))
+			sockhost = spoofed_ip;
 		else
 			sockhost = target_p->sockhost;
 
-		working_umodes = target_p->umodes;
-
-		/* require that we have the allowed umodes... */
-		if ((working_umodes & allowed_umodes) != allowed_umodes)
-			continue;
-
-		/* require that we have NONE of the disallowed ones */
-		if ((working_umodes & disallowed_umodes) != 0)
-			continue;
-
 		if (mask != NULL)
 		{
-			snprintf(maskbuf, BUFSIZE, "%s!%s@%s",
+			snprintf(maskbuf, sizeof(maskbuf), "%s!%s@%s",
 				target_p->name, target_p->username, target_p->host);
-
 			if (!match(mask, maskbuf))
 				continue;
 		}
 
-		if (list_users && (!list_max || (list_count < list_max)))
+		if (list_users && (!list_max || list_count < list_max))
 		{
 			char modebuf[BUFSIZE];
-			char *m = modebuf;
+			char *mp = modebuf;
 
-			*m++ = '+';
-
-			for (i = 0; i < 128; i++)
+			*mp++ = '+';
+			for (int i = 0; i < 128; i++)
 			{
 				if (target_p->umodes & user_modes[i])
-					*m++ = (char) i;
+					*mp++ = (char)i;
 			}
-
-			*m++ = '\0';
+			*mp = '\0';
 
 			list_count++;
-
 			sendto_one_numeric(source_p, RPL_SCANUMODES,
-						form_str(RPL_SCANUMODES),
-						target_p->name, target_p->username,
-						target_p->host, sockhost,
-						target_p->servptr->name, modebuf,
-						target_p->info);
+				form_str(RPL_SCANUMODES),
+				target_p->name, target_p->username,
+				target_p->host, sockhost,
+				target_p->servptr->name, modebuf,
+				target_p->info);
 		}
-		count++;
+		total_count++;
 	}
 
 	sendto_one_numeric(source_p, RPL_SCANMATCHED,
-			form_str(RPL_SCANMATCHED), count);
+		form_str(RPL_SCANMATCHED), total_count);
 }

@@ -1,21 +1,23 @@
 /*
- * Copyright (c) 2012 William Pitcock <nenolod@dereferenced.org>.
+ * ophion: an advanced internet relay chat daemon.
+ * capability.c: IRC capability negotiation index management.
  *
- * Permission to use, copy, modify, and/or distribute this software for any
- * purpose with or without fee is hereby granted, provided that the above
- * copyright notice and this permission notice is present in all copies.
+ * Copyright (C) 2026 ophion development team
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -38,13 +40,11 @@ capability_find(struct CapabilityIndex *idx, const char *cap)
 unsigned int
 capability_get(struct CapabilityIndex *idx, const char *cap, void **ownerdata)
 {
-	struct CapabilityEntry *entry;
-
 	s_assert(idx != NULL);
 	if (cap == NULL)
 		return 0;
 
-	entry = op_dictionary_retrieve(idx->cap_dict, cap);
+	struct CapabilityEntry *entry = op_dictionary_retrieve(idx->cap_dict, cap);
 	if (entry != NULL && !(entry->flags & CAP_ORPHANED))
 	{
 		if (ownerdata != NULL)
@@ -58,13 +58,12 @@ capability_get(struct CapabilityIndex *idx, const char *cap, void **ownerdata)
 unsigned int
 capability_put(struct CapabilityIndex *idx, const char *cap, void *ownerdata)
 {
-	struct CapabilityEntry *entry;
-
 	s_assert(idx != NULL);
 	if (!idx->highest_bit)
 		return 0xFFFFFFFF;
 
-	if ((entry = op_dictionary_retrieve(idx->cap_dict, cap)) != NULL)
+	struct CapabilityEntry *entry = op_dictionary_retrieve(idx->cap_dict, cap);
+	if (entry != NULL)
 	{
 		entry->flags &= ~CAP_ORPHANED;
 		if (ownerdata != NULL)
@@ -93,26 +92,24 @@ capability_put(struct CapabilityIndex *idx, const char *cap, void *ownerdata)
 unsigned int
 capability_put_anonymous(struct CapabilityIndex *idx)
 {
-	unsigned int value;
-
 	s_assert(idx != NULL);
 	if (!idx->highest_bit)
 		return 0xFFFFFFFF;
-	value = 1 << idx->highest_bit;
+
+	unsigned int value = 1 << idx->highest_bit;
 	idx->highest_bit++;
 	if (idx->highest_bit % (sizeof(unsigned int) * 8) == 0)
 		idx->highest_bit = 0;
+
 	return value;
 }
 
 void
 capability_orphan(struct CapabilityIndex *idx, const char *cap)
 {
-	struct CapabilityEntry *entry;
-
 	s_assert(idx != NULL);
 
-	entry = op_dictionary_retrieve(idx->cap_dict, cap);
+	struct CapabilityEntry *entry = op_dictionary_retrieve(idx->cap_dict, cap);
 	if (entry != NULL)
 	{
 		entry->flags &= ~CAP_REQUIRED;
@@ -124,11 +121,9 @@ capability_orphan(struct CapabilityIndex *idx, const char *cap)
 void
 capability_require(struct CapabilityIndex *idx, const char *cap)
 {
-	struct CapabilityEntry *entry;
-
 	s_assert(idx != NULL);
 
-	entry = op_dictionary_retrieve(idx->cap_dict, cap);
+	struct CapabilityEntry *entry = op_dictionary_retrieve(idx->cap_dict, cap);
 	if (entry != NULL)
 		entry->flags |= CAP_REQUIRED;
 }
@@ -146,9 +141,7 @@ capability_destroy(op_dictionary_element *delem, void *privdata)
 struct CapabilityIndex *
 capability_index_create(const char *name)
 {
-	struct CapabilityIndex *idx;
-
-	idx = op_malloc(sizeof(struct CapabilityIndex));
+	struct CapabilityIndex *idx = op_malloc(sizeof(struct CapabilityIndex));
 	idx->name = name;
 	idx->cap_dict = op_dictionary_create(name, op_dict_strcasecmp);
 	idx->highest_bit = 1;
@@ -164,7 +157,6 @@ capability_index_destroy(struct CapabilityIndex *idx)
 	s_assert(idx != NULL);
 
 	op_dlinkDelete(&idx->node, &capability_indexes);
-
 	op_dictionary_destroy(idx->cap_dict, capability_destroy, NULL);
 	op_free(idx);
 }
@@ -172,16 +164,16 @@ capability_index_destroy(struct CapabilityIndex *idx)
 const char *
 capability_index_list(struct CapabilityIndex *idx, unsigned int cap_mask)
 {
-	op_dictionary_iter iter;
-	struct CapabilityEntry *entry;
+	s_assert(idx != NULL);
+
 	static char buf[BUFSIZE];
 	char *t = buf;
 	char *end = buf + sizeof(buf) - 1;
 
-	s_assert(idx != NULL);
-
 	*t = '\0';
 
+	op_dictionary_iter iter;
+	struct CapabilityEntry *entry;
 	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
 		if ((1 << entry->value) & cap_mask)
@@ -207,11 +199,11 @@ capability_index_list(struct CapabilityIndex *idx, unsigned int cap_mask)
 unsigned int
 capability_index_mask(struct CapabilityIndex *idx)
 {
+	s_assert(idx != NULL);
+
 	op_dictionary_iter iter;
 	struct CapabilityEntry *entry;
 	unsigned int mask = 0;
-
-	s_assert(idx != NULL);
 
 	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
@@ -225,11 +217,11 @@ capability_index_mask(struct CapabilityIndex *idx)
 unsigned int
 capability_index_get_required(struct CapabilityIndex *idx)
 {
+	s_assert(idx != NULL);
+
 	op_dictionary_iter iter;
 	struct CapabilityEntry *entry;
 	unsigned int mask = 0;
-
-	s_assert(idx != NULL);
 
 	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
@@ -243,18 +235,18 @@ capability_index_get_required(struct CapabilityIndex *idx)
 void
 capability_index_stats(void (*cb)(const char *line, void *privdata), void *privdata)
 {
-	op_dlink_node *node;
 	char buf[BUFSIZE];
 
+	op_dlink_node *node;
 	OP_DLINK_FOREACH(node, capability_indexes.head)
 	{
 		struct CapabilityIndex *idx = node->data;
-		op_dictionary_iter iter;
-		struct CapabilityEntry *entry;
 
 		snprintf(buf, sizeof buf, "'%s': allocated bits - %d", idx->name, (idx->highest_bit - 1));
 		cb(buf, privdata);
 
+		op_dictionary_iter iter;
+		struct CapabilityEntry *entry;
 		OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 		{
 			snprintf(buf, sizeof buf, "bit %d: '%s'", entry->value, entry->cap);

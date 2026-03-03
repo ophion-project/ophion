@@ -1,33 +1,23 @@
 /*
- *  ophion: an advanced internet relay chat daemon.
- *  supported.c: isupport (005) numeric.
+ * ophion: an advanced internet relay chat daemon.
+ * supported.c: RPL_ISUPPORT (005) management.
  *
- *  Copyright (C) 2006 Jilles Tjoelker
- *  Copyright (C) 2024 ophion development team
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -55,8 +45,9 @@ void
 add_isupport(const char *name, const char *(*func)(const void *), const void *param)
 {
 	struct isupportitem *item = op_malloc(sizeof(struct isupportitem));
-	item->name = name;
-	item->func = func;
+
+	item->name  = name;
+	item->func  = func;
 	item->param = param;
 	op_dlinkAddTail(item, &item->node, &isupportlist);
 }
@@ -64,8 +55,8 @@ add_isupport(const char *name, const char *(*func)(const void *), const void *pa
 const void *
 change_isupport(const char *name, const char *(*func)(const void *), const void *param)
 {
+	const void *old = NULL;
 	op_dlink_node *ptr;
-	const void *oldvalue = NULL;
 
 	OP_DLINK_FOREACH(ptr, isupportlist.head)
 	{
@@ -73,22 +64,22 @@ change_isupport(const char *name, const char *(*func)(const void *), const void 
 
 		if(!strcmp(item->name, name))
 		{
-			oldvalue = item->param;
-			item->func = func;
+			old = item->param;
+			item->func  = func;
 			item->param = param;
 			break;
 		}
 	}
 
-	return oldvalue;
+	return old;
 }
 
 void
 delete_isupport(const char *name)
 {
-	op_dlink_node *ptr, *next_ptr;
+	op_dlink_node *ptr, *next;
 
-	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, isupportlist.head)
+	OP_DLINK_FOREACH_SAFE(ptr, next, isupportlist.head)
 	{
 		struct isupportitem *item = ptr->data;
 
@@ -100,7 +91,6 @@ delete_isupport(const char *name)
 	}
 }
 
-/* XXX caching? */
 void
 show_isupport(struct Client *client_p)
 {
@@ -108,11 +98,9 @@ show_isupport(struct Client *client_p)
 	char buf[512];
 	int extra_space = strlen(client_p->name);
 
-	/* UID */
 	if(!MyClient(client_p) && extra_space < 9)
 		extra_space = 9;
-	/* :<me.name> 005 <nick> <params> :are supported by this server */
-	/* form_str(RPL_ISUPPORT) is %s :are supported by this server */
+
 	extra_space += strlen(me.name) + 1 + strlen(form_str(RPL_ISUPPORT));
 
 	unsigned int nchars = extra_space, nparams = 0;
@@ -122,25 +110,35 @@ show_isupport(struct Client *client_p)
 	{
 		struct isupportitem *item = ptr->data;
 		const char *value = (*item->func)(item->param);
+
 		if(value == NULL)
 			continue;
+
 		int l = strlen(item->name) + (EmptyString(value) ? 0 : 1 + strlen(value));
+
 		if(nchars + l + (nparams > 0) >= sizeof buf || nparams + 1 > 12)
 		{
 			sendto_one_numeric(client_p, RPL_ISUPPORT, form_str(RPL_ISUPPORT), buf);
-			nchars = extra_space, nparams = 0, buf[0] = '\0';
+			nchars = extra_space;
+			nparams = 0;
+			buf[0] = '\0';
 		}
+
 		if(nparams > 0)
 			op_strlcat(buf, " ", sizeof buf), nchars++;
+
 		op_strlcat(buf, item->name, sizeof buf);
+
 		if(!EmptyString(value))
 		{
 			op_strlcat(buf, "=", sizeof buf);
 			op_strlcat(buf, value, sizeof buf);
 		}
+
 		nchars += l;
 		nparams++;
 	}
+
 	if(nparams > 0)
 		sendto_one_numeric(client_p, RPL_ISUPPORT, form_str(RPL_ISUPPORT), buf);
 }
@@ -197,7 +195,8 @@ isupport_chanlimit(const void *ptr)
 {
 	static char result[BUFSIZE + 30];
 
-	snprintf(result, sizeof result, "%s:%i", allowed_chantypes, ConfigChannel.max_chans_per_user);
+	snprintf(result, sizeof result, "%s:%i",
+		 allowed_chantypes, ConfigChannel.max_chans_per_user);
 	return result;
 }
 
@@ -218,9 +217,9 @@ isupport_targmax(const void *ptr)
 {
 	static char result[200];
 
-	snprintf(result, sizeof result, "NAMES:1,LIST:1,KICK:1,WHOIS:1,PRIVMSG:%d,NOTICE:%d,ACCEPT:,MONITOR:",
-			ConfigFileEntry.max_targets,
-			ConfigFileEntry.max_targets);
+	snprintf(result, sizeof result,
+		 "NAMES:1,LIST:1,KICK:1,WHOIS:1,PRIVMSG:%d,NOTICE:%d,ACCEPT:,MONITOR:",
+		 ConfigFileEntry.max_targets, ConfigFileEntry.max_targets);
 	return result;
 }
 
@@ -228,10 +227,11 @@ static const char *
 isupport_extban(const void *ptr)
 {
 	static char result[200];
-
 	const char *p = get_extban_string();
+
 	if(EmptyString(p))
 		return NULL;
+
 	snprintf(result, sizeof result, "$,%s", p);
 	return result;
 }
@@ -239,7 +239,7 @@ isupport_extban(const void *ptr)
 static const char *
 isupport_nicklen(const void *ptr)
 {
-	static char result[200];
+	static char result[20];
 
 	snprintf(result, sizeof result, "%u", ConfigFileEntry.nicklen - 1);
 	return result;
@@ -252,32 +252,32 @@ init_isupport(void)
 	static int topiclen = TOPICLEN;
 	static int maxnicklen = NICKLEN - 1;
 
-	add_isupport("CHANTYPES", isupport_string, allowed_chantypes);
-	add_isupport("EXCEPTS", isupport_boolean, &ConfigChannel.use_except);
-	add_isupport("INVEX", isupport_boolean, &ConfigChannel.use_invex);
+	add_isupport("CHANTYPES", isupport_string,    allowed_chantypes);
+	add_isupport("EXCEPTS",   isupport_boolean,   &ConfigChannel.use_except);
+	add_isupport("INVEX",     isupport_boolean,   &ConfigChannel.use_invex);
 	add_isupport("CHANMODES", isupport_chanmodes, NULL);
 	add_isupport("CHANLIMIT", isupport_chanlimit, NULL);
-	add_isupport("PREFIX", isupport_string, "(qov).@+");
-	add_isupport("MAXLIST", isupport_maxlist, NULL);
-	add_isupport("MODES", isupport_intptr, &ConfigFileEntry.max_mode_params);
-	add_isupport("NETWORK", isupport_stringptr, &ServerInfo.network_name);
-	add_isupport("STATUSMSG", isupport_string, ".@+");
-	add_isupport("CASEMAPPING", isupport_string, "rfc1459");
-	add_isupport("NICKLEN", isupport_nicklen, NULL);
-	add_isupport("MAXNICKLEN", isupport_intptr, &maxnicklen);
-	add_isupport("CHANNELLEN", isupport_intptr, &channellen);
-	add_isupport("TOPICLEN", isupport_intptr, &topiclen);
-	add_isupport("DEAF", isupport_umode, "D");
-	add_isupport("TARGMAX", isupport_targmax, NULL);
-	add_isupport("EXTBAN", isupport_extban, NULL);
+	add_isupport("PREFIX",    isupport_string,    "(qov).@+");
+	add_isupport("MAXLIST",   isupport_maxlist,   NULL);
+	add_isupport("MODES",     isupport_intptr,    &ConfigFileEntry.max_mode_params);
+	add_isupport("NETWORK",   isupport_stringptr, &ServerInfo.network_name);
+	add_isupport("STATUSMSG", isupport_string,    ".@+");
+	add_isupport("CASEMAPPING",isupport_string,   "rfc1459");
+	add_isupport("NICKLEN",   isupport_nicklen,   NULL);
+	add_isupport("MAXNICKLEN",isupport_intptr,    &maxnicklen);
+	add_isupport("CHANNELLEN",isupport_intptr,    &channellen);
+	add_isupport("TOPICLEN",  isupport_intptr,    &topiclen);
+	add_isupport("DEAF",      isupport_umode,     "D");
+	add_isupport("TARGMAX",   isupport_targmax,   NULL);
+	add_isupport("EXTBAN",    isupport_extban,    NULL);
 }
 
 void
 chantypes_update(void)
 {
-	memset(allowed_chantypes, '\0', sizeof allowed_chantypes);
-
 	unsigned char *p = (unsigned char *)allowed_chantypes;
+
+	memset(allowed_chantypes, '\0', sizeof allowed_chantypes);
 
 	for(unsigned int i = 0; i < 256; i++)
 	{

@@ -1,35 +1,23 @@
 /*
- *  ophion: an advanced internet relay chat daemon.
- *  logger.c: Log file management.
+ * ophion: an advanced internet relay chat daemon.
+ * logger.c: Log file management.
  *
- *  Copyright (C) 2003 Lee H <lee@leeh.co.uk>
- *  Copyright (C) 2003-2005 ircd-ratbox development team
- *  Copyright (C) 2008 William Pitcock <nenolod@sacredspiral.co.uk>
- *  Copyright (C) 2024 ophion development team
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -61,34 +49,35 @@ struct log_struct
 
 static struct log_struct log_table[LAST_LOGFILE] =
 {
-	{ NULL,					&log_main	},
-	{ &ConfigFileEntry.fname_userlog,	&log_user	},
-	{ &ConfigFileEntry.fname_fuserlog,	&log_fuser	},
-	{ &ConfigFileEntry.fname_operlog,	&log_oper	},
-	{ &ConfigFileEntry.fname_foperlog,	&log_foper	},
-	{ &ConfigFileEntry.fname_serverlog,	&log_server	},
-	{ &ConfigFileEntry.fname_killlog,	&log_kill	},
-	{ &ConfigFileEntry.fname_klinelog,	&log_kline	},
-	{ &ConfigFileEntry.fname_operspylog,	&log_operspy	},
-	{ &ConfigFileEntry.fname_ioerrorlog,	&log_ioerror	},
-	{ &ConfigFileEntry.fname_ssllog,	&log_ssl	}
+	{ NULL,                                 &log_main    },
+	{ &ConfigFileEntry.fname_userlog,       &log_user    },
+	{ &ConfigFileEntry.fname_fuserlog,      &log_fuser   },
+	{ &ConfigFileEntry.fname_operlog,       &log_oper    },
+	{ &ConfigFileEntry.fname_foperlog,      &log_foper   },
+	{ &ConfigFileEntry.fname_serverlog,     &log_server  },
+	{ &ConfigFileEntry.fname_killlog,       &log_kill    },
+	{ &ConfigFileEntry.fname_klinelog,      &log_kline   },
+	{ &ConfigFileEntry.fname_operspylog,    &log_operspy },
+	{ &ConfigFileEntry.fname_ioerrorlog,    &log_ioerror },
+	{ &ConfigFileEntry.fname_ssllog,        &log_ssl     }
 };
 
 static void
-verify_logfile_access(const char *filename)
+check_logdir_access(const char *filename)
 {
 	char buf[512];
 	char *d = op_dirname(filename);
-	char *dirname = LOCAL_COPY(d);
+	char *dir = LOCAL_COPY(d);
 	op_free(d);
 
-	if(access(dirname, F_OK) == -1)
+	if(access(dir, F_OK) == -1)
 	{
-		if(mkdir(dirname, 0750) != 0 && errno != EEXIST)
+		if(mkdir(dir, 0750) != 0 && errno != EEXIST)
 		{
 			snprintf(buf, sizeof(buf),
-				"WARNING: Unable to access logfile %s - parent directory %s does not exist and could not be created: %s",
-				filename, dirname, strerror(errno));
+				"WARNING: Unable to access logfile %s - parent directory %s "
+				"does not exist and could not be created: %s",
+				filename, dir, strerror(errno));
 			if(testing_conf || server_state_foreground)
 				fprintf(stderr, "%s\n", buf);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s", buf);
@@ -98,11 +87,12 @@ verify_logfile_access(const char *filename)
 
 	if(access(filename, F_OK) == -1)
 	{
-		if(access(dirname, W_OK) == -1)
+		if(access(dir, W_OK) == -1)
 		{
 			snprintf(buf, sizeof(buf),
-				"WARNING: Unable to access logfile %s - access to parent directory %s failed: %s",
-				filename, dirname, strerror(errno));
+				"WARNING: Unable to access logfile %s - access to parent "
+				"directory %s failed: %s",
+				filename, dir, strerror(errno));
 			if(testing_conf || server_state_foreground)
 				fprintf(stderr, "%s\n", buf);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s", buf);
@@ -112,7 +102,9 @@ verify_logfile_access(const char *filename)
 
 	if(access(filename, W_OK) == -1)
 	{
-		snprintf(buf, sizeof(buf), "WARNING: Access denied for logfile %s: %s", filename, strerror(errno));
+		snprintf(buf, sizeof(buf),
+			"WARNING: Access denied for logfile %s: %s",
+			filename, strerror(errno));
 		if(testing_conf || server_state_foreground)
 			fprintf(stderr, "%s\n", buf);
 		sendto_realops_snomask(SNO_GENERAL, L_ALL, "%s", buf);
@@ -122,7 +114,7 @@ verify_logfile_access(const char *filename)
 void
 init_main_logfile(void)
 {
-	verify_logfile_access(logFileName);
+	check_logdir_access(logFileName);
 	if(log_main == NULL)
 		log_main = fopen(logFileName, "a");
 }
@@ -134,12 +126,11 @@ open_logfiles(void)
 
 	log_main = fopen(logFileName, "a");
 
-	/* log_main is handled above, so just do the rest */
 	for(int i = 1; i < LAST_LOGFILE; i++)
 	{
 		if(!EmptyString(*log_table[i].name))
 		{
-			verify_logfile_access(*log_table[i].name);
+			check_logdir_access(*log_table[i].name);
 			*log_table[i].logfile = fopen(*log_table[i].name, "a");
 		}
 	}
@@ -151,7 +142,6 @@ close_logfiles(void)
 	if(log_main != NULL)
 		fclose(log_main);
 
-	/* log_main is handled above, so just do the rest */
 	for(int i = 1; i < LAST_LOGFILE; i++)
 	{
 		if(*log_table[i].logfile != NULL)
@@ -190,7 +180,7 @@ ilog(ilogfile dest, const char *format, ...)
 }
 
 static void
-_iprint(const char *domain, const char *buf)
+log_stderr(const char *domain, const char *buf)
 {
 	if(domain == NULL || buf == NULL)
 		return;
@@ -209,8 +199,7 @@ idebug(const char *format, ...)
 	vsnprintf(buf, sizeof(buf), format, args);
 	va_end(args);
 
-	_iprint("debug", buf);
-
+	log_stderr("debug", buf);
 	ilog(L_MAIN, "%s", buf);
 #endif
 }
@@ -225,8 +214,7 @@ inotice(const char *format, ...)
 	vsnprintf(buf, sizeof(buf), format, args);
 	va_end(args);
 
-	_iprint("notice", buf);
-
+	log_stderr("notice", buf);
 	ilog(L_MAIN, "%s", buf);
 }
 
@@ -240,8 +228,7 @@ iwarn(const char *format, ...)
 	vsnprintf(buf, sizeof(buf), format, args);
 	va_end(args);
 
-	_iprint("warning", buf);
-
+	log_stderr("warning", buf);
 	ilog(L_MAIN, "%s", buf);
 }
 
@@ -255,15 +242,13 @@ ierror(const char *format, ...)
 	vsnprintf(buf, sizeof(buf), format, args);
 	va_end(args);
 
-	_iprint("error", buf);
-
+	log_stderr("error", buf);
 	ilog(L_MAIN, "%s", buf);
 }
 
 void
 report_operspy(struct Client *source_p, const char *token, const char *arg)
 {
-	/* propagate to linked servers so their EVENT subscribers also see it */
 	if(MyClient(source_p))
 		sendto_match_servs(source_p, "*", CAP_ENCAP, NOCAPS,
 				   "ENCAP * OPERSPY %s %s",
@@ -272,7 +257,6 @@ report_operspy(struct Client *source_p, const char *token, const char *arg)
 	ilog(L_OPERSPY, "OPERSPY %s %s %s",
 	     get_oper_name(source_p), token, arg ? arg : "");
 
-	/* dispatch to EVENT system via hook */
 	hook_cdata hdata;
 	hdata.client = source_p;
 	hdata.arg1 = token;

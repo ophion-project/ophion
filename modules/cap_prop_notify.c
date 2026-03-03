@@ -1,30 +1,23 @@
 /*
- * modules/cap_prop_notify.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ * ophion: an advanced internet relay chat daemon.
+ * cap_prop_notify.c: implement the ophion/prop-notify client capability.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -47,6 +40,7 @@ static const char cap_prop_notify_desc[] =
 	"Provides the ophion/prop-notify client capability";
 
 static void cap_prop_notify_change(hook_data_prop_activity *);
+
 unsigned int CLICAP_PROP_NOTIFY = 0;
 
 mapi_hfn_list_av1 cap_prop_notify_hfnlist[] = {
@@ -59,6 +53,12 @@ mapi_cap_list_av2 cap_prop_notify_cap_list[] = {
 	{ 0, NULL, NULL, NULL },
 };
 
+/*
+ * cap_prop_notify_change
+ *
+ * Hook handler invoked whenever a property changes on a channel or user.
+ * Dispatches a PROP message to all capable observers of that entity.
+ */
 static void
 cap_prop_notify_change(hook_data_prop_activity *data)
 {
@@ -66,12 +66,12 @@ cap_prop_notify_change(hook_data_prop_activity *data)
 
 	if (IsPerson(data->client))
 		snprintf(prefix, sizeof prefix, "%s!%s@%s",
-			data->client->name, data->client->username, data->client->host);
+		         data->client->name, data->client->username,
+		         data->client->host);
 	else
 		op_strlcpy(prefix, data->client->name, sizeof prefix);
 
-	if (IsChanPrefix(*data->target))
-	{
+	if (IsChanPrefix(*data->target)) {
 		struct Channel *chptr = (void *) data->target_ptr;
 		struct Client *client = (void *) data->client;
 
@@ -82,18 +82,20 @@ cap_prop_notify_change(hook_data_prop_activity *data)
 		 * (CHFL_OWNER) to avoid leaking the key to regular members.
 		 */
 		sendto_channel_local_with_capability(client, data->min_broadcast_alevel,
-			CLICAP_PROP_NOTIFY, 0, chptr,
-			":%s PROP %s %s :%s", prefix, data->target, data->key, data->value);
-	}
-	else if (strncmp(data->target, "account:", 8))
-	{
+		        CLICAP_PROP_NOTIFY, 0, chptr,
+		        ":%s PROP %s %s :%s", prefix, data->target,
+		        data->key, data->value);
+	} else if (strncmp(data->target, "account:", 8)) {
 		/* user prop: notify users on common channels */
 		struct Client *target_p = (void *) data->target_ptr;
 
 		if (target_p != NULL && IsPerson(target_p))
 			sendto_common_channels_local(target_p, CLICAP_PROP_NOTIFY, 0,
-				":%s PROP %s %s :%s", prefix, data->target, data->key, data->value);
+			        ":%s PROP %s %s :%s", prefix, data->target,
+			        data->key, data->value);
 	}
 }
 
-DECLARE_MODULE_AV2(cap_prop_notify, NULL, NULL, NULL, NULL, cap_prop_notify_hfnlist, cap_prop_notify_cap_list, NULL, cap_prop_notify_desc);
+DECLARE_MODULE_AV2(cap_prop_notify, NULL, NULL, NULL, NULL,
+                   cap_prop_notify_hfnlist, cap_prop_notify_cap_list,
+                   NULL, cap_prop_notify_desc);

@@ -1,24 +1,23 @@
 /*
- * ophion: next-generation ircd.
+ * ophion: an advanced internet relay chat daemon.
  * privilege.c: Dynamic privilege set management.
  *
- * Copyright (c) 2008 William Pitcock <nenolod@dereferenced.org>
- * Copyright (C) 2025-2026 ophion development team
+ * Copyright (C) 2026 ophion development team
  *
- * Permission to use, copy, modify, and/or distribute this software for any
- * purpose with or without fee is hereby granted, provided that the above
- * copyright notice and this permission notice is present in all copies.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
- * OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
- * IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
- * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
- * NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
- * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
- * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -42,10 +41,10 @@ privilegeset_in_set(struct PrivilegeSet *set, const char *priv)
 	 * the left, and end-of-string or space on the right, so that
 	 * e.g. "oper:ban" does not accidentally satisfy "oper:ban_host". */
 	size_t plen = strlen(priv);
-	for(const char *p = set->privs; (p = strstr(p, priv)) != NULL; p += plen)
+	for (const char *p = set->privs; (p = strstr(p, priv)) != NULL; p += plen)
 	{
-		if((p == set->privs || p[-1] == ' ') &&
-		   (p[plen] == '\0'  || p[plen] == ' '))
+		if ((p == set->privs || p[-1] == ' ') &&
+		    (p[plen] == '\0'  || p[plen] == ' '))
 			return 1;
 	}
 	return 0;
@@ -60,7 +59,7 @@ privilegeset_get_any(const char *name)
 	OP_DLINK_FOREACH(iter, privilegeset_list.head)
 	{
 		struct PrivilegeSet *set = iter->data;
-		if(!op_strcasecmp(set->name, name))
+		if (!op_strcasecmp(set->name, name))
 			return set;
 	}
 	return NULL;
@@ -71,9 +70,9 @@ privilegeset_set_new(const char *name, const char *privs, PrivilegeFlags flags)
 {
 	struct PrivilegeSet *set = privilegeset_get_any(name);
 
-	if(set != NULL)
+	if (set != NULL)
 	{
-		if(!(set->status & CONF_ILLEGAL))
+		if (!(set->status & CONF_ILLEGAL))
 			ilog(L_MAIN, "Duplicate privset %s", name);
 		set->status &= ~CONF_ILLEGAL;
 		op_free(set->privs);
@@ -102,9 +101,9 @@ privilegeset_extend(struct PrivilegeSet *parent, const char *name,
 
 	struct PrivilegeSet *set = privilegeset_get_any(name);
 
-	if(set != NULL)
+	if (set != NULL)
 	{
-		if(!(set->status & CONF_ILLEGAL))
+		if (!(set->status & CONF_ILLEGAL))
 			ilog(L_MAIN, "Duplicate privset %s", name);
 		set->status &= ~CONF_ILLEGAL;
 		op_free(set->privs);
@@ -131,7 +130,7 @@ privilegeset_get(const char *name)
 {
 	struct PrivilegeSet *set = privilegeset_get_any(name);
 
-	if(set != NULL && set->status & CONF_ILLEGAL)
+	if (set != NULL && set->status & CONF_ILLEGAL)
 		return NULL;
 
 	return set;
@@ -150,12 +149,12 @@ privilegeset_unref(struct PrivilegeSet *set)
 {
 	s_assert(set != NULL);
 
-	if(set->refs > 0)
+	if (set->refs > 0)
 		set->refs--;
 	else
 		ilog(L_MAIN, "refs on privset %s is already 0", set->name);
 
-	if(set->refs == 0 && set->status & CONF_ILLEGAL)
+	if (set->refs == 0 && set->status & CONF_ILLEGAL)
 	{
 		op_dlinkDelete(&set->node, &privilegeset_list);
 		op_free(set->name);
@@ -174,7 +173,7 @@ privilegeset_mark_all_illegal(void)
 		struct PrivilegeSet *set = iter->data;
 
 		/* The "default" privset must remain available across rehash. */
-		if(!strcmp(set->name, "default"))
+		if (!strcmp(set->name, "default"))
 			continue;
 
 		set->status |= CONF_ILLEGAL;

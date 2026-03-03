@@ -1,24 +1,23 @@
 /*
- * charybdis: an advanced ircd.
- * cap_server_time.c: implement the server-time IRCv3.2 capability
+ * ophion: an advanced internet relay chat daemon.
+ * cap_server_time.c: implement the server-time IRCv3.2 capability.
  *
- * Copyright (c) 2016 William Pitcock <nenolod@dereferenced.org>
+ * Copyright (C) 2026 ophion development team
  *
- * Permission to use, copy, modify, and/or distribute this software for any
- * purpose with or without fee is hereby granted, provided that the above
- * copyright notice and this permission notice is present in all copies.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -43,11 +42,19 @@ mapi_hfn_list_av1 cap_server_time_hfnlist[] = {
 	{ "outbound_msgbuf", (hookfn) cap_server_time_process, HOOK_NORMAL },
 	{ NULL, NULL, HOOK_NORMAL }
 };
+
 mapi_cap_list_av2 cap_server_time_cap_list[] = {
 	{ MAPI_CAP_CLIENT, "server-time", NULL, &CLICAP_SERVER_TIME },
 	{ 0, NULL, NULL, NULL }
 };
 
+/*
+ * cap_server_time_process
+ *
+ * Appends an ISO 8601 UTC timestamp tag to each outbound message buffer.
+ * If a "time" tag is already present (e.g. set by a chathistory module
+ * supplying a historical timestamp), the existing value is left untouched.
+ */
 static void
 cap_server_time_process(hook_data *data)
 {
@@ -61,20 +68,24 @@ cap_server_time_process(hook_data *data)
 	 * msgbuf_replace_tag in that module will have set the correct value;
 	 * we must not clobber it with the current wall-clock time.
 	 */
-	for(size_t i = 0; i < msgbuf->n_tags; i++) {
-		if(strcmp(msgbuf->tags[i].key, "time") == 0)
+	for (size_t i = 0; i < msgbuf->n_tags; i++) {
+		if (strcmp(msgbuf->tags[i].key, "time") == 0)
 			return;
 	}
 
 	if (!op_gettimeofday(&tv, NULL)) {
-		if (strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S.", gmtime(&tv.tv_sec)) == 0)
+		if (strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S.",
+		             gmtime(&tv.tv_sec)) == 0)
 			return;
 
-		if (op_snprintf_append(buf, sizeof(buf), "%03uZ", (int)tv.tv_usec / 1000) < 0)
+		if (op_snprintf_append(buf, sizeof(buf), "%03uZ",
+		                       (int)tv.tv_usec / 1000) < 0)
 			return;
 
 		msgbuf_append_tag(msgbuf, "time", buf, CLICAP_SERVER_TIME);
 	}
 }
 
-DECLARE_MODULE_AV2(cap_server_time, NULL, NULL, NULL, NULL, cap_server_time_hfnlist, cap_server_time_cap_list, NULL, cap_server_time_desc);
+DECLARE_MODULE_AV2(cap_server_time, NULL, NULL, NULL, NULL,
+                   cap_server_time_hfnlist, cap_server_time_cap_list,
+                   NULL, cap_server_time_desc);

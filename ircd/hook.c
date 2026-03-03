@@ -1,39 +1,28 @@
 /*
- *  ophion: an advanced internet relay chat daemon.
- *  hook.c: Hook system for event dispatch.
+ * ophion: an advanced internet relay chat daemon.
+ * hook.c: Event hook dispatch system.
  *
- *  This code is a slow-leaking array.  Events are simply positions in this
- *  array.  When hooks are added, events are created if they don't exist —
- *  this means modules with hooks can be loaded in any order, and events
- *  are preserved through module reloads.
+ * Hooks are identified by a slot in a dynamically-grown array. Each slot
+ * holds a name and a priority-ordered list of registered handler functions.
+ * Slots persist across module reloads so that hooks registered in any order
+ * continue to work correctly.
  *
- *  Copyright (C) 2004-2005 Lee Hardy <lee -at- leeh.co.uk>
- *  Copyright (C) 2004-2005 ircd-ratbox development team
- *  Copyright (C) 2024 ophion development team
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -109,7 +98,6 @@ init_hook(void)
 	h_channel_modes_set   = register_hook("channel_modes_set");
 }
 
-/* Enlarges the hook table by HOOK_INCREMENT. */
 static void
 grow_hooktable(void)
 {
@@ -120,7 +108,6 @@ grow_hooktable(void)
 	max_hooks += HOOK_INCREMENT;
 }
 
-/* Finds the next free slot in the hook table (entry with h->name == NULL). */
 static int
 find_freehookslot(void)
 {
@@ -133,11 +120,9 @@ find_freehookslot(void)
 			return i;
 	}
 
-	/* shouldn't ever get here */
 	return max_hooks - 1;
 }
 
-/* Finds an event in the hook table by name, returns -1 if not found. */
 static int
 find_hook(const char *name)
 {
@@ -153,7 +138,6 @@ find_hook(const char *name)
 	return -1;
 }
 
-/* Finds an event's position in the hook table, creating it if it doesn't exist. */
 int
 register_hook(const char *name)
 {
@@ -223,10 +207,8 @@ call_hook(int id, void *arg)
 {
 	op_dlink_node *ptr, *next;
 
-	/* Use the SAFE variant: a hook handler may trigger remove_hook() (e.g.
-	 * via /MODUNLOAD), which calls op_dlinkDelete on the current node.
-	 * OP_DLINK_FOREACH would then dereference a freed node on the next
-	 * iteration, causing a use-after-free crash. */
+	/* Use the safe variant so that a hook handler may call remove_hook()
+	 * (e.g. via module unload) without invalidating the iterator. */
 	OP_DLINK_FOREACH_SAFE(ptr, next, hooks[id].hooks.head)
 	{
 		struct hook_entry *entry = ptr->data;

@@ -1,6 +1,26 @@
 /*
- * modules/m_ircx_oper_godmode.c
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_oper_godmode.c: Operator god mode (+G) and related channel override hooks.
  *
+ * Copyright (C) 2026 ophion development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * God mode (+G) for IRC operators.  When enabled, the operator can:
  *
  *   - Join any channel, ignoring bans, keys, invite-only, limits, etc.
@@ -19,22 +39,22 @@
  * This module also implements the oper_kick_protection and oper_auto_op
  * config flags (general {} block):
  *
- *   oper_kick_protection — O-lined users cannot be kicked or de-moded by
+ *   oper_kick_protection -- O-lined users cannot be kicked or de-moded by
  *     non-opers; opers can override channel moderation (+m/+n).
  *
- *   oper_auto_op — O-lined users are automatically promoted on channel join.
+ *   oper_auto_op -- O-lined users are automatically promoted on channel join.
  *     The promotion level is controlled per-oper via privileges:
  *
  *       mode:auto_op    (without mode:auto_admin)
- *           → auto-join with +o; access ceiling = CHFL_CHANOP.
+ *           -> auto-join with +o; access ceiling = CHFL_CHANOP.
  *             The oper can only modify +o and below (cannot grant/remove
  *             +q or use owner-level channel operations), even in god mode.
  *
  *       mode:auto_admin (overrides mode:auto_op)
- *           → auto-join with +q (channel-owner); full CHFL_OWNER access.
+ *           -> auto-join with +q (channel-owner); full CHFL_OWNER access.
  *
  *       Neither privilege + global oper_auto_op = yes
- *           → auto-join with +q; full CHFL_OWNER access (default).
+ *           -> auto-join with +q; full CHFL_OWNER access (default).
  *
  *       IRC server admins (IsAdmin) are always unrestricted and always
  *       receive +q; the ceiling does not apply to them.
@@ -71,19 +91,19 @@ static void h_godmode_prop_chan_write(void *data);
 static void h_godmode_prop_match(void *data);
 
 mapi_hfn_list_av1 godmode_hfnlist[] = {
-	{ "umode_changed",       (hookfn) h_godmode_umode_changed, HOOK_NORMAL },
-	{ "get_channel_access",  (hookfn) h_godmode_channel_access, HOOK_HIGHEST     },
-	{ "can_join",            (hookfn) h_godmode_can_join,       HOOK_HIGHEST     },
+	{ "umode_changed",      (hookfn) h_godmode_umode_changed,   HOOK_NORMAL  },
+	{ "get_channel_access", (hookfn) h_godmode_channel_access,  HOOK_HIGHEST },
+	{ "can_join",           (hookfn) h_godmode_can_join,        HOOK_HIGHEST },
 	/* HOOK_HIGHEST so oper protection fires AFTER lower-priority hooks. */
-	{ "can_kick",            (hookfn) h_godmode_can_kick,       HOOK_HIGHEST     },
-	{ "can_send",            (hookfn) h_godmode_can_send,       HOOK_HIGHEST     },
-	{ "channel_join",        (hookfn) h_godmode_channel_join, HOOK_NORMAL },
-	{ "prop_chan_write",     (hookfn) h_godmode_prop_chan_write, HOOK_HIGHEST     },
-	{ "prop_match",          (hookfn) h_godmode_prop_match,     HOOK_HIGHEST     },
+	{ "can_kick",           (hookfn) h_godmode_can_kick,        HOOK_HIGHEST },
+	{ "can_send",           (hookfn) h_godmode_can_send,        HOOK_HIGHEST },
+	{ "channel_join",       (hookfn) h_godmode_channel_join,    HOOK_NORMAL  },
+	{ "prop_chan_write",    (hookfn) h_godmode_prop_chan_write,  HOOK_HIGHEST },
+	{ "prop_match",         (hookfn) h_godmode_prop_match,      HOOK_HIGHEST },
 	{ NULL, NULL, HOOK_NORMAL }
 };
 
-#define IsGodMode(x)	(user_modes['G'] && ((x)->umodes & user_modes['G']))
+#define IsGodMode(x) (user_modes['G'] && ((x)->umodes & user_modes['G']))
 
 static void
 h_godmode_umode_changed(void *vdata)
@@ -125,13 +145,13 @@ h_godmode_umode_changed(void *vdata)
  * given operator client based on their privileges and IRC admin status.
  *
  * IRC admins (IsAdmin) always get full access (CHFL_OWNER) regardless of
- * configured privileges — this function is only meaningful for non-admin
+ * configured privileges -- this function is only meaningful for non-admin
  * IRC operators.
  *
  * For non-admin operators:
- *   - mode:auto_op (without mode:auto_admin) → capped at CHFL_CHANOP
- *   - mode:auto_admin or global oper_auto_op   → full CHFL_OWNER access
- *   - neither privilege set                    → full CHFL_OWNER (god mode)
+ *   - mode:auto_op (without mode:auto_admin) -> capped at CHFL_CHANOP
+ *   - mode:auto_admin or global oper_auto_op  -> full CHFL_OWNER access
+ *   - neither privilege set                   -> full CHFL_OWNER (god mode)
  */
 static int
 oper_channel_ceiling(struct Client *source_p)
@@ -157,7 +177,6 @@ static void
 h_godmode_channel_access(void *vdata)
 {
 	hook_data_channel_approval *data = (hook_data_channel_approval *)vdata;
-	int ceiling;
 
 	if (data->dir == MODE_QUERY)
 		return;
@@ -165,7 +184,7 @@ h_godmode_channel_access(void *vdata)
 	if (!IsGodMode(data->client))
 		return;
 
-	ceiling = oper_channel_ceiling(data->client);
+	int ceiling = oper_channel_ceiling(data->client);
 
 	if (data->approved >= ceiling)
 		return;
@@ -200,7 +219,7 @@ h_godmode_can_join(void *vdata)
 }
 
 /*
- * can_kick hook — two responsibilities:
+ * can_kick hook -- two responsibilities:
  *
  * 1. Oper kick protection (config flag):
  *    When oper_kick_protection is enabled in ircd.conf, IRC operators and
@@ -252,13 +271,13 @@ h_godmode_can_kick(void *vdata)
 }
 
 /*
- * can_send hook — two responsibilities:
+ * can_send hook -- two responsibilities:
  *
  * 1. Oper moderation bypass (config flag):
  *    When oper_kick_protection is enabled, all IRC opers and admins can
  *    send to any channel, overriding +m (moderated) and +n (no external
  *    messages) restrictions.  This gives opers "full protection in white"
- *    — they can always speak in any channel they are in or monitoring.
+ *    -- they can always speak in any channel they are in or monitoring.
  *
  * 2. God mode (explicit +G umode):
  *    God mode users can always send to any channel (existing behaviour).
@@ -293,17 +312,17 @@ h_godmode_can_send(void *vdata)
 }
 
 /*
- * channel_join hook — auto-promote IRC operators on channel join.
+ * channel_join hook -- auto-promote IRC operators on channel join.
  *
  * The join-mode for each operator is determined by privilege and config:
  *
  *   mode:auto_op (without mode:auto_admin)
- *       → joins with +o (CHFL_CHANOP); access ceiling is CHFL_CHANOP.
+ *       -> joins with +o (CHFL_CHANOP); access ceiling is CHFL_CHANOP.
  *         Can modify +o and below; cannot grant/remove +q or override
  *         above chanop level, even in god mode.
  *
  *   mode:auto_admin  OR  global oper_auto_op = yes  OR  god mode (+G)
- *       → joins with +q (CHFL_OWNER); full channel-owner access.
+ *       -> joins with +q (CHFL_OWNER); full channel-owner access.
  *
  *   IRC admins (IsAdmin) always receive +q and are never capped.
  *
@@ -314,10 +333,8 @@ static void
 h_godmode_channel_join(void *vdata)
 {
 	hook_data_channel_activity *data = vdata;
-	struct Channel *chptr = data->chptr;
+	struct Channel *chptr  = data->chptr;
 	struct Client *source_p = data->client;
-	struct membership *msptr;
-	int op_only;
 
 	if (!MyClient(source_p))
 		return;
@@ -331,9 +348,9 @@ h_godmode_channel_join(void *vdata)
 	 * precedence over the global oper_auto_op flag for this oper.
 	 * IRC admins are never op_only.
 	 */
-	op_only = !IsAdmin(source_p) &&
-	          HasPrivilege(source_p, "mode:auto_op") &&
-	          !HasPrivilege(source_p, "mode:auto_admin");
+	int op_only = !IsAdmin(source_p) &&
+	               HasPrivilege(source_p, "mode:auto_op") &&
+	               !HasPrivilege(source_p, "mode:auto_admin");
 
 	/* Decide whether to auto-promote at all. */
 	if (!op_only &&
@@ -342,7 +359,7 @@ h_godmode_channel_join(void *vdata)
 	    !IsGodMode(source_p))
 		return;
 
-	msptr = find_channel_membership(chptr, source_p);
+	struct membership *msptr = find_channel_membership(chptr, source_p);
 	if (msptr == NULL)
 		return;
 
@@ -443,4 +460,4 @@ _moddeinit(void)
 }
 
 DECLARE_MODULE_AV2(ircx_oper_godmode, _modinit, _moddeinit, NULL, NULL,
-			godmode_hfnlist, NULL, NULL, godmode_desc);
+		   godmode_hfnlist, NULL, NULL, godmode_desc);

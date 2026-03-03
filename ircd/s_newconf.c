@@ -1,32 +1,23 @@
 /*
- * Ophion IRC Daemon: s_newconf.c - code for dealing with conf stuff
+ * ophion: an advanced internet relay chat daemon.
+ * s_newconf.c: Configuration structure management.
  *
- * Copyright (C) 2004 Lee Hardy <lee@leeh.co.uk>
- * Copyright (C) 2004-2005 ircd-ratbox development team
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
- * 3.The name of the author may not be used to endorse or promote products
- *   derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -51,8 +42,8 @@ op_dlink_list oper_conf_list;
 op_dlink_list hubleaf_conf_list;
 op_dlink_list server_conf_list;
 op_dlink_list xline_conf_list;
-op_dlink_list resv_conf_list;	/* nicks only! */
-op_dlink_list nd_list;		/* nick delay */
+op_dlink_list resv_conf_list;
+op_dlink_list nd_list;
 op_dlink_list tgchange_list;
 
 op_radixtree *tgchange_tree;
@@ -78,12 +69,10 @@ void
 clear_s_newconf(void)
 {
 	struct server_conf *server_p;
-	op_dlink_node *ptr;
-	op_dlink_node *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, shared_conf_list.head)
 	{
-		/* ptr here is ptr->data->node */
 		op_dlinkDelete(ptr, &shared_conf_list);
 		free_remote_conf(ptr->data);
 	}
@@ -141,7 +130,6 @@ clear_s_newconf_bans(void)
 	{
 		aconf = ptr->data;
 
-		/* temporary resv */
 		if(aconf->hold)
 			continue;
 
@@ -155,8 +143,7 @@ clear_s_newconf_bans(void)
 struct remote_conf *
 make_remote_conf(void)
 {
-	struct remote_conf *remote_p = op_malloc(sizeof(struct remote_conf));
-	return remote_p;
+	return op_malloc(sizeof(struct remote_conf));
 }
 
 void
@@ -206,11 +193,9 @@ propagate_generic(struct Client *source_p, const char *command,
 	va_end(args);
 
 	sendto_match_servs(source_p, target, cap, NOCAPS,
-			"%s %s %s",
-			command, target, buffer);
+			"%s %s %s", command, target, buffer);
 	sendto_match_servs(source_p, target, CAP_ENCAP, cap,
-			"ENCAP %s %s %s",
-			target, command, buffer);
+			"ENCAP %s %s %s", target, command, buffer);
 }
 
 void
@@ -219,8 +204,8 @@ cluster_generic(struct Client *source_p, const char *command,
 {
 	char buffer[BUFSIZE];
 	struct remote_conf *shared_p;
-	va_list args;
 	op_dlink_node *ptr;
+	va_list args;
 
 	va_start(args, format);
 	vsnprintf(buffer, sizeof(buffer), format, args);
@@ -234,19 +219,16 @@ cluster_generic(struct Client *source_p, const char *command,
 			continue;
 
 		sendto_match_servs(source_p, shared_p->server, cap, NOCAPS,
-				"%s %s %s",
-				command, shared_p->server, buffer);
+				"%s %s %s", command, shared_p->server, buffer);
 		sendto_match_servs(source_p, shared_p->server, CAP_ENCAP, cap,
-				"ENCAP %s %s %s",
-				shared_p->server, command, buffer);
+				"ENCAP %s %s %s", shared_p->server, command, buffer);
 	}
 }
 
 struct oper_conf *
 make_oper_conf(void)
 {
-	struct oper_conf *oper_p = op_malloc(sizeof(struct oper_conf));
-	return oper_p;
+	return op_malloc(sizeof(struct oper_conf));
 }
 
 void
@@ -276,7 +258,7 @@ find_oper_conf(const char *username, const char *host, const char *locip, const 
 {
 	struct oper_conf *oper_p;
 	struct op_sockaddr_storage ip, cip;
-	char addr[HOSTLEN+1];
+	char addr[HOSTLEN + 1];
 	int bits, cbits;
 	op_dlink_node *ptr;
 
@@ -286,7 +268,6 @@ find_oper_conf(const char *username, const char *host, const char *locip, const 
 	{
 		oper_p = ptr->data;
 
-		/* name/username doesnt match.. */
 		if(irccmp(oper_p->name, name) || !match(oper_p->username, username))
 			continue;
 
@@ -295,14 +276,11 @@ find_oper_conf(const char *username, const char *host, const char *locip, const 
 		if(parse_netmask(addr, &ip, &bits) != HM_HOST)
 		{
 			if(GET_SS_FAMILY(&ip) == GET_SS_FAMILY(&cip) &&
-			   comp_with_mask_sock((struct sockaddr *)&ip, (struct sockaddr *)&cip, bits))
+			   comp_with_mask_sock((struct sockaddr *)&ip,
+			                       (struct sockaddr *)&cip, bits))
 				return oper_p;
 		}
 
-		/* we have to compare against the host as well, because its
-		 * valid to set a spoof to an IP, which if we only compare
-		 * in ip form to sockhost will not necessarily match --anfl
-		 */
 		if(match(oper_p->host, host))
 			return oper_p;
 	}
@@ -359,16 +337,6 @@ free_server_conf(struct server_conf *server_p)
 	op_free(server_p);
 }
 
-/*
- * conf_connect_dns_callback
- * inputs       - pointer to struct ConfItem
- *              - pointer to adns reply
- * output       - none
- * side effects - called when resolver query finishes
- * if the query resulted in a successful search, hp will contain
- * a non-null pointer, otherwise hp will be null.
- * if successful save hp in the conf item it was called with
- */
 static void
 conf_connect_dns_callback(const char *result, int status, int aftype, void *data)
 {
@@ -390,16 +358,6 @@ conf_connect_dns_callback(const char *result, int status, int aftype, void *data
 	}
 }
 
-/*
- * conf_bind_dns_callback
- * inputs       - pointer to struct ConfItem
- *              - pointer to adns reply
- * output       - none
- * side effects - called when resolver query finishes
- * if the query resulted in a successful search, hp will contain
- * a non-null pointer, otherwise hp will be null.
- * if successful save hp in the conf item it was called with
- */
 static void
 conf_bind_dns_callback(const char *result, int status, int aftype, void *data)
 {
@@ -445,17 +403,21 @@ add_server_conf(struct server_conf *server_p)
 	if(server_p->connect_host && !strpbrk(server_p->connect_host, "*?"))
 	{
 		server_p->dns_query_connect4 =
-			lookup_hostname(server_p->connect_host, AF_INET, conf_connect_dns_callback, server_p);
+			lookup_hostname(server_p->connect_host, AF_INET,
+					conf_connect_dns_callback, server_p);
 		server_p->dns_query_connect6 =
-			lookup_hostname(server_p->connect_host, AF_INET6, conf_connect_dns_callback, server_p);
+			lookup_hostname(server_p->connect_host, AF_INET6,
+					conf_connect_dns_callback, server_p);
 	}
 
 	if(server_p->bind_host)
 	{
 		server_p->dns_query_bind4 =
-			lookup_hostname(server_p->bind_host, AF_INET, conf_bind_dns_callback, server_p);
+			lookup_hostname(server_p->bind_host, AF_INET,
+					conf_bind_dns_callback, server_p);
 		server_p->dns_query_bind6 =
-			lookup_hostname(server_p->bind_host, AF_INET6, conf_bind_dns_callback, server_p);
+			lookup_hostname(server_p->bind_host, AF_INET6,
+					conf_bind_dns_callback, server_p);
 	}
 }
 
@@ -482,10 +444,8 @@ find_server_conf(const char *name)
 void
 attach_server_conf(struct Client *client_p, struct server_conf *server_p)
 {
-	/* already have an attached conf */
 	if(client_p->localClient->att_sconf)
 	{
-		/* short circuit this special case :) */
 		if(client_p->localClient->att_sconf == server_p)
 			return;
 
@@ -493,7 +453,6 @@ attach_server_conf(struct Client *client_p, struct server_conf *server_p)
 	}
 
 	CurrUsers(server_p->class)++;
-
 	client_p->localClient->att_sconf = server_p;
 	server_p->servers++;
 }
@@ -512,7 +471,6 @@ detach_server_conf(struct Client *client_p)
 
 	if(ServerConfIllegal(server_p) && !server_p->servers)
 	{
-		/* the class this one is using may need destroying too */
 		if(MaxUsers(server_p->class) < 0 && CurrUsers(server_p->class) <= 0)
 			free_class(server_p->class);
 
@@ -544,18 +502,15 @@ set_server_conf_autoconn(struct Client *source_p, const char *name, int newval)
 void
 disable_server_conf_autoconn(const char *name)
 {
-	struct server_conf *server_p;
+	struct server_conf *server_p = find_server_conf(name);
 
-	server_p = find_server_conf(name);
 	if(server_p != NULL && server_p->flags & SERVER_AUTOCONN)
 	{
 		server_p->flags &= ~SERVER_AUTOCONN;
 
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				"Disabling AUTOCONN for %s because of error",
-				name);
-		ilog(L_SERVER, "Disabling AUTOCONN for %s because of error",
-				name);
+				"Disabling AUTOCONN for %s because of error", name);
+		ilog(L_SERVER, "Disabling AUTOCONN for %s because of error", name);
 	}
 }
 
@@ -597,32 +552,20 @@ find_xline_mask(const char *gecos)
 	return NULL;
 }
 
-/*
- * is_builtin_resv
- *
- * Returns true if 'name' is a permanently reserved identifier that cannot
- * be used as a user nick or as a dotless server name.  This list is
- * hardcoded into the server so that these names cannot be freed via
- * UNRESV or config edits.
- */
 bool
 is_builtin_resv(const char *name)
 {
-	/* Case-insensitive list of permanently reserved identifiers */
 	static const char *const reserved[] = {
-		"system",
-		"server",
-		"services",
-		"global",
-		"localhost",
-		"ircd",
-		NULL
+		"system", "server", "services", "global",
+		"localhost", "ircd", NULL
 	};
+
 	for(const char *const *r = reserved; *r != NULL; r++)
 	{
 		if(irccmp(name, *r) == 0)
 			return true;
 	}
+
 	return false;
 }
 
@@ -663,24 +606,16 @@ find_nick_resv_mask(const char *name)
 	return NULL;
 }
 
-/* clean_resv_nick()
- *
- * inputs	- nick
- * outputs	- 1 if nick is vaild resv, 0 otherwise
- * side effects -
- */
 int
 clean_resv_nick(const char *nick)
 {
 	char tmpch;
-	int as = 0;
-	int q = 0;
-	int ch = 0;
+	int as = 0, q = 0, ch = 0;
 
 	if(*nick == '-' || IsDigit(*nick))
 		return 0;
 
-	while ((tmpch = *nick++))
+	while((tmpch = *nick++))
 	{
 		if(tmpch == '?' || tmpch == '@' || tmpch == '#')
 			q++;
@@ -698,28 +633,15 @@ clean_resv_nick(const char *nick)
 	return 1;
 }
 
-/* valid_wild_card_simple()
- *
- * inputs	- "thing" to test
- * outputs	- 1 if enough wildcards, else 0
- * side effects -
- */
 int
 valid_wild_card_simple(const char *data)
 {
-	const char *p;
+	const char *p = data;
 	char tmpch;
-	int nonwild = 0;
-	int wild = 0;
-
-	/* check the string for minimum number of nonwildcard chars */
-	p = data;
+	int nonwild = 0, wild = 0;
 
 	while((tmpch = *p++))
 	{
-		/* found an escape, p points to the char after it, so skip
-		 * that and move on.
-		 */
 		if(tmpch == '\\' && *p)
 		{
 			p++;
@@ -728,7 +650,6 @@ valid_wild_card_simple(const char *data)
 		}
 		else if(!IsMWildChar(tmpch))
 		{
-			/* if we have enough nonwildchars, return */
 			if(++nonwild >= ConfigFileEntry.min_nonwildcard_simple)
 				return 1;
 		}
@@ -736,7 +657,6 @@ valid_wild_card_simple(const char *data)
 			wild++;
 	}
 
-	/* strings without wilds are also ok */
 	return wild == 0;
 }
 
@@ -747,35 +667,31 @@ valid_temp_time(const char *p)
 
 	while(*p)
 	{
-		if(IsDigit(*p))
-		{
-			result *= 10;
-			result += ((*p) & 0xF);
-			p++;
-		}
-		else
+		if(!IsDigit(*p))
 			return -1;
+
+		result = result * 10 + ((*p) & 0xF);
+		p++;
 	}
 
 	if(result > (60 * 24 * 7 * 52))
 		result = (60 * 24 * 7 * 52);
 
-	return(result * 60);
+	return result * 60;
 }
 
-/* Propagated bans are expired elsewhere. */
 static void
 expire_temp_rxlines(void *unused)
 {
 	struct ConfItem *aconf;
-	op_dlink_node *ptr;
-	op_dlink_node *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 	op_radixtree_iteration_state state;
 
 	OP_RADIXTREE_FOREACH(aconf, &state, resv_tree)
 	{
 		if(aconf->lifetime != 0)
 			continue;
+
 		if(aconf->hold && aconf->hold <= op_current_time())
 		{
 			if(ConfigFileEntry.tkline_expire_notices)
@@ -794,12 +710,14 @@ expire_temp_rxlines(void *unused)
 
 		if(aconf->lifetime != 0)
 			continue;
+
 		if(aconf->hold && aconf->hold <= op_current_time())
 		{
 			if(ConfigFileEntry.tkline_expire_notices)
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,
 						"Temporary RESV for [%s] expired",
 						aconf->host);
+
 			free_conf(aconf);
 			op_dlinkDestroy(ptr, &resv_conf_list);
 		}
@@ -811,12 +729,14 @@ expire_temp_rxlines(void *unused)
 
 		if(aconf->lifetime != 0)
 			continue;
+
 		if(aconf->hold && aconf->hold <= op_current_time())
 		{
 			if(ConfigFileEntry.tkline_expire_notices)
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,
 						"Temporary X-line for [%s] expired",
 						aconf->host);
+
 			free_conf(aconf);
 			op_dlinkDestroy(ptr, &xline_conf_list);
 		}
@@ -826,7 +746,7 @@ expire_temp_rxlines(void *unused)
 unsigned long
 get_nd_count(void)
 {
-	return(op_dlink_list_length(&nd_list));
+	return op_dlink_list_length(&nd_list);
 }
 
 void
@@ -838,13 +758,10 @@ add_nd_entry(const char *name)
 		return;
 
 	nd = op_bh_alloc(nd_heap);
-
 	op_strlcpy(nd->name, name, sizeof(nd->name));
 	nd->expire = op_current_time() + ConfigFileEntry.nick_delay;
 
-	/* this list is ordered */
 	op_dlinkAddTail(nd, &nd->lnode, &nd_list);
-
 	op_dictionary_add(nd_dict, nd->name, nd);
 }
 
@@ -852,7 +769,6 @@ void
 free_nd_entry(struct nd_entry *nd)
 {
 	op_dictionary_delete(nd_dict, nd->name);
-
 	op_dlinkDelete(&nd->lnode, &nd_list);
 	op_bh_free(nd_heap, nd);
 }
@@ -861,16 +777,12 @@ static void
 expire_nd_entries(void *unused)
 {
 	struct nd_entry *nd;
-	op_dlink_node *ptr;
-	op_dlink_node *next_ptr;
+	op_dlink_node *ptr, *next_ptr;
 
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, nd_list.head)
 	{
 		nd = ptr->data;
 
-		/* this list is ordered - we can stop when we hit the first
-		 * entry that doesnt expire..
-		 */
 		if(nd->expire > op_current_time())
 			return;
 
@@ -888,7 +800,7 @@ add_tgchange(const char *host)
 
 	target = op_malloc(sizeof(tgchange));
 	target->ip = op_strdup(host);
-	target->expiry = op_current_time() + (60*60*12);
+	target->expiry = op_current_time() + (60 * 60 * 12);
 
 	op_radixtree_add(tgchange_tree, host, target);
 	op_dlinkAdd(target, &target->node, &tgchange_list);

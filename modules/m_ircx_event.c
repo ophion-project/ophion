@@ -1,11 +1,31 @@
 /*
- * modules/m_ircx_event.c
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_event.c: IRCX EVENT system for oper monitoring.
  *
+ * Copyright (C) 2026 ophion development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * IRCX EVENT system per draft-pfenning-irc-extensions-04.
  *
- * EVENT ADD <event> [<mask>]  - subscribe to an event type
+ * EVENT ADD <event> [<mask>]    - subscribe to an event type
  * EVENT DELETE <event> [<mask>] - unsubscribe from an event type
- * EVENT LIST [<event>]        - list current event subscriptions
+ * EVENT LIST [<event>]          - list current event subscriptions
  *
  * Event types:
  *   CHANNEL  - channel create, destroy, topic, mode, property changes
@@ -112,11 +132,11 @@ static op_dlink_list event_subscribers = { NULL, NULL, 0 };
 static void
 count_mark_downlinks(struct Client *server_p, int *pservcount, int *pusercount)
 {
-	op_dlink_node *ptr;
-
 	SetFloodDone(server_p);
 	(*pservcount)++;
 	*pusercount += op_dlink_list_length(&server_p->serv->users);
+
+	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, server_p->serv->servers.head)
 	{
 		count_mark_downlinks(ptr->data, pservcount, pusercount);
@@ -170,7 +190,6 @@ static void
 dispatch_event_subj(unsigned int event_flag, const char *subject,
                     const char *fmt, ...)
 {
-	op_dlink_node *iter;
 	char buf[BUFSIZE];
 	va_list args;
 
@@ -178,6 +197,7 @@ dispatch_event_subj(unsigned int event_flag, const char *subject,
 	vsnprintf(buf, sizeof(buf), fmt, args);
 	va_end(args);
 
+	op_dlink_node *iter;
 	OP_DLINK_FOREACH(iter, event_subscribers.head)
 	{
 		struct event_sub *sub = iter->data;
@@ -215,10 +235,9 @@ format_umodes(unsigned int umodes)
 {
 	static char buf[64];
 	char *p = buf;
-	int i;
 
 	*p++ = '+';
-	for (i = 0; i < 256; i++)
+	for (int i = 0; i < 256; i++)
 	{
 		if (user_modes[i] && (umodes & user_modes[i]))
 			*p++ = (char)i;
@@ -583,7 +602,7 @@ h_event_cleanup(void *vdata)
 }
 
 /*
- * Spy command handlers — merged from spy_* extension modules.
+ * Spy command handlers - merged from spy_* extension modules.
  * Fire on doing_admin, doing_info, doing_links, doing_motd, doing_stats_p
  * when any user invokes those commands.  All receive hook_data * with
  * client being the requesting user.

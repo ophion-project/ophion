@@ -1,6 +1,26 @@
 /*
- * modules/m_ircx_modex.c
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_modex.c: IRCX MODEX command for extended channel/member mode listing and setting.
  *
+ * Copyright (C) 2026 ophion development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * IRCX MODEX command per draft-pfenning-irc-extensions-04.
  *
  * MODEX <target> [+|-<MODENAME> ...]
@@ -18,7 +38,7 @@
  *   806 RPL_MODEXLIST  <target> :<mode list>   (active modes, space-separated)
  *   807 RPL_MODEXEND   <target> :End of modes
  *
- * Channel modes (IRCX name → IRC2 letter):
+ * Channel modes (IRCX name -> IRC2 letter):
  *   PUBLIC          (special: absence of any visibility flag)
  *   PRIVATE  +p     SECRET     +s   HIDDEN    +h   (visibility; mutually exclusive)
  *   MODERATED +m    TOPICOP    +t   INVITEONLY +i   NOEXTERN +n
@@ -65,13 +85,13 @@ DECLARE_MODULE_AV2(ircx_modex, NULL, NULL, ircx_modex_clist,
 
 struct modex_chan_entry {
 	const char  *name;
-	char         letter;     /* '\0' for PUBLIC (no direct IRC2 letter) */
-	unsigned int static_bit; /* fixed MODE_* bit; 0 means look up chmode_flags[] */
-	int          server_only;/* non-zero: requires oper privileges to change */
+	char         letter;      /* '\0' for PUBLIC (no direct IRC2 letter) */
+	unsigned int static_bit;  /* fixed MODE_* bit; 0 means look up chmode_flags[] */
+	int          server_only; /* non-zero: requires oper privileges to change */
 };
 
 static const struct modex_chan_entry modex_chan_table[] = {
-	/* PUBLIC is the absence of all visibility flags — handled specially */
+	/* PUBLIC is the absence of all visibility flags -- handled specially */
 	{ "PUBLIC",     '\0', 0,               0 },
 	/* Visibility group (mutually exclusive) */
 	{ "PRIVATE",    'p',  MODE_PRIVATE,    0 },
@@ -118,17 +138,17 @@ static const struct modex_memb_entry modex_memb_table[] = {
  * Returns 0 if the mode is not currently loaded.
  * ---------------------------------------------------------------------- */
 static unsigned int
-get_chan_bit(const struct modex_chan_entry *e)
+get_chan_bit(const struct modex_chan_entry *entry)
 {
-	if (e->static_bit)
-		return e->static_bit;
-	if (e->letter != '\0')
-		return (unsigned int)chmode_flags[(unsigned char)e->letter];
+	if (entry->static_bit)
+		return entry->static_bit;
+	if (entry->letter != '\0')
+		return (unsigned int)chmode_flags[(unsigned char)entry->letter];
 	return 0;
 }
 
 /* -------------------------------------------------------------------------
- * List operations — query path
+ * List operations -- query path
  * ---------------------------------------------------------------------- */
 
 /*
@@ -141,17 +161,12 @@ static void
 modex_list_channel(struct Client *source_p, struct Channel *chptr)
 {
 	char buf[512];
-	int  first = 1;
-	int  i;
-	unsigned int hidden_bit;
-	int is_vis;
+	unsigned int hidden_bit = (unsigned int)chmode_flags[(unsigned char)'h'];
+	int is_vis = (chptr->mode.mode & (MODE_PRIVATE | MODE_SECRET)) != 0
+	             || (hidden_bit && (chptr->mode.mode & hidden_bit) != 0);
+	int first = 1;
 
 	buf[0] = '\0';
-
-	/* Determine whether any visibility mode is active */
-	hidden_bit = (unsigned int)chmode_flags[(unsigned char)'h'];
-	is_vis = (chptr->mode.mode & (MODE_PRIVATE | MODE_SECRET)) != 0
-		 || (hidden_bit && (chptr->mode.mode & hidden_bit) != 0);
 
 	/* PUBLIC = no visibility flags set */
 	if (!is_vis) {
@@ -159,14 +174,13 @@ modex_list_channel(struct Client *source_p, struct Channel *chptr)
 		first = 0;
 	}
 
-	for (i = 0; modex_chan_table[i].name != NULL; i++) {
-		const struct modex_chan_entry *e = &modex_chan_table[i];
-		unsigned int bit;
+	for (int i = 0; modex_chan_table[i].name != NULL; i++) {
+		const struct modex_chan_entry *entry = &modex_chan_table[i];
 
-		if (e->letter == '\0')
+		if (entry->letter == '\0')
 			continue;   /* skip the PUBLIC sentinel */
 
-		bit = get_chan_bit(e);
+		unsigned int bit = get_chan_bit(entry);
 		if (!bit)
 			continue;   /* mode not loaded by any module */
 
@@ -175,7 +189,7 @@ modex_list_channel(struct Client *source_p, struct Channel *chptr)
 
 		if (!first)
 			op_strlcat(buf, " ", sizeof buf);
-		op_strlcat(buf, e->name, sizeof buf);
+		op_strlcat(buf, entry->name, sizeof buf);
 		first = 0;
 	}
 
@@ -200,11 +214,10 @@ modex_list_member(struct Client *source_p, const char *full_target,
 {
 	char buf[256];
 	int  first = 1;
-	int  i;
 
 	buf[0] = '\0';
 
-	for (i = 0; modex_memb_table[i].name != NULL; i++) {
+	for (int i = 0; modex_memb_table[i].name != NULL; i++) {
 		if (!(msptr->flags & modex_memb_table[i].chfl))
 			continue;
 
@@ -222,7 +235,7 @@ modex_list_member(struct Client *source_p, const char *full_target,
 }
 
 /* -------------------------------------------------------------------------
- * Set operations — mode-change path
+ * Set operations -- mode-change path
  * ---------------------------------------------------------------------- */
 
 /*
@@ -243,19 +256,18 @@ modex_set_channel(struct Client *source_p, struct Channel *chptr,
 	char modebuf[MODEBUFLEN];
 	char workbuf[512];
 	const char *mode_parv[2];
-	char *tok, *save;
-	int mlen    = 0;
+	char *save;
+	int mlen   = 0;
 	int pub_add = 0;
 
 	op_strlcpy(workbuf, modestr, sizeof workbuf);
 
-	for (tok = op_strtok_r(workbuf, " ", &save);
+	for (char *tok = op_strtok_r(workbuf, " ", &save);
 	     tok != NULL;
 	     tok = op_strtok_r(NULL, " ", &save))
 	{
 		int add;
 		const char *name;
-		int i;
 
 		if      (*tok == '+') { add = 1; name = tok + 1; }
 		else if (*tok == '-') { add = 0; name = tok + 1; }
@@ -270,17 +282,17 @@ modex_set_channel(struct Client *source_p, struct Channel *chptr,
 			continue;
 		}
 
-		for (i = 0; modex_chan_table[i].name != NULL; i++) {
-			const struct modex_chan_entry *e = &modex_chan_table[i];
+		for (int i = 0; modex_chan_table[i].name != NULL; i++) {
+			const struct modex_chan_entry *entry = &modex_chan_table[i];
 
-			if (e->letter == '\0')
+			if (entry->letter == '\0')
 				continue;
-			if (irccmp(name, e->name) != 0)
+			if (irccmp(name, entry->name) != 0)
 				continue;
 
 			if (mlen + 2 < (int)sizeof(modebuf)) {
 				modebuf[mlen++] = add ? '+' : '-';
-				modebuf[mlen++] = e->letter;
+				modebuf[mlen++] = entry->letter;
 			}
 			break;
 		}
@@ -339,19 +351,18 @@ modex_set_member(struct Client *source_p, struct Channel *chptr,
 	char modebuf[MODEBUFLEN];
 	char workbuf[512];
 	const char *mode_parv[MAXMODEPARAMS + 1];
-	char *tok, *save;
+	char *save;
 	int mlen    = 0;
 	int nparams = 0;
 
 	op_strlcpy(workbuf, modestr, sizeof workbuf);
 
-	for (tok = op_strtok_r(workbuf, " ", &save);
+	for (char *tok = op_strtok_r(workbuf, " ", &save);
 	     tok != NULL && nparams < MAXMODEPARAMS;
 	     tok = op_strtok_r(NULL, " ", &save))
 	{
 		int add;
 		const char *name;
-		int i;
 
 		if      (*tok == '+') { add = 1; name = tok + 1; }
 		else if (*tok == '-') { add = 0; name = tok + 1; }
@@ -360,7 +371,7 @@ modex_set_member(struct Client *source_p, struct Channel *chptr,
 		if (*name == '\0')
 			continue;
 
-		for (i = 0; modex_memb_table[i].name != NULL; i++) {
+		for (int i = 0; modex_memb_table[i].name != NULL; i++) {
 			if (irccmp(name, modex_memb_table[i].name) != 0)
 				continue;
 
@@ -402,13 +413,10 @@ static void
 m_modex(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	struct Client *source_p, int parc, const char *parv[])
 {
-	const char    *target;
-	struct Channel    *chptr;
+	char chan_buf[LOC_CHANNELLEN + 1];
+	char full_target[LOC_CHANNELLEN + OPERNICKLEN + 2]; /* "#channel,nick\0" */
 	struct membership *msptr = NULL;
-	char  chan_buf[LOC_CHANNELLEN + 1];
-	char  full_target[LOC_CHANNELLEN + OPERNICKLEN + 2]; /* "#channel,nick\0" */
-	const char    *nick_part = NULL;
-	const char    *comma;
+	const char *nick_part = NULL;
 
 	if (parc < 2 || EmptyString(parv[1])) {
 		sendto_one(source_p, form_str(ERR_NEEDMOREPARAMS),
@@ -418,10 +426,10 @@ m_modex(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	target = parv[1];
+	const char *target = parv[1];
 
 	/* Check for "channel,nick" form */
-	comma = strchr(target, ',');
+	const char *comma = strchr(target, ',');
 	if (comma != NULL) {
 		size_t chanlen = (size_t)(comma - target);
 
@@ -441,7 +449,7 @@ m_modex(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	/* Resolve the channel */
-	chptr = find_channel(target);
+	struct Channel *chptr = find_channel(target);
 	if (chptr == NULL) {
 		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
 				   form_str(ERR_NOSUCHCHANNEL), target);

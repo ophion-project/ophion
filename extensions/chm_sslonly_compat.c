@@ -1,5 +1,23 @@
 /*
- * Treat cmode +-S as +-b $~z.
+ * ophion: an advanced internet relay chat daemon.
+ * chm_sslonly_compat.c: emulated channel mode +S converted into +b $~z.
+ *
+ * Copyright (C) 2026 ophion development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -25,7 +43,6 @@ _modinit(void)
 {
 	chmode_table['S'].set_func = chm_sslonly;
 	chmode_table['S'].mode_type = 0;
-
 	return 0;
 }
 
@@ -45,9 +62,13 @@ chm_sslonly(struct Client *source_p, struct Channel *chptr,
 	const char *newparv[] = { "$~z" };
 
 	if (MyClient(source_p))
+	{
 		chm_ban(source_p, chptr, alevel, 1, &newparn, newparv,
-				errors, dir, 'b', CHFL_BAN);
+			errors, dir, 'b', CHFL_BAN);
+	}
 	else
+	{
 		chm_nosuch(source_p, chptr, alevel, parc, parn, parv,
-				errors, dir, c, mode_type);
+			errors, dir, c, mode_type);
+	}
 }

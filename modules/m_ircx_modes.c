@@ -1,8 +1,26 @@
 /*
- * modules/m_ircx_modes.c
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_modes.c: IRCX channel modes per draft-pfenning-irc-extensions-04.
  *
- * IRCX channel modes per draft-pfenning-irc-extensions-04.
+ * Copyright (C) 2026 ophion development team
  *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * This module implements the core IRCX channel modes.  Additional modes
  * are provided by other modules: +w (m_ircx_whisper), +x (m_ircx_auditorium),
  * +C (m_ircx_comic).  Modes registered here:
@@ -57,11 +75,11 @@ static const char ircx_modes_desc[] =
 	"See also: m_ircx_whisper (+w), m_ircx_auditorium (+x), m_ircx_comic (+Y)";
 
 /* Allocated mode bits */
-static unsigned int MODE_KNOCK;	/* +u */
+static unsigned int MODE_KNOCK;		/* +u */
 static unsigned int MODE_HIDDEN_IRCX;	/* +h */
 static unsigned int MODE_AUTHONLY;	/* +a */
 static unsigned int MODE_CLONEABLE;	/* +d */
-static unsigned int MODE_CLONE;	/* +E (IRCX +e, remapped to avoid ban exception conflict) */
+static unsigned int MODE_CLONE;		/* +E (IRCX +e, remapped to avoid ban exception conflict) */
 
 /* Mode bits for +f, +r, and +z */
 static unsigned int MODE_NOFORMAT;	/* +f NOFORMAT */
@@ -101,12 +119,12 @@ static void chm_ircx_secret(struct Client *source_p, struct Channel *chptr,
 static unsigned int
 find_free_mode_bit(void)
 {
-	unsigned int all_flags = 0, bit;
-	int i;
+	unsigned int all_flags = 0;
 
-	for (i = 0; i < 256; i++)
+	for (int i = 0; i < 256; i++)
 		all_flags |= chmode_flags[i];
 
+	unsigned int bit;
 	for (bit = 1; bit && (all_flags & bit); bit <<= 1)
 		;
 

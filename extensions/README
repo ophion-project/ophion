@@ -1,58 +1,127 @@
-This directory contains extension modules for Ophion ircd that
-have been contributed by other people, or written by our development
-team.
+This directory contains optional loadable extension modules for the Ophion
+IRC daemon.  All modules are GPL-2.0-or-later licensed.  Load them via the
+`modules {}` block in ircd.conf, e.g.:
+
+    modules {
+        path "/usr/local/lib/ophion/modules/extensions";
+        module "ip_cloaking_unified.so";
+    };
 
 
-Modules
--------
+Channel-mode Extensions
+-----------------------
 
-createauthonly.c - Only allow authenticated (identified) users to create
-                   channels.
+chantype_dummy.c    - Dummy no-op channel type handler (for compatibility).
 
-ip_cloaking.c  - Cloak (spoof) the host for users that have umode +h.
+chm_adminonly.c     - Channel mode +A: only IRC admins may join.
 
-m_adminwall.c  - Sends a message to all admins network-wide (umode +a)
-                 Syntax: ADMINWALL :<message>
+chm_insecure.c      - Channel mode allowing connections from non-TLS clients
+                      even when the server default is TLS-only.
 
-m_findforwards.c - Find channels that forward (+y) to a given channel.
-                   Syntax: FINDFORWARDS <channel>
+chm_nonotice.c      - Channel mode +T: block NOTICE to channel.
 
-m_identify.c - Identifies to NickServ or ChanServ
-               Syntax: IDENTIFY [nick|channel] <password>
+chm_operonly_compat.c - Compatibility shim for legacy +O (oper-only) channel
+                        mode.
 
-m_mkpasswd.c   - MKPASSWD - generate a DES or MD5 encryption of a password
-                 Syntax:  MKPASSWD <plaintext> [MD5|DES]
+chm_operpeace.c     - Channel mode +p: opers cannot be kicked or deopped by
+                      non-opers.
 
-m_ojoin.c      - OJOIN - Join a channel through any modes or limits with 
-                         an optional status (@+)
-                 Syntax: OJOIN [status]<channel>
+chm_sslonly_compat.c - Compatibility shim for legacy +S (SSL/TLS-only) channel
+                       mode.
 
-m_olist.c      - OLIST - Lists channels like LIST, but shows hidden
-                         channels. Oper only of course.
 
-m_opme.c       - OPME - Allows an admin to op themselves in an opless channel
-                 Syntax: OPME <channel>
+Connection-control Extensions
+------------------------------
 
-m_omode.c      - OMODE - Allows an admin to do all sorts of evil upon a
-			 channel, sets modes with extreme prejudice
+createauthonly.c    - Prevent unauthenticated (unidentified) users from
+                      creating new channels.
 
-m_remove.c     - REMOVE - Implements /REMOVE, which allows a channel op to
-                          force-part a problematic user from a channel.  Most
-                          likely, you don't want this, because it is non-standard,
-                          and easily worked around for autojoin purposes.
+createoperonly.c    - Restrict new channel creation to IRC operators.
 
-no_oper_invis.c - Disallow opers setting marking themselves as invisible
-                  (+i) unless they have the hidden_oper flag.
+drain.c             - Reject all new client connections with a configurable
+                      message (drain mode).
 
-example_module.c - An example module to be used for creating your own.
-                   Syntax: TEST
+restrict-unauthenticated.c - Additional restrictions for users who have not
+                              authenticated with services.
+
+sasl_usercloak.c    - Apply a hostcloak to users who authenticate via SASL.
+
+
+User-visible Command Extensions
+---------------------------------
+
+m_adminwall.c       - ADMINWALL: send a message to all admins network-wide
+                      (users with umode +a).
+                      Syntax: ADMINWALL :<message>
+
+m_echotags.c        - echo-message IRCv3 capability support.
+
+m_extendchans.c     - Raises the per-user channel limit for users with a
+                      specific oper privilege.
+
+m_findforwards.c    - FINDFORWARDS: list channels that forward (+f) to a
+                      given channel.
+                      Syntax: FINDFORWARDS <channel>
+
+m_identify.c        - IDENTIFY: send an IDENTIFY message to NickServ or
+                      ChanServ on behalf of the user.
+                      Syntax: IDENTIFY [nick|channel] <password>
+
+m_locops.c          - LOCOPS: send a message to local IRC operators only.
+
+m_mkpasswd.c        - MKPASSWD: generate a cryptographic hash of a password
+                      (operator-only).
+                      Syntax: MKPASSWD <plaintext>
+
+m_roleplay.c        - NPC/SCENE/NARRATOR: role-play channel commands.
+
+m_sendbans.c        - SENDBANS: push local bans to a remote server (operator).
+
+
+Monitoring and Policy Extensions
+----------------------------------
+
+filter.c            - Word/pattern filter for channel messages.
+
+force_user_invis.c  - Force all users to have umode +i (invisible) set.
+
+helpops.c           - HELPOPS umode and CHATOPS command for help-team staff.
+
+hide_uncommon_channels.c - Hide shared channels in WHOIS for non-opers when
+                           the target has fewer than N common channels.
+
+hurt.c              - Mark clients as "hurt" requiring CAPTCHA or oper
+                      clearance before they may communicate.
+
+invite_notify.c     - Notify channel operators when a user is INVITEd.
+
+no_kill_services.c  - Prevent KILL of service pseudoclients.
+
+no_locops.c         - Disable the LOCOPS command.
+
+no_oper_invis.c     - Disallow IRC operators setting umode +i (invisible)
+                      unless they have the hidden_oper privilege flag.
+
+override.c          - OVERRIDE: allow privileged opers to override channel
+                      modes and bans.
+
+override_kick_immunity.c - Protect overriding opers from being kicked.
+
+
+IP Cloaking
+-----------
+
+ip_cloaking_unified.c - Unified host/IP cloaking extension supporting
+                        multiple cloaking styles.  Activated when a user
+                        sets umode +x.  Configure the style, prefix, and
+                        shared secret in ircd.conf.
 
 
 Oper Event Monitoring
 ---------------------
 
 The following legacy spy and snomask modules have all been consolidated into
-modules/m_ircx_event.c, which is loaded automatically:
+modules/m_ircx_event.c (loaded automatically with the ircx_base module):
 
   spy_admin_notice   spy_info_notice   spy_links_notice  spy_motd_notice
   spy_stats_notice   spy_stats_p_notice  spy_trace_notice
@@ -66,14 +135,3 @@ Use "EVENT ADD <type> [mask]" (opers only) to subscribe:
   EVENT ADD SERVER   *      -- server netjoins and netsplits
   EVENT ADD OPERSPY  *      -- admin/info/links/stats/trace/whois
   EVENT ADD OPERWALL *      -- operwall messages
-
-Extban Modules
---------------
-
-extb_account.so  - Account bans (+b $a[:mask])
-extb_canjoin.so  - Banned from another channel (+b $j:mask)
-extb_channel.so  - Other-channel bans (+b $c:mask)
-extb_extgecos.so - Extended ban (+b $x:mask)
-extb_oper.so     - Oper bans (+b $o)
-extb_realname.so - Realname (gecos) bans (+b $r:mask)
-extb_server.so   - Server bans (+b $s:mask)

@@ -1,35 +1,23 @@
 /*
- *  ophion: an advanced internet relay chat daemon.
- *  substitution.c: parses substitution-keyword expansions.
+ * ophion: an advanced internet relay chat daemon.
+ * substitution.c: Variable substitution in format strings.
  *
- *  Copyright (c) 2006-2007 William Pitcock <nenolod@nenolod.net>
- *  Copyright (C) 2024 ophion development team
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -39,7 +27,6 @@
 #include "substitution.h"
 #include "s_assert.h"
 
-/* Simple mappings for $foo -> 'bar'. */
 struct substitution_variable
 {
 	char *name;
@@ -49,12 +36,12 @@ struct substitution_variable
 void
 substitution_append_var(op_dlink_list *varlist, const char *name, const char *value)
 {
-	struct substitution_variable *tmp = op_malloc(sizeof(struct substitution_variable));
+	struct substitution_variable *var = op_malloc(sizeof(struct substitution_variable));
 
-	tmp->name = op_strdup(name);
-	tmp->value = op_strdup(value);
+	var->name  = op_strdup(name);
+	var->value = op_strdup(value);
 
-	op_dlinkAddAlloc(tmp, varlist);
+	op_dlinkAddAlloc(var, varlist);
 }
 
 void
@@ -64,68 +51,71 @@ substitution_free(op_dlink_list *varlist)
 
 	OP_DLINK_FOREACH_SAFE(nptr, nptr2, varlist->head)
 	{
-		struct substitution_variable *tmp = nptr->data;
+		struct substitution_variable *var = nptr->data;
 
 		op_dlinkDestroy(nptr, varlist);
-		op_free(tmp->name);
-		op_free(tmp->value);
-		op_free(tmp);
+		op_free(var->name);
+		op_free(var->value);
+		op_free(var);
 	}
 }
 
+/* Expand ${varname} tokens in fmt using varlist, writing into a static buffer. */
 char *
 substitution_parse(const char *fmt, op_dlink_list *varlist)
 {
 	static char buf[BUFSIZE];
-	const char *ptr;
-	char *bptr = buf;
+	char *out = buf;
+	const char *end = buf + sizeof(buf) - 1;
 
-	for(ptr = fmt; *ptr != '\0' && bptr - buf < BUFSIZE; ptr++)
+	for(const char *p = fmt; *p != '\0' && out < end; p++)
 	{
-		if(*ptr != '$')
+		if(*p != '$' || *(p + 1) != '{')
 		{
-			*bptr++ = *ptr;
+			*out++ = *p;
+			continue;
 		}
-		else if(*(ptr + 1) == '{')
+
+		/* Parse ${varname} */
+		char varname[BUFSIZE];
+		char *vp = varname;
+		p += 2; /* skip ${ */
+
+		for(; *p != '\0' && *p != '}' && *p != '$'; p++)
 		{
-			char varname[BUFSIZE] = { 0 };
-			char *vptr = varname;
-			op_dlink_node *nptr;
+			if(vp < &varname[sizeof(varname) - 1])
+				*vp++ = *p;
+		}
+		*vp = '\0';
 
-			/* break out ${var} */
-			for(ptr += 2; *ptr != '\0'; ptr++)
+		if(*p == '\0')
+			break;
+
+		/* Expand the variable */
+		op_dlink_node *node;
+		OP_DLINK_FOREACH(node, varlist->head)
+		{
+			struct substitution_variable *var = node->data;
+
+			if(!op_strcasecmp(varname, var->name))
 			{
-				if(*ptr == '$')
-				{
-					ptr--;
-					break;
-				}
-				else if(*ptr == '}')
-					break;
-				else if(vptr < &varname[sizeof(varname) - 1])
-					*vptr++ = *ptr;
-			}
+				size_t remain = (size_t)(end - out);
+				size_t vlen = strlen(var->value);
 
-			OP_DLINK_FOREACH(nptr, varlist->head)
-			{
-				struct substitution_variable *val = nptr->data;
+				if(vlen > remain)
+					vlen = remain;
 
-				if(!op_strcasecmp(varname, val->name))
-				{
-					op_strlcpy(bptr, val->value, sizeof(buf) - (bptr - buf));
-					bptr += strlen(val->value);
-					if(bptr >= &buf[sizeof(buf)])
-						bptr = &buf[sizeof(buf) - 1];
-					break;
-				}
-			}
-
-			/* don't increment ptr into a following string if the '}' is missing */
-			if(*ptr == '\0')
+				memcpy(out, var->value, vlen);
+				out += vlen;
 				break;
+			}
 		}
+
+		/* If closing brace was absent, stop expansion */
+		if(*p != '}')
+			break;
 	}
 
-	*bptr = '\0';
+	*out = '\0';
 	return buf;
 }

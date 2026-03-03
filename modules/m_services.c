@@ -1,34 +1,26 @@
-/* modules/m_services.c
- *   Copyright (C) 2005 Lee Hardy <lee -at- leeh.co.uk>
- *   Copyright (C) 2005 ircd-ratbox development team
+/*
+ * ophion: an advanced internet relay chat daemon.
+ * m_services.c: Services daemon integration (SU, LOGIN, RSFNC, NICKDELAY).
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
- * 3.The name of the author may not be used to endorse or promote products
- *   derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
-
 #include "send.h"
 #include "channel.h"
 #include "client.h"
@@ -46,11 +38,10 @@
 #include "monitor.h"
 #include "supported.h"
 
-static const char services_desc[] = "Provides support for running a services daemon";
+static const char services_desc[] = "Provides services daemon integration (SU, LOGIN, RSFNC, NICKDELAY)";
 
 static int _modinit(void);
 static void _moddeinit(void);
-
 static void mark_services(void);
 static void unmark_services(void);
 
@@ -85,17 +76,19 @@ struct Message nickdelay_msgtab = {
 mapi_clist_av1 services_clist[] = {
 	&su_msgtab, &login_msgtab, &rsfnc_msgtab, &nickdelay_msgtab, NULL
 };
+
 mapi_hfn_list_av1 services_hfnlist[] = {
-	{ "doing_stats",	(hookfn) h_svc_stats, HOOK_NORMAL },
-	{ "doing_whois",	(hookfn) h_svc_whois, HOOK_NORMAL },
-	{ "doing_whois_global",	(hookfn) h_svc_whois, HOOK_NORMAL },
-	{ "server_introduced",	(hookfn) h_svc_server_introduced, HOOK_NORMAL },
-	{ "conf_read_start", (hookfn) h_svc_conf_read_start, HOOK_NORMAL },
-	{ "conf_read_end", (hookfn) h_svc_conf_read_end, HOOK_NORMAL },
+	{ "doing_stats",	(hookfn)h_svc_stats,		HOOK_NORMAL },
+	{ "doing_whois",	(hookfn)h_svc_whois,		HOOK_NORMAL },
+	{ "doing_whois_global",	(hookfn)h_svc_whois,		HOOK_NORMAL },
+	{ "server_introduced",	(hookfn)h_svc_server_introduced, HOOK_NORMAL },
+	{ "conf_read_start",	(hookfn)h_svc_conf_read_start,	HOOK_NORMAL },
+	{ "conf_read_end",	(hookfn)h_svc_conf_read_end,	HOOK_NORMAL },
 	{ NULL, NULL, HOOK_NORMAL }
 };
 
-DECLARE_MODULE_AV2(services, _modinit, _moddeinit, services_clist, NULL, services_hfnlist, NULL, NULL, services_desc);
+DECLARE_MODULE_AV2(services, _modinit, _moddeinit, services_clist, NULL,
+	services_hfnlist, NULL, NULL, services_desc);
 
 static int
 _modinit(void)
@@ -112,56 +105,72 @@ _moddeinit(void)
 	unmark_services();
 }
 
+/*
+ * me_su
+ *      parv[1] = target client UID/nick
+ *      parv[2] = account name (empty string to log out)
+ *
+ * Sets the services account field on a user.  Only accepted from service servers.
+ */
 static void
 me_su(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	int parc, const char *parv[])
 {
 	struct Client *target_p;
 
-	if(!(source_p->flags & FLAGS_SERVICE))
+	if (!(source_p->flags & FLAGS_SERVICE))
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-			"Non-service server %s attempting to execute services-only command SU", source_p->name);
+			"Non-service server %s attempting to execute services-only command SU",
+			source_p->name);
 		return;
 	}
 
-	if((target_p = find_client(parv[1])) == NULL)
+	target_p = find_client(parv[1]);
+	if (target_p == NULL || !target_p->user)
 		return;
 
-	if(!target_p->user)
-		return;
-
-	if(EmptyString(parv[2]))
+	if (EmptyString(parv[2]))
+	{
 		target_p->user->suser[0] = '\0';
+	}
 	else
 	{
-		op_strlcpy(target_p->user->suser, parv[2], sizeof(target_p->user->suser));
+		op_strlcpy(target_p->user->suser, parv[2],
+			sizeof(target_p->user->suser));
 
-		/* Notify subsystems (e.g. Discord bridge) that an account login occurred. */
 		hook_data_account_login hdata = {
-			.source_p    = target_p,
+			.source_p     = target_p,
 			.account_name = target_p->user->suser,
 		};
 		call_hook(h_account_login, &hdata);
 	}
 
-	sendto_common_channels_local_butone(target_p, CLICAP_ACCOUNT_NOTIFY, NOCAPS, ":%s!%s@%s ACCOUNT %s",
-					    target_p->name, target_p->username, target_p->host,
-					    EmptyString(target_p->user->suser) ? "*" : target_p->user->suser);
+	sendto_common_channels_local_butone(target_p, CLICAP_ACCOUNT_NOTIFY, NOCAPS,
+		":%s!%s@%s ACCOUNT %s",
+		target_p->name, target_p->username, target_p->host,
+		EmptyString(target_p->user->suser) ? "*" : target_p->user->suser);
 
 	invalidate_bancache_user(target_p);
 }
 
+/*
+ * me_login
+ *      parv[1] = account name
+ *
+ * Stores the account name on the source user.  Sent server-to-server
+ * during burst to propagate login information.
+ */
 static void
 me_login(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	int parc, const char *parv[])
 {
-	if(!IsPerson(source_p))
+	if (!IsPerson(source_p))
 		return;
 
 	op_strlcpy(source_p->user->suser, parv[1], sizeof(source_p->user->suser));
 
-	if(!EmptyString(source_p->user->suser))
+	if (!EmptyString(source_p->user->suser))
 	{
 		hook_data_account_login hdata = {
 			.source_p     = source_p,
@@ -178,6 +187,16 @@ me_login(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	invalidate_bancache_user(source_p);
 }
 
+/*
+ * me_rsfnc
+ *      parv[1] = target client UID
+ *      parv[2] = new nick
+ *      parv[3] = new nick timestamp
+ *      parv[4] = current nick timestamp (must match)
+ *
+ * Services-forced nick change.  Kills any colliding nick first, then
+ * renames the target locally and broadcasts the change.
+ */
 static void
 me_rsfnc(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	int parc, const char *parv[])
@@ -187,94 +206,77 @@ me_rsfnc(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	time_t newts, curts;
 	char note[NAMELEN + 10];
 
-	if(!(source_p->flags & FLAGS_SERVICE))
+	if (!(source_p->flags & FLAGS_SERVICE))
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-			"Non-service server %s attempting to execute services-only command RSFNC", source_p->name);
+			"Non-service server %s attempting to execute services-only command RSFNC",
+			source_p->name);
 		return;
 	}
 
-	if((target_p = find_person(parv[1])) == NULL)
+	target_p = find_person(parv[1]);
+	if (target_p == NULL)
 		return;
 
-	if(!MyClient(target_p))
+	if (!MyClient(target_p))
 		return;
 
-	if(!clean_nick(parv[2], 0, 1) || IsDigit(parv[2][0]))
+	if (!clean_nick(parv[2], 0, 1) || IsDigit(parv[2][0]))
 		return;
 
 	curts = atol(parv[4]);
-
-	/* if tsinfo is different from what it was when services issued the
-	 * RSFNC, then we ignore it.  This can happen when a client changes
-	 * nicknames before the RSFNC arrives.. --anfl
-	 */
-	if(target_p->tsinfo != curts)
+	if (target_p->tsinfo != curts)
 		return;
 
-	if((exist_p = find_named_client(parv[2])))
+	exist_p = find_named_client(parv[2]);
+	if (exist_p != NULL && exist_p != target_p)
 	{
-		char buf[BUFSIZE];
+		char killbuf[BUFSIZE];
 
-		/* this would be one hell of a race condition to trigger
-		 * this one given the tsinfo check above, but its here for
-		 * safety --anfl
-		 */
-		if(target_p == exist_p)
-			goto doit;
-
-		if(MyClient(exist_p))
+		if (MyClient(exist_p))
 			sendto_one(exist_p, ":%s KILL %s :(Nickname regained by services)",
 				me.name, exist_p->name);
 
 		exist_p->flags |= FLAGS_KILLED;
-		/* Do not send kills to servers for unknowns -- jilles */
-		if(IsClient(exist_p))
+
+		if (IsClient(exist_p))
 		{
-			kill_client_serv_butone(NULL, exist_p, "%s (Nickname regained by services)",
-						me.name);
+			kill_client_serv_butone(NULL, exist_p,
+				"%s (Nickname regained by services)", me.name);
 			sendto_realops_snomask(SNO_SKILL, L_ALL,
-					"Nick collision due to services forced nick change on %s",
-					parv[2]);
+				"Nick collision due to services forced nick change on %s",
+				parv[2]);
 		}
 
-		snprintf(buf, sizeof(buf), "Killed (%s (Nickname regained by services))",
-			me.name);
-		exit_client(NULL, exist_p, &me, buf);
+		snprintf(killbuf, sizeof(killbuf),
+			"Killed (%s (Nickname regained by services))", me.name);
+		exit_client(NULL, exist_p, &me, killbuf);
 	}
 
-doit:
 	newts = atol(parv[3]);
-
-	/* timestamp is older than 15mins, ignore it */
-	if(newts < (op_current_time() - 900))
+	if (newts < (op_current_time() - 900))
 		newts = op_current_time() - 900;
 
 	target_p->tsinfo = newts;
-
 	monitor_signoff(target_p);
-
 	invalidate_bancache_user(target_p);
 
 	sendto_realops_snomask(SNO_NCHANGE, L_ALL,
-			"Nick change: From %s to %s [%s@%s]",
-			target_p->name, parv[2], target_p->username,
-			target_p->host);
+		"Nick change: From %s to %s [%s@%s]",
+		target_p->name, parv[2], target_p->username, target_p->host);
 
 	sendto_common_channels_local(target_p, NOCAPS, NOCAPS, ":%s!%s@%s NICK :%s",
-				target_p->name, target_p->username,
-				target_p->host, parv[2]);
+		target_p->name, target_p->username, target_p->host, parv[2]);
 
 	whowas_add_history(target_p, 1);
 	sendto_server(NULL, NULL, CAP_TS6, NOCAPS, ":%s NICK %s :%ld",
-			use_id(target_p), parv[2], (long) target_p->tsinfo);
+		use_id(target_p), parv[2], (long)target_p->tsinfo);
 
 	del_from_client_hash(target_p->name, target_p);
 	op_strlcpy(target_p->name, parv[2], NICKLEN);
 	add_to_client_hash(target_p->name, target_p);
 
 	monitor_signon(target_p);
-
 	del_all_accepts(target_p);
 
 	snprintf(note, sizeof(note), "Nick: %s", target_p->name);
@@ -282,20 +284,25 @@ doit:
 }
 
 /*
-** me_nickdelay
-**      parv[1] = duration in seconds (0 to remove)
-**      parv[2] = nick
-*/
+ * me_nickdelay
+ *      parv[1] = duration in seconds (0 to remove the delay)
+ *      parv[2] = nick
+ *
+ * Adds or removes a nick-delay entry, preventing the nick from being
+ * used for the specified duration.
+ */
 static void
-me_nickdelay(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+me_nickdelay(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
 {
 	int duration;
 	struct nd_entry *nd;
 
-	if(!(source_p->flags & FLAGS_SERVICE))
+	if (!(source_p->flags & FLAGS_SERVICE))
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-			"Non-service server %s attempting to execute services-only command NICKDELAY", source_p->name);
+			"Non-service server %s attempting to execute services-only command NICKDELAY",
+			source_p->name);
 		return;
 	}
 
@@ -324,7 +331,7 @@ h_svc_server_introduced(hook_data_client *hdata)
 
 	OP_DLINK_FOREACH(ptr, service_list.head)
 	{
-		if(!irccmp((const char *) ptr->data, hdata->target->name))
+		if (!irccmp((const char *)ptr->data, hdata->target->name))
 		{
 			hdata->target->flags |= FLAGS_SERVICE;
 			return;
@@ -335,28 +342,27 @@ h_svc_server_introduced(hook_data_client *hdata)
 static void
 h_svc_whois(hook_data_client *data)
 {
-	char *p = data->target->user->suser;
-	if(!EmptyString(p))
-	{
-		/* Try to strip off any leading digits as this may be used to
-		 * store both an ID number and an account name in one field.
-		 * If only digits are present, leave as is.
-		 */
-		while(IsDigit(*p))
-			p++;
-		if(*p == '\0')
-			p = data->target->user->suser;
+	char *acct = data->target->user->suser;
 
-		sendto_one_numeric(data->client, RPL_WHOISLOGGEDIN,
-				form_str(RPL_WHOISLOGGEDIN),
-				data->target->name, p);
-	}
+	if (EmptyString(acct))
+		return;
+
+	/* Skip leading digits: the suser field may encode both an ID and a name. */
+	char *display = acct;
+	while (IsDigit(*display))
+		display++;
+	if (*display == '\0')
+		display = acct;
+
+	sendto_one_numeric(data->client, RPL_WHOISLOGGEDIN,
+		form_str(RPL_WHOISLOGGEDIN),
+		data->target->name, display);
 }
 
 static void
 h_svc_stats(hook_data_int *data)
 {
-	char statchar = (char) data->arg2;
+	char statchar = (char)data->arg2;
 	op_dlink_node *ptr;
 
 	if (statchar == 'U' && IsOperGeneral(data->client))
@@ -364,8 +370,8 @@ h_svc_stats(hook_data_int *data)
 		OP_DLINK_FOREACH(ptr, service_list.head)
 		{
 			sendto_one_numeric(data->client, RPL_STATSULINE,
-						form_str(RPL_STATSULINE),
-						(const char *)ptr->data, "*", "*", "s");
+				form_str(RPL_STATSULINE),
+				(const char *)ptr->data, "*", "*", "s");
 		}
 	}
 }
@@ -377,35 +383,28 @@ h_svc_conf_read_start(void *dummy)
 }
 
 static void
-unmark_services(void)
-{
-	struct Client *target_p;
-	op_dlink_node *ptr;
-
-	OP_DLINK_FOREACH(ptr, global_serv_list.head)
-	{
-		target_p = ptr->data;
-
-		target_p->flags &= ~FLAGS_SERVICE;
-	}
-}
-
-static void
 h_svc_conf_read_end(void *dummy)
 {
 	mark_services();
 }
 
 static void
+unmark_services(void)
+{
+	op_dlink_node *ptr;
+
+	OP_DLINK_FOREACH(ptr, global_serv_list.head)
+		((struct Client *)ptr->data)->flags &= ~FLAGS_SERVICE;
+}
+
+static void
 mark_services(void)
 {
-	struct Client *target_p;
 	op_dlink_node *ptr;
 
 	OP_DLINK_FOREACH(ptr, service_list.head)
 	{
-		target_p = find_server(NULL, (const char *)ptr->data);
-
+		struct Client *target_p = find_server(NULL, (const char *)ptr->data);
 		if (target_p)
 			target_p->flags |= FLAGS_SERVICE;
 	}

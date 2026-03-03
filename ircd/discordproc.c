@@ -1,31 +1,23 @@
 /*
- * ircd/discordproc.c - Discord bridge helper process management
+ * ophion: an advanced internet relay chat daemon.
+ * discordproc.c: Discord bridge helper process management.
  *
- * Copyright (c) 2024 ophion contributors
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 /*
@@ -130,32 +122,32 @@ static void save_discord_accounts(void);
 static void
 pct_encode(const char *src, char *dst, size_t dstsz)
 {
-	size_t i = 0;
+	size_t out = 0;
 
-	while(*src && i + 4 < dstsz)
+	while (*src && out + 4 < dstsz)
 	{
-		unsigned char c = (unsigned char)*src;
-		if(c == ' ' || c == '\n' || c == '\r' || c == '%')
+		unsigned char ch = (unsigned char)*src;
+		if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '%')
 		{
-			dst[i++] = '%';
-			dst[i++] = "0123456789ABCDEF"[c >> 4];
-			dst[i++] = "0123456789ABCDEF"[c & 0xF];
+			dst[out++] = '%';
+			dst[out++] = "0123456789ABCDEF"[ch >> 4];
+			dst[out++] = "0123456789ABCDEF"[ch & 0xF];
 		}
 		else
 		{
-			dst[i++] = c;
+			dst[out++] = ch;
 		}
 		src++;
 	}
-	dst[i] = '\0';
+	dst[out] = '\0';
 }
 
 static int
 hex_val(char c)
 {
-	if(c >= '0' && c <= '9') return c - '0';
-	if(c >= 'A' && c <= 'F') return c - 'A' + 10;
-	if(c >= 'a' && c <= 'f') return c - 'a' + 10;
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
 	return 0;
 }
 
@@ -165,21 +157,21 @@ hex_val(char c)
 static void
 pct_decode(char *s)
 {
-	char *r = s, *w = s;
+	char *rd = s, *wr = s;
 
-	while(*r)
+	while (*rd)
 	{
-		if(*r == '%' && r[1] && r[2])
+		if (*rd == '%' && rd[1] && rd[2])
 		{
-			*w++ = (char)((hex_val(r[1]) << 4) | hex_val(r[2]));
-			r += 3;
+			*wr++ = (char)((hex_val(rd[1]) << 4) | hex_val(rd[2]));
+			rd += 3;
 		}
 		else
 		{
-			*w++ = *r++;
+			*wr++ = *rd++;
 		}
 	}
-	*w = '\0';
+	*wr = '\0';
 }
 
 /* -------------------------------------------------------------------------
@@ -194,35 +186,36 @@ pct_decode(char *s)
 static void
 discord_sanitise_nick(const char *src, char *dst, size_t dstsz)
 {
-	size_t i = 0;
 	size_t max = dstsz - 1;
-	if(max > DISCORD_NICK_LEN)
+	size_t out = 0;
+
+	if (max > DISCORD_NICK_LEN)
 		max = DISCORD_NICK_LEN;
 
 	/* A nick must not start with a digit or '-'. */
-	if(*src == '-' || (*src >= '0' && *src <= '9'))
-		dst[i++] = '_';
+	if (*src == '-' || (*src >= '0' && *src <= '9'))
+		dst[out++] = '_';
 
-	while(*src && i < max)
+	while (*src && out < max)
 	{
-		unsigned char c = (unsigned char)*src;
-		if(c == ' ')
-			dst[i++] = '_';
-		else if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-			(c >= '0' && c <= '9') || c == '_' || c == '-' ||
-			c == '[' || c == ']' || c == '\\' || c == '`' ||
-			c == '^' || c == '{' || c == '|' || c == '}')
-			dst[i++] = c;
+		unsigned char ch = (unsigned char)*src;
+		if (ch == ' ')
+			dst[out++] = '_';
+		else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+			 (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' ||
+			 ch == '[' || ch == ']' || ch == '\\' || ch == '`' ||
+			 ch == '^' || ch == '{' || ch == '|' || ch == '}')
+			dst[out++] = ch;
 		/* else skip */
 		src++;
 	}
 
-	if(i == 0)
+	if (out == 0)
 	{
 		op_strlcpy(dst, "Discord_User", dstsz);
 		return;
 	}
-	dst[i] = '\0';
+	dst[out] = '\0';
 }
 
 /* -------------------------------------------------------------------------
@@ -232,13 +225,10 @@ discord_sanitise_nick(const char *src, char *dst, size_t dstsz)
 static void
 build_channel_maps(void)
 {
-	op_dlink_node *ptr;
-	struct DiscordChannelMap *map;
-
 	/* Tear down old maps */
-	if(discord_to_irc)
+	if (discord_to_irc)
 		op_dictionary_destroy(discord_to_irc, NULL, NULL);
-	if(irc_to_discord)
+	if (irc_to_discord)
 		op_dictionary_destroy(irc_to_discord, NULL, NULL);
 
 	discord_to_irc = op_dictionary_create("discord->irc channel map",
@@ -248,7 +238,7 @@ build_channel_maps(void)
 
 	OP_DLINK_FOREACH(ptr, discord_config.channel_maps.head)
 	{
-		map = ptr->data;
+		struct DiscordChannelMap *map = ptr->data;
 		op_dictionary_add(discord_to_irc,
 				  map->discord_channel_id,
 				  map->irc_channel);
@@ -272,13 +262,13 @@ start_discordd(void)
 	const char *suffix = "";
 #endif
 
-	if(discordd_path == NULL)
+	if (discordd_path == NULL)
 	{
 		snprintf(fullpath, sizeof(fullpath), "%s%cdiscordd%s",
 			 ircd_paths[IRCD_PATH_LIBEXEC],
 			 OP_PATH_SEPARATOR, suffix);
 
-		if(access(fullpath, X_OK) == -1)
+		if (access(fullpath, X_OK) == -1)
 		{
 			snprintf(fullpath, sizeof(fullpath),
 				 "%s%cbin%cdiscordd%s",
@@ -286,7 +276,7 @@ start_discordd(void)
 				 OP_PATH_SEPARATOR,
 				 OP_PATH_SEPARATOR, suffix);
 
-			if(access(fullpath, X_OK) == -1)
+			if (access(fullpath, X_OK) == -1)
 			{
 				ierror("Unable to find discordd in %s or %s/bin",
 				       ircd_paths[IRCD_PATH_LIBEXEC],
@@ -304,7 +294,7 @@ start_discordd(void)
 	discord_helper = op_helper_start("discordd", discordd_path,
 					 parse_discordd_reply,
 					 restart_discordd_cb);
-	if(discord_helper == NULL)
+	if (discord_helper == NULL)
 	{
 		ierror("Unable to start discordd helper: %s", strerror(errno));
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -340,14 +330,11 @@ restart_discordd_cb(op_helper *helper)
 static void
 discord_configure(void)
 {
-	op_dlink_node *ptr;
-	struct DiscordChannelMap *map;
-
-	if(discord_helper == NULL || !discord_config.enabled)
+	if (discord_helper == NULL || !discord_config.enabled)
 		return;
 
-	if(EmptyString(discord_config.token) ||
-	   EmptyString(discord_config.guild_id))
+	if (EmptyString(discord_config.token) ||
+	    EmptyString(discord_config.guild_id))
 		return;
 
 	op_helper_write(discord_helper, "C %s %s",
@@ -357,7 +344,7 @@ discord_configure(void)
 	/* Send all channel mappings. */
 	OP_DLINK_FOREACH(ptr, discord_config.channel_maps.head)
 	{
-		map = ptr->data;
+		struct DiscordChannelMap *map = ptr->data;
 		op_helper_write(discord_helper, "B %s %s",
 				map->discord_channel_id,
 				map->irc_channel);
@@ -375,24 +362,22 @@ discord_configure(void)
 static struct Client *
 discord_find_or_create_phantom(const char *nick, const char *user_id)
 {
-	struct Client *client_p;
-	struct User *user;
 	char safe_nick[NICKLEN + 1];
 	char uid_buf[DISCORD_SNOWFLAKE_LEN + 1];
 	int suffix = 0;
 
 	/* Have we seen this Discord user before? */
-	client_p = op_dictionary_retrieve(phantom_by_uid, user_id);
-	if(client_p != NULL)
+	struct Client *client_p = op_dictionary_retrieve(phantom_by_uid, user_id);
+	if (client_p != NULL)
 		return client_p;
 
 	/* Sanitise nick and ensure uniqueness. */
 	discord_sanitise_nick(nick, safe_nick, sizeof(safe_nick));
 
 	/* If the nick is already taken, append a numeric suffix. */
-	while(find_client(safe_nick) != NULL)
+	while (find_client(safe_nick) != NULL)
 	{
-		if(suffix > 999)
+		if (suffix > 999)
 		{
 			ilog(L_MAIN, "discord: could not find unique nick for %s", nick);
 			return NULL;
@@ -424,7 +409,7 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 	client_p->tsinfo = op_current_time();
 	client_p->hopcount = 0;
 
-	user = make_user(client_p);
+	struct User *user = make_user(client_p);
 	(void)user;
 
 	/* Assign a server-unique UID. */
@@ -442,7 +427,7 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 	client_p->servptr = &me;
 	op_dlinkAdd(client_p, &client_p->lnode, &me.serv->users);
 
-	if(++Count.total > Count.max_tot)
+	if (++Count.total > Count.max_tot)
 		Count.max_tot = Count.total;
 	Count.totalrestartcount++;
 
@@ -461,10 +446,10 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 	 */
 	{
 		const char *cached_account = NULL;
-		if(discord_account_cache != NULL)
+		if (discord_account_cache != NULL)
 			cached_account = op_dictionary_retrieve(discord_account_cache,
 								uid_buf);
-		if(cached_account != NULL)
+		if (cached_account != NULL)
 			op_strlcpy(client_p->user->suser, cached_account,
 				   sizeof(client_p->user->suser));
 	}
@@ -488,14 +473,13 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 static void
 discord_phantom_join_channel(struct Client *phantom, const char *chname)
 {
-	struct Channel *chptr;
 	bool isnew;
 
-	if(find_channel_membership(find_channel(chname), phantom) != NULL)
+	if (find_channel_membership(find_channel(chname), phantom) != NULL)
 		return; /* already joined */
 
-	chptr = get_or_create_channel(phantom, chname, &isnew);
-	if(chptr == NULL)
+	struct Channel *chptr = get_or_create_channel(phantom, chname, &isnew);
+	if (chptr == NULL)
 		return;
 
 	add_user_to_channel(chptr, phantom, 0);
@@ -514,9 +498,8 @@ static void
 discord_exit_all_phantoms(void)
 {
 	op_dictionary_iter iter;
-	struct Client *client_p;
 
-	if(phantom_by_uid == NULL)
+	if (phantom_by_uid == NULL)
 		return;
 
 	OP_DICTIONARY_FOREACH(client_p, &iter, phantom_by_uid)
@@ -543,7 +526,7 @@ typedef void (*discord_handler_fn)(char **argv, int parc);
 static void
 handle_discordd_G(char **argv, int parc)
 {
-	if(parc < 2) return;
+	if (parc < 2) return;
 	pct_decode(argv[1]);
 	ilog(L_MAIN, "discord: gateway ready (guild: %s)", argv[1]);
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -555,32 +538,28 @@ handle_discordd_G(char **argv, int parc)
 static void
 handle_discordd_P(char **argv, int parc)
 {
-	struct Client *phantom;
-	const char *channel_id, *user_id, *nick, *text;
-	const char *irc_channel;
-	struct Channel *chptr;
 	char decoded[BUFSIZE];
 
-	if(parc < 6) return;
-	channel_id = argv[1];
-	user_id    = argv[2];
-	nick       = argv[3];
+	if (parc < 6) return;
+	const char *channel_id = argv[1];
+	const char *user_id    = argv[2];
+	const char *nick       = argv[3];
 	/* argv[4] is the Discord msgid — reserved for future use */
-	text       = argv[5];
+	const char *text       = argv[5];
 
-	irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
-	if(irc_channel == NULL) return;
+	const char *irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
+	if (irc_channel == NULL) return;
 
-	phantom = discord_find_or_create_phantom(nick, user_id);
-	if(phantom == NULL) return;
+	struct Client *phantom = discord_find_or_create_phantom(nick, user_id);
+	if (phantom == NULL) return;
 
 	discord_phantom_join_channel(phantom, irc_channel);
 
 	op_strlcpy(decoded, text, sizeof(decoded));
 	pct_decode(decoded);
 
-	chptr = find_channel(irc_channel);
-	if(chptr == NULL) return;
+	struct Channel *chptr = find_channel(irc_channel);
+	if (chptr == NULL) return;
 
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
 		":%s!%s@%s PRIVMSG %s :%s",
@@ -597,24 +576,19 @@ handle_discordd_P(char **argv, int parc)
 static void
 handle_discordd_Y(char **argv, int parc)
 {
-	struct Client *phantom;
-	const char *channel_id, *user_id, *nick;
-	const char *irc_channel;
-	struct Channel *chptr;
+	if (parc < 4) return;
+	const char *channel_id = argv[1];
+	const char *user_id    = argv[2];
+	const char *nick       = argv[3];
 
-	if(parc < 4) return;
-	channel_id = argv[1];
-	user_id    = argv[2];
-	nick       = argv[3];
+	const char *irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
+	if (irc_channel == NULL) return;
 
-	irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
-	if(irc_channel == NULL) return;
+	struct Channel *chptr = find_channel(irc_channel);
+	if (chptr == NULL) return;
 
-	chptr = find_channel(irc_channel);
-	if(chptr == NULL) return;
-
-	phantom = discord_find_or_create_phantom(nick, user_id);
-	if(phantom == NULL) return;
+	struct Client *phantom = discord_find_or_create_phantom(nick, user_id);
+	if (phantom == NULL) return;
 
 	discord_phantom_join_channel(phantom, irc_channel);
 
@@ -632,15 +606,12 @@ handle_discordd_Y(char **argv, int parc)
 static void
 handle_discordd_D(char **argv, int parc)
 {
-	const char *irc_channel;
-	struct Channel *chptr;
+	if (parc < 3) return;
+	const char *irc_channel = op_dictionary_retrieve(discord_to_irc, argv[1]);
+	if (irc_channel == NULL) return;
 
-	if(parc < 3) return;
-	irc_channel = op_dictionary_retrieve(discord_to_irc, argv[1]);
-	if(irc_channel == NULL) return;
-
-	chptr = find_channel(irc_channel);
-	if(chptr == NULL) return;
+	struct Channel *chptr = find_channel(irc_channel);
+	if (chptr == NULL) return;
 
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
 		":%s NOTICE %s :[Discord] (a message was deleted)",
@@ -652,27 +623,23 @@ handle_discordd_D(char **argv, int parc)
 static void
 handle_discordd_E(char **argv, int parc)
 {
-	struct Client *phantom;
-	const char *channel_id, *user_id, *nick, *new_text;
-	const char *irc_channel;
-	struct Channel *chptr;
 	char decoded[BUFSIZE];
 
-	if(parc < 6) return;
-	channel_id = argv[1];
+	if (parc < 6) return;
+	const char *channel_id = argv[1];
 	/* argv[2] is the msgid */
-	user_id    = argv[3];
-	nick       = argv[4];
-	new_text   = argv[5];
+	const char *user_id    = argv[3];
+	const char *nick       = argv[4];
+	const char *new_text   = argv[5];
 
-	irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
-	if(irc_channel == NULL) return;
+	const char *irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
+	if (irc_channel == NULL) return;
 
-	chptr = find_channel(irc_channel);
-	if(chptr == NULL) return;
+	struct Channel *chptr = find_channel(irc_channel);
+	if (chptr == NULL) return;
 
-	phantom = discord_find_or_create_phantom(nick, user_id);
-	if(phantom == NULL) return;
+	struct Client *phantom = discord_find_or_create_phantom(nick, user_id);
+	if (phantom == NULL) return;
 
 	op_strlcpy(decoded, new_text, sizeof(decoded));
 	pct_decode(decoded);
@@ -690,28 +657,24 @@ handle_discordd_E(char **argv, int parc)
 static void
 handle_discordd_I(char **argv, int parc)
 {
-	struct Client *phantom;
-	struct Client *ns_p;
-	const char *channel_id, *user_id, *nick, *identify_args;
-	const char *irc_channel;
 	char decoded_args[BUFSIZE];
 
-	if(parc < 5) return;
-	channel_id    = argv[1];
-	user_id       = argv[2];
-	nick          = argv[3];
-	identify_args = argv[4];
+	if (parc < 5) return;
+	const char *channel_id    = argv[1];
+	const char *user_id       = argv[2];
+	const char *nick          = argv[3];
+	const char *identify_args = argv[4];
 
-	irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
-	if(irc_channel == NULL) return;
+	const char *irc_channel = op_dictionary_retrieve(discord_to_irc, channel_id);
+	if (irc_channel == NULL) return;
 
-	phantom = discord_find_or_create_phantom(nick, user_id);
-	if(phantom == NULL) return;
+	struct Client *phantom = discord_find_or_create_phantom(nick, user_id);
+	if (phantom == NULL) return;
 
 	discord_phantom_join_channel(phantom, irc_channel);
 
-	ns_p = find_named_client("NickServ");
-	if(ns_p == NULL)
+	struct Client *ns_p = find_named_client("NickServ");
+	if (ns_p == NULL)
 	{
 		ilog(L_MAIN,
 		     "discord: !identify from %s ignored: NickServ not present",
@@ -733,10 +696,10 @@ handle_discordd_W(char **argv, int parc)
 {
 	char msg[BUFSIZE];
 
-	if(parc < 3) return;
+	if (parc < 3) return;
 	op_strlcpy(msg, argv[2], sizeof(msg));
 	pct_decode(msg);
-	switch(argv[1][0])
+	switch (argv[1][0])
 	{
 	case 'C':
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -775,19 +738,16 @@ parse_discordd_reply(op_helper *helper)
 	char buf[READBUF_SIZE];
 	int len;
 
-	while((len = op_helper_read(helper, buf, sizeof(buf))) > 0)
+	while ((len = op_helper_read(helper, buf, sizeof(buf))) > 0)
 	{
-		char *argv[MAXPARA + 1];
-		int parc;
-		discord_handler_fn fn;
-
 		buf[len] = '\0';
-		parc = op_string_to_array(buf, argv, MAXPARA);
-		if(parc < 1 || argv[0] == NULL || argv[0][0] == '\0')
+		char *argv[MAXPARA + 1];
+		int parc = op_string_to_array(buf, argv, MAXPARA);
+		if (parc < 1 || argv[0] == NULL || argv[0][0] == '\0')
 			continue;
 
-		fn = discord_handlers[(unsigned char)argv[0][0]];
-		if(fn != NULL)
+		discord_handler_fn fn = discord_handlers[(unsigned char)argv[0][0]];
+		if (fn != NULL)
 			fn(argv, parc);
 		else
 			ilog(L_MAIN, "discord: unknown reply '%c'", argv[0][0]);
@@ -802,22 +762,21 @@ static void
 hook_discord_privmsg(void *vdata)
 {
 	hook_data_privmsg_channel *data = vdata;
-	const char *discord_channel_id;
 	char encoded[BUFSIZE];
 
-	if(data->approved != 0)
+	if (data->approved != 0)
 		return; /* message was blocked upstream */
 
 	/* Don't echo phantom-originated messages back to Discord. */
-	if(data->source_p->flags & FLAGS_SERVICE)
+	if (data->source_p->flags & FLAGS_SERVICE)
 		return;
 
-	if(irc_to_discord == NULL)
+	if (irc_to_discord == NULL)
 		return;
 
-	discord_channel_id = op_dictionary_retrieve(irc_to_discord,
-						    data->chptr->chname);
-	if(discord_channel_id == NULL)
+	const char *discord_channel_id = op_dictionary_retrieve(irc_to_discord,
+							data->chptr->chname);
+	if (discord_channel_id == NULL)
 		return;
 
 	pct_encode(data->text, encoded, sizeof(encoded));
@@ -843,34 +802,32 @@ hook_discord_tagmsg(void *vdata)
 	hook_data_channel_activity *data = vdata;
 	struct Client *source_p = data->client;
 	struct Channel *chptr = data->chptr;
-	const char *discord_channel_id;
-	size_t i;
 
 	/* Don't relay phantom-originated tags back to Discord. */
-	if(source_p->flags & FLAGS_SERVICE)
+	if (source_p->flags & FLAGS_SERVICE)
 		return;
 
-	if(irc_to_discord == NULL)
+	if (irc_to_discord == NULL)
 		return;
 
-	discord_channel_id = op_dictionary_retrieve(irc_to_discord,
-						    chptr->chname);
-	if(discord_channel_id == NULL)
+	const char *discord_channel_id = op_dictionary_retrieve(irc_to_discord,
+							chptr->chname);
+	if (discord_channel_id == NULL)
 		return;
 
-	if(g_client_msgbuf == NULL)
+	if (g_client_msgbuf == NULL)
 		return;
 
-	for(i = 0; i < g_client_msgbuf->n_tags; i++)
+	for (size_t idx = 0; idx < g_client_msgbuf->n_tags; idx++)
 	{
-		const char *key = g_client_msgbuf->tags[i].key;
-		const char *val = g_client_msgbuf->tags[i].value;
+		const char *key = g_client_msgbuf->tags[idx].key;
+		const char *val = g_client_msgbuf->tags[idx].value;
 
-		if(key == NULL || strcmp(key, "+draft/typing") != 0)
+		if (key == NULL || strcmp(key, "+draft/typing") != 0)
 			continue;
 
 		/* "done" means the user stopped typing — nothing to relay. */
-		if(val != NULL && strcmp(val, "done") == 0)
+		if (val != NULL && strcmp(val, "done") == 0)
 			break;
 
 		discord_send_typing(discord_channel_id);
@@ -899,16 +856,15 @@ static void
 save_discord_accounts(void)
 {
 	char path[PATH_MAX];
-	FILE *fp;
 
-	if(discord_account_cache == NULL)
+	if (discord_account_cache == NULL)
 		return;
 
 	snprintf(path, sizeof(path), "%s/discord_accounts.db",
 		 ircd_paths[IRCD_PATH_ETC]);
 
-	fp = fopen(path, "w");
-	if(fp == NULL)
+	FILE *fp = fopen(path, "w");
+	if (fp == NULL)
 	{
 		ilog(L_MAIN, "discord: could not write %s: %s",
 		     path, strerror(errno));
@@ -924,36 +880,33 @@ static void
 load_discord_accounts(void)
 {
 	char path[PATH_MAX];
-	FILE *fp;
 	char line[512];
 
-	if(discord_account_cache == NULL)
+	if (discord_account_cache == NULL)
 		return;
 
 	snprintf(path, sizeof(path), "%s/discord_accounts.db",
 		 ircd_paths[IRCD_PATH_ETC]);
 
-	fp = fopen(path, "r");
-	if(fp == NULL)
+	FILE *fp = fopen(path, "r");
+	if (fp == NULL)
 		return;   /* file doesn't exist yet — that's fine */
 
-	while(fgets(line, sizeof(line), fp) != NULL)
+	while (fgets(line, sizeof(line), fp) != NULL)
 	{
-		char *nl, *tab;
+		char *nl = strchr(line, '\n');
+		if (nl != NULL) *nl = '\0';
 
-		nl = strchr(line, '\n');
-		if(nl != NULL) *nl = '\0';
-
-		if(line[0] == '#' || line[0] == '\0')
+		if (line[0] == '#' || line[0] == '\0')
 			continue;
 
-		tab = strchr(line, '\t');
-		if(tab == NULL)
+		char *tab = strchr(line, '\t');
+		if (tab == NULL)
 			continue;
 		*tab = '\0';
 
 		/* Avoid duplicate entries. */
-		if(op_dictionary_retrieve(discord_account_cache, line) == NULL)
+		if (op_dictionary_retrieve(discord_account_cache, line) == NULL)
 			op_dictionary_add(discord_account_cache,
 					  op_strdup(line),
 					  op_strdup(tab + 1));
@@ -974,28 +927,26 @@ hook_discord_account_login(void *vdata)
 {
 	hook_data_account_login *data = vdata;
 	struct Client *client = data->source_p;
-	const char *discord_uid;
-	char *old_account;
 
-	if(client == NULL || EmptyString(data->account_name))
+	if (client == NULL || EmptyString(data->account_name))
 		return;
 
 	/* Is this a Discord phantom?  Phantoms have "discord.invalid" as host. */
-	if(strcmp(client->host, "discord.invalid") != 0)
+	if (strcmp(client->host, "discord.invalid") != 0)
 		return;
 
 	/* sockhost holds the Discord snowflake (set in find_or_create_phantom). */
-	discord_uid = client->sockhost;
-	if(EmptyString(discord_uid) ||
-	   strcmp(discord_uid, "discord.invalid") == 0)
+	const char *discord_uid = client->sockhost;
+	if (EmptyString(discord_uid) ||
+	    strcmp(discord_uid, "discord.invalid") == 0)
 		return;
 
-	if(discord_account_cache == NULL)
+	if (discord_account_cache == NULL)
 		return;
 
 	/* Update or insert the mapping. */
-	old_account = op_dictionary_retrieve(discord_account_cache, discord_uid);
-	if(old_account != NULL)
+	char *old_account = op_dictionary_retrieve(discord_account_cache, discord_uid);
+	if (old_account != NULL)
 	{
 		op_free(old_account);
 		op_dictionary_delete(discord_account_cache, discord_uid);
@@ -1018,7 +969,7 @@ void
 discord_send_message(const char *channel_id, const char *nick,
 		     const char *text)
 {
-	if(discord_helper == NULL)
+	if (discord_helper == NULL)
 		return;
 	op_helper_write(discord_helper, "M %s %s :%s",
 			channel_id, nick, text);
@@ -1027,7 +978,7 @@ discord_send_message(const char *channel_id, const char *nick,
 void
 discord_send_typing(const char *channel_id)
 {
-	if(discord_helper == NULL)
+	if (discord_helper == NULL)
 		return;
 	op_helper_write(discord_helper, "T %s", channel_id);
 }
@@ -1091,10 +1042,10 @@ init_discordproc(void)
 void
 start_discord_bridge(void)
 {
-	if(!discord_config.enabled)
+	if (!discord_config.enabled)
 		return;
-	if(EmptyString(discord_config.token) ||
-	   EmptyString(discord_config.guild_id))
+	if (EmptyString(discord_config.token) ||
+	    EmptyString(discord_config.guild_id))
 	{
 		ilog(L_MAIN, "discord: bridge enabled but token/guild_id missing");
 		return;

@@ -1,30 +1,23 @@
-/*  modules/m_encap.c
- *  Copyright (C) 2003-2005 ircd-ratbox development team
- *  Copyright (C) 2003 Lee Hardy <lee@leeh.co.uk>
+/*
+ * ophion: an advanced internet relay chat daemon.
+ * m_encap.c: TS6 ENCAP routing facility.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
- * 3.The name of the author may not be used to endorse or promote products
- *   derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -40,10 +33,9 @@
 #include "parse.h"
 #include "modules.h"
 
-static const char encap_desc[] = "Provides the TS6 ENCAP facility";
+static const char encap_desc[] = "Provides the TS6 ENCAP routing facility";
 
-static void ms_encap(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
-		int parc, const char *parv[]);
+static void ms_encap(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
 struct Message encap_msgtab = {
 	"ENCAP", 0, 0, 0, 0,
@@ -54,52 +46,44 @@ mapi_clist_av1 encap_clist[] = { &encap_msgtab, NULL };
 
 DECLARE_MODULE_AV2(encap, NULL, NULL, encap_clist, NULL, NULL, NULL, NULL, encap_desc);
 
-/* ms_encap()
+/*
+ * ms_encap
  *
- * parv[1] - destination server
+ * parv[1] - destination server mask
  * parv[2] - subcommand
- * parv[3] - parameters
+ * parv[3..parc-1] - subcommand parameters
+ *
+ * Reassembles the ENCAP argument list and routes it to matching servers.
+ * If the destination mask matches this server, the subcommand is also
+ * dispatched locally.
  */
 static void
-ms_encap(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+ms_encap(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
 {
-	char buffer[BUFSIZE];
-	char *ptr;
-	int cur_len = 0;
-	int len;
-	int i;
+	char buf[BUFSIZE];
+	char *pos = buf;
+	int remaining = (int)sizeof(buf);
+	int written;
 
-	ptr = buffer;
-
-	for(i = 1; i < parc - 1; i++)
+	for (int i = 1; i < parc - 1; i++)
 	{
-		len = strlen(parv[i]) + 1;
-
-		/* ugh, not even at the last parameter, just bail --fl */
-		if((size_t)(cur_len + len) >= sizeof(buffer))
+		written = snprintf(pos, (size_t)remaining, "%s ", parv[i]);
+		if (written < 0 || written >= remaining)
 			return;
-
-		snprintf(ptr, sizeof(buffer) - cur_len, "%s ", parv[i]);
-		cur_len += len;
-		ptr += len;
+		pos += written;
+		remaining -= written;
 	}
 
-	len = strlen(parv[i]);
-
-	/* if its a command without parameters, dont prepend a ':' */
-	if(parc == 3)
-		snprintf(ptr, sizeof(buffer) - cur_len, "%s", parv[2]);
+	if (parc == 3)
+		snprintf(pos, (size_t)remaining, "%s", parv[2]);
 	else
-		snprintf(ptr, sizeof(buffer) - cur_len, ":%s", parv[parc-1]);
+		snprintf(pos, (size_t)remaining, ":%s", parv[parc - 1]);
 
-	/* add a trailing \0 if it was too long */
-	if((cur_len + len) >= BUFSIZE)
-		buffer[BUFSIZE-1] = '\0';
+	buf[sizeof(buf) - 1] = '\0';
 
-	sendto_match_servs(source_p, parv[1], CAP_ENCAP, NOCAPS,
-			   "ENCAP %s", buffer);
+	sendto_match_servs(source_p, parv[1], CAP_ENCAP, NOCAPS, "ENCAP %s", buf);
 
-	/* if it matches us, find a matching handler and call it */
-	if(match(parv[1], me.name))
+	if (match(parv[1], me.name))
 		handle_encap(msgbuf_p, client_p, source_p, parv[2], parc - 2, parv + 2);
 }

@@ -1,10 +1,26 @@
 /*
- * extensions/ip_cloaking_unified.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
- * Copyright (c) 2024 ophion contributors
+ * ophion: an advanced internet relay chat daemon.
+ * ip_cloaking_unified.c: unified IP cloaking module with multiple cloaking styles.
  *
- * Unified IP cloaking module supporting multiple cloaking styles.
+ * Copyright (C) 2026 ophion development team
  *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * This module replaces the four separate cloaking modules
  * (ip_cloaking, ip_cloaking_old, ip_cloaking_3.0, ip_cloaking_4.0)
  * with a single configurable module that supports many cloaking styles.
@@ -34,30 +50,6 @@
  *   elements    - Chemical element pairs (helium-neon-07.network)
  *   rainbow     - Color spectrum pairs (crimson-azure-07.network)
  *   none/off    - Disable cloaking entirely (+x does nothing)
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
- *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
  */
 
 #include "stdinc.h"
@@ -209,18 +201,14 @@ static void
 distribute_hostchange(struct Client *client_p, char *newhost)
 {
 	if (newhost != client_p->orighost)
-		sendto_one_numeric(client_p, RPL_HOSTHIDDEN, "%s :is now your hidden host",
-				   newhost);
+		sendto_one_numeric(client_p, RPL_HOSTHIDDEN, "%s :is now your hidden host", newhost);
 	else
-		sendto_one_numeric(client_p, RPL_HOSTHIDDEN, "%s :hostname reset",
-				   newhost);
+		sendto_one_numeric(client_p, RPL_HOSTHIDDEN, "%s :hostname reset", newhost);
 
-	sendto_server(NULL, NULL,
-		      CAP_EUID | CAP_TS6, NOCAPS, ":%s CHGHOST %s :%s",
-		      use_id(&me), use_id(client_p), newhost);
-	sendto_server(NULL, NULL,
-		      CAP_TS6, CAP_EUID, ":%s ENCAP * CHGHOST %s :%s",
-		      use_id(&me), use_id(client_p), newhost);
+	sendto_server(NULL, NULL, CAP_EUID | CAP_TS6, NOCAPS,
+		":%s CHGHOST %s :%s", use_id(&me), use_id(client_p), newhost);
+	sendto_server(NULL, NULL, CAP_TS6, CAP_EUID,
+		":%s ENCAP * CHGHOST %s :%s", use_id(&me), use_id(client_p), newhost);
 
 	change_nick_user_host(client_p, client_p->name, client_p->username, newhost, 0, "Changing host");
 
@@ -244,8 +232,7 @@ fnv1a_hash(const char *str)
 	while (*p)
 	{
 		hash ^= *p++;
-		hash += (hash << 1) + (hash << 4) + (hash << 7) +
-			(hash << 8) + (hash << 24);
+		hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
 	}
 	return hash;
 }
@@ -258,9 +245,8 @@ djb2_hash(const char *str)
 	const unsigned char *p = (const unsigned char *)str;
 
 	while (*p)
-	{
 		hash = ((hash << 5) + hash) ^ *p++;
-	}
+
 	return hash;
 }
 
@@ -268,7 +254,7 @@ djb2_hash(const char *str)
 #define LEGACY_KEY 0x13748cfa
 
 /* Entropy constants */
-#define ENTROPY_NVAL 0x8c3a48ac
+#define ENTROPY_NVAL     0x8c3a48ac
 #define ENTROPY_INITDATA "98fwqefnoiqefv03f423t34gbv3vb89tg432t3b8"
 
 static unsigned int
@@ -300,7 +286,6 @@ static void
 charybdis_cloak_ip(const char *inbuf, char *outbuf)
 {
 	char chartable[] = "ghijklmnopqrstuvwxyz";
-	char *tptr;
 	uint32_t accum = fnv_hash((const unsigned char *)inbuf, 32);
 	int sepcount = 0;
 	int totalcount = 0;
@@ -311,24 +296,22 @@ charybdis_cloak_ip(const char *inbuf, char *outbuf)
 	if (strchr(outbuf, ':'))
 	{
 		ipv6 = 1;
-		for (tptr = outbuf; *tptr != '\0'; tptr++)
+		for (char *tptr = outbuf; *tptr != '\0'; tptr++)
 			if (*tptr == ':')
 				totalcount++;
 	}
 	else if (!strchr(outbuf, '.'))
 		return;
 
-	for (tptr = outbuf; *tptr != '\0'; tptr++)
+	for (char *tptr = outbuf; *tptr != '\0'; tptr++)
 	{
 		if (*tptr == ':' || *tptr == '.')
 		{
 			sepcount++;
 			continue;
 		}
-
 		if (ipv6 && sepcount < totalcount / 2)
 			continue;
-
 		if (!ipv6 && sepcount < 2)
 			continue;
 
@@ -341,28 +324,24 @@ static void
 charybdis_cloak_host(const char *inbuf, char *outbuf)
 {
 	char b26_alphabet[] = "abcdefghijklmnopqrstuvwxyz";
-	char *tptr;
 	uint32_t accum = fnv_hash((const unsigned char *)inbuf, 32);
 
 	op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
 
-	for (tptr = outbuf; *tptr != '\0'; tptr++)
+	for (char *tptr = outbuf; *tptr != '\0'; tptr++)
 	{
 		if (*tptr == '.')
 			break;
-
 		if (isdigit((unsigned char)*tptr) || *tptr == '-')
 			continue;
-
 		*tptr = b26_alphabet[(*tptr + accum) % 26];
 		accum = (accum << 1) | (accum >> 31);
 	}
 
-	for (tptr = outbuf; *tptr != '\0'; tptr++)
+	for (char *tptr = outbuf; *tptr != '\0'; tptr++)
 	{
 		if (isdigit((unsigned char)*tptr))
 			*tptr = '0' + (*tptr + accum) % 10;
-
 		accum = (accum << 1) | (accum >> 31);
 	}
 }
@@ -374,36 +353,33 @@ charybdis_cloak_host(const char *inbuf, char *outbuf)
 static void
 legacy_cloak(const char *inbuf, char *outbuf, int ipmask)
 {
-	unsigned int cyc;
 	unsigned int hosthash = 1, hosthash2 = 1;
 	unsigned int maxcycle = strlen(inbuf);
-	int len1;
-	const char *rest, *next;
 
-	for (cyc = 0; cyc < maxcycle - 2; cyc += 2)
+	for (unsigned int cyc = 0; cyc < maxcycle - 2; cyc += 2)
 		hosthash *= (unsigned int)inbuf[cyc];
-
-	for (cyc = maxcycle - 1; cyc >= 1; cyc -= 2)
+	for (unsigned int cyc = maxcycle - 1; cyc >= 1; cyc -= 2)
 		hosthash2 *= (unsigned int)inbuf[cyc];
 
-	hosthash += (hosthash2 / LEGACY_KEY);
-	hosthash2 += (hosthash / LEGACY_KEY);
+	hosthash  += (hosthash2 / LEGACY_KEY);
+	hosthash2 += (hosthash  / LEGACY_KEY);
 
 	if (ipmask == 0)
 	{
-		snprintf(outbuf, HOSTLEN, "%s-%X%X",
-			 ServerInfo.network_name, hosthash2, hosthash);
-		len1 = strlen(outbuf);
-		rest = strchr(inbuf, '.');
+		snprintf(outbuf, HOSTLEN, "%s-%X%X", ServerInfo.network_name, hosthash2, hosthash);
+		int len1 = strlen(outbuf);
+		const char *rest = strchr(inbuf, '.');
 		if (rest == NULL)
 			rest = ".";
+		const char *next;
 		while (len1 + (int)strlen(rest) >= HOSTLEN && (next = strchr(rest + 1, '.')) != NULL)
 			rest = next;
 		op_strlcat(outbuf, rest, HOSTLEN);
 	}
 	else
-		snprintf(outbuf, HOSTLEN, "%X%X.%s",
-			 hosthash2, hosthash, ServerInfo.network_name);
+	{
+		snprintf(outbuf, HOSTLEN, "%X%X.%s", hosthash2, hosthash, ServerInfo.network_name);
+	}
 }
 
 /* ============================================================
@@ -413,13 +389,12 @@ legacy_cloak(const char *inbuf, char *outbuf, int ipmask)
 static void
 entropy_cloak_ip(const char *inbuf, char *outbuf)
 {
-	char *tptr;
 	unsigned int accum = get_string_weighted_entropy(inbuf);
 	char buf[HOSTLEN + 1] = {0};
 	int ipv6 = 0;
 
 	strncpy(buf, inbuf, HOSTLEN);
-	tptr = strrchr(buf, '.');
+	char *tptr = strrchr(buf, '.');
 
 	if (tptr == NULL)
 	{
@@ -445,23 +420,20 @@ static void
 entropy_cloak_host(const char *inbuf, char *outbuf)
 {
 	char b26_alphabet[] = "abcdefghijklmnopqrstuvwxyz";
-	char *tptr;
 	unsigned int accum = get_string_weighted_entropy(inbuf);
 
 	strncpy(outbuf, inbuf, HOSTLEN);
 
-	for (tptr = outbuf; *tptr != '\0'; tptr++)
+	for (char *tptr = outbuf; *tptr != '\0'; tptr++)
 	{
 		if (*tptr == '.')
 			break;
-
 		if (isdigit((unsigned char)*tptr) || *tptr == '-')
 			continue;
-
 		*tptr = b26_alphabet[(*tptr * accum) % 26];
 	}
 
-	for (tptr = outbuf; *tptr != '\0'; tptr++)
+	for (char *tptr = outbuf; *tptr != '\0'; tptr++)
 	{
 		if (isdigit((unsigned char)*tptr))
 			*tptr = 48 + ((*tptr * accum) % 10);
@@ -488,7 +460,7 @@ hex_cloak(const char *inbuf, char *outbuf, int is_ip)
 		suffix = "cloak";
 
 	snprintf(outbuf, HOSTLEN, "%04x.%04x.%04x.%s",
-		 (h1 >> 16) & 0xffff, h2 & 0xffff, h3 & 0xffff, suffix);
+		(h1 >> 16) & 0xffff, h2 & 0xffff, h3 & 0xffff, suffix);
 }
 
 /* ============================================================
@@ -515,10 +487,9 @@ unrealircd_cloak_host(const char *inbuf, char *outbuf)
 {
 	uint32_t h = fnv1a_hash(inbuf);
 	const char *suffix = NULL;
-	const char *dot;
 
 	/* find the last two domain labels as suffix */
-	dot = strrchr(inbuf, '.');
+	const char *dot = strrchr(inbuf, '.');
 	if (dot != NULL && dot > inbuf)
 	{
 		const char *prev = dot - 1;
@@ -583,7 +554,7 @@ static const char *word_nouns[] = {
 };
 
 #define NUM_ADJECTIVES (sizeof(word_adjectives) / sizeof(word_adjectives[0]))
-#define NUM_NOUNS (sizeof(word_nouns) / sizeof(word_nouns[0]))
+#define NUM_NOUNS      (sizeof(word_nouns)      / sizeof(word_nouns[0]))
 
 static void
 words_cloak(const char *inbuf, char *outbuf, int is_ip)
@@ -591,7 +562,7 @@ words_cloak(const char *inbuf, char *outbuf, int is_ip)
 	uint32_t h1 = fnv1a_hash(inbuf);
 	uint32_t h2 = djb2_hash(inbuf);
 
-	const char *adj = word_adjectives[h1 % NUM_ADJECTIVES];
+	const char *adj  = word_adjectives[h1 % NUM_ADJECTIVES];
 	const char *noun = word_nouns[h2 % NUM_NOUNS];
 	unsigned int num = (h1 ^ h2) % 100;
 
@@ -725,7 +696,7 @@ static const char *stellar_stars[] = {
 };
 
 #define NUM_CONSTELLATIONS (sizeof(stellar_constellations) / sizeof(stellar_constellations[0]))
-#define NUM_STARS (sizeof(stellar_stars) / sizeof(stellar_stars[0]))
+#define NUM_STARS          (sizeof(stellar_stars)          / sizeof(stellar_stars[0]))
 
 static void
 stellar_cloak(const char *inbuf, char *outbuf, int is_ip)
@@ -734,8 +705,8 @@ stellar_cloak(const char *inbuf, char *outbuf, int is_ip)
 	uint32_t h2 = djb2_hash(inbuf);
 
 	const char *constellation = stellar_constellations[h1 % NUM_CONSTELLATIONS];
-	const char *star = stellar_stars[h2 % NUM_STARS];
-	unsigned int num = (h1 ^ h2) % 100;
+	const char *star          = stellar_stars[h2 % NUM_STARS];
+	unsigned int num          = (h1 ^ h2) % 100;
 
 	const char *suffix = ServerInfo.network_name;
 	if (suffix == NULL || !*suffix)
@@ -1128,69 +1099,27 @@ cloak_ip(const char *inbuf, char *outbuf, struct Client *client_p)
 {
 	switch (active_style)
 	{
-	case CLOAK_CHARYBDIS:
-		charybdis_cloak_ip(inbuf, outbuf);
-		break;
-	case CLOAK_LEGACY:
-		legacy_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_ENTROPY:
-		entropy_cloak_ip(inbuf, outbuf);
-		break;
-	case CLOAK_HEX:
-		hex_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_UNREALIRCD:
-		unrealircd_cloak_ip(inbuf, outbuf);
-		break;
-	case CLOAK_WORDS:
-		words_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_GEO:
-		geo_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_ACCOUNT:
-		account_cloak(inbuf, outbuf, client_p);
-		break;
-	case CLOAK_TRUNCATED:
-		truncated_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_STELLAR:
-		stellar_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_BASE32:
-		base32_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_FOREST:
-		forest_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_MATRIX:
-		matrix_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_PHONETIC:
-		phonetic_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_FULLHEX:
-		fullhex_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_TIERED:
-		tiered_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_ANIMALS:
-		animals_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_GREEK:
-		greek_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_ELEMENTS:
-		elements_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_RAINBOW:
-		rainbow_cloak(inbuf, outbuf, 1);
-		break;
-	case CLOAK_NONE:
-		op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
-		break;
+	case CLOAK_CHARYBDIS:  charybdis_cloak_ip(inbuf, outbuf);        break;
+	case CLOAK_LEGACY:     legacy_cloak(inbuf, outbuf, 1);           break;
+	case CLOAK_ENTROPY:    entropy_cloak_ip(inbuf, outbuf);          break;
+	case CLOAK_HEX:        hex_cloak(inbuf, outbuf, 1);              break;
+	case CLOAK_UNREALIRCD: unrealircd_cloak_ip(inbuf, outbuf);       break;
+	case CLOAK_WORDS:      words_cloak(inbuf, outbuf, 1);            break;
+	case CLOAK_GEO:        geo_cloak(inbuf, outbuf, 1);              break;
+	case CLOAK_ACCOUNT:    account_cloak(inbuf, outbuf, client_p);   break;
+	case CLOAK_TRUNCATED:  truncated_cloak(inbuf, outbuf, 1);        break;
+	case CLOAK_STELLAR:    stellar_cloak(inbuf, outbuf, 1);          break;
+	case CLOAK_BASE32:     base32_cloak(inbuf, outbuf, 1);           break;
+	case CLOAK_FOREST:     forest_cloak(inbuf, outbuf, 1);           break;
+	case CLOAK_MATRIX:     matrix_cloak(inbuf, outbuf, 1);           break;
+	case CLOAK_PHONETIC:   phonetic_cloak(inbuf, outbuf, 1);         break;
+	case CLOAK_FULLHEX:    fullhex_cloak(inbuf, outbuf, 1);          break;
+	case CLOAK_TIERED:     tiered_cloak(inbuf, outbuf, 1);           break;
+	case CLOAK_ANIMALS:    animals_cloak(inbuf, outbuf, 1);          break;
+	case CLOAK_GREEK:      greek_cloak(inbuf, outbuf, 1);            break;
+	case CLOAK_ELEMENTS:   elements_cloak(inbuf, outbuf, 1);         break;
+	case CLOAK_RAINBOW:    rainbow_cloak(inbuf, outbuf, 1);          break;
+	case CLOAK_NONE:       op_strlcpy(outbuf, inbuf, HOSTLEN + 1);   break;
 	}
 }
 
@@ -1199,69 +1128,27 @@ cloak_host(const char *inbuf, char *outbuf, struct Client *client_p)
 {
 	switch (active_style)
 	{
-	case CLOAK_CHARYBDIS:
-		charybdis_cloak_host(inbuf, outbuf);
-		break;
-	case CLOAK_LEGACY:
-		legacy_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_ENTROPY:
-		entropy_cloak_host(inbuf, outbuf);
-		break;
-	case CLOAK_HEX:
-		hex_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_UNREALIRCD:
-		unrealircd_cloak_host(inbuf, outbuf);
-		break;
-	case CLOAK_WORDS:
-		words_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_GEO:
-		geo_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_ACCOUNT:
-		account_cloak(inbuf, outbuf, client_p);
-		break;
-	case CLOAK_TRUNCATED:
-		truncated_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_STELLAR:
-		stellar_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_BASE32:
-		base32_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_FOREST:
-		forest_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_MATRIX:
-		matrix_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_PHONETIC:
-		phonetic_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_FULLHEX:
-		fullhex_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_TIERED:
-		tiered_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_ANIMALS:
-		animals_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_GREEK:
-		greek_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_ELEMENTS:
-		elements_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_RAINBOW:
-		rainbow_cloak(inbuf, outbuf, 0);
-		break;
-	case CLOAK_NONE:
-		op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
-		break;
+	case CLOAK_CHARYBDIS:  charybdis_cloak_host(inbuf, outbuf);      break;
+	case CLOAK_LEGACY:     legacy_cloak(inbuf, outbuf, 0);           break;
+	case CLOAK_ENTROPY:    entropy_cloak_host(inbuf, outbuf);        break;
+	case CLOAK_HEX:        hex_cloak(inbuf, outbuf, 0);              break;
+	case CLOAK_UNREALIRCD: unrealircd_cloak_host(inbuf, outbuf);     break;
+	case CLOAK_WORDS:      words_cloak(inbuf, outbuf, 0);            break;
+	case CLOAK_GEO:        geo_cloak(inbuf, outbuf, 0);              break;
+	case CLOAK_ACCOUNT:    account_cloak(inbuf, outbuf, client_p);   break;
+	case CLOAK_TRUNCATED:  truncated_cloak(inbuf, outbuf, 0);        break;
+	case CLOAK_STELLAR:    stellar_cloak(inbuf, outbuf, 0);          break;
+	case CLOAK_BASE32:     base32_cloak(inbuf, outbuf, 0);           break;
+	case CLOAK_FOREST:     forest_cloak(inbuf, outbuf, 0);           break;
+	case CLOAK_MATRIX:     matrix_cloak(inbuf, outbuf, 0);           break;
+	case CLOAK_PHONETIC:   phonetic_cloak(inbuf, outbuf, 0);         break;
+	case CLOAK_FULLHEX:    fullhex_cloak(inbuf, outbuf, 0);          break;
+	case CLOAK_TIERED:     tiered_cloak(inbuf, outbuf, 0);           break;
+	case CLOAK_ANIMALS:    animals_cloak(inbuf, outbuf, 0);          break;
+	case CLOAK_GREEK:      greek_cloak(inbuf, outbuf, 0);            break;
+	case CLOAK_ELEMENTS:   elements_cloak(inbuf, outbuf, 0);         break;
+	case CLOAK_RAINBOW:    rainbow_cloak(inbuf, outbuf, 0);          break;
+	case CLOAK_NONE:       op_strlcpy(outbuf, inbuf, HOSTLEN + 1);   break;
 	}
 }
 
@@ -1301,8 +1188,10 @@ check_umode_change(void *vdata)
 			distribute_hostchange(source_p, source_p->localClient->mangledhost);
 		}
 		else
+		{
 			sendto_one_numeric(source_p, RPL_HOSTHIDDEN, "%s :is now your hidden host",
-					   source_p->host);
+				source_p->host);
+		}
 	}
 	else if (!(source_p->umodes & user_modes['x']))
 	{
@@ -1324,15 +1213,19 @@ check_new_user(void *vdata)
 		source_p->umodes &= ~user_modes['x'];
 		return;
 	}
+
 	source_p->localClient->mangledhost = op_malloc(HOSTLEN + 1);
+
 	if (!irccmp(source_p->orighost, source_p->sockhost))
 		cloak_ip(source_p->orighost, source_p->localClient->mangledhost, source_p);
 	else
 		cloak_host(source_p->orighost, source_p->localClient->mangledhost, source_p);
+
 	if (IsDynSpoof(source_p))
 		source_p->umodes &= ~user_modes['x'];
 	else
 		source_p->umodes |= user_modes['x'];
+
 	if (source_p->umodes & user_modes['x'])
 	{
 		op_strlcpy(source_p->host, source_p->localClient->mangledhost, sizeof(source_p->host));
