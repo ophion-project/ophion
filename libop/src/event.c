@@ -1,6 +1,6 @@
 /*
- *  libop: ophion support library.
- *  event.c: Event functions.
+ *  Ophion IRC Daemon
+ *  libop/src/event.c: Event functions.
  *
  *  Copyright (C) 1998-2000 Regents of the University of California
  *  Copyright (C) 2001-2002 Hybrid Development Team
@@ -61,7 +61,7 @@ static time_t event_time_min = -1;
  * Side Effects: None
  */
 static struct ev_entry *
-op_event_find(EVH * func, void *arg)
+op_event_find(EVH *func, const void *arg)
 {
 	op_dlink_node *ptr;
 	struct ev_entry *ev;
@@ -75,9 +75,8 @@ op_event_find(EVH * func, void *arg)
 	return NULL;
 }
 
-static
-struct ev_entry *
-op_event_add_common(const char *name, EVH * func, void *arg, time_t when, time_t frequency)
+static struct ev_entry *
+op_event_add_common(const char *name, EVH *func, void *arg, time_t when, time_t frequency)
 {
 	struct ev_entry *ev;
 	ev = op_malloc(sizeof(struct ev_entry));
@@ -107,7 +106,7 @@ op_event_add_common(const char *name, EVH * func, void *arg, time_t when, time_t
  * Side Effects: Adds the event to the event list.
  */
 struct ev_entry *
-op_event_add(const char *name, EVH * func, void *arg, time_t when)
+op_event_add(const char *name, EVH *func, void *arg, time_t when)
 {
 	if (op_unlikely(when <= 0)) {
 		op_lib_log("op_event_add: tried to schedule %s event with a delay of "
@@ -119,7 +118,7 @@ op_event_add(const char *name, EVH * func, void *arg, time_t when)
 }
 
 struct ev_entry *
-op_event_addonce(const char *name, EVH * func, void *arg, time_t when)
+op_event_addonce(const char *name, EVH *func, void *arg, time_t when)
 {
 	if (op_unlikely(when <= 0)) {
 		op_lib_log("op_event_addonce: tried to schedule %s event to run in "
@@ -156,7 +155,7 @@ op_event_delete(struct ev_entry *ev)
  * Side Effects: Removes the event from the event list
  */
 void
-op_event_find_delete(EVH * func, void *arg)
+op_event_find_delete(EVH *func, void *arg)
 {
 	op_event_delete(op_event_find(func, arg));
 }
@@ -183,7 +182,7 @@ op_event_frequency(time_t frequency)
  *	         specified frequency.
  */
 struct ev_entry *
-op_event_addish(const char *name, EVH * func, void *arg, time_t delta_ish)
+op_event_addish(const char *name, EVH *func, void *arg, time_t delta_ish)
 {
 	delta_ish = labs(delta_ish);
 	if(delta_ish >= 3.0)
@@ -235,29 +234,28 @@ op_event_run(void)
 			op_free(ev);
 			continue;
 		}
-		if(ev->when <= op_current_time())
-		{
-			op_strlcpy(last_event_ran, ev->name, sizeof(last_event_ran));
-			ev->func(ev->arg);
-
-			/* event is scheduled more than once */
-			if(ev->frequency)
-			{
-				ev->when = op_current_time() + op_event_frequency(ev->frequency);
-				if((ev->when < event_time_min) || (event_time_min == -1))
-					event_time_min = ev->when;
-			}
-			else
-			{
-				op_dlinkDelete(&ev->node, &event_list);
-				op_free(ev->name);
-				op_free(ev);
-			}
-		}
-		else
+		if(ev->when > op_current_time())
 		{
 			if((ev->when < event_time_min) || (event_time_min == -1))
 				event_time_min = ev->when;
+			continue;
+		}
+
+		op_strlcpy(last_event_ran, ev->name, sizeof(last_event_ran));
+		ev->func(ev->arg);
+
+		/* event is scheduled more than once */
+		if(ev->frequency)
+		{
+			ev->when = op_current_time() + op_event_frequency(ev->frequency);
+			if((ev->when < event_time_min) || (event_time_min == -1))
+				event_time_min = ev->when;
+		}
+		else
+		{
+			op_dlinkDelete(&ev->node, &event_list);
+			op_free(ev->name);
+			op_free(ev);
 		}
 	}
 }
@@ -294,11 +292,10 @@ op_event_init(void)
 void
 op_dump_events(void (*func) (char *, void *), void *ptr)
 {
-	int len;
 	char buf[512];
+	int len = sizeof(buf);
 	op_dlink_node *dptr;
 	struct ev_entry *ev;
-	len = sizeof(buf);
 
 	snprintf(buf, len, "Last event to run: %s", last_event_ran);
 	func(buf, ptr);
@@ -350,7 +347,6 @@ op_event_update(struct ev_entry *ev, time_t freq)
 	time_t next = op_event_frequency(freq);
 	if((op_current_time() + next) < ev->when)
 		ev->when = op_current_time() + next;
-	return;
 }
 
 time_t
