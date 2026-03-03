@@ -77,7 +77,6 @@ DECLARE_MODULE_AV2(info, NULL, NULL, info_clist, info_hlist, NULL, NULL, NULL, i
  * formatted:
  *
  *   INFO_STRING     — char **: dereference and print as string ("NONE" if NULL)
- *   INFO_STRING_PTR — char *: print directly as string ("NONE" if empty)
  *   INFO_DECIMAL    — int *: print as decimal
  *   INFO_BOOLEAN    — int *: print as ON / OFF
  *   INFO_BOOLEAN_YN — int *: print as YES / NO
@@ -86,7 +85,6 @@ DECLARE_MODULE_AV2(info, NULL, NULL, info_clist, info_hlist, NULL, NULL, NULL, i
  * --------------------------------------------------------------------------- */
 
 #define INFO_STRING     0x01
-#define INFO_STRING_PTR 0x02
 #define INFO_DECIMAL    0x04
 #define INFO_BOOLEAN    0x08
 #define INFO_BOOLEAN_YN 0x10
@@ -428,8 +426,7 @@ iln(struct Client *source_p, const char *text)
 }
 
 /* Send a formatted INFO line. */
-static void ilf(struct Client *, const char *, ...) __attribute__((format(printf, 2, 3)));
-static void
+static void __attribute__((format(printf, 2, 3)))
 ilf(struct Client *source_p, const char *fmt, ...)
 {
 	char buf[400];
@@ -458,7 +455,7 @@ send_info_text(struct Client *source_p)
 
 
 /* ---------------------------------------------------------------------------
- * format_uptime — write "N days, N hours, N minutes" into buf
+ * format_uptime — write "N days, N hours, N minutes, N seconds" into buf
  * --------------------------------------------------------------------------- */
 static void
 format_uptime(char *buf, size_t len)
@@ -547,14 +544,14 @@ send_build_info(struct Client *source_p)
 	ilf(source_p, "  %-17s: %d", "SOMAXCONN",     SOMAXCONN);
 	ilf(source_p, "  %-17s: %d", "Nick history",  NICKNAMEHISTORYLENGTH);
 #ifdef HAVE_WOLFSSL
-	iln(source_p, "  TLS              : wolfSSL (compiled in)");
+	ilf(source_p, "  %-17s: wolfSSL (compiled in)", "TLS");
 #else
-	iln(source_p, "  TLS              : not available");
+	ilf(source_p, "  %-17s: not available", "TLS");
 #endif
 #ifdef HAVE_LIBZ
-	iln(source_p, "  zlib             : yes (compiled in)");
+	ilf(source_p, "  %-17s: yes (compiled in)", "zlib");
 #else
-	iln(source_p, "  zlib             : no");
+	ilf(source_p, "  %-17s: no", "zlib");
 #endif
 
 	iln(source_p, "");
@@ -595,16 +592,6 @@ send_conf_options(struct Client *source_p)
 				get_id(&me, source_p), RPL_INFO,
 				get_id(source_p, source_p),
 				e->name, v ? v : "NONE", e->desc);
-			break;
-		}
-		case INFO_STRING_PTR: {
-			const char *v = (const char *)e->option;
-			sendto_one(source_p, ":%s %d %s :  %-30s %-16s [%s]",
-				get_id(&me, source_p), RPL_INFO,
-				get_id(source_p, source_p),
-				e->name,
-				EmptyString(v) ? "NONE" : v,
-				e->desc);
 			break;
 		}
 		case INFO_DECIMAL:
