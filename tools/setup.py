@@ -3266,7 +3266,7 @@ def menu_build_install(prefix=None):
 
     print()
     info("Configuring with Meson…")
-    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}"]
+    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}", "--buildtype=release"]
     if os.path.exists(build_dir):
         meson_cmd.append("--wipe")
     info("Running: " + " ".join(meson_cmd))
@@ -3942,7 +3942,7 @@ def menu_nuke_rebuild():
         return
 
     info("Running meson setup …")
-    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}"]
+    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}", "--buildtype=release"]
     info("  " + " ".join(meson_cmd))
     r = subprocess.run(meson_cmd, cwd=src_root)
     if r.returncode != 0:
