@@ -1,9 +1,10 @@
 /*
- *  libop: ophion support library.
- *  tools.c: Various functions needed here and there.
+ *  Ophion IRC Daemon
+ *  tools.c: Various utility functions.
  *
  *  Copyright (C) 1996-2002 Hybrid Development Team
  *  Copyright (C) 2002-2005 ircd-ratbox development team
+ *  Copyright (C) 2026 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -20,16 +21,6 @@
  *  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301
  *  USA
  *
- *
- *  Here is the original header:
- *
- *  Useful stuff, ripped from places ..
- *  adrian chadd <adrian@creative.net.au>
- *
- *  The TOOLS_C define builds versions of the functions in tools.h
- *  so that they end up in the resulting object files.  If its not
- *  defined, tools.h will build inlined versions of the functions
- *  on supported compilers
  */
 
 #define _GNU_SOURCE 1
@@ -81,7 +72,6 @@ op_free_dlink_node(op_dlink_node *ptr)
 
 /* op_string_to_array()
  *   Changes a given buffer into an array of parameters.
- *   Taken from ircd-ratbox.
  *
  * inputs	- string to parse, array to put in (size >= maxpara)
  * outputs	- number of parameters

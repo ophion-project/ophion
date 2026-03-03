@@ -1,10 +1,11 @@
 /*
- *  libop: ophion support library.
- *  unix.c: various unix type functions
+ *  Ophion IRC Daemon
+ *  unix.c: Unix process and time utility functions.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  *  Copyright (C) 2005 ircd-ratbox development team
  *  Copyright (C) 2005 Aaron Sethman <androsyn@ratbox.org>
+ *  Copyright (C) 2026 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by

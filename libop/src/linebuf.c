@@ -193,10 +193,10 @@ op_linebuf_donebuf(buf_head_t * bufhead)
  * -Aaron
  */
 static int
-op_linebuf_copy_line(buf_head_t * bufhead, buf_line_t * bufline, char *data, int len)
+op_linebuf_copy_line(buf_head_t * bufhead, buf_line_t * bufline, const char *data, int len)
 {
 	int cpylen = 0;		/* how many bytes we've copied */
-	char *ch = data;	/* Pointer to where we are in the read data */
+	const char *ch = data;	/* Pointer to where we are in the read data */
 	char *bufch = bufline->buf + bufline->len;
 	int clen = 0;		/* how many bytes we've processed,
 				   and don't ever want to see again.. */
@@ -267,10 +267,10 @@ op_linebuf_copy_line(buf_head_t * bufhead, buf_line_t * bufline, char *data, int
  *
  */
 static int
-op_linebuf_copy_raw(buf_head_t * bufhead, buf_line_t * bufline, char *data, int len)
+op_linebuf_copy_raw(buf_head_t * bufhead, buf_line_t * bufline, const char *data, int len)
 {
 	int cpylen = 0;		/* how many bytes we've copied */
-	char *ch = data;	/* Pointer to where we are in the read data */
+	const char *ch = data;	/* Pointer to where we are in the read data */
 	char *bufch = bufline->buf + bufline->len;
 	int clen = 0;		/* how many bytes we've processed,
 				   and don't ever want to see again.. */

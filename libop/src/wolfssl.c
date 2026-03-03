@@ -1,10 +1,11 @@
 /*
- *  libop: a library used by ircd-ratbox and other things
- *  wolfssl.c: wolfSSL native TLS backend
+ *  Ophion IRC Daemon
+ *  wolfssl.c: wolfSSL native TLS backend.
  *
  *  Copyright (C) 2007-2008 ircd-ratbox development team
  *  Copyright (C) 2007-2008 Aaron Sethman <androsyn@ratbox.org>
  *  Copyright (C) 2015-2016 Aaron Jones <aaronmdjones@gmail.com>
+ *  Copyright (C) 2026 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by

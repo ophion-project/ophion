@@ -1346,7 +1346,6 @@ op_set_type(op_fde_t *F, uint8_t type)
 {
 	/* if the caller is calling this, lets assume they have a clue */
 	F->type = type;
-	return;
 }
 
 uint8_t
@@ -1380,7 +1379,7 @@ op_get_fde(op_platform_fd_t fd)
 }
 
 ssize_t
-op_read(const op_fde_t *F, void *buf, int count)
+op_read(op_fde_t *F, void *buf, int count)
 {
 	ssize_t ret;
 	if(F == NULL)
@@ -1412,7 +1411,7 @@ op_read(const op_fde_t *F, void *buf, int count)
 
 
 ssize_t
-op_write(const op_fde_t *F, const void *buf, int count)
+op_write(op_fde_t *F, const void *buf, int count)
 {
 	ssize_t ret;
 	if(F == NULL)
@@ -1439,7 +1438,7 @@ op_write(const op_fde_t *F, const void *buf, int count)
 
 #if defined(HAVE_SSL) || defined(WIN32) || !defined(HAVE_WRITEV)
 static ssize_t
-op_fake_writev(const op_fde_t *F, const struct op_iovec *vp, size_t vpcount)
+op_fake_writev(op_fde_t *F, const struct op_iovec *vp, size_t vpcount)
 {
 	ssize_t count = 0;
 
