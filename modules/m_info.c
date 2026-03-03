@@ -465,11 +465,25 @@ format_uptime(char *buf, size_t len)
 	long   hours    = (uptime % 86400) / 3600;
 	long   minutes  = (uptime % 3600) / 60;
 	long   seconds  = uptime % 60;
-	snprintf(buf, len, "%ld day%s, %ld hour%s, %ld minute%s, %ld second%s",
-		days,    days    == 1 ? "" : "s",
-		hours,   hours   == 1 ? "" : "s",
-		minutes, minutes == 1 ? "" : "s",
-		seconds, seconds == 1 ? "" : "s");
+
+	if(days > 0)
+		snprintf(buf, len, "%ld day%s, %ld hour%s, %ld minute%s, %ld second%s",
+			days,    days    == 1 ? "" : "s",
+			hours,   hours   == 1 ? "" : "s",
+			minutes, minutes == 1 ? "" : "s",
+			seconds, seconds == 1 ? "" : "s");
+	else if(hours > 0)
+		snprintf(buf, len, "%ld hour%s, %ld minute%s, %ld second%s",
+			hours,   hours   == 1 ? "" : "s",
+			minutes, minutes == 1 ? "" : "s",
+			seconds, seconds == 1 ? "" : "s");
+	else if(minutes > 0)
+		snprintf(buf, len, "%ld minute%s, %ld second%s",
+			minutes, minutes == 1 ? "" : "s",
+			seconds, seconds == 1 ? "" : "s");
+	else
+		snprintf(buf, len, "%ld second%s",
+			seconds, seconds == 1 ? "" : "s");
 }
 
 

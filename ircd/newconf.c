@@ -2629,6 +2629,9 @@ conf_call_set(struct TopConf *tc, char *item, conf_parm_t * value)
 	if(!tc)
 		return -1;
 
+	if(!value)
+		return -1;
+
 	if((cf = find_conf_item(tc, item)) == NULL)
 	{
 		conf_report_error
