@@ -676,8 +676,8 @@ m_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		return;
 
 	info_spy(source_p);
-	send_server_info(source_p);
 	send_info_text(source_p);
+	send_server_info(source_p);
 	sendto_one_numeric(source_p, RPL_ENDOFINFO, form_str(RPL_ENDOFINFO));
 }
 
@@ -696,6 +696,7 @@ mo_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		return;
 
 	info_spy(source_p);
+	send_info_text(source_p);
 	send_server_info(source_p);
 
 	if (IsOperGeneral(source_p)) {
@@ -703,6 +704,5 @@ mo_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		send_conf_options(source_p);
 	}
 
-	send_info_text(source_p);
 	sendto_one_numeric(source_p, RPL_ENDOFINFO, form_str(RPL_ENDOFINFO));
 }
