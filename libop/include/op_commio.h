@@ -141,10 +141,10 @@ int op_sctp_bindx(const op_fde_t *F, const struct sockaddr_storage *addrs, size_
 int op_inet_get_proto(const op_fde_t *F);
 
 void op_accept_tcp(op_fde_t *, ACPRE * precb, ACCB * callback, void *data);
-ssize_t op_write(const op_fde_t *, const void *buf, int count);
-ssize_t op_writev(const op_fde_t *, struct op_iovec *vector, int count);
+ssize_t op_write(op_fde_t *, const void *buf, int count);
+ssize_t op_writev(op_fde_t *, struct op_iovec *vector, int count);
 
-ssize_t op_read(const op_fde_t *, void *buf, int count);
+ssize_t op_read(op_fde_t *, void *buf, int count);
 int op_pipe(op_fde_t **, op_fde_t **, const char *desc);
 
 int op_setup_ssl_server(const char *cert, const char *keyfile, const char *dhfile, const char *cipher_list, bool verify);
