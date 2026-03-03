@@ -1,26 +1,27 @@
 /*
- * ircd-ratbox: an advanced Internet Relay Chat Daemon(ircd).
- * hook.c - code for dealing with the hook system
+ *  ophion: an advanced internet relay chat daemon.
+ *  hook.c: Hook system for event dispatch.
  *
- * This code is basically a slow leaking array.  Events are simply just a
- * position in this array.  When hooks are added, events will be created if
- * they dont exist - this means modules with hooks can be loaded in any
- * order, and events are preserved through module reloads.
+ *  This code is a slow-leaking array.  Events are simply positions in this
+ *  array.  When hooks are added, events are created if they don't exist —
+ *  this means modules with hooks can be loaded in any order, and events
+ *  are preserved through module reloads.
  *
- * Copyright (C) 2004-2005 Lee Hardy <lee -at- leeh.co.uk>
- * Copyright (C) 2004-2005 ircd-ratbox development team
+ *  Copyright (C) 2004-2005 Lee Hardy <lee -at- leeh.co.uk>
+ *  Copyright (C) 2004-2005 ircd-ratbox development team
+ *  Copyright (C) 2024 ophion development team
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
  * met:
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
- * 3.The name of the author may not be used to endorse or promote products
- *   derived from this software without specific prior written permission.
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 3. The name of the author may not be used to endorse or promote products
+ *    derived from this software without specific prior written permission.
  *
  * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
  * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
@@ -34,6 +35,7 @@
  * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  */
+
 #include "stdinc.h"
 #include "hook.h"
 #include "match.h"
@@ -82,78 +84,64 @@ init_hook(void)
 {
 	hooks = op_malloc(sizeof(hook) * HOOK_INCREMENT);
 
-	h_burst_client = register_hook("burst_client");
-	h_burst_channel = register_hook("burst_channel");
-	h_burst_finished = register_hook("burst_finished");
-	h_server_introduced = register_hook("server_introduced");
-	h_server_eob = register_hook("server_eob");
-	h_client_exit = register_hook("client_exit");
-	h_after_client_exit = register_hook("after_client_exit");
-	h_umode_changed = register_hook("umode_changed");
-	h_new_local_user = register_hook("new_local_user");
-	h_new_remote_user = register_hook("new_remote_user");
-	h_introduce_client = register_hook("introduce_client");
-	h_can_kick = register_hook("can_kick");
-	h_privmsg_user = register_hook("privmsg_user");
-	h_privmsg_channel = register_hook("privmsg_channel");
-	h_conf_read_start = register_hook("conf_read_start");
-	h_conf_read_end = register_hook("conf_read_end");
-	h_outbound_msgbuf = register_hook("outbound_msgbuf");
-	h_rehash = register_hook("rehash");
-	h_operspy = register_hook("operspy");
-	h_operwall = register_hook("operwall");
-	h_tagmsg_channel = register_hook("tagmsg_channel");
-	h_account_login = register_hook("account_login");
-	h_channel_modes_set = register_hook("channel_modes_set");
+	h_burst_client        = register_hook("burst_client");
+	h_burst_channel       = register_hook("burst_channel");
+	h_burst_finished      = register_hook("burst_finished");
+	h_server_introduced   = register_hook("server_introduced");
+	h_server_eob          = register_hook("server_eob");
+	h_client_exit         = register_hook("client_exit");
+	h_after_client_exit   = register_hook("after_client_exit");
+	h_umode_changed       = register_hook("umode_changed");
+	h_new_local_user      = register_hook("new_local_user");
+	h_new_remote_user     = register_hook("new_remote_user");
+	h_introduce_client    = register_hook("introduce_client");
+	h_can_kick            = register_hook("can_kick");
+	h_privmsg_user        = register_hook("privmsg_user");
+	h_privmsg_channel     = register_hook("privmsg_channel");
+	h_conf_read_start     = register_hook("conf_read_start");
+	h_conf_read_end       = register_hook("conf_read_end");
+	h_outbound_msgbuf     = register_hook("outbound_msgbuf");
+	h_rehash              = register_hook("rehash");
+	h_operspy             = register_hook("operspy");
+	h_operwall            = register_hook("operwall");
+	h_tagmsg_channel      = register_hook("tagmsg_channel");
+	h_account_login       = register_hook("account_login");
+	h_channel_modes_set   = register_hook("channel_modes_set");
 }
 
-/* grow_hooktable()
- *   Enlarges the hook table by HOOK_INCREMENT
- */
+/* Enlarges the hook table by HOOK_INCREMENT. */
 static void
 grow_hooktable(void)
 {
-	hook *newhooks;
-
-	newhooks = op_malloc(sizeof(hook) * (max_hooks + HOOK_INCREMENT));
+	hook *newhooks = op_malloc(sizeof(hook) * (max_hooks + HOOK_INCREMENT));
 	memcpy(newhooks, hooks, sizeof(hook) * num_hooks);
-
 	op_free(hooks);
 	hooks = newhooks;
 	max_hooks += HOOK_INCREMENT;
 }
 
-/* find_freehookslot()
- *   Finds the next free slot in the hook table, given by an entry with
- *   h->name being NULL.
- */
+/* Finds the next free slot in the hook table (entry with h->name == NULL). */
 static int
 find_freehookslot(void)
 {
-	int i;
-
 	if((num_hooks + 1) > max_hooks)
 		grow_hooktable();
 
-	for(i = 0; i < max_hooks; i++)
+	for(int i = 0; i < max_hooks; i++)
 	{
 		if(!hooks[i].name)
 			return i;
 	}
 
-	/* shouldnt ever get here */
-	return(max_hooks - 1);
+	/* shouldn't ever get here */
+	return max_hooks - 1;
 }
 
-/* find_hook()
- *   Finds an event in the hook table.
- */
+/* Finds an event in the hook table by name, returns -1 if not found. */
 static int
 find_hook(const char *name)
 {
-	int i;
-
-	for(i = 0; i < max_hooks; i++)
+	for(int i = 0; i < max_hooks; i++)
 	{
 		if(!hooks[i].name)
 			continue;
@@ -165,16 +153,13 @@ find_hook(const char *name)
 	return -1;
 }
 
-/* register_hook()
- *   Finds an events position in the hook table, creating it if it doesnt
- *   exist.
- */
+/* Finds an event's position in the hook table, creating it if it doesn't exist. */
 int
 register_hook(const char *name)
 {
-	int i;
+	int i = find_hook(name);
 
-	if((i = find_hook(name)) < 0)
+	if(i < 0)
 	{
 		i = find_freehookslot();
 		hooks[i].name = op_strdup(name);
@@ -184,34 +169,26 @@ register_hook(const char *name)
 	return i;
 }
 
-/* add_hook()
- *   Adds a hook to an event in the hook table, creating event first if
- *   needed.
- */
 void
 add_hook(const char *name, hookfn fn)
 {
 	add_hook_prio(name, fn, HOOK_NORMAL);
 }
 
-/* add_hook_prio()
- *   Adds a hook with the specified priority
- */
 void
 add_hook_prio(const char *name, hookfn fn, enum hook_priority priority)
 {
-	op_dlink_node *ptr;
+	int i = register_hook(name);
 	struct hook_entry *entry = op_malloc(sizeof *entry);
-	int i;
+	op_dlink_node *ptr;
 
-	i = register_hook(name);
 	entry->fn = fn;
 	entry->priority = priority;
 
 	OP_DLINK_FOREACH(ptr, hooks[i].hooks.head)
 	{
 		struct hook_entry *o = ptr->data;
-		if (entry->priority <= o->priority)
+		if(entry->priority <= o->priority)
 		{
 			op_dlinkAddBefore(ptr, entry, &entry->node, &hooks[i].hooks);
 			return;
@@ -221,22 +198,18 @@ add_hook_prio(const char *name, hookfn fn, enum hook_priority priority)
 	op_dlinkAddTail(entry, &entry->node, &hooks[i].hooks);
 }
 
-/* remove_hook()
- *   Removes a hook from an event in the hook table.
- */
 void
 remove_hook(const char *name, hookfn fn)
 {
-	op_dlink_node *ptr, *scratch;
-	int i;
-
-	if((i = find_hook(name)) < 0)
+	int i = find_hook(name);
+	if(i < 0)
 		return;
 
+	op_dlink_node *ptr, *scratch;
 	OP_DLINK_FOREACH_SAFE(ptr, scratch, hooks[i].hooks.head)
 	{
 		struct hook_entry *entry = ptr->data;
-		if (entry->fn == fn)
+		if(entry->fn == fn)
 		{
 			op_dlinkDelete(ptr, &hooks[i].hooks);
 			op_free(entry);
@@ -245,18 +218,12 @@ remove_hook(const char *name, hookfn fn)
 	}
 }
 
-/* call_hook()
- *   Calls functions from a given event in the hook table.
- */
 void
 call_hook(int id, void *arg)
 {
 	op_dlink_node *ptr, *next;
 
-	/* The ID we were passed is the position in the hook table of this
-	 * hook.
-	 *
-	 * Use the SAFE variant: a hook handler may trigger remove_hook() (e.g.
+	/* Use the SAFE variant: a hook handler may trigger remove_hook() (e.g.
 	 * via /MODUNLOAD), which calls op_dlinkDelete on the current node.
 	 * OP_DLINK_FOREACH would then dereference a freed node on the next
 	 * iteration, causing a use-after-free crash. */
@@ -266,4 +233,3 @@ call_hook(int id, void *arg)
 		entry->fn(arg);
 	}
 }
-
