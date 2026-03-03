@@ -316,6 +316,25 @@ struct config_file_entry
 	 * Default: 75.
 	 */
 	int server_sendq_warn_percent;
+
+	/*
+	 * secure_dns / dns_server / dns_port: DNS over TLS (DoT, RFC 7858).
+	 *
+	 * secure_dns = yes enables the in-process DoT resolver.  All DNS
+	 * queries (rDNS lookups and DNSBL checks) are sent over an encrypted
+	 * TLS TCP connection to dns_server on dns_port instead of using plain
+	 * UDP to the nameservers in /etc/resolv.conf.
+	 *
+	 * dns_server defaults to "1.1.1.1" (Cloudflare) — a fast, public DoT
+	 * resolver.  Change to "9.9.9.9" (Quad9) or "8.8.8.8" (Google) etc.
+	 * dns_port defaults to 853 (the standard DoT port, RFC 7858 §6).
+	 *
+	 * Has no effect when disable_auth = yes.
+	 * Default: no.
+	 */
+	int   secure_dns;
+	char *dns_server;
+	int   dns_port;
 };
 
 struct config_channel_entry

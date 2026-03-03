@@ -1572,6 +1572,97 @@ class IrcdConf:
         self.text = pat.sub('', self.text)
         return count
 
+    # ---- dnsbl ------------------------------------------------------------
+
+    def list_dnsbl_blocks(self):
+        """Return a list of dicts, one per dnsbl{} block."""
+        results = []
+        for m in re.finditer(r'(?:dnsbl|blacklist)\s*\{([^}]*)\}',
+                             self.text, re.IGNORECASE | re.DOTALL):
+            body = m.group(1)
+            d = {}
+            for key in ('host', 'type', 'matches', 'reject_reason',
+                        'action', 'duration', 'log', 'enabled'):
+                km = re.search(rf'{key}\s*=\s*"?([^";]+)"?\s*;', body, re.IGNORECASE)
+                if km:
+                    d[key] = km.group(1).strip()
+            if 'host' in d:
+                results.append(d)
+        return results
+
+    def add_dnsbl_block(self, host, type_='ipv4', matches=None,
+                        reject_reason='', action='reject',
+                        duration=None, log=True, enabled=True):
+        """Append a new dnsbl{} block."""
+        lines = ['dnsbl {',
+                 f'\thost = "{host}";',
+                 f'\ttype = {type_};']
+        if matches:
+            m_str = ', '.join(f'"{v}"' for v in matches)
+            lines.append(f'\tmatches = {m_str};')
+        lines.append(f'\treject_reason = "{reject_reason}";')
+        lines.append(f'\taction = {action};')
+        if duration:
+            lines.append(f'\tduration = {duration};')
+        lines.append(f'\tlog = {"yes" if log else "no"};')
+        lines.append(f'\tenabled = {"yes" if enabled else "no"};')
+        lines.append('};')
+        self.text += '\n' + '\n'.join(lines) + '\n'
+
+    def remove_dnsbl_block(self, host):
+        """Remove the dnsbl{} block with the given host. Returns count removed."""
+        pat = re.compile(
+            r'(?:dnsbl|blacklist)\s*\{[^}]*host\s*=\s*"' + re.escape(host) + r'"[^}]*\}\s*;?\n?',
+            re.IGNORECASE | re.DOTALL)
+        count = len(pat.findall(self.text))
+        self.text = pat.sub('', self.text)
+        return count
+
+    # ---- iplist -----------------------------------------------------------
+
+    def list_iplist_blocks(self):
+        """Return a list of dicts, one per iplist{} block."""
+        results = []
+        for m in re.finditer(r'iplist\s*\{([^}]*)\}',
+                             self.text, re.IGNORECASE | re.DOTALL):
+            body = m.group(1)
+            d = {}
+            for key in ('url', 'name', 'reject_reason', 'action',
+                        'duration', 'refresh', 'log', 'enabled'):
+                km = re.search(rf'{key}\s*=\s*"?([^";]+)"?\s*;', body, re.IGNORECASE)
+                if km:
+                    d[key] = km.group(1).strip()
+            if 'url' in d:
+                results.append(d)
+        return results
+
+    def add_iplist_block(self, url, name='', reject_reason='',
+                         action='reject', duration=None, refresh=3600,
+                         log=True, enabled=True):
+        """Append a new iplist{} block."""
+        lines = ['iplist {',
+                 f'\turl = "{url}";']
+        if name:
+            lines.append(f'\tname = "{name}";')
+        lines.append(f'\treject_reason = "{reject_reason}";')
+        lines.append(f'\taction = {action};')
+        if duration:
+            lines.append(f'\tduration = {duration};')
+        lines.append(f'\trefresh = {refresh};')
+        lines.append(f'\tlog = {"yes" if log else "no"};')
+        lines.append(f'\tenabled = {"yes" if enabled else "no"};')
+        lines.append('};')
+        self.text += '\n' + '\n'.join(lines) + '\n'
+
+    def remove_iplist_block(self, url):
+        """Remove the iplist{} block with the given URL. Returns count removed."""
+        pat = re.compile(
+            r'iplist\s*\{[^}]*url\s*=\s*"' + re.escape(url) + r'"[^}]*\}\s*;?\n?',
+            re.IGNORECASE | re.DOTALL)
+        count = len(pat.findall(self.text))
+        self.text = pat.sub('', self.text)
+        return count
+
     # ---- persistence ------------------------------------------------------
 
     def save(self, backup=True):
@@ -1685,6 +1776,39 @@ def menu_general(conf, mode):
         "rdns_lookups",
         "no" if prompt_yn("Disable rDNS hostname lookups? (faster connections)", "yes") else "yes"
     )
+
+    subsection("DNS over TLS (DoT)")
+    info("Encrypt all DNS queries using DNS over TLS (RFC 7858).")
+    info("Protects against DNS spoofing and passive surveillance.")
+    info("Requires ophion built with wolfSSL (standard in most packages).")
+    info("")
+    if prompt_yn("Enable DNS over TLS (secure_dns)?", default="no"):
+        conf.upsert_general_key("secure_dns", "yes")
+        info("")
+        info("DoT server presets:")
+        info("  1) 1.1.1.1         — Cloudflare (fast, privacy-focused, DNSSEC)")
+        info("  2) 9.9.9.9         — Quad9 (blocks malicious domains, DNSSEC)")
+        info("  3) 8.8.8.8         — Google")
+        info("  4) 208.67.222.222  — OpenDNS")
+        info("  5) Custom IP address")
+        preset = prompt("DoT server", default="1", choices=["1","2","3","4","5"])
+        dot_servers = {
+            "1": "1.1.1.1",
+            "2": "9.9.9.9",
+            "3": "8.8.8.8",
+            "4": "208.67.222.222",
+        }
+        if preset in dot_servers:
+            dns_server = dot_servers[preset]
+        else:
+            dns_server = prompt("DoT server IP address", default="1.1.1.1")
+        conf.upsert_general_key("dns_server", f'"{dns_server}"')
+        dot_port = prompt_int("DoT port (853 is standard)", default=853, min_val=1, max_val=65535)
+        conf.upsert_general_key("dns_port", str(dot_port))
+        ok(f"DNS over TLS enabled — using {dns_server}:{dot_port}")
+    else:
+        conf.upsert_general_key("secure_dns", "no")
+        ok("DNS over TLS disabled — using plain UDP resolver")
 
     if mode in ("intermediate", "advanced"):
         subsection("Client Flood Limits")
@@ -2881,6 +3005,178 @@ def menu_spamfilters(conf):
 
 
 # ---------------------------------------------------------------------------
+# DNSBL + iplist connection-filtering menu
+# ---------------------------------------------------------------------------
+
+def menu_dnsbl_iplist(conf):
+    """Interactive menu for managing dnsbl{} and iplist{} blocks."""
+    while True:
+        section("Connection Filtering — DNSBL & IP Blocklists")
+
+        dnsbl_blocks  = conf.list_dnsbl_blocks()
+        iplist_blocks = conf.list_iplist_blocks()
+
+        print(f"  DNSBL zones  : {len(dnsbl_blocks)}")
+        for b in dnsbl_blocks:
+            tag = "" if b.get('enabled', 'yes') == 'yes' else " [disabled]"
+            print(f"    • {b['host']}  action={b.get('action','reject')}{tag}")
+        print()
+        print(f"  IP blocklists: {len(iplist_blocks)}")
+        for b in iplist_blocks:
+            tag = "" if b.get('enabled', 'yes') == 'yes' else " [disabled]"
+            name = b.get('name') or b['url']
+            print(f"    • {name}  action={b.get('action','reject')}{tag}")
+        print()
+        print("  1) Add DNSBL zone")
+        print("  2) Remove DNSBL zone")
+        print("  3) Add IP blocklist (iplist)")
+        print("  4) Remove IP blocklist")
+        print("  5) List all (detailed)")
+        print("  0) Back")
+        print()
+        choice = prompt("Choice", default="0", choices=["0","1","2","3","4","5"])
+
+        if choice == "0":
+            break
+
+        elif choice == "1":
+            subsection("Add DNSBL zone")
+            info("Do NOT use e-mail spam lists for IRC.  Use IRC-specific lists only.")
+            info("Examples: rbl.efnetrbl.org, drone.abuse.ch, tor.dnsbl.sectoor.de")
+            host = prompt("DNSBL zone hostname")
+            if not host:
+                warn("No hostname entered — cancelled.")
+                continue
+            type_ = prompt("Address type", default="ipv4",
+                           choices=["ipv4", "ipv6", "ipv4, ipv6"])
+            reason = prompt(
+                "reject_reason (use ${ip}, ${host}, ${nick}, ${dnsbl-host})",
+                default=f"${{nick}}, your IP (${{ip}}) is listed in ${{dnsbl-host}}. "
+                        f"Contact your ISP or see https://mxtoolbox.com/SuperTool.aspx?action=blacklist%3a${{ip}}"
+            )
+            action = prompt("Action on hit", default="reject",
+                            choices=["reject", "warn", "kline"])
+            duration = None
+            if action == "kline":
+                duration = prompt("K-line duration", default="1 hour")
+            log = prompt_yn("Send oper notice (SNO_REJ) on hit?", default="yes")
+            enabled = prompt_yn("Enable this zone?", default="yes")
+            conf.add_dnsbl_block(
+                host=host, type_=type_, reject_reason=reason,
+                action=action, duration=duration, log=log, enabled=enabled,
+            )
+            conf.save()
+            ok(f"DNSBL zone '{host}' added.")
+
+        elif choice == "2":
+            if not dnsbl_blocks:
+                warn("No DNSBL zones configured.")
+                continue
+            subsection("Remove DNSBL zone")
+            hosts = [b['host'] for b in dnsbl_blocks]
+            for i, h in enumerate(hosts, 1):
+                print(f"  {i}) {h}")
+            idx = prompt_int("Zone number to remove (0=cancel)", default=0,
+                             min_val=0, max_val=len(hosts))
+            if idx == 0:
+                continue
+            host = hosts[idx - 1]
+            if prompt_yn(f"Remove dnsbl zone '{host}'?", default="no"):
+                n = conf.remove_dnsbl_block(host)
+                conf.save()
+                ok(f"Removed {n} dnsbl block(s) for '{host}'.")
+
+        elif choice == "3":
+            subsection("Add IP blocklist (iplist)")
+            info("iplist downloads a plain-text CIDR file and checks IPs in-memory,")
+            info("before any DNS queries — extremely fast, no round-trip overhead.")
+            info("")
+            info("Format: one CIDR or bare IP per line.  Lines starting with # are comments.")
+            info("Example lists:")
+            info("  Spamhaus DROP  : https://www.spamhaus.org/drop/drop.txt")
+            info("  Firehol Level1 : https://raw.githubusercontent.com/ktsaou/blocklist-ipsets/master/firehol_level1.netset")
+            print()
+            url = prompt("URL of the CIDR blocklist")
+            if not url:
+                warn("No URL entered — cancelled.")
+                continue
+            name = prompt("Short name for this list (shown in oper notices)",
+                          default="")
+            reason = prompt(
+                "reject_reason",
+                default=f"${{nick}}, your IP (${{ip}}) is on a local blocklist."
+            )
+            action = prompt("Action on match", default="reject",
+                            choices=["reject", "warn", "kline"])
+            duration = None
+            if action == "kline":
+                duration = prompt("K-line duration", default="1 hour")
+            refresh = prompt_int("Refresh interval in seconds (0=once only)",
+                                 default=3600, min_val=0)
+            log = prompt_yn("Send oper notice on match?", default="yes")
+            enabled = prompt_yn("Enable this list?", default="yes")
+            conf.add_iplist_block(
+                url=url, name=name, reject_reason=reason,
+                action=action, duration=duration, refresh=refresh,
+                log=log, enabled=enabled,
+            )
+            conf.save()
+            ok(f"IP blocklist added: {url}")
+
+        elif choice == "4":
+            if not iplist_blocks:
+                warn("No IP blocklists configured.")
+                continue
+            subsection("Remove IP blocklist")
+            urls = [b['url'] for b in iplist_blocks]
+            names = [b.get('name') or b['url'] for b in iplist_blocks]
+            for i, n in enumerate(names, 1):
+                print(f"  {i}) {n}")
+            idx = prompt_int("List number to remove (0=cancel)", default=0,
+                             min_val=0, max_val=len(urls))
+            if idx == 0:
+                continue
+            url = urls[idx - 1]
+            if prompt_yn(f"Remove iplist '{names[idx-1]}'?", default="no"):
+                n = conf.remove_iplist_block(url)
+                conf.save()
+                ok(f"Removed {n} iplist block(s).")
+
+        elif choice == "5":
+            subsection("DNSBL zones (detailed)")
+            if dnsbl_blocks:
+                for b in dnsbl_blocks:
+                    print(f"  host          = {b.get('host', '?')}")
+                    print(f"  type          = {b.get('type', 'ipv4')}")
+                    if 'matches' in b:
+                        print(f"  matches       = {b['matches']}")
+                    print(f"  action        = {b.get('action', 'reject')}")
+                    if 'duration' in b:
+                        print(f"  duration      = {b['duration']}")
+                    print(f"  log           = {b.get('log', 'yes')}")
+                    print(f"  enabled       = {b.get('enabled', 'yes')}")
+                    print()
+            else:
+                info("No DNSBL zones configured.")
+            subsection("IP blocklists (detailed)")
+            if iplist_blocks:
+                for b in iplist_blocks:
+                    print(f"  url           = {b.get('url', '?')}")
+                    if 'name' in b:
+                        print(f"  name          = {b['name']}")
+                    print(f"  action        = {b.get('action', 'reject')}")
+                    if 'duration' in b:
+                        print(f"  duration      = {b['duration']}")
+                    print(f"  refresh       = {b.get('refresh', '3600')} s")
+                    print(f"  log           = {b.get('log', 'yes')}")
+                    print(f"  enabled       = {b.get('enabled', 'yes')}")
+                    print()
+            else:
+                info("No IP blocklists configured.")
+            input("  Press Enter to continue…")
+
+
+# ---------------------------------------------------------------------------
 # Keep-alive menu
 # ---------------------------------------------------------------------------
 
@@ -3790,6 +4086,15 @@ def menu_main(conf):
         sf_rules = conf.list_spamfilter_rules()
         sf_tag = f" [{len(sf_rules)} rule(s)]" if sf_rules else ""
         print(f"  19) Spam filter         (scored rules, glob/regex, REHASH-safe){sf_tag}")
+        dnsbl_count = len(conf.list_dnsbl_blocks())
+        iplist_count = len(conf.list_iplist_blocks())
+        cf_tag = ""
+        if dnsbl_count or iplist_count:
+            cf_tag = f" [{dnsbl_count} DNSBL"
+            if iplist_count:
+                cf_tag += f", {iplist_count} iplist"
+            cf_tag += "]"
+        print(f"  20) Connection filtering (DNSBL zones + IP blocklists){cf_tag}")
         print("  17) Keep-alive crontab  (auto-restart if server stops)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
@@ -3814,7 +4119,7 @@ def menu_main(conf):
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18","19"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18","19","20"]
         if not from_install:
             valid.append("12")
             if has_build:
@@ -3837,6 +4142,7 @@ def menu_main(conf):
         elif choice == "17": menu_keepalive(conf)
         elif choice == "18": menu_discord(conf)
         elif choice == "19": menu_spamfilters(conf)
+        elif choice == "20": menu_dnsbl_iplist(conf)
         elif choice == "12" and not from_install: menu_build_install()
         elif choice == "15" and not from_install: menu_rebuild()
         elif choice == "14": menu_check_config(conf)
@@ -3869,22 +4175,34 @@ def menu_main(conf):
 
 def menu_check_config(conf):
     """
-    Run the ircd binary's built-in config check and then apply automatic
-    fixes for common wizard-generated mistakes:
-      • Unquoted string values  (cloaking_style, default_umodes, ...)
-      • Missing semicolons on key = value lines
+    Comprehensive config check and auto-repair:
+      1. Binary -conftest (ircd syntax check)
+      2. Unquoted string values
+      3. Required top-level blocks (serverinfo, admin, general, listen, auth)
+      4. serverinfo required fields (name, sid, description, network_name)
+      5. Duplicate server names
+      6. Operator block completeness (name, user, password, privset)
+      7. DNSBL block validation (host present, valid action, enabled flag)
+      8. iplist block validation (url present, valid action)
+      9. DoT: dns_server must be set when secure_dns = yes
+     10. TLS: cert/key files exist on disk
+     11. Listen port uniqueness
+     12. Missing semicolons on bare key=value lines
+     13. Deprecated blacklist{} blocks
     """
+    import subprocess
+
     section("Check & Repair Configuration")
 
-    # ---- 1. Try the binary config-check first ----
+    # ---- 1. Binary config-check ----------------------------------------
     prefix = os.path.dirname(os.path.dirname(os.path.abspath(conf.path)))
     ircd   = os.path.join(prefix, "bin", "ophion")
     if not os.path.isfile(ircd):
         ircd = shutil.which("ophion") or ""
 
+    binary_ok = None
     if ircd:
         info(f"Running: {ircd} -configfile {conf.path} -conftest")
-        import subprocess
         result = subprocess.run(
             [ircd, "-configfile", conf.path, "-conftest"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -3896,31 +4214,27 @@ def menu_check_config(conf):
                 print(f"  {line}")
         if result.returncode == 0:
             ok("Binary config-check passed — no syntax errors reported.")
+            binary_ok = True
         else:
             warn("Binary config-check reported errors (see above).")
+            binary_ok = False
         print()
     else:
         warn("ophion binary not found in install prefix; skipping binary check.")
         print()
 
-    # ---- 2. Automatic in-place repairs ----
-    subsection("Automatic repairs")
-
-    # Keys that the ircd conf parser requires as quoted strings.
-    # If the wizard wrote them unquoted, fix that now.
-    QUOTED_STRING_KEYS = [
-        "cloaking_style",
-        "default_umodes",
-        "cloaking_secret",
-        "network_name",
-        "default_invisible_umodes",
-        "default_cidr_ipv4_bitlen",
-        "default_cidr_ipv6_bitlen",
-    ]
-
     changed = False
+
+    # ---- 2. Unquoted string values -------------------------------------
+    subsection("Unquoted string values")
+    QUOTED_STRING_KEYS = [
+        "cloaking_style", "default_umodes", "cloaking_secret",
+        "network_name", "default_invisible_umodes",
+        "default_cidr_ipv4_bitlen", "default_cidr_ipv6_bitlen",
+        "dns_server", "network_desc", "server_name",
+    ]
+    fixed_any = False
     for key in QUOTED_STRING_KEYS:
-        # Match:  key = somevalue;   (value NOT already double-quoted)
         pat = re.compile(
             rf'(\b{re.escape(key)}\s*=\s*)([^";][^;]*?)(;)',
             re.MULTILINE,
@@ -3929,25 +4243,183 @@ def menu_check_config(conf):
         if not m:
             continue
         raw = m.group(2).strip()
-        # Already quoted?
         if raw.startswith('"') and raw.endswith('"'):
-            ok(f"{key}: already quoted — no change needed")
             continue
         quoted = f'"{raw}"'
-        info(f"{key}: unquoted value {raw!r}  →  {quoted}")
+        info(f"  {key}: unquoted {raw!r}  →  {quoted}")
         conf.text = conf.text[:m.start(2)] + quoted + conf.text[m.end(2):]
-        ok(f"{key}: fixed")
+        ok(f"  {key}: fixed")
         changed = True
-
-    if not changed:
+        fixed_any = True
+    if not fixed_any:
         ok("No unquoted-string issues found.")
 
-    # ---- 3. Save if anything changed ----
+    # ---- 3. Required top-level blocks ----------------------------------
+    subsection("Required top-level blocks")
+    REQUIRED_BLOCKS = ["serverinfo", "admin", "general", "listen", "auth"]
+    for blk in REQUIRED_BLOCKS:
+        if re.search(rf'\b{blk}\s*\{{', conf.text, re.IGNORECASE):
+            ok(f"  {blk}{{}}  present")
+        else:
+            warn(f"  {blk}{{}}  MISSING — add a {blk}{{}} block")
+
+    # ---- 4. serverinfo required fields ---------------------------------
+    subsection("serverinfo{} required fields")
+    si_block = conf._get_block("serverinfo")
+    if si_block:
+        for field in ("name", "sid", "description", "network_name"):
+            if re.search(rf'\b{field}\s*=', si_block, re.IGNORECASE):
+                ok(f"  serverinfo::{field}  present")
+            else:
+                warn(f"  serverinfo::{field}  MISSING")
+    else:
+        warn("  serverinfo{} block not found — skipping field checks")
+
+    # ---- 5. Duplicate server names in connect{} blocks ----------------
+    subsection("Duplicate connect{} server names")
+    connect_names = re.findall(
+        r'connect\s*"([^"]+)"\s*\{', conf.text, re.IGNORECASE)
+    seen = set()
+    dup_found = False
+    for n in connect_names:
+        if n in seen:
+            warn(f"  Duplicate connect block: \"{n}\"")
+            dup_found = True
+        seen.add(n)
+    if not dup_found:
+        ok(f"  {len(connect_names)} connect block(s) — no duplicates")
+
+    # ---- 6. Operator block completeness --------------------------------
+    subsection("Operator block completeness")
+    oper_issues = 0
+    for m in re.finditer(r'operator\s*"([^"]+)"\s*\{([^}]*)\}',
+                         conf.text, re.IGNORECASE | re.DOTALL):
+        name, body = m.group(1), m.group(2)
+        for field in ("user", "password", "privset"):
+            if not re.search(rf'\b{field}\s*=', body, re.IGNORECASE):
+                warn(f"  operator \"{name}\" missing field: {field}")
+                oper_issues += 1
+    if oper_issues == 0:
+        ok("  All operator blocks have required fields")
+
+    # ---- 7. DNSBL block validation ------------------------------------
+    subsection("dnsbl{} block validation")
+    dnsbl_issues = 0
+    VALID_ACTIONS = {"reject", "warn", "kline"}
+    for m in re.finditer(r'(?:dnsbl|blacklist)\s*\{([^}]*)\}',
+                         conf.text, re.IGNORECASE | re.DOTALL):
+        body = m.group(1)
+        hm = re.search(r'host\s*=\s*"([^"]+)"', body, re.IGNORECASE)
+        host = hm.group(1) if hm else "(no host)"
+        if not hm:
+            warn(f"  dnsbl block missing required 'host' directive")
+            dnsbl_issues += 1
+        if not re.search(r'reject_reason\s*=', body, re.IGNORECASE):
+            warn(f"  dnsbl \"{host}\" missing required 'reject_reason'")
+            dnsbl_issues += 1
+        am = re.search(r'action\s*=\s*(\w+)', body, re.IGNORECASE)
+        if am and am.group(1).lower() not in VALID_ACTIONS:
+            warn(f"  dnsbl \"{host}\" invalid action '{am.group(1)}' (reject|warn|kline)")
+            dnsbl_issues += 1
+    if dnsbl_issues == 0:
+        dnsbl_count = len(re.findall(r'(?:dnsbl|blacklist)\s*\{', conf.text, re.IGNORECASE))
+        ok(f"  {dnsbl_count} dnsbl block(s) — no issues found")
+    # Deprecated blacklist{} check
+    bl_count = len(re.findall(r'\bblacklist\s*\{', conf.text, re.IGNORECASE))
+    if bl_count:
+        warn(f"  {bl_count} deprecated blacklist{{}} block(s) found — rename to dnsbl{{}}")
+
+    # ---- 8. iplist block validation -----------------------------------
+    subsection("iplist{} block validation")
+    iplist_issues = 0
+    for m in re.finditer(r'iplist\s*\{([^}]*)\}',
+                         conf.text, re.IGNORECASE | re.DOTALL):
+        body = m.group(1)
+        um = re.search(r'url\s*=\s*"([^"]+)"', body, re.IGNORECASE)
+        url = um.group(1) if um else "(no url)"
+        if not um:
+            warn("  iplist block missing required 'url' directive")
+            iplist_issues += 1
+        if not re.search(r'reject_reason\s*=', body, re.IGNORECASE):
+            warn(f"  iplist \"{url}\" missing required 'reject_reason'")
+            iplist_issues += 1
+        am = re.search(r'action\s*=\s*(\w+)', body, re.IGNORECASE)
+        if am and am.group(1).lower() not in VALID_ACTIONS:
+            warn(f"  iplist \"{url}\" invalid action '{am.group(1)}'")
+            iplist_issues += 1
+    if iplist_issues == 0:
+        il_count = len(re.findall(r'\biplist\s*\{', conf.text, re.IGNORECASE))
+        ok(f"  {il_count} iplist block(s) — no issues found")
+
+    # ---- 9. DoT consistency check -------------------------------------
+    subsection("DNS over TLS (secure_dns) consistency")
+    sdm = re.search(r'\bsecure_dns\s*=\s*(yes|no)\b', conf.text, re.IGNORECASE)
+    if sdm and sdm.group(1).lower() == "yes":
+        dsm = re.search(r'\bdns_server\s*=\s*"([^"]+)"', conf.text, re.IGNORECASE)
+        if dsm:
+            ok(f"  secure_dns = yes, dns_server = \"{dsm.group(1)}\"")
+        else:
+            warn("  secure_dns = yes but dns_server not set — will default to 1.1.1.1")
+    else:
+        ok("  secure_dns = no (plain UDP DNS)")
+
+    # ---- 10. TLS certificate / key file existence ---------------------
+    subsection("TLS certificate and key file paths")
+    tls_issues = 0
+    for field in ("tls_cert", "tls_key", "ssl_cert", "ssl_private_key"):
+        for m in re.finditer(rf'\b{field}\s*=\s*"([^"]+)"', conf.text, re.IGNORECASE):
+            path = m.group(1)
+            if os.path.exists(path):
+                ok(f"  {field}: {path}  (exists)")
+            else:
+                warn(f"  {field}: {path}  FILE NOT FOUND")
+                tls_issues += 1
+    if tls_issues == 0 and not re.search(r'\btls_cert\s*=|ssl_cert\s*=', conf.text, re.IGNORECASE):
+        info("  No TLS certificate paths configured (TLS may be disabled)")
+
+    # ---- 11. Listen port uniqueness ----------------------------------
+    subsection("Listen port uniqueness")
+    ports = re.findall(r'\bport\s*=\s*(\d+)\s*;', conf.text, re.IGNORECASE)
+    seen_ports = set()
+    dup_ports = False
+    for p in ports:
+        if p in seen_ports:
+            warn(f"  Duplicate listen port: {p}")
+            dup_ports = True
+        seen_ports.add(p)
+    if not dup_ports:
+        ok(f"  {len(seen_ports)} listen port(s) — no duplicates")
+
+    # ---- 12. Missing semicolons fix ----------------------------------
+    subsection("Missing semicolons")
+    # Look for patterns like:  key = value\n  (no semicolon before newline)
+    # Exclude lines that are block openers/closers or already have ;
+    semi_pat = re.compile(
+        r'^(\s+\w[\w_]*\s*=\s*[^{}\n;]+)$',
+        re.MULTILINE,
+    )
+    semi_count = 0
+    def _add_semi(m):
+        nonlocal semi_count, changed
+        line = m.group(1)
+        # Skip if it's a block header or inside a comment
+        if line.strip().startswith('#') or line.strip().startswith('/*'):
+            return m.group(0)
+        semi_count += 1
+        changed = True
+        return line + ';'
+    conf.text = semi_pat.sub(_add_semi, conf.text)
+    if semi_count:
+        ok(f"  Added {semi_count} missing semicolon(s)")
+    else:
+        ok("  No missing semicolons found")
+
+    # ---- 13. Save if anything changed --------------------------------
+    print()
     if changed:
         conf.save()
         ok("Configuration saved with repairs applied.")
         print()
-        # Re-run the binary check so the user sees the clean result.
         if ircd:
             info("Re-running binary check after repairs…")
             result = subprocess.run(
@@ -3964,7 +4436,7 @@ def menu_check_config(conf):
             else:
                 warn("Errors remain after automatic repair — manual editing may be needed.")
     else:
-        ok("Nothing to repair.")
+        ok("Nothing to repair — configuration looks good.")
 
 
 def menu_repair_paths(conf):
@@ -4104,6 +4576,14 @@ def wizard_new(conf, mode):
     info("Operators can also add/remove rules live via /SPAMFILTER without REHASH.")
     if prompt_yn("Configure spam filter rules now?", default="no"):
         menu_spamfilters(conf)
+
+    if mode != "simple":
+        section("Connection Filtering (DNSBL & IP Blocklists)")
+        info("DNSBL zones query DNS to check connecting IPs against published blocklists.")
+        info("iplist blocks download CIDR files locally for ultra-fast in-memory matching.")
+        info("Both are checked automatically for every connecting client.")
+        if prompt_yn("Configure DNSBL zones or IP blocklists now?", default="no"):
+            menu_dnsbl_iplist(conf)
 
     section("Save Configuration")
     conf.save()

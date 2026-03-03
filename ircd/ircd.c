@@ -868,6 +868,7 @@ ophion_main(int argc, char * const argv[])
 	open_logfiles();
 	services_init();
 	configure_authd();
+	iplist_fetch_all();
 
 	ilog(L_MAIN, "Server Ready");
 

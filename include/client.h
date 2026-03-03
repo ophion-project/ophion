@@ -307,6 +307,7 @@ struct AuthClient
 
 #define AUTHC_F_DEFERRED 0x01
 #define AUTHC_F_COMPLETE 0x02
+#define AUTHC_F_NOLOG    0x04  /* suppress SNO_REJ oper notice on rejection */
 
 /* Ephemeral state held during connection registration (freed when registered). */
 struct PreClient

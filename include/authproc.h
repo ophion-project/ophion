@@ -74,9 +74,23 @@ void authd_accept_client(struct Client *client_p, const char *ident, const char 
 void authd_reject_client(struct Client *client_p, const char *ident, const char *host, char cause, const char *data, const char *reason);
 void authd_abort_client(struct Client *);
 
-void add_dnsbl_entry(const char *host, const char *reason, uint8_t iptype, op_dlink_list *filters);
+/* DNSBL hit actions */
+#define DNSBL_ACTION_REJECT  0  /* disconnect with ERR_YOUREBANNEDCREEP (default) */
+#define DNSBL_ACTION_WARN    1  /* log to opers but allow the client through       */
+#define DNSBL_ACTION_KLINE   2  /* add a temporary K-line then disconnect          */
+
+void add_dnsbl_entry(const char *host, const char *reason, uint8_t iptype,
+                     op_dlink_list *filters, uint8_t action, time_t duration,
+                     bool log_hits, bool enabled);
 void del_dnsbl_entry(const char *host);
 void del_dnsbl_entry_all(void);
+
+/* IP blocklist (iplist{}) — downloaded CIDR/IP lists */
+void add_iplist_entry(const char *url, const char *name, const char *reason,
+                      uint8_t action, time_t duration, time_t refresh,
+                      bool log_hits, bool enabled);
+void del_iplist_entry_all(void);
+void iplist_fetch_all(void);  /* trigger (re-)download of all configured lists */
 
 bool set_authd_timeout(const char *key, int timeout);
 void rdns_check_enable(bool enabled);

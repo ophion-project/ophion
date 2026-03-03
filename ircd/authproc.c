@@ -37,6 +37,9 @@
 #include "ircd_defs.h"
 #include "s_assert.h"
 #include "numeric.h"
+#include "hostmask.h"
+
+#include <sys/wait.h>
 
 /* Pointer comparator for the pending_auth dictionary.
  * Using op_uint32cmp with a cast pointer would truncate to 32 bits on
@@ -84,6 +87,10 @@ typedef struct
 	char host[IRCD_RES_HOSTLEN + 1];
 	char reason[BUFSIZE];
 	uint8_t iptype;
+	uint8_t action;       /* DNSBL_ACTION_* from authproc.h */
+	time_t  duration;     /* kline duration in seconds (0 → 3600) */
+	bool    log_hits;     /* send SNO_REJ oper notice on each hit */
+	bool    enabled;      /* false → skip this zone entirely */
 	op_dlink_list filters;
 	bool deleted;
 	int  refcount;
@@ -92,6 +99,37 @@ typedef struct
 } dnsbl_entry_t;
 
 static op_dlink_list dnsbl_list;
+
+/* ---- IP blocklist (iplist{}) ------------------------------------------ */
+
+typedef struct
+{
+	struct op_sockaddr_storage addr;
+	int bits;
+	int af;
+	op_dlink_node node;
+} iplist_cidr_t;
+
+typedef struct
+{
+	char url[BUFSIZE];
+	char name[64];
+	char reason[BUFSIZE];
+	uint8_t action;
+	time_t  duration;
+	time_t  refresh;   /* seconds between re-downloads (0 = startup only) */
+	bool    log_hits;
+	bool    enabled;
+
+	/* runtime */
+	op_dlink_list cidrs;       /* loaded iplist_cidr_t entries */
+	time_t        last_fetch;  /* time of last successful download */
+	pid_t         fetch_pid;   /* child pid (0 if idle) */
+	char          fetch_tmp[256]; /* temp file path */
+	op_dlink_node node;
+} iplist_entry_t;
+
+static op_dlink_list iplist_list;
 
 /* ---- DNSBL result cache ------------------------------------------------ */
 
@@ -151,6 +189,17 @@ struct client_auth_state
 	bool dnsbl_blocked;
 	char dnsbl_bl_host[IRCD_RES_HOSTLEN + 1];
 	char dnsbl_reason[BUFSIZE];
+	uint8_t dnsbl_action;   /* action from the matching zone */
+	time_t  dnsbl_duration; /* kline duration from the matching zone */
+	bool    dnsbl_log;      /* whether to send SNO_REJ on rejection */
+
+	/* iplist */
+	bool iplist_blocked;
+	char iplist_name[64];
+	char iplist_reason[BUFSIZE];
+	uint8_t iplist_action;
+	time_t  iplist_duration;
+	bool    iplist_log;
 };
 
 /* Map: client_p (pointer) → client_auth_state */
@@ -170,6 +219,9 @@ struct OPMListener opm_listeners[LISTEN_LAST];
 static void check_auth_complete(struct client_auth_state *state);
 static void client_auth_free(struct client_auth_state *state);
 static void expire_auth_timeout(void *unused);
+static void iplist_check_client(struct client_auth_state *state);
+static void iplist_apply_kline(const char *ip, const char *reason, time_t duration);
+static void iplist_reap_children(void *unused);
 
 /* =========================================================================
  * Cache helpers
@@ -373,7 +425,7 @@ dnsbl_dns_callback(const char *result, int status, int aftype, void *data)
 	if(status && result != NULL && strcmp(result, "FAILED") != 0
 	   && dnsbl_check_reply(bl, result))
 	{
-		/* Hit — block this client */
+		/* Hit */
 		bl->hits++;
 
 		/* Also update the public stats entry so STATS d shows correct counts */
@@ -385,11 +437,32 @@ dnsbl_dns_callback(const char *result, int status, int aftype, void *data)
 				st->hits++;
 		}
 
-		dnsbl_cache_put(state->client_p->sockhost, true, bl->host, bl->reason);
+		if(bl->action == DNSBL_ACTION_WARN)
+		{
+			/* Log but allow: send oper notice now, don't block */
+			if(bl->log_hits)
+				sendto_realops_snomask(SNO_REJ, L_NETWIDE,
+				    "DNSBL warn (action=warn): %s listed in %s — allowed",
+				    state->client_p->sockhost, bl->host);
+		}
+		else
+		{
+			/* REJECT or KLINE — block client */
+			dnsbl_cache_put(state->client_p->sockhost, true, bl->host, bl->reason);
 
-		state->dnsbl_blocked = true;
-		op_strlcpy(state->dnsbl_bl_host, bl->host, sizeof(state->dnsbl_bl_host));
-		op_strlcpy(state->dnsbl_reason, bl->reason, sizeof(state->dnsbl_reason));
+			if(!state->dnsbl_blocked)
+			{
+				/* Only record the first hit */
+				state->dnsbl_blocked  = true;
+				state->dnsbl_action   = bl->action;
+				state->dnsbl_duration = bl->duration;
+				state->dnsbl_log      = bl->log_hits;
+				op_strlcpy(state->dnsbl_bl_host, bl->host,
+				           sizeof(state->dnsbl_bl_host));
+				op_strlcpy(state->dnsbl_reason, bl->reason,
+				           sizeof(state->dnsbl_reason));
+			}
+		}
 	}
 
 	/* Remove this query from the pending list */
@@ -459,6 +532,13 @@ check_auth_complete(struct client_auth_state *state)
 
 	if(state->dnsbl_blocked)
 	{
+		if(state->dnsbl_action == DNSBL_ACTION_KLINE)
+			iplist_apply_kline(client_p->sockhost, state->dnsbl_reason,
+			                   state->dnsbl_duration > 0 ? state->dnsbl_duration : 3600);
+
+		if(!state->dnsbl_log && client_p->preClient != NULL)
+			client_p->preClient->auth.flags |= AUTHC_F_NOLOG;
+
 		authd_reject_client(client_p, "*", state->resolved_host,
 		                    'B', state->dnsbl_bl_host, state->dnsbl_reason);
 	}
@@ -584,6 +664,25 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	op_dictionary_add(pending_auth,
 	    client_p, state);
 
+	/* ---- iplist (synchronous, fast in-memory CIDR check) --------------- */
+	/* Do this before DNS so blocked IPs are rejected without a DNS round-trip. */
+	iplist_check_client(state);
+	if(state->iplist_blocked)
+	{
+		if(state->iplist_action == DNSBL_ACTION_KLINE)
+			iplist_apply_kline(client_p->sockhost, state->iplist_reason,
+			                   state->iplist_duration > 0 ? state->iplist_duration : 3600);
+
+		if(!state->iplist_log && client_p->preClient != NULL)
+			client_p->preClient->auth.flags |= AUTHC_F_NOLOG;
+
+		/* Use the resolved host = raw IP since rDNS hasn't run yet */
+		authd_reject_client(client_p, "*", client_p->sockhost,
+		                    'B', state->iplist_name, state->iplist_reason);
+		client_auth_free(state);
+		return;
+	}
+
 	/* ---- rDNS ---------------------------------------------------------- */
 
 	if(rdns_enabled)
@@ -645,7 +744,7 @@ authd_initiate_client(struct Client *client_p, bool defer)
 			{
 				dnsbl_entry_t *bl = ptr->data;
 
-				if(bl->deleted || !(bl->iptype & iptype))
+				if(bl->deleted || !bl->enabled || !(bl->iptype & iptype))
 					continue;
 
 				/* Build "reversed-ip.dnsbl-host" query */
@@ -730,7 +829,9 @@ authd_abort_client(struct Client *client_p)
 
 void
 add_dnsbl_entry(const char *host, const char *reason,
-                uint8_t iptype, op_dlink_list *filters)
+                uint8_t iptype, op_dlink_list *filters,
+                uint8_t action, time_t duration,
+                bool log_hits, bool enabled)
 {
 	/* Stats tracking */
 	if(dnsbl_stats == NULL)
@@ -758,7 +859,11 @@ add_dnsbl_entry(const char *host, const char *reason,
 
 	op_strlcpy(bl->host,   host,   sizeof(bl->host));
 	op_strlcpy(bl->reason, reason, sizeof(bl->reason));
-	bl->iptype = iptype;
+	bl->iptype   = iptype;
+	bl->action   = action;
+	bl->duration = duration;
+	bl->log_hits = log_hits;
+	bl->enabled  = enabled;
 
 	/* Move filters into the entry's list */
 	if(filters != NULL)
@@ -883,6 +988,12 @@ configure_authd(void)
 {
 	rdns_check_enable(ConfigFileEntry.rdns_lookups);
 	auth_disabled = (bool)ConfigFileEntry.disable_auth;
+
+	configure_dot(
+	    (bool)ConfigFileEntry.secure_dns,
+	    ConfigFileEntry.dns_server,
+	    ConfigFileEntry.dns_port > 0 ? (uint16_t)ConfigFileEntry.dns_port : 853
+	);
 }
 
 /*
@@ -947,6 +1058,331 @@ init_authd(void)
 	dnsbl_cache      = op_dictionary_create("dnsbl cache",  op_dict_strcasecmp);
 
 	op_event_addish("expire_auth_timeout", expire_auth_timeout, NULL, 5);
+	op_event_addish("iplist_reap_children", iplist_reap_children, NULL, 5);
+}
+
+/* =========================================================================
+ * iplist — downloaded CIDR/IP blocklist support
+ *
+ * Each iplist{} block is downloaded at startup and optionally refreshed
+ * periodically.  Downloads are async: we fork a child to run curl/wget and
+ * reap it with waitpid(WNOHANG) from a periodic event.  The CIDR check
+ * itself is fully synchronous and runs before any DNS query so blocked IPs
+ * are rejected without wasting DNS round-trips.
+ * ======================================================================= */
+
+/*
+ * iplist_apply_kline — add a temporary K-line for an IP (used by
+ * DNSBL_ACTION_KLINE for both DNSBL and iplist entries).
+ */
+static void
+iplist_apply_kline(const char *ip, const char *reason, time_t duration)
+{
+	struct ConfItem *aconf = make_conf();
+	aconf->status  = CONF_KILL;
+	aconf->user    = op_strdup("*");
+	aconf->host    = op_strdup(ip);
+	aconf->passwd  = op_strdup(reason);
+	aconf->created = op_current_time();
+	aconf->hold    = op_current_time() + duration;
+	add_temp_kline(aconf);
+}
+
+/*
+ * iplist_cidr_match — test whether a client IP matches any CIDR in the list.
+ * Returns the matching entry or NULL.
+ */
+static iplist_cidr_t *
+iplist_cidr_match(const iplist_entry_t *il, const struct op_sockaddr_storage *ip)
+{
+	op_dlink_node *ptr;
+
+	OP_DLINK_FOREACH(ptr, il->cidrs.head)
+	{
+		iplist_cidr_t *c = ptr->data;
+
+		if(c->af == AF_INET &&
+		   GET_SS_FAMILY(ip) == AF_INET &&
+		   match_ipv4((struct sockaddr *)ip, (struct sockaddr *)&c->addr, c->bits))
+			return c;
+
+		if(c->af == AF_INET6 &&
+		   GET_SS_FAMILY(ip) == AF_INET6 &&
+		   match_ipv6((struct sockaddr *)ip, (struct sockaddr *)&c->addr, c->bits))
+			return c;
+	}
+	return NULL;
+}
+
+/*
+ * iplist_check_client — synchronously check state->client_p against all
+ * enabled iplists.  Sets state->iplist_blocked on the first match.
+ * Called before DNS queries so blocked IPs skip the DNS round-trip.
+ */
+static void
+iplist_check_client(struct client_auth_state *state)
+{
+	op_dlink_node *ptr;
+
+	OP_DLINK_FOREACH(ptr, iplist_list.head)
+	{
+		iplist_entry_t *il = ptr->data;
+
+		if(!il->enabled || op_dlink_list_length(&il->cidrs) == 0)
+			continue;
+
+		if(iplist_cidr_match(il, &state->client_p->localClient->ip))
+		{
+			state->iplist_blocked  = true;
+			state->iplist_action   = il->action;
+			state->iplist_duration = il->duration;
+			state->iplist_log      = il->log_hits;
+			op_strlcpy(state->iplist_name,   il->name,   sizeof(state->iplist_name));
+			op_strlcpy(state->iplist_reason, il->reason, sizeof(state->iplist_reason));
+			return;
+		}
+	}
+}
+
+/*
+ * iplist_parse_file — parse a downloaded blocklist file into an iplist entry.
+ *
+ * Supported formats:
+ *   • One bare IP or CIDR per line  (e.g. "1.2.3.4" or "1.2.3.0/24")
+ *   • Leading/trailing whitespace ignored
+ *   • Lines starting with '#' or ';' are comments
+ *   • Inline comments after the address are ignored
+ *
+ * Old entries are cleared first so a re-download replaces stale data.
+ */
+static void
+iplist_parse_file(iplist_entry_t *il, const char *path)
+{
+	FILE *fp = fopen(path, "r");
+	if(fp == NULL)
+	{
+		iwarn("iplist %s: could not open temp file %s: %s",
+		      il->name, path, strerror(errno));
+		return;
+	}
+
+	/* Clear old entries */
+	op_dlink_node *ptr, *nptr;
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, il->cidrs.head)
+	{
+		op_dlinkDelete(ptr, &il->cidrs);
+		op_free(ptr->data);
+	}
+
+	char line[256];
+	unsigned int loaded = 0;
+
+	while(fgets(line, sizeof(line), fp) != NULL)
+	{
+		/* Strip leading whitespace */
+		char *p = line;
+		while(*p == ' ' || *p == '\t')
+			p++;
+
+		/* Skip blank lines and comments */
+		if(*p == '\0' || *p == '#' || *p == ';' || *p == '\n')
+			continue;
+
+		/* Truncate at first whitespace / comment after the address */
+		char *end = p;
+		while(*end && *end != ' ' && *end != '\t' && *end != '\n'
+		      && *end != '#' && *end != ';')
+			end++;
+		*end = '\0';
+
+		if(*p == '\0')
+			continue;
+
+		struct op_sockaddr_storage addr;
+		int bits;
+
+		int rc = parse_netmask(p, &addr, &bits);
+		if(rc == HM_ERROR)
+		{
+			idebug("iplist %s: skipping unparseable entry: %s", il->name, p);
+			continue;
+		}
+
+		int af = (rc == HM_IPV6) ? AF_INET6 : AF_INET;
+		if(bits < 0)
+			bits = (af == AF_INET6) ? 128 : 32;
+
+		iplist_cidr_t *c = op_malloc(sizeof(*c));
+		c->addr = addr;
+		c->bits = bits;
+		c->af   = af;
+		op_dlinkAddTail(c, &c->node, &il->cidrs);
+		loaded++;
+	}
+
+	fclose(fp);
+	ilog(L_MAIN, "iplist %s: loaded %u entries from %s", il->name, loaded, path);
+}
+
+/*
+ * iplist_fetch — start an async download for one iplist entry.
+ * Forks a child that runs: curl -s -m 30 -o <tmpfile> <url>
+ * or wget if curl is not available.
+ *
+ * The child exit is reaped by iplist_reap_children().
+ */
+static void
+iplist_fetch(iplist_entry_t *il)
+{
+	if(il->fetch_pid != 0)
+		return;  /* already downloading */
+
+	snprintf(il->fetch_tmp, sizeof(il->fetch_tmp),
+	         "/tmp/ophion-iplist-%p.tmp", (void *)il);
+
+	pid_t pid = fork();
+	if(pid < 0)
+	{
+		iwarn("iplist %s: fork() failed: %s", il->name, strerror(errno));
+		return;
+	}
+
+	if(pid == 0)
+	{
+		/* Child: try curl first, then wget */
+		/* Close all fds except stdin/stdout/stderr */
+		int maxfd = (int)sysconf(_SC_OPEN_MAX);
+		for(int fd = 3; fd < maxfd; fd++)
+			close(fd);
+
+		/* Try curl */
+		execlp("curl", "curl", "-s", "-m", "30", "-o", il->fetch_tmp,
+		       il->url, (char *)NULL);
+
+		/* Fallback to wget if curl is not installed */
+		execlp("wget", "wget", "-q", "-T", "30", "-O", il->fetch_tmp,
+		       il->url, (char *)NULL);
+
+		/* Both failed — signal via exit code */
+		_exit(127);
+	}
+
+	/* Parent: record child pid */
+	il->fetch_pid = pid;
+}
+
+/*
+ * iplist_reap_children — periodic event that checks whether any in-progress
+ * iplist downloads have completed and, if so, loads the result.
+ *
+ * This keeps the event loop non-blocking: we never wait for the child.
+ */
+static void
+iplist_reap_children(void *unused)
+{
+	(void)unused;
+
+	op_dlink_node *ptr;
+
+	OP_DLINK_FOREACH(ptr, iplist_list.head)
+	{
+		iplist_entry_t *il = ptr->data;
+
+		if(il->fetch_pid == 0)
+		{
+			/* Not downloading — check if a refresh is due */
+			if(il->enabled && il->refresh > 0 && il->last_fetch > 0 &&
+			   (op_current_time() - il->last_fetch) >= il->refresh)
+				iplist_fetch(il);
+			continue;
+		}
+
+		int status;
+		pid_t rc = waitpid(il->fetch_pid, &status, WNOHANG);
+		if(rc == 0)
+			continue;  /* still running */
+
+		il->fetch_pid = 0;
+
+		if(rc < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		{
+			iwarn("iplist %s: download failed (pid %d exit %d) — keeping old data",
+			      il->name, (int)rc,
+			      WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+			unlink(il->fetch_tmp);
+			continue;
+		}
+
+		iplist_parse_file(il, il->fetch_tmp);
+		unlink(il->fetch_tmp);
+		il->last_fetch = op_current_time();
+	}
+}
+
+/* ---- Public management API -------------------------------------------- */
+
+void
+add_iplist_entry(const char *url, const char *name, const char *reason,
+                 uint8_t action, time_t duration, time_t refresh,
+                 bool log_hits, bool enabled)
+{
+	iplist_entry_t *il = op_malloc(sizeof(*il));
+	memset(il, 0, sizeof(*il));
+
+	op_strlcpy(il->url,    url,    sizeof(il->url));
+	op_strlcpy(il->name,   name,   sizeof(il->name));
+	op_strlcpy(il->reason, reason, sizeof(il->reason));
+	il->action   = action;
+	il->duration = duration;
+	il->refresh  = refresh;
+	il->log_hits = log_hits;
+	il->enabled  = enabled;
+
+	op_dlinkAddTail(il, &il->node, &iplist_list);
+}
+
+void
+del_iplist_entry_all(void)
+{
+	op_dlink_node *ptr, *nptr;
+
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, iplist_list.head)
+	{
+		iplist_entry_t *il = ptr->data;
+
+		/* Reap any running child */
+		if(il->fetch_pid != 0)
+		{
+			kill(il->fetch_pid, SIGTERM);
+			waitpid(il->fetch_pid, NULL, 0);
+			il->fetch_pid = 0;
+			unlink(il->fetch_tmp);
+		}
+
+		/* Free CIDR entries */
+		op_dlink_node *cptr, *cnptr;
+		OP_DLINK_FOREACH_SAFE(cptr, cnptr, il->cidrs.head)
+		{
+			op_dlinkDelete(cptr, &il->cidrs);
+			op_free(cptr->data);
+		}
+
+		op_dlinkDelete(ptr, &iplist_list);
+		op_free(il);
+	}
+}
+
+void
+iplist_fetch_all(void)
+{
+	op_dlink_node *ptr;
+
+	OP_DLINK_FOREACH(ptr, iplist_list.head)
+	{
+		iplist_entry_t *il = ptr->data;
+		if(il->enabled)
+			iplist_fetch(il);
+	}
 }
 
 /* =========================================================================
