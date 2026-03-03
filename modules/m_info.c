@@ -2,7 +2,7 @@
  * Ophion IRC Server
  * modules/m_info.c — INFO command
  *
- * Sends the server's copyright notice and (for IRC operators) the full
+ * Sends the server's technical information and (for IRC operators) the full
  * runtime configuration table, matching what is actually running rather
  * than build-time defaults.
  *
@@ -40,14 +40,15 @@
 #include "s_newconf.h"
 
 static const char info_desc[] =
-	"Provides the INFO command: server credits, uptime, and runtime configuration";
+	"Provides the INFO command: server technical info, uptime, and runtime configuration";
 
 /* Forward declarations */
 static void m_info(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void mo_info(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void send_info_text(struct Client *);
+static void send_server_info(struct Client *);
+static void send_build_info(struct Client *);
 static void send_conf_options(struct Client *);
-static void send_birthdate_online_time(struct Client *);
 static void info_spy(struct Client *);
 
 struct Message info_msgtab = {
@@ -81,6 +82,7 @@ DECLARE_MODULE_AV2(info, NULL, NULL, info_clist, info_hlist, NULL, NULL, NULL, i
  *   INFO_BOOLEAN    — int *: print as ON / OFF
  *   INFO_BOOLEAN_YN — int *: print as YES / NO
  *   INFO_BOOLEAN2   — int *: 0=NO, 1=MASK, 2=YES
+ *   INFO_SECTION    — name is a section header; option and desc are ignored
  * --------------------------------------------------------------------------- */
 
 #define INFO_STRING     0x01
@@ -89,6 +91,7 @@ DECLARE_MODULE_AV2(info, NULL, NULL, info_clist, info_hlist, NULL, NULL, NULL, i
 #define INFO_BOOLEAN    0x08
 #define INFO_BOOLEAN_YN 0x10
 #define INFO_BOOLEAN2   0x20
+#define INFO_SECTION    0x40
 
 struct info_entry {
 	const char   *name;
@@ -100,6 +103,7 @@ struct info_entry {
 static struct info_entry info_table[] = {
 
 	/* ---- General -------------------------------------------------------- */
+	{ "General", INFO_SECTION, NULL, NULL },
 	{ "network_name",            INFO_STRING,
 	  &ServerInfo.network_name,
 	  "Network name" },
@@ -111,6 +115,7 @@ static struct info_entry info_table[] = {
 	  "Farconnect notices available or operspy accountability limited" },
 
 	/* ---- Client behaviour ----------------------------------------------- */
+	{ "Client Behaviour", INFO_SECTION, NULL, NULL },
 	{ "post_registration_delay", INFO_DECIMAL,
 	  &ConfigFileEntry.post_registration_delay,
 	  "Seconds before commands are processed from a newly registered client" },
@@ -164,6 +169,7 @@ static struct info_entry info_table[] = {
 	  "Timeout (seconds) for outbound server connections" },
 
 	/* ---- Default strings ------------------------------------------------ */
+	{ "Default Strings", INFO_SECTION, NULL, NULL },
 	{ "default_adminstring",     INFO_STRING,
 	  &ConfigFileEntry.default_adminstring,
 	  "Default /whois adminstring" },
@@ -175,6 +181,7 @@ static struct info_entry info_table[] = {
 	  "/whois string shown for opered services" },
 
 	/* ---- Flood / rate limiting ------------------------------------------ */
+	{ "Flood / Rate Limiting", INFO_SECTION, NULL, NULL },
 	{ "default_floodcount",      INFO_DECIMAL,
 	  &ConfigFileEntry.default_floodcount,
 	  "Startup value of per-client flood counter" },
@@ -222,6 +229,7 @@ static struct info_entry info_table[] = {
 	  "Exempt IRC operators from client flood limits" },
 
 	/* ---- Operator settings ---------------------------------------------- */
+	{ "Operators", INFO_SECTION, NULL, NULL },
 	{ "failed_oper_notice",      INFO_BOOLEAN,
 	  &ConfigFileEntry.failed_oper_notice,
 	  "Notify opers when /OPER is attempted with a wrong password" },
@@ -236,6 +244,7 @@ static struct info_entry info_table[] = {
 	  "Hide TLS cipher info in /whois for non-opers" },
 
 	/* ---- Bans ----------------------------------------------------------- */
+	{ "Bans", INFO_SECTION, NULL, NULL },
 	{ "kline_reason",            INFO_STRING,
 	  &ConfigFileEntry.kline_reason,
 	  "Reason text shown to K-lined clients on disconnect" },
@@ -262,6 +271,7 @@ static struct info_entry info_table[] = {
 	  "Send oper notices when temporary K-lines expire" },
 
 	/* ---- Logging -------------------------------------------------------- */
+	{ "Logging", INFO_SECTION, NULL, NULL },
 	{ "fname_userlog",           INFO_STRING,
 	  &ConfigFileEntry.fname_userlog,
 	  "User connection log file" },
@@ -291,6 +301,7 @@ static struct info_entry info_table[] = {
 	  "I/O error log file" },
 
 	/* ---- Server notices ------------------------------------------------- */
+	{ "Server Notices", INFO_SECTION, NULL, NULL },
 	{ "global_snotices",         INFO_BOOLEAN_YN,
 	  &ConfigFileEntry.global_snotices,
 	  "Propagate certain server notices network-wide" },
@@ -302,6 +313,7 @@ static struct info_entry info_table[] = {
 	  "Hide real IPs of spoofed users from opers" },
 
 	/* ---- Server hiding -------------------------------------------------- */
+	{ "Server Hiding", INFO_SECTION, NULL, NULL },
 	{ "flatten_links",           INFO_BOOLEAN_YN,
 	  &ConfigServerHide.flatten_links,
 	  "Flatten /LINKS output to hide network topology" },
@@ -316,6 +328,7 @@ static struct info_entry info_table[] = {
 	  "Interval (seconds) between /LINKS cache rebuilds" },
 
 	/* ---- Channels ------------------------------------------------------- */
+	{ "Channels", INFO_SECTION, NULL, NULL },
 	{ "knock_delay",             INFO_DECIMAL,
 	  &ConfigChannel.knock_delay,
 	  "Minimum delay (seconds) between a user's /KNOCK attempts" },
@@ -360,6 +373,7 @@ static struct info_entry info_table[] = {
 	  "Deliver messages to @#channel when a message is blocked by +z" },
 
 	/* ---- TS / server linking -------------------------------------------- */
+	{ "TS / Server Linking", INFO_SECTION, NULL, NULL },
 	{ "ts_max_delta",            INFO_DECIMAL,
 	  &ConfigFileEntry.ts_max_delta,
 	  "Maximum permitted TS delta from another server (seconds)" },
@@ -371,6 +385,7 @@ static struct info_entry info_table[] = {
 	  "Warn when a connecting server has no connect{} block" },
 
 	/* ---- STATS visibility ----------------------------------------------- */
+	{ "STATS Visibility", INFO_SECTION, NULL, NULL },
 	{ "stats_e_disabled",        INFO_BOOLEAN_YN,
 	  &ConfigFileEntry.stats_e_disabled,
 	  "Disable STATS e output" },
@@ -402,26 +417,27 @@ static struct info_entry info_table[] = {
 
 
 /* ---------------------------------------------------------------------------
- * Helpers
+ * Low-level send helpers
  * --------------------------------------------------------------------------- */
 
-/* Send one "name   value   [desc]" INFO row. */
+/* Send a plain text INFO line. */
 static void
-send_info_row(struct Client *source_p,
-              const char *name, const char *value, const char *desc)
+iln(struct Client *source_p, const char *text)
 {
-	sendto_one(source_p, ":%s %d %s :%-30s %-16s [%s]",
-		get_id(&me, source_p), RPL_INFO, get_id(source_p, source_p),
-		name, value, desc ? desc : "");
+	sendto_one_numeric(source_p, RPL_INFO, form_str(RPL_INFO), text);
 }
 
+/* Send a formatted INFO line. */
+static void ilf(struct Client *, const char *, ...) __attribute__((format(printf, 2, 3)));
 static void
-send_info_row_int(struct Client *source_p,
-                  const char *name, int value, const char *desc)
+ilf(struct Client *source_p, const char *fmt, ...)
 {
-	sendto_one(source_p, ":%s %d %s :%-30s %-16d [%s]",
-		get_id(&me, source_p), RPL_INFO, get_id(source_p, source_p),
-		name, value, desc ? desc : "");
+	char buf[400];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, ap);
+	va_end(ap);
+	sendto_one_numeric(source_p, RPL_INFO, form_str(RPL_INFO), buf);
 }
 
 
@@ -442,71 +458,189 @@ send_info_text(struct Client *source_p)
 
 
 /* ---------------------------------------------------------------------------
- * send_birthdate_online_time
- *
- * Emits build timestamp ("Birth Date") and uptime ("On-line since").
+ * format_uptime — write "N days, N hours, N minutes" into buf
  * --------------------------------------------------------------------------- */
 static void
-send_birthdate_online_time(struct Client *source_p)
+format_uptime(char *buf, size_t len)
 {
-	char tbuf[26]; /* ctime_r requires at least 26 bytes */
+	time_t uptime  = op_current_time() - startup_time;
+	long   days    = uptime / 86400;
+	long   hours   = (uptime % 86400) / 3600;
+	long   minutes = (uptime % 3600) / 60;
+	snprintf(buf, len, "%ld day%s, %ld hour%s, %ld minute%s",
+		days,    days    == 1 ? "" : "s",
+		hours,   hours   == 1 ? "" : "s",
+		minutes, minutes == 1 ? "" : "s");
+}
 
-	sendto_one(source_p, ":%s %d %s :Birth Date: %s, compile # %s",
-		get_id(&me, source_p), RPL_INFO, get_id(source_p, source_p),
-		creation, generation);
 
-	sendto_one(source_p, ":%s %d %s :On-line since %s",
-		get_id(&me, source_p), RPL_INFO, get_id(source_p, source_p),
-		op_ctime(startup_time, tbuf, sizeof(tbuf)));
+/* ---------------------------------------------------------------------------
+ * send_server_info
+ *
+ * Technical server snapshot — version, uptime, current user/channel/server
+ * counts, peak stats, and library version.  Sent to everyone.
+ * --------------------------------------------------------------------------- */
+static void
+send_server_info(struct Client *source_p)
+{
+	char uptime[80];
+	unsigned long lclients = op_dlink_list_length(&lclient_list);
+	unsigned long lservs   = op_dlink_list_length(&serv_list);
+	unsigned long gservs   = op_dlink_list_length(&global_serv_list);
+	unsigned long chans    = op_dlink_list_length(&global_channel_list);
+	unsigned long opers    = op_dlink_list_length(&oper_list);
+
+	format_uptime(uptime, sizeof(uptime));
+
+	iln(source_p, "");
+	ilf(source_p, "  %-17s: %s",         "Version", ircd_version);
+	ilf(source_p, "  %-17s: %s (%s)",    "Server",  me.name, me.info);
+	ilf(source_p, "  %-17s: %s",         "Network",
+		ServerInfo.network_name ? ServerInfo.network_name : "(unset)");
+	ilf(source_p, "  %-17s: %s  (compile #%s)", "Built", creation, generation);
+	ilf(source_p, "  %-17s: %s",         "Uptime",  uptime);
+
+	iln(source_p, "");
+	ilf(source_p, "  %-17s: %lu current, %d peak",
+		"Local users",  lclients, Count.max_loc);
+	ilf(source_p, "  %-17s: %d current, %d peak",
+		"Global users", Count.total, Count.max_tot);
+	ilf(source_p, "  %-17s: %d invisible, %lu oper%s",
+		"Presence",     Count.invisi, opers, opers == 1 ? "" : "s");
+	ilf(source_p, "  %-17s: %lu", "Channels", chans);
+	ilf(source_p, "  %-17s: %lu local, %lu known",
+		"Servers",      lservs, gservs);
+	ilf(source_p, "  %-17s: %d peak", "Peak conns", MaxConnectionCount);
+
+	iln(source_p, "");
+	ilf(source_p, "  %-17s: %s", "Library", op_lib_version());
+	iln(source_p, "");
+}
+
+
+/* ---------------------------------------------------------------------------
+ * send_build_info
+ *
+ * Build-time paths, compile-time limits, feature flags, and event loop
+ * performance.  Sent only to IRC operators.
+ * --------------------------------------------------------------------------- */
+static void
+send_build_info(struct Client *source_p)
+{
+	unsigned long avg_lag = loop_lag_count > 0
+		? (unsigned long)(loop_lag_total_ms / loop_lag_count) : 0;
+
+	iln(source_p, "  [Build-time Paths & Limits]");
+	iln(source_p, "");
+	ilf(source_p, "  %-17s: %s", "Config file",   CPATH);
+	ilf(source_p, "  %-17s: %s", "Config dir",    DPATH);
+	ilf(source_p, "  %-17s: %s", "MOTD",          MPATH);
+	ilf(source_p, "  %-17s: %s", "Oper MOTD",     OPATH);
+	ilf(source_p, "  %-17s: %s", "Server binary", SPATH);
+	ilf(source_p, "  %-17s: %s", "PID file",      PPATH);
+	ilf(source_p, "  %-17s: %s", "Log file",      LPATH);
+	ilf(source_p, "  %-17s: %s", "Help (opers)",  HPATH);
+	ilf(source_p, "  %-17s: %s", "Help (users)",  UHPATH);
+	iln(source_p, "");
+	ilf(source_p, "  %-17s: %d", "SOMAXCONN",     SOMAXCONN);
+	ilf(source_p, "  %-17s: %d", "Nick history",  NICKNAMEHISTORYLENGTH);
+#ifdef HAVE_WOLFSSL
+	iln(source_p, "  TLS              : wolfSSL (compiled in)");
+#else
+	iln(source_p, "  TLS              : not available");
+#endif
+#ifdef HAVE_LIBZ
+	iln(source_p, "  zlib             : yes (compiled in)");
+#else
+	iln(source_p, "  zlib             : no");
+#endif
+
+	iln(source_p, "");
+	iln(source_p, "  [Event Loop]");
+	iln(source_p, "");
+	ilf(source_p, "  %-17s: max %lu ms, avg %lu ms",
+		"Loop lag", loop_lag_max_ms, avg_lag);
+	iln(source_p, "");
 }
 
 
 /* ---------------------------------------------------------------------------
  * send_conf_options
  *
- * Walks info_table[] and sends each entry formatted as a key/value/desc
- * triplet.  Called only for opers (IsOperGeneral check in mo_info).
+ * Walks info_table[] and sends each entry.  Section entries produce a blank
+ * line and a bracketed header.  Called only for opers (IsOperGeneral check
+ * in mo_info).
  * --------------------------------------------------------------------------- */
 static void
 send_conf_options(struct Client *source_p)
 {
+	iln(source_p, "  [Runtime Configuration]");
+	iln(source_p, "");
+	ilf(source_p, "  %-30s %-16s %s", "Name", "Value", "Description");
+	ilf(source_p, "  %-30s %-16s %s", "----", "-----", "-----------");
+
 	for (int i = 0; info_table[i].name; i++) {
 		const struct info_entry *e = &info_table[i];
 
 		switch (e->output_type) {
+		case INFO_SECTION:
+			iln(source_p, "");
+			ilf(source_p, "  [%s]", e->name);
+			break;
 		case INFO_STRING: {
 			const char *v = *(const char **)e->option;
-			send_info_row(source_p, e->name, v ? v : "NONE", e->desc);
+			sendto_one(source_p, ":%s %d %s :  %-30s %-16s [%s]",
+				get_id(&me, source_p), RPL_INFO,
+				get_id(source_p, source_p),
+				e->name, v ? v : "NONE", e->desc);
 			break;
 		}
 		case INFO_STRING_PTR: {
 			const char *v = (const char *)e->option;
-			send_info_row(source_p, e->name,
-				EmptyString(v) ? "NONE" : v, e->desc);
+			sendto_one(source_p, ":%s %d %s :  %-30s %-16s [%s]",
+				get_id(&me, source_p), RPL_INFO,
+				get_id(source_p, source_p),
+				e->name,
+				EmptyString(v) ? "NONE" : v,
+				e->desc);
 			break;
 		}
 		case INFO_DECIMAL:
-			send_info_row_int(source_p, e->name,
-				*(int *)e->option, e->desc);
+			sendto_one(source_p, ":%s %d %s :  %-30s %-16d [%s]",
+				get_id(&me, source_p), RPL_INFO,
+				get_id(source_p, source_p),
+				e->name, *(int *)e->option, e->desc);
 			break;
 		case INFO_BOOLEAN:
-			send_info_row(source_p, e->name,
-				*(int *)e->option ? "ON" : "OFF", e->desc);
+			sendto_one(source_p, ":%s %d %s :  %-30s %-16s [%s]",
+				get_id(&me, source_p), RPL_INFO,
+				get_id(source_p, source_p),
+				e->name,
+				*(int *)e->option ? "ON" : "OFF",
+				e->desc);
 			break;
 		case INFO_BOOLEAN_YN:
-			send_info_row(source_p, e->name,
-				*(int *)e->option ? "YES" : "NO", e->desc);
+			sendto_one(source_p, ":%s %d %s :  %-30s %-16s [%s]",
+				get_id(&me, source_p), RPL_INFO,
+				get_id(source_p, source_p),
+				e->name,
+				*(int *)e->option ? "YES" : "NO",
+				e->desc);
 			break;
 		case INFO_BOOLEAN2: {
 			int v = *(int *)e->option;
-			send_info_row(source_p, e->name,
-				v == 0 ? "NO" : v == 1 ? "MASK" : "YES", e->desc);
+			sendto_one(source_p, ":%s %d %s :  %-30s %-16s [%s]",
+				get_id(&me, source_p), RPL_INFO,
+				get_id(source_p, source_p),
+				e->name,
+				v == 0 ? "NO" : v == 1 ? "MASK" : "YES",
+				e->desc);
 			break;
 		}
 		}
 	}
 
-	sendto_one_numeric(source_p, RPL_INFO, form_str(RPL_INFO), "");
+	iln(source_p, "");
 }
 
 
@@ -532,8 +666,8 @@ info_spy(struct Client *source_p)
  * m_info — unprivileged users
  *   parv[1] optional target server
  *
- * Rate-limited to pace_wait seconds.  Sends credits and uptime only;
- * the config table is reserved for opers.
+ * Rate-limited to pace_wait seconds.  Sends technical server info and
+ * credits.  The config table is reserved for opers.
  */
 static void
 m_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
@@ -553,8 +687,8 @@ m_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		return;
 
 	info_spy(source_p);
+	send_server_info(source_p);
 	send_info_text(source_p);
-	send_birthdate_online_time(source_p);
 	sendto_one_numeric(source_p, RPL_ENDOFINFO, form_str(RPL_ENDOFINFO));
 }
 
@@ -562,8 +696,8 @@ m_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
  * mo_info — IRC operators
  *   parv[1] optional target server
  *
- * No rate limit.  General opers additionally receive the runtime config
- * table and the libop version string.
+ * No rate limit.  General opers additionally receive build-time info and
+ * the full runtime config table.
  */
 static void
 mo_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
@@ -573,13 +707,13 @@ mo_info(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		return;
 
 	info_spy(source_p);
-	send_info_text(source_p);
+	send_server_info(source_p);
 
 	if (IsOperGeneral(source_p)) {
+		send_build_info(source_p);
 		send_conf_options(source_p);
-		sendto_one_numeric(source_p, RPL_INFO, ":%s", op_lib_version());
 	}
 
-	send_birthdate_online_time(source_p);
+	send_info_text(source_p);
 	sendto_one_numeric(source_p, RPL_ENDOFINFO, form_str(RPL_ENDOFINFO));
 }
