@@ -1,6 +1,9 @@
 /*
- * ircd/propertyset.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ *  ophion: an advanced internet relay chat daemon.
+ *  ircd/propertyset.c
+ *
+ *  Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ *  Copyright (C) 2024 ophion development team
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -28,20 +31,12 @@
  */
 
 #include "stdinc.h"
-#include "hash.h"
-#include "whowas.h"
-#include "match.h"
 #include "ircd.h"
-#include "numeric.h"
 #include "s_assert.h"
-#include "s_serv.h"
-#include "s_user.h"
 #include "send.h"
 #include "s_conf.h"
 #include "client.h"
-#include "send.h"
 #include "logger.h"
-#include "scache.h"
 
 #include "propertyset.h"
 
@@ -54,7 +49,7 @@ propertyset_find(const op_dlink_list *prop_list, const char *name)
 	{
 		struct Property *prop = cur->data;
 
-		if (!strcasecmp(prop->name, name))
+		if(!strcasecmp(prop->name, name))
 			return prop;
 	}
 
@@ -79,7 +74,7 @@ propertyset_delete(op_dlink_list *prop_list, const char *name)
 {
 	struct Property *prop = propertyset_find(prop_list, name);
 
-	if (prop == NULL)
+	if(prop == NULL)
 		return;
 
 	propertyset_delete_one(prop_list, prop);
@@ -97,12 +92,10 @@ propertyset_clear(op_dlink_list *prop_list)
 struct Property *
 propertyset_add(op_dlink_list *prop_list, const char *name, const char *value, struct Client *setter_p)
 {
-	struct Property *prop;
-
 	/* propertyset_add() actually behaves as an upsert. */
 	propertyset_delete(prop_list, name);
 
-	prop = op_malloc(sizeof(*prop));
+	struct Property *prop = op_malloc(sizeof(*prop));
 	prop->set_at    = op_current_time();
 	prop->name      = op_strdup(name);
 	prop->value     = op_strdup(value);
@@ -126,11 +119,9 @@ struct Property *
 propertyset_add_raw(op_dlink_list *prop_list, const char *name, const char *value,
                     const char *setter_name, time_t set_at)
 {
-	struct Property *prop;
-
 	propertyset_delete(prop_list, name);
 
-	prop = op_malloc(sizeof(*prop));
+	struct Property *prop = op_malloc(sizeof(*prop));
 	prop->set_at     = set_at;
 	prop->name       = op_strdup(name);
 	prop->value      = op_strdup(value);

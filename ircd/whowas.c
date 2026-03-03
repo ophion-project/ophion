@@ -1,11 +1,12 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  ophion: an advanced internet relay chat daemon.
  *  whowas.c: WHOWAS user cache.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  *  Copyright (C) 1996-2002 Hybrid Development Team
  *  Copyright (C) 2002-2012 ircd-ratbox development team
  *  Copyright (C) 2016 William Pitcock <nenolod@dereferenced.org>
+ *  Copyright (C) 2024 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -35,7 +36,6 @@
 #include "send.h"
 #include "s_conf.h"
 #include "client.h"
-#include "send.h"
 #include "logger.h"
 #include "scache.h"
 #include "op_radixtree.h"
@@ -47,7 +47,7 @@ struct whowas_top
 };
 
 static op_radixtree *whowas_tree = NULL;
-static op_dlink_list whowas_list = {NULL, NULL, 0};
+static op_dlink_list whowas_list;
 static unsigned int whowas_list_length = NICKNAMEHISTORYLENGTH;
 static void whowas_trim(void *unused);
 
@@ -65,10 +65,8 @@ whowas_free_wtop(struct whowas_top *wtop)
 static struct whowas_top *
 whowas_get_top(const char *name)
 {
-	struct whowas_top *wtop;
-
-	wtop = op_radixtree_retrieve(whowas_tree, name);
-	if (wtop != NULL)
+	struct whowas_top *wtop = op_radixtree_retrieve(whowas_tree, name);
+	if(wtop != NULL)
 		return wtop;
 
 	wtop = op_malloc(sizeof(struct whowas_top));
@@ -81,8 +79,7 @@ whowas_get_top(const char *name)
 op_dlink_list *
 whowas_get_list(const char *name)
 {
-	struct whowas_top *wtop;
-	wtop = op_radixtree_retrieve(whowas_tree, name);
+	struct whowas_top *wtop = op_radixtree_retrieve(whowas_tree, name);
 	if(wtop == NULL)
 		return NULL;
 	return &wtop->wwlist;
@@ -91,10 +88,7 @@ whowas_get_list(const char *name)
 void
 whowas_add_history(struct Client *client_p, int online)
 {
-	struct whowas_top *wtop;
-	struct Whowas *who;
-	s_assert(NULL != client_p);
-
+	s_assert(client_p != NULL);
 	if(client_p == NULL)
 		return;
 
@@ -102,8 +96,8 @@ whowas_add_history(struct Client *client_p, int online)
 	if(op_dlink_list_length(&whowas_list) > whowas_list_length + 100)
 		whowas_trim(NULL);
 
-	wtop = whowas_get_top(client_p->name);
-	who = op_malloc(sizeof(struct Whowas));
+	struct whowas_top *wtop = whowas_get_top(client_p->name);
+	struct Whowas *who = op_malloc(sizeof(struct Whowas));
 	who->wtop = wtop;
 	who->logoff = op_current_time();
 
@@ -131,7 +125,6 @@ whowas_add_history(struct Client *client_p, int online)
 	op_dlinkAdd(who, &who->whowas_node, &whowas_list);
 }
 
-
 void
 whowas_off_history(struct Client *client_p)
 {
@@ -148,22 +141,18 @@ whowas_off_history(struct Client *client_p)
 struct Client *
 whowas_get_history(const char *nick, time_t timelimit)
 {
-	struct whowas_top *wtop;
-	op_dlink_node *ptr;
-
-	wtop = op_radixtree_retrieve(whowas_tree, nick);
+	struct whowas_top *wtop = op_radixtree_retrieve(whowas_tree, nick);
 	if(wtop == NULL)
 		return NULL;
 
 	timelimit = op_current_time() - timelimit;
 
+	op_dlink_node *ptr;
 	OP_DLINK_FOREACH_PREV(ptr, wtop->wwlist.tail)
 	{
 		struct Whowas *who = ptr->data;
 		if(who->logoff >= timelimit)
-		{
 			return who->online;
-		}
 	}
 
 	return NULL;
@@ -172,11 +161,11 @@ whowas_get_history(const char *nick, time_t timelimit)
 static void
 whowas_trim(void *unused)
 {
-	long over;
+	(void)unused;
 
 	if(op_dlink_list_length(&whowas_list) < whowas_list_length)
 		return;
-	over = op_dlink_list_length(&whowas_list) - whowas_list_length;
+	long over = op_dlink_list_length(&whowas_list) - whowas_list_length;
 
 	/* remove whowas entries over the configured length */
 	for(long i = 0; i < over; i++)
@@ -198,10 +187,6 @@ void
 whowas_init(void)
 {
 	whowas_tree = op_radixtree_create("whowas", irccasecanon);
-	if(whowas_list_length == 0)
-	{
-		whowas_list_length = NICKNAMEHISTORYLENGTH;
-	}
 	op_event_add("whowas_trim", whowas_trim, NULL, 10);
 }
 
@@ -213,7 +198,7 @@ whowas_set_size(int len)
 }
 
 void
-whowas_memory_usage(size_t * count, size_t * memused)
+whowas_memory_usage(size_t *count, size_t *memused)
 {
 	*count = op_dlink_list_length(&whowas_list);
 	*memused += *count * sizeof(struct Whowas);
