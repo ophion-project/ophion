@@ -1572,23 +1572,43 @@ class IrcdConf:
         self.text = pat.sub('', self.text)
         return count
 
+    # ---- shared helpers ---------------------------------------------------
+
+    def _list_conf_blocks(self, pattern, keys, required_key):
+        """Parse config blocks matching pattern; extract fields in keys;
+        return only blocks that contain required_key."""
+        results = []
+        for m in re.finditer(pattern, self.text, re.IGNORECASE | re.DOTALL):
+            body = m.group(1)
+            d = {}
+            for key in keys:
+                km = re.search(rf'{key}\s*=\s*"?([^";]+)"?\s*;', body, re.IGNORECASE)
+                if km:
+                    d[key] = km.group(1).strip()
+            if required_key in d:
+                results.append(d)
+        return results
+
+    def _remove_conf_block(self, block_pattern, field_name, field_value):
+        """Remove all config blocks matching block_pattern whose field_name
+        equals field_value.  Returns the number of blocks removed."""
+        pat = re.compile(
+            block_pattern + r'[^}]*' + field_name + r'\s*=\s*"'
+            + re.escape(field_value) + r'"[^}]*\}\s*;?\n?',
+            re.IGNORECASE | re.DOTALL)
+        count = len(pat.findall(self.text))
+        self.text = pat.sub('', self.text)
+        return count
+
     # ---- dnsbl ------------------------------------------------------------
 
     def list_dnsbl_blocks(self):
         """Return a list of dicts, one per dnsbl{} block."""
-        results = []
-        for m in re.finditer(r'(?:dnsbl|blacklist)\s*\{([^}]*)\}',
-                             self.text, re.IGNORECASE | re.DOTALL):
-            body = m.group(1)
-            d = {}
-            for key in ('host', 'type', 'matches', 'reject_reason',
-                        'action', 'duration', 'log', 'enabled'):
-                km = re.search(rf'{key}\s*=\s*"?([^";]+)"?\s*;', body, re.IGNORECASE)
-                if km:
-                    d[key] = km.group(1).strip()
-            if 'host' in d:
-                results.append(d)
-        return results
+        return self._list_conf_blocks(
+            r'(?:dnsbl|blacklist)\s*\{([^}]*)\}',
+            ('host', 'type', 'matches', 'reject_reason',
+             'action', 'duration', 'log', 'enabled'),
+            'host')
 
     def add_dnsbl_block(self, host, type_='ipv4', matches=None,
                         reject_reason='', action='reject',
@@ -1611,30 +1631,17 @@ class IrcdConf:
 
     def remove_dnsbl_block(self, host):
         """Remove the dnsbl{} block with the given host. Returns count removed."""
-        pat = re.compile(
-            r'(?:dnsbl|blacklist)\s*\{[^}]*host\s*=\s*"' + re.escape(host) + r'"[^}]*\}\s*;?\n?',
-            re.IGNORECASE | re.DOTALL)
-        count = len(pat.findall(self.text))
-        self.text = pat.sub('', self.text)
-        return count
+        return self._remove_conf_block(r'(?:dnsbl|blacklist)\s*\{', 'host', host)
 
     # ---- iplist -----------------------------------------------------------
 
     def list_iplist_blocks(self):
         """Return a list of dicts, one per iplist{} block."""
-        results = []
-        for m in re.finditer(r'iplist\s*\{([^}]*)\}',
-                             self.text, re.IGNORECASE | re.DOTALL):
-            body = m.group(1)
-            d = {}
-            for key in ('url', 'name', 'reject_reason', 'action',
-                        'duration', 'refresh', 'log', 'enabled'):
-                km = re.search(rf'{key}\s*=\s*"?([^";]+)"?\s*;', body, re.IGNORECASE)
-                if km:
-                    d[key] = km.group(1).strip()
-            if 'url' in d:
-                results.append(d)
-        return results
+        return self._list_conf_blocks(
+            r'iplist\s*\{([^}]*)\}',
+            ('url', 'name', 'reject_reason', 'action',
+             'duration', 'refresh', 'log', 'enabled'),
+            'url')
 
     def add_iplist_block(self, url, name='', reject_reason='',
                          action='reject', duration=None, refresh=3600,
@@ -1656,12 +1663,7 @@ class IrcdConf:
 
     def remove_iplist_block(self, url):
         """Remove the iplist{} block with the given URL. Returns count removed."""
-        pat = re.compile(
-            r'iplist\s*\{[^}]*url\s*=\s*"' + re.escape(url) + r'"[^}]*\}\s*;?\n?',
-            re.IGNORECASE | re.DOTALL)
-        count = len(pat.findall(self.text))
-        self.text = pat.sub('', self.text)
-        return count
+        return self._remove_conf_block(r'iplist\s*\{', 'url', url)
 
     # ---- persistence ------------------------------------------------------
 
@@ -4200,7 +4202,6 @@ def menu_check_config(conf):
     if not os.path.isfile(ircd):
         ircd = shutil.which("ophion") or ""
 
-    binary_ok = None
     if ircd:
         info(f"Running: {ircd} -configfile {conf.path} -conftest")
         result = subprocess.run(
@@ -4214,10 +4215,8 @@ def menu_check_config(conf):
                 print(f"  {line}")
         if result.returncode == 0:
             ok("Binary config-check passed — no syntax errors reported.")
-            binary_ok = True
         else:
             warn("Binary config-check reported errors (see above).")
-            binary_ok = False
         print()
     else:
         warn("ophion binary not found in install prefix; skipping binary check.")
