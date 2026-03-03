@@ -192,6 +192,8 @@ op_linebuf_copy_line(buf_head_t *restrict bufhead, buf_line_t *restrict bufline,
 	if (__builtin_expect(cpylen > (LINEBUF_SIZE - bufline->len), 0))
 	{
 		cpylen = LINEBUF_SIZE - bufline->len;
+		if (__builtin_expect(cpylen < 0, 0))
+			return -1; /* lop_assert above guarantees this; gives compiler a proven lower bound */
 		memcpy(bufch, data, cpylen);
 		bufline->buf[LINEBUF_SIZE] = '\0';
 		bufch = bufline->buf + LINEBUF_SIZE - 1;
