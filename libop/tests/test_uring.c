@@ -116,7 +116,7 @@ test_read_fires(void)
 	/* Register read interest on F2, write test_payload from F1. */
 	read_fired = 0;
 	op_setselect(F2, OP_SELECT_READ, on_readable, NULL);
-	(void)write(op_get_fd(F1), test_payload, strlen(test_payload));
+	{ ssize_t _r = write(op_get_fd(F1), test_payload, strlen(test_payload)); (void)_r; }
 
 	/* One op_select() tick should dispatch the readable CQE. */
 	op_select(100 /* ms */);
@@ -169,7 +169,7 @@ on_rearm(op_fde_t *F, void *data)
 
 	/* Send the next byte from the writer so the next tick has data. */
 	if (rearm_count < REARM_TOTAL)
-		(void)write(op_get_fd(writer), "x", 1);
+		{ ssize_t _r = write(op_get_fd(writer), "x", 1); (void)_r; }
 }
 
 static void
@@ -185,7 +185,7 @@ test_rearm_in_callback(void)
 
 	rearm_count = 0;
 	op_setselect(F2, OP_SELECT_READ, on_rearm, F1);
-	(void)write(op_get_fd(F1), "x", 1); /* prime the pump */
+	{ ssize_t _r = write(op_get_fd(F1), "x", 1); (void)_r; } /* prime the pump */
 
 	for (i = 0; i < REARM_TOTAL + 1; i++)
 		op_select(100 /* ms */);
