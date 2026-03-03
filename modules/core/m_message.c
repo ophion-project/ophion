@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  Ophion IRC Daemon, modules/core/m_message.c
  *  m_message.c: Sends a (PRIVMSG|NOTICE) message to a user or channel.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -35,7 +35,6 @@
 #include "match.h"
 #include "hash.h"
 #include "class.h"
-#include "msg.h"
 #include "packet.h"
 #include "send.h"
 #include "s_newconf.h"
@@ -878,8 +877,6 @@ msg_client(enum message_type msgtype,
 	 */
 	if(MyClient(source_p) && IsCapable(source_p, CLICAP_ECHO_MESSAGE) && target_p != source_p)
 		sendto_anywhere_echo(target_p, source_p, cmdname[msgtype], ":%s", text);
-
-	return;
 }
 
 /*

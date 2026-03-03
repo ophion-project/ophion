@@ -1,5 +1,6 @@
 /*
- * ircd/chm_builtin.c - built-in channel mode handlers
+ * Ophion IRC Daemon
+ * chm_builtin.c - built-in channel mode handlers
  *
  * Provides channel modes +c (no colour), +C (no CTCP), +O (oper-only),
  * and +S (SSL-only) as core functionality registered at startup via

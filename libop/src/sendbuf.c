@@ -1,5 +1,5 @@
 /*
- * ophion: a slightly less ancient ircd.
+ * Ophion IRC Daemon
  * sendbuf.c: Zero-copy chunk-based outgoing send queue.
  *
  * See op_sendbuf.h for the design overview.
@@ -174,16 +174,14 @@ sendbuf_advance(op_sendbuf_t *sb, ssize_t consumed)
 		else
 			avail = (size_t)chunk->block->wpos - chunk->rpos;
 
-		if((size_t)consumed >= avail)
-		{
-			consumed -= (ssize_t)avail;
-			sendbuf_free_head(sb);
-		}
-		else
+		if((size_t)consumed < avail)
 		{
 			chunk->rpos += (uint16_t)consumed;
-			consumed = 0;
+			break;
 		}
+
+		consumed -= (ssize_t)avail;
+		sendbuf_free_head(sb);
 	}
 }
 
@@ -219,14 +217,13 @@ op_sendbuf_drain_to_buf(op_sendbuf_t *sb, void *buf, size_t limit)
 		memcpy(out + done, base, copy);
 		done += copy;
 
-		if(copy == avail)
-		{
-			sendbuf_free_head(sb);
-		}
-		else
+		if(copy < avail)
 		{
 			chunk->rpos += (uint16_t)copy;
+			continue;
 		}
+
+		sendbuf_free_head(sb);
 	}
 
 	sb->len -= done;

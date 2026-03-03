@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  Ophion IRC Daemon
  *  s_user.c: User related functions.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -54,8 +54,8 @@
 #include "s_assert.h"
 #include "auth_oper.h"
 
-static void report_and_set_user_flags(struct Client *, struct ConfItem *);
-void user_welcome(struct Client *source_p);
+static void report_and_set_user_flags(struct Client *, const struct ConfItem *);
+static void user_welcome(struct Client *source_p);
 
 char umodebuf[128];
 
@@ -198,7 +198,7 @@ show_lusers(struct Client *source_p)
 static bool
 authd_check(struct Client *client_p, struct Client *source_p)
 {
-	struct ConfItem *aconf = source_p->localClient->att_conf;
+	const struct ConfItem *aconf = source_p->localClient->att_conf;
 	op_dlink_list varlist = { NULL, NULL, 0 };
 	bool reject = false;
 	char *reason;
@@ -911,7 +911,7 @@ valid_username(const char *username)
  */
 
 static void
-report_and_set_user_flags(struct Client *source_p, struct ConfItem *aconf)
+report_and_set_user_flags(struct Client *source_p, const struct ConfItem *aconf)
 {
 	/* If this user is being spoofed, tell them so */
 	if(IsConfDoSpoofIp(aconf))
@@ -974,7 +974,7 @@ report_and_set_user_flags(struct Client *source_p, struct ConfItem *aconf)
 }
 
 static void
-show_other_user_mode(struct Client *source_p, struct Client *target_p)
+show_other_user_mode(struct Client *source_p, const struct Client *target_p)
 {
 	char buf[BUFSIZE];
 	char *m = buf;
@@ -1115,11 +1115,8 @@ user_mode(struct Client *client_p, struct Client *source_p, int parc, const char
 					op_dlinkFindDestroy(source_p, &local_oper_list);
 				}
 
-				if(source_p->user->opername != NULL)
-				{
-					op_free(source_p->user->opername);
-					source_p->user->opername = NULL;
-				}
+				op_free(source_p->user->opername);
+				source_p->user->opername = NULL;
 
 				if(source_p->user->privset != NULL)
 				{
@@ -1344,7 +1341,7 @@ send_umode_out(struct Client *client_p, struct Client *source_p, int old)
  * output	- NONE
  * side effects	-
  */
-void
+static void
 user_welcome(struct Client *source_p)
 {
 	sendto_one_numeric(source_p, RPL_WELCOME, form_str(RPL_WELCOME), ServerInfo.network_name, source_p->name);

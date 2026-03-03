@@ -142,7 +142,7 @@ extern int hunt_server(struct Client *client_pt,
 		       struct Client *source_pt,
 		       const char *command, int server, int parc, const char **parv);
 extern void send_capabilities(struct Client *, unsigned int);
-extern const char *show_capabilities(struct Client *client);
+extern const char *show_capabilities(const struct Client *client);
 extern void try_connections(void *unused);
 
 extern int check_server(const char *name, struct Client *server);

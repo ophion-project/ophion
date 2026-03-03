@@ -1,7 +1,7 @@
 /*
- *  sslproc.c: An interface to wsockd
+ *  wsproc.c: An interface to wsockd
  *  Copyright (C) 2007 Aaron Sethman <androsyn@ratbox.org>
- *  Copyright (C) 2007 ircd-ratbox development team
+ *  Copyright (C) 2007 Ophion IRC Daemon development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -21,8 +21,6 @@
 
 #include <op_lib.h>
 #include "stdinc.h"
-
-
 #include "s_conf.h"
 #include "logger.h"
 #include "listener.h"
@@ -65,7 +63,7 @@ struct ws_ctl
 static op_dlink_list wsock_daemons;
 
 static inline uint32_t
-buf_to_uint32(char *buf)
+buf_to_uint32(const char *buf)
 {
 	uint32_t x;
 	memcpy(&x, buf, sizeof(x));
@@ -76,7 +74,6 @@ static inline void
 uint32_to_buf(char *buf, uint32_t x)
 {
 	memcpy(buf, &x, sizeof(x));
-	return;
 }
 
 static ws_ctl_t *
@@ -101,6 +98,7 @@ free_ws_daemon(ws_ctl_t * ctl)
 	op_dlink_node *ptr, *next;
 	ws_ctl_buf_t *ctl_buf;
 	int x;
+
 	if(ctl->cli_count)
 		return;
 
@@ -162,27 +160,6 @@ restart_wsockd(void)
 
 	start_wsockd(ServerInfo.wsockd_count);
 }
-
-#if 0
-static void
-ws_killall(void)
-{
-	op_dlink_node *ptr, *next;
-	ws_ctl_t *ctl;
-	OP_DLINK_FOREACH_SAFE(ptr, next, wsock_daemons.head)
-	{
-		ctl = ptr->data;
-		if(ctl->dead)
-			continue;
-		ctl->dead = 1;
-		if(!ctl->shutdown)
-			wsockd_count--;
-		op_kill(ctl->pid, SIGKILL);
-		if(!ctl->cli_count)
-			free_ws_daemon(ctl);
-	}
-}
-#endif
 
 static void
 ws_dead(ws_ctl_t * ctl)
@@ -348,7 +325,7 @@ start_wsockd(int count)
 }
 
 static void
-ws_process_dead_fd(ws_ctl_t * ctl, ws_ctl_buf_t * ctl_buf)
+ws_process_dead_fd(ws_ctl_t * ctl, const ws_ctl_buf_t * ctl_buf)
 {
 	struct Client *client_p;
 	char reason[256];

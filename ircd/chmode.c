@@ -1,5 +1,5 @@
 /*
- *  charybdis: A slightly useful ircd.
+ *  Ophion IRC Daemon
  *  chmode.c: channel mode management
  *
  * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -1045,10 +1045,7 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 		else
 			removed_mask_pos += op_strlcpy(buf + old_removed_mask_pos, removed ? removed->banstr : mask, sizeof(buf) - old_removed_mask_pos) + 1;
 		if(removed)
-		{
 			free_ban(removed);
-			removed = NULL;
-		}
 
 		mc_push(c, MODE_DEL, mems, buf + old_removed_mask_pos, NULL);
 	}

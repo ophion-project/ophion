@@ -4,7 +4,7 @@
  *
  * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  * Copyright (C) 1996-2002 Hybrid Development Team
- * Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2002-2005 Ophion IRC Daemon development team
  * Copyright (C) 2007-2016 William Pitcock
  * Copyright (C) 2025      ophion development team
  *
@@ -96,7 +96,7 @@ parse_ctx_clear(void)
  * ---------------------------------------------------------------------- */
 
 static void cancel_clients(struct Client *, struct Client *);
-static void remove_unknown(struct Client *, const char *, char *);
+static void remove_unknown(struct Client *, const char *, const char *);
 static void do_numeric(int, struct Client *, struct Client *, int, const char **);
 static int  handle_command(struct Message *, struct MsgBuf *, struct Client *, struct Client *);
 
@@ -388,7 +388,7 @@ cancel_clients(struct Client *client_p, struct Client *source_p)
 }
 
 static void
-remove_unknown(struct Client *client_p, const char *lsender, char *lbuffer)
+remove_unknown(struct Client *client_p, const char *lsender, const char *lbuffer)
 {
 	int slen = strlen(lsender);
 

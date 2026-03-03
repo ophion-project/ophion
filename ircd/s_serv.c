@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  Ophion IRC Daemon
  *  s_serv.c: Server related functions.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -40,7 +40,6 @@
 #include "s_user.h"
 #include "scache.h"
 #include "send.h"
-#include "client.h"
 #include "channel.h"		/* chcap_usage_counts stuff... */
 #include "hook.h"
 #include "msg.h"
@@ -822,7 +821,7 @@ burst_TS6(struct Client *client_p)
  * side effects - build up string representing capabilities of server listed
  */
 const char *
-show_capabilities(struct Client *target_p)
+show_capabilities(const struct Client *target_p)
 {
 	static char msgbuf[BUFSIZE];
 

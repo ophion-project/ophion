@@ -1,6 +1,5 @@
 /*
- * ircd-ratbox: an advanced Internet Relay Chat Daemon(ircd).
- * s_newconf.c - code for dealing with conf stuff
+ * Ophion IRC Daemon: s_newconf.c - code for dealing with conf stuff
  *
  * Copyright (C) 2004 Lee Hardy <lee@leeh.co.uk>
  * Copyright (C) 2004-2005 ircd-ratbox development team
@@ -188,10 +187,7 @@ find_shared_conf(const char *username, const char *host,
 		   match(shared_p->host, host) &&
 		   match(shared_p->server, server))
 		{
-			if(shared_p->flags & flags)
-				return true;
-			else
-				return false;
+			return (shared_p->flags & flags) != 0;
 		}
 	}
 
@@ -861,7 +857,7 @@ free_nd_entry(struct nd_entry *nd)
 	op_bh_free(nd_heap, nd);
 }
 
-void
+static void
 expire_nd_entries(void *unused)
 {
 	struct nd_entry *nd;
