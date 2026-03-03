@@ -737,6 +737,27 @@ handle_access_upsert(struct Channel *chptr, struct Client *source_p, const char 
 		return;
 	}
 
+	/*
+	 * Rewrite $t:SECS:inner → $t:ABS_TS:inner for membership-level entries
+	 * (VOICE/HOST/OWNER/ADMIN).  DENY/GRANT/QUIET go through set_channel_mode
+	 * → chm_ban() which performs the same rewrite; this path bypasses chm_ban.
+	 */
+	char timed_mask_buf[BANLEN + 1];
+	if (MyClient(source_p) && strncasecmp(mask, "$t:", 3) == 0)
+	{
+		const char *p = mask + 3;
+		char *endptr;
+		unsigned long dur = strtoul(p, &endptr, 10);
+		if (dur > 0 && dur <= (unsigned long)(60 * 60 * 24 * 365) &&
+		    endptr != p && *endptr == ':')
+		{
+			time_t abs_ts = op_current_time() + (time_t)dur;
+			snprintf(timed_mask_buf, sizeof(timed_mask_buf),
+			         "$t:%lu:%s", (unsigned long)abs_ts, endptr + 1);
+			mask = timed_mask_buf;
+		}
+	}
+
 	/* only enforce ACL limit on non-upsert condition */
 	if (op_dlink_list_length(&chptr->access_list) + 1 > (unsigned long)ConfigChannel.max_access &&
 	    channel_access_find(chptr, mask) == NULL)

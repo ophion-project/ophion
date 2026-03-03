@@ -138,6 +138,7 @@ extban_is_enabled(unsigned char type_char)
 	case 'c': return ConfigFeatures.extban_channel;
 	case '&':
 	case '|': return ConfigFeatures.extban_combi;
+	case 't': return ConfigFeatures.extban_timed;
 	default:  return 1;
 	}
 }
@@ -562,6 +563,9 @@ eb_timed(const char *data, struct Client *client_p,
 	size_t ts_len;
 	time_t expire_at;
 	const char *inner;
+
+	if (!ConfigFeatures.extban_timed)
+		return EXTBAN_INVALID;
 
 	if (data == NULL)
 		return EXTBAN_INVALID;

@@ -368,6 +368,7 @@ struct config_features_entry
 	int extban_canjoin;	/* $j: banned-from-channel match */
 	int extban_channel;	/* $c: member-of-channel match */
 	int extban_combi;	/* $& / $|: combination (AND/OR) extbans */
+	int extban_timed;	/* $t: timed (auto-expiring) bans */
 };
 
 struct config_server_hide

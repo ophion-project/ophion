@@ -1679,6 +1679,43 @@ expire_channel_bans(void *unused)
 				free_ban(ban);
 			}
 		}
+
+		/* Reap expired $t: entries from the access_list
+		 * (VOICE/HOST/OWNER entries stored by the ACCESS command).
+		 * These are not in a mode list, so they must be reaped here. */
+		{
+			op_dlink_node *aptr, *anext;
+			OP_DLINK_FOREACH_SAFE(aptr, anext, chptr->access_list.head)
+			{
+				struct AccessEntry *ae = aptr->data;
+
+				if(strncasecmp(ae->mask, "$t:", 3) != 0)
+					continue;
+
+				char *ep;
+				unsigned long ts = strtoul(ae->mask + 3, &ep, 10);
+				if(ts == 0 || ep == ae->mask + 3 || *ep != ':')
+					continue;
+
+				if(now < (time_t)ts)
+					continue;
+
+				/* Save before freeing. */
+				char saved_mask[BANLEN + 1];
+				long saved_when = (long)ae->when;
+				op_strlcpy(saved_mask, ae->mask, sizeof(saved_mask));
+
+				/* Propagate deletion to linked servers via TACCESS
+				 * (empty level field signals a deletion). */
+				sendto_server(NULL, chptr, CAP_TS6, NOCAPS,
+					":%s TACCESS %s %ld %ld %s :",
+					me.id, chptr->chname,
+					(long)chptr->channelts,
+					saved_when, saved_mask);
+
+				channel_access_delete(chptr, saved_mask);
+			}
+		}
 	}
 }
 

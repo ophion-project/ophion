@@ -414,6 +414,7 @@ initialize_global_set_options(void)
 	ConfigFeatures.extban_canjoin   = 1;
 	ConfigFeatures.extban_channel   = 1;
 	ConfigFeatures.extban_combi     = 1;
+	ConfigFeatures.extban_timed     = 1;
 
 	GlobalSetOptions.maxclients = ServerInfo.default_max_clients;
 

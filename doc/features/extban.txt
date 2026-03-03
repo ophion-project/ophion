@@ -53,6 +53,29 @@ extb_ssl.so  ($z)
 matches users connected via SSL/TLS (umode +Z set). Covers both TLS port
 connections and STARTTLS upgrades. Can be used with all ban list types.
 
+extb_timed.so  ($t)
+	$t:<seconds>:<innermask>
+sets a ban (or quiet, exception, or invex) that automatically expires after
+the given number of seconds.  Local clients supply a duration; the ircd
+rewrites it to an absolute unix timestamp before storing and propagating, so
+remote servers always receive and store the absolute form.
+
+	$t:<seconds>:<innermask>       — local client sets a duration (seconds)
+	$t:<abs_timestamp>:<innermask> — wire/stored form (absolute unix timestamp)
+
+The inner mask may be a plain nick!user@host or any other extended ban
+(including combination bans).  While the ban is active, matching is
+delegated to the inner mask.  Once the timestamp has passed, the ban
+immediately stops matching; the ban-expiry reaper removes the entry and
+broadcasts MODE -b/e/I/Z to all members and linked servers within 60 seconds.
+
+Maximum duration: 1 year (31,536,000 seconds).  Duration of zero is rejected.
+
+Examples:
+  MODE #chan +b $t:300:nick!*@*         — ban expires in 5 minutes
+  MODE #chan +Z $t:3600:$a:spammer      — timed quiet on a specific account
+  MODE #chan +b $t:86400:$&$~a,$~z      — 24-hour ban on non-logged-in non-SSL
+
 EXTENSION EXTENDED BAN TYPES
 -----------------------------
 
@@ -174,6 +197,24 @@ ACCESS #channel ADD HOST $&$a,$z
 ACCESS #channel ADD VOICE $g:Staff
     Grant VOICE to users in the "Staff" group (via MEMBER-OF property,
     requires m_ircx_prop_member_of and supporting services).
+
+ACCESS #channel ADD DENY $t:3600:nick!*@*
+    Temporarily ban a specific mask for 1 hour; the entry auto-expires
+    and is broadcast as MODE -b to all members when the time is up.
+
+ACCESS #channel ADD VOICE $t:86400:$a:TempHelper
+    Grant VOICE to an account for 24 hours; access is revoked
+    automatically when the timed entry expires.
+
+ACCESS #channel ADD HOST $t:604800:$a:TempOp
+    Grant HOST to an account for 7 days.
+
+Timed masks use the same $t:SECONDS:inner syntax as the ban mode:
+local clients supply a duration in seconds; the ircd converts it to an
+absolute timestamp before storage.  DENY, GRANT, and QUIET entries are
+removed via the channel ban reaper (within 60 seconds of expiry) and a
+MODE -b/I/Z is sent to members.  VOICE, HOST, and OWNER entries are
+removed by the access-list reaper on the same 60-second tick.
 
 DENY and GRANT levels still route through the channel mode lists (+b and
 +I respectively) and accept any extban that the mode system accepts.
