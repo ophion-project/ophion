@@ -1,5 +1,5 @@
 /*
- *  libop: ophion support library.
+ *  Ophion IRC Daemon
  *  linebuf.c: Maintains linebuffers.
  *
  *  Copyright (C) 2001-2002 Adrian Chadd <adrian@creative.net.au>
@@ -120,7 +120,7 @@ op_linebuf_done_line(buf_head_t * bufhead, buf_line_t * bufline, op_dlink_node *
  * skip to end of line or the crlfs, return the number of bytes ..
  */
 static inline int
-op_linebuf_skip_crlf(char *ch, int len)
+op_linebuf_skip_crlf(const char *ch, int len)
 {
 	int orig_len = len;
 

@@ -1,4 +1,7 @@
 /*
+ *  Ophion IRC Daemon
+ *  patricia.c: Patricia trie implementation for IP prefix lookups.
+ *
  * Yanked out of Net::Patricia by Aaron Sethman <androsyn@ratbox.org>
  *
  * This was then yanked out of the ratbox/devel/src tree and stuffed into
@@ -36,70 +39,32 @@ op_init_patricia(void)
 /* prefix_tochar
  * convert prefix information to bytes
  */
-static uint8_t *
-prefix_tochar(op_prefix_t *prefix)
+static const uint8_t *
+prefix_tochar(const op_prefix_t *prefix)
 {
 	if(prefix == NULL)
 		return (NULL);
 
-	return ((uint8_t *)&prefix->add.sin);
+	return ((const uint8_t *)&prefix->add.sin);
 }
 
 static int
-comp_with_mask(void *addr, void *dest, unsigned int mask)
+comp_with_mask(const void *addr, const void *dest, unsigned int mask)
 {
-
 	if(memcmp(addr, dest, mask / 8) == 0)
 	{
 		if(mask % 8 == 0)
 			return 1;
 		int n = mask / 8;
 		uint8_t m = (uint8_t)(0xFF << (8 - (mask % 8)));
-		if((((uint8_t *)addr)[n] & m) == (((uint8_t *)dest)[n] & m))
+		if((((const uint8_t *)addr)[n] & m) == (((const uint8_t *)dest)[n] & m))
 			return 1;
 	}
 	return 0;
 }
 
-#ifdef NOTYET
-static char *
-prefix_toa2x(op_prefix_t *prefix, char *buf, int buf_len, int with_len)
-{
-	static char tmp[6];
-	if(prefix == NULL)
-	{
-		op_strlcpy(buf, "(NULL)", buf_len);
-		return (buf);
-	}
-	inet_ntop(prefix->family, &prefix->add.sin, buf, buf_len);
-	if(with_len)
-	{
-		snprintf(tmp, sizeof(tmp), "/%d", prefix->bitlen);
-		op_strlcat(buf, tmp, buf_len);
-	}
-	return (buf);
-}
-
-/* prefix_toa2
- * convert prefix information to ascii string
- */
-
-static char *
-prefix_toa2(op_prefix_t *prefix, char *buff, int buf_len)
-{
-	return (prefix_toa2x(prefix, buff, buf_len, 0));
-}
-
-static char *
-prefix_toa(op_prefix_t *prefix)
-{
-	static char buf[INET6_ADDRSTRLEN + 6];
-	return (prefix_toa2(prefix, buf, sizeof(buf)));
-}
-#endif
-
 static op_prefix_t *
-New_Prefix2(int family, void *dest, int bitlen, op_prefix_t *prefix)
+New_Prefix2(int family, const void *dest, int bitlen, op_prefix_t *prefix)
 {
 	int dynamic_allocated = 0;
 	int default_bitlen = 128;
@@ -139,7 +104,7 @@ New_Prefix2(int family, void *dest, int bitlen, op_prefix_t *prefix)
 }
 
 static op_prefix_t *
-New_Prefix(int family, void *dest, int bitlen)
+New_Prefix(int family, const void *dest, int bitlen)
 {
 	return (New_Prefix2(family, dest, bitlen, NULL));
 }
@@ -178,7 +143,6 @@ ascii2prefix(int family, const char *string)
 	if((cp = strchr(string, '/')) != NULL)
 	{
 		bitlen = atol(cp + 1);
-		/* *cp = '\0'; */
 		/* copy the string to save. Avoid destroying the string */
 		assert(cp - string < MAXLINE);
 		memcpy(save, string, cp - string);
@@ -238,10 +202,6 @@ Deref_Prefix(op_prefix_t *prefix)
 		return;
 	}
 }
-
-/* } */
-
-// #define PATRICIA_DEBUG 1
 
 static int num_active_patricia = 0;
 
@@ -367,7 +327,6 @@ op_patricia_search_exact(op_patricia_tree_t *patricia, op_prefix_t *prefix)
 
 	while(node->bit < bitlen)
 	{
-
 		if(BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
 		{
 #ifdef PATRICIA_DEBUG
@@ -444,7 +403,6 @@ op_patricia_search_best2(op_patricia_tree_t *patricia, op_prefix_t *prefix, int 
 
 	while(node->bit < bitlen)
 	{
-
 		if(node->prefix)
 		{
 #ifdef PATRICIA_DEBUG
@@ -567,7 +525,6 @@ op_patricia_lookup(op_patricia_tree_t *patricia, op_prefix_t *prefix)
 
 	while(node->bit < bitlen || node->prefix == NULL)
 	{
-
 		if(node->bit < patricia->maxbits &&
 		   BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
 		{
@@ -903,6 +860,7 @@ make_and_lookup_ip(op_patricia_tree_t *tree, struct sockaddr *in, int bitlen)
 	op_prefix_t *prefix;
 	op_patricia_node_t *node;
 	void *ipptr = NULL;
+
 	if(in->sa_family == AF_INET6)
 		ipptr = &((struct sockaddr_in6 *)in)->sin6_addr;
 	else
@@ -914,9 +872,6 @@ make_and_lookup_ip(op_patricia_tree_t *tree, struct sockaddr *in, int bitlen)
 		return NULL;
 
 	node = op_patricia_lookup(tree, prefix);
-
-
-
 	Deref_Prefix(prefix);
 	return (node);
 }
@@ -932,8 +887,7 @@ make_and_lookup(op_patricia_tree_t *tree, const char *string)
 	{
 		node = op_patricia_lookup(tree, prefix);
 	}
-	else
-	if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
+	else if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
 	{
 		node = op_patricia_lookup(tree, prefix);
 	}
@@ -945,38 +899,6 @@ make_and_lookup(op_patricia_tree_t *tree, const char *string)
 	Deref_Prefix(prefix);
 	return (node);
 }
-
-#ifdef NOTYET
-static op_patricia_node_t *
-try_search_exact(op_patricia_tree_t *tree, char *string)
-{
-	op_prefix_t *prefix;
-	op_patricia_node_t *node;
-	if((prefix = ascii2prefix(AF_INET, string)) != NULL)
-	{
-		node = op_patricia_search_exact(tree, prefix);
-		Deref_Prefix(prefix);
-		return (node);
-	}
-	else if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
-	{
-		node = op_patricia_search_exact(tree, prefix);
-		Deref_Prefix(prefix);
-		return (node);
-	}
-	else
-		return NULL;
-}
-
-void
-lookup_then_remove(op_patricia_tree_t *tree, char *string)
-{
-	op_patricia_node_t *node;
-
-	if((node = try_search_exact(tree, string)))
-		patricia_remove(tree, node);
-}
-#endif
 
 op_patricia_node_t *
 op_match_ip(op_patricia_tree_t *tree, struct sockaddr *ip)
@@ -1042,7 +964,6 @@ op_match_ip_exact(op_patricia_tree_t *tree, struct sockaddr *ip, unsigned int le
 }
 
 
-
 op_patricia_node_t *
 op_match_string(op_patricia_tree_t *tree, const char *string)
 {
@@ -1054,8 +975,7 @@ op_match_string(op_patricia_tree_t *tree, const char *string)
 		node = op_patricia_search_best(tree, prefix);
 		Deref_Prefix(prefix);
 	}
-	else
-	if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
+	else if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
 	{
 		node = op_patricia_search_best(tree, prefix);
 		Deref_Prefix(prefix);
@@ -1070,13 +990,13 @@ op_match_exact_string(op_patricia_tree_t *tree, const char *string)
 {
 	op_prefix_t *prefix;
 	op_patricia_node_t *node;
+
 	if((prefix = ascii2prefix(AF_INET, string)) != NULL)
 	{
 		node = op_patricia_search_exact(tree, prefix);
 		Deref_Prefix(prefix);
 	}
-	else
-	if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
+	else if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
 	{
 		node = op_patricia_search_exact(tree, prefix);
 		Deref_Prefix(prefix);
