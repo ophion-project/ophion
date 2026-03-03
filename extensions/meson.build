@@ -22,7 +22,6 @@ extensions = [
   'm_echotags',
   'm_extendchans',
   'm_findforwards',
-  'm_identify',
   'm_locops',
   'm_mkpasswd',
   'm_roleplay',
