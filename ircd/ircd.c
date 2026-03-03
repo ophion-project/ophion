@@ -1,26 +1,26 @@
 /*
- *  charybdis: A slightly useful ircd.
- *  ircd.c: Starts up and runs the ircd.
+ * ophion: next-generation ircd.
+ * ircd.c: Server startup, initialization, and main event loop entry point.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2008 ircd-ratbox development team
- *  Copyright (C) 2005-2013 charybdis development team
+ * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
+ * Copyright (C) 1996-2002 Hybrid Development Team
+ * Copyright (C) 2002-2008 ircd-ratbox development team
+ * Copyright (C) 2005-2013 charybdis development team
+ * Copyright (C) 2025-2026 ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
 #include "op_lib.h"
@@ -34,14 +34,14 @@
 #include "hash.h"
 #include "match.h"
 #include "ircd_signal.h"
-#include "msg.h"		/* msgtab */
+#include "msg.h"
 #include "hostmask.h"
 #include "numeric.h"
 #include "parse.h"
 #include "restart.h"
 #include "s_conf.h"
 #include "logger.h"
-#include "s_serv.h"		/* try_connections */
+#include "s_serv.h"
 #include "s_user.h"
 #include "s_stats.h"
 #include "scache.h"
@@ -68,103 +68,117 @@
 #include "operhash.h"
 #include "discordproc.h"
 
-static void
-ircd_die_cb(const char *str) __attribute__((noreturn));
+/* -------------------------------------------------------------------------
+ * Global state
+ * ---------------------------------------------------------------------- */
 
-/* /quote set variables */
 struct SetOptions GlobalSetOptions;
 
-/* configuration set from ircd.conf */
-struct config_file_entry ConfigFileEntry;
-/* built-in feature flags set from ircd.conf features {} block */
+struct config_file_entry   ConfigFileEntry;
 struct config_features_entry ConfigFeatures;
-/* server info set from ircd.conf */
-struct server_info ServerInfo;
-/* admin info set from ircd.conf */
-struct admin_info AdminInfo;
-/* STS info set from ircd.conf */
-struct sts_info STSInfo;
+struct server_info         ServerInfo;
+struct admin_info          AdminInfo;
+struct sts_info            STSInfo;
 
-struct Counter Count;
+struct Counter          Count;
 struct ServerStatistics ServerStats;
 
 int maxconnections;
-struct Client me;		/* That's me */
-struct LocalUser meLocalUser;	/* That's also part of me */
+struct Client    me;
+struct LocalUser meLocalUser;
 
 op_dlink_list global_client_list;
-
-/* unknown/client pointer lists */
-op_dlink_list unknown_list;        /* unknown clients ON this server only */
-op_dlink_list lclient_list;	/* local clients only ON this server */
-op_dlink_list serv_list;           /* local servers to this server ONLY */
-op_dlink_list global_serv_list;    /* global servers on the network */
-op_dlink_list local_oper_list;     /* our opers, duplicated in lclient_list */
-op_dlink_list oper_list;           /* network opers */
+op_dlink_list unknown_list;
+op_dlink_list lclient_list;
+op_dlink_list serv_list;
+op_dlink_list global_serv_list;
+op_dlink_list local_oper_list;
+op_dlink_list oper_list;
 
 char * const *myargv;
-volatile sig_atomic_t dorehash = false;
-volatile sig_atomic_t dorehashbans = false;
-volatile sig_atomic_t doremotd = false;
-bool kline_queued = false;
-bool server_state_foreground = false;
-bool opers_see_all_users = false;
-bool ircd_ssl_ok = false;
-bool ircd_zlib_ok = true;
 
-int testing_conf = 0;
+volatile sig_atomic_t dorehash     = false;
+volatile sig_atomic_t dorehashbans = false;
+volatile sig_atomic_t doremotd     = false;
+
+bool kline_queued           = false;
+bool server_state_foreground = false;
+bool opers_see_all_users    = false;
+bool ircd_ssl_ok            = false;
+bool ircd_zlib_ok           = true;
+
+int    testing_conf  = 0;
 time_t startup_time;
 
-/*
- * generate_sid_from_name
- *
- * Deterministically derive a valid TS6 SID from a server name using
- * FNV-1a so restarts produce the same SID without requiring one in the
- * config.  SID format: digit [0-9], then two alphanumeric [0-9A-Z].
- * 10 × 36 × 36 = 12,960 distinct values — more than sufficient.
- */
-static void
-generate_sid_from_name(const char *name, char sid[4])
-{
-	static const char sid_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-	uint32_t h = 2166136261u;
-	const unsigned char *p;
+int default_server_capabs;
 
-	if(!name || !*name)
-	{
-		memcpy(sid, "0AA", 4);
-		return;
-	}
+/* -------------------------------------------------------------------------
+ * Compile-time path table
+ * ---------------------------------------------------------------------- */
 
-	p = (const unsigned char *)name;
+const char *ircd_paths[IRCD_PATH_COUNT] = {
+	[IRCD_PATH_PREFIX]          = DPATH,
+	[IRCD_PATH_MODULES]         = MODPATH,
+	[IRCD_PATH_AUTOLOAD_MODULES]= AUTOMODPATH,
+	[IRCD_PATH_ETC]             = ETCPATH,
+	[IRCD_PATH_LOG]             = LOGPATH,
+	[IRCD_PATH_USERHELP]        = UHPATH,
+	[IRCD_PATH_OPERHELP]        = HPATH,
+	[IRCD_PATH_IRCD_EXEC]       = SPATH,
+	[IRCD_PATH_IRCD_CONF]       = CPATH,
+	[IRCD_PATH_IRCD_MOTD]       = MPATH,
+	[IRCD_PATH_IRCD_LOG]        = LPATH,
+	[IRCD_PATH_IRCD_PID]        = PPATH,
+	[IRCD_PATH_IRCD_OMOTD]      = OPATH,
+	[IRCD_PATH_BANDB]           = DBPATH,
+	[IRCD_PATH_BIN]             = BINPATH,
+	[IRCD_PATH_LIBEXEC]         = PKGLIBEXECDIR,
+	[IRCD_PATH_PYTHON_MODULES]  = MODPATH "/python",
+};
 
-	while(*p)
-	{
-		h ^= *p++;
-		h *= 16777619u;
-	}
+const char *ircd_pathnames[IRCD_PATH_COUNT] = {
+	[IRCD_PATH_PREFIX]          = "prefix",
+	[IRCD_PATH_MODULES]         = "modules",
+	[IRCD_PATH_AUTOLOAD_MODULES]= "autoload modules",
+	[IRCD_PATH_ETC]             = "config",
+	[IRCD_PATH_LOG]             = "log",
+	[IRCD_PATH_USERHELP]        = "user help",
+	[IRCD_PATH_OPERHELP]        = "oper help",
+	[IRCD_PATH_IRCD_EXEC]       = "ircd binary",
+	[IRCD_PATH_IRCD_CONF]       = "ircd.conf",
+	[IRCD_PATH_IRCD_MOTD]       = "ircd.motd",
+	[IRCD_PATH_IRCD_LOG]        = "ircd.log",
+	[IRCD_PATH_IRCD_PID]        = "ircd.pid",
+	[IRCD_PATH_IRCD_OMOTD]      = "oper motd",
+	[IRCD_PATH_BANDB]           = "ban database",
+	[IRCD_PATH_BIN]             = "binary dir",
+	[IRCD_PATH_LIBEXEC]         = "libexec dir",
+	[IRCD_PATH_PYTHON_MODULES]  = "python modules",
+};
 
-	sid[0] = '0' + (h % 10);
-	sid[1] = sid_chars[(h / 10) % 36];
-	sid[2] = sid_chars[(h / 360) % 36];
-	sid[3] = '\0';
-}
+const char *logFileName = NULL;
+const char *pidFileName = NULL;
 
-/* Event loop lag tracking (CLOCK_MONOTONIC, millisecond resolution) */
-unsigned long loop_lag_max_ms = 0;
+/* -------------------------------------------------------------------------
+ * Event loop lag tracking
+ * ---------------------------------------------------------------------- */
+
+unsigned long      loop_lag_max_ms   = 0;
 unsigned long long loop_lag_total_ms = 0;
-unsigned long loop_lag_count = 0;
+unsigned long      loop_lag_count    = 0;
+
 static struct timespec loop_lag_last;
 
 static void
 check_loop_lag(void *unused)
 {
+	(void)unused;
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 
 	if(loop_lag_last.tv_sec != 0)
 	{
-		long elapsed_ms = (now.tv_sec - loop_lag_last.tv_sec) * 1000L
+		long elapsed_ms = (now.tv_sec  - loop_lag_last.tv_sec)  * 1000L
 		                + (now.tv_nsec - loop_lag_last.tv_nsec) / 1000000L;
 		long lag_ms = elapsed_ms - 1000L;
 		if(lag_ms > 0)
@@ -178,70 +192,58 @@ check_loop_lag(void *unused)
 	loop_lag_last = now;
 }
 
-int default_server_capabs;
+/* -------------------------------------------------------------------------
+ * SID derivation
+ * ---------------------------------------------------------------------- */
 
+/*
+ * generate_sid_from_name - deterministically derive a valid TS6 SID from a
+ * server name using FNV-1a.  SID format: digit [0-9], two alphanumerics
+ * [0-9A-Z].  Produces 12,960 distinct values — sufficient for most nets.
+ */
+static void
+generate_sid_from_name(const char *name, char sid[4])
+{
+	static const char sid_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+	uint32_t h = 2166136261u;
 
-const char *ircd_paths[IRCD_PATH_COUNT] = {
-	[IRCD_PATH_PREFIX] = DPATH,
-	[IRCD_PATH_MODULES] = MODPATH,
-	[IRCD_PATH_AUTOLOAD_MODULES] = AUTOMODPATH,
-	[IRCD_PATH_ETC] = ETCPATH,
-	[IRCD_PATH_LOG] = LOGPATH,
-	[IRCD_PATH_USERHELP] = UHPATH,
-	[IRCD_PATH_OPERHELP] = HPATH,
-	[IRCD_PATH_IRCD_EXEC] = SPATH,
-	[IRCD_PATH_IRCD_CONF] = CPATH,
-	[IRCD_PATH_IRCD_MOTD] = MPATH,
-	[IRCD_PATH_IRCD_LOG] = LPATH,
-	[IRCD_PATH_IRCD_PID] = PPATH,
-	[IRCD_PATH_IRCD_OMOTD] = OPATH,
-	[IRCD_PATH_BANDB] = DBPATH,
-	[IRCD_PATH_BIN] = BINPATH,
-	[IRCD_PATH_LIBEXEC] = PKGLIBEXECDIR,
-	[IRCD_PATH_PYTHON_MODULES] = MODPATH "/python",
-};
+	if(!name || !*name)
+	{
+		memcpy(sid, "0AA", 4);
+		return;
+	}
 
-const char *ircd_pathnames[IRCD_PATH_COUNT] = {
-	[IRCD_PATH_PREFIX] = "prefix",
-	[IRCD_PATH_MODULES] = "modules",
-	[IRCD_PATH_AUTOLOAD_MODULES] = "autoload modules",
-	[IRCD_PATH_ETC] = "config",
-	[IRCD_PATH_LOG] = "log",
-	[IRCD_PATH_USERHELP] = "user help",
-	[IRCD_PATH_OPERHELP] = "oper help",
-	[IRCD_PATH_IRCD_EXEC] = "ircd binary",
-	[IRCD_PATH_IRCD_CONF] = "ircd.conf",
-	[IRCD_PATH_IRCD_MOTD] = "ircd.motd",
-	[IRCD_PATH_IRCD_LOG] = "ircd.log",
-	[IRCD_PATH_IRCD_PID] = "ircd.pid",
-	[IRCD_PATH_IRCD_OMOTD] = "oper motd",
-	[IRCD_PATH_BANDB] = "ban database",
-	[IRCD_PATH_BIN] = "binary dir",
-	[IRCD_PATH_LIBEXEC] = "libexec dir",
-	[IRCD_PATH_PYTHON_MODULES] = "python modules",
-};
+	for(const unsigned char *p = (const unsigned char *)name; *p; p++)
+	{
+		h ^= *p;
+		h *= 16777619u;
+	}
 
-const char *logFileName = NULL;
-const char *pidFileName = NULL;
+	sid[0] = '0' + (h % 10);
+	sid[1] = sid_chars[(h / 10)  % 36];
+	sid[2] = sid_chars[(h / 360) % 36];
+	sid[3] = '\0';
+}
 
-void
+/* -------------------------------------------------------------------------
+ * Shutdown
+ * ---------------------------------------------------------------------- */
+
+void __attribute__((noreturn))
 ircd_shutdown(const char *reason)
 {
-	struct Client *target_p;
 	op_dlink_node *ptr;
 
 	OP_DLINK_FOREACH(ptr, lclient_list.head)
 	{
-		target_p = ptr->data;
-
+		struct Client *target_p = ptr->data;
 		sendto_one(target_p, ":%s NOTICE %s :Server Terminating. %s",
 			me.name, target_p->name, reason);
 	}
 
 	OP_DLINK_FOREACH(ptr, serv_list.head)
 	{
-		target_p = ptr->data;
-
+		struct Client *target_p = ptr->data;
 		sendto_one(target_p, ":%s ERROR :Terminated by %s",
 			me.name, reason);
 	}
@@ -252,16 +254,14 @@ ircd_shutdown(const char *reason)
 
 	if(pidFileName != NULL)
 		unlink(pidFileName);
+
 	exit(0);
 }
 
-/*
- * init_sys
- *
- * inputs	- boot_daemon flag
- * output	- none
- * side effects	- if boot_daemon flag is not set, don't daemonize
- */
+/* -------------------------------------------------------------------------
+ * System limits
+ * ---------------------------------------------------------------------- */
+
 static void
 init_sys(void)
 {
@@ -270,95 +270,235 @@ init_sys(void)
 
 	if(!getrlimit(RLIMIT_NOFILE, &limit))
 	{
-		/* Try to raise the soft limit to the hard limit so we can
-		 * serve as many connections as the OS allows. */
 		if(limit.rlim_cur < limit.rlim_max)
 		{
 			limit.rlim_cur = limit.rlim_max;
 			setrlimit(RLIMIT_NOFILE, &limit);
-			/* Re-read after the attempt; it may have been clamped. */
 			getrlimit(RLIMIT_NOFILE, &limit);
 		}
 		maxconnections = limit.rlim_cur;
 		if(maxconnections <= MAX_BUFFER)
 		{
-			fprintf(stderr, "ERROR: Shell FD limits are too low.\n");
-			fprintf(stderr, "ERROR: charybdis reserves %d FDs, shell limits must be above this\n", MAX_BUFFER);
+			fprintf(stderr,
+				"ERROR: Shell FD limits are too low.\n"
+				"ERROR: ophion reserves %d FDs, shell limits must be above this\n",
+				MAX_BUFFER);
 			exit(EXIT_FAILURE);
 		}
 		return;
 	}
-#endif /* RLIMIT_FD_MAX */
+#endif
 	maxconnections = MAXCONNECTIONS;
 }
 
+static void
+setup_corefile(void)
+{
+#ifdef HAVE_SYS_RESOURCE_H
+	struct rlimit rlim;
+	if(!getrlimit(RLIMIT_CORE, &rlim))
+	{
+		rlim.rlim_cur = rlim.rlim_max;
+		setrlimit(RLIMIT_CORE, &rlim);
+	}
+#endif
+}
+
+/* -------------------------------------------------------------------------
+ * Daemonization
+ * ---------------------------------------------------------------------- */
+
 #ifndef _WIN32
-static int
+static void
 make_daemon(void)
 {
-	int pid, nullfd, fdx;
-
-	/* The below is approximately what daemon(1, 0) does, but
-	   we need control over the parent after forking to print
-	   the startup message -- Aaron */
-
-	if((nullfd = open("/dev/null", O_RDWR)) < 0)
+	int nullfd = open("/dev/null", O_RDWR | O_CLOEXEC);
+	if(nullfd < 0)
 	{
 		perror("open /dev/null");
 		exit(EXIT_FAILURE);
 	}
 
-	if((pid = fork()) < 0)
+	pid_t pid = fork();
+	if(pid < 0)
 	{
 		perror("fork");
 		exit(EXIT_FAILURE);
 	}
-	else if(pid > 0)
+	if(pid > 0)
 	{
 		inotice("now running in background mode from %s as pid %d ...",
-		        ConfigFileEntry.dpath, pid);
-
+			ConfigFileEntry.dpath, pid);
 		exit(EXIT_SUCCESS);
 	}
 
-	for(fdx = 0; fdx <= 2; fdx++)
-		if (fdx != nullfd)
-			(void) dup2(nullfd, fdx);
+	/* Child: redirect stdio to /dev/null. */
+	for(int fd = 0; fd <= 2; fd++)
+		if(fd != nullfd)
+			(void)dup2(nullfd, fd);
 
 	if(nullfd > 2)
-		(void) close(nullfd);
+		close(nullfd);
 
-	(void) setsid();
-
-	return 0;
+	(void)setsid();
 }
 #endif
 
-static int printVersion = 0;
+/* -------------------------------------------------------------------------
+ * PID file management
+ * ---------------------------------------------------------------------- */
 
-struct lgetopt myopts[] = {
-	{"configfile", &ConfigFileEntry.configfile,
-	 STRING, "File to use for ircd.conf"},
-	{"logfile", &logFileName,
-	 STRING, "File to use for ircd.log"},
-	{"pidfile", &pidFileName,
-	 STRING, "File to use for process ID"},
-	{"foreground", &server_state_foreground,
-	 YESNO, "Run in foreground (don't detach)"},
-	{"version", &printVersion,
-	 YESNO, "Print version and exit"},
-	{"conftest", &testing_conf,
-	 YESNO, "Test the configuration files and exit"},
-	{"help", NULL, USAGE, "Print this text"},
-	{NULL, NULL, STRING, NULL},
-};
+static void
+write_pidfile(const char *filename)
+{
+	if(filename == NULL)
+		return;
+
+	FILE *fb = fopen(filename, "w");
+	if(fb == NULL)
+	{
+		ilog(L_MAIN, "Error opening pid file %s: %s", filename, strerror(errno));
+		return;
+	}
+
+	fprintf(fb, "%u\n", (unsigned int)getpid());
+	fclose(fb);
+}
+
+static void
+check_pidfile(const char *filename)
+{
+	if(filename == NULL)
+		return;
+
+	FILE *fb = fopen(filename, "r");
+	if(fb == NULL)
+		return;
+
+	char buff[32];
+	if(fgets(buff, sizeof(buff), fb) == NULL)
+	{
+		fclose(fb);
+		return;
+	}
+	fclose(fb);
+
+	pid_t pid = (pid_t)strtol(buff, NULL, 10);
+	if(pid <= 0)
+	{
+		printf("ircd: removing corrupt PID file %s\n", filename);
+		unlink(filename);
+		return;
+	}
+
+	if(op_kill(pid, 0) == 0)
+	{
+		printf("ircd: daemon is already running (pid %d)\n", (int)pid);
+		exit(-1);
+	}
+	if(errno == EPERM)
+	{
+		printf("ircd: daemon is already running (pid %d, permission denied)\n", (int)pid);
+		exit(-1);
+	}
+
+	/* ESRCH: stale PID file. */
+	printf("ircd: removing stale PID file %s (pid %d no longer exists)\n",
+		filename, (int)pid);
+	unlink(filename);
+}
+
+/* -------------------------------------------------------------------------
+ * libop callbacks
+ * ---------------------------------------------------------------------- */
+
+static void
+ircd_log_cb(const char *str)
+{
+	ilog(L_MAIN, "libop reports: %s", str);
+}
+
+static void
+ircd_restart_cb(const char *str)
+{
+	inotice("libop restart callback: %s", str);
+	restart(str);
+}
+
+static void __attribute__((noreturn))
+ircd_die_cb(const char *str)
+{
+	if(str != NULL)
+	{
+		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
+			"libop fatal error — aborting: %s", str);
+		inotice("libop fatal error — aborting: %s", str);
+	}
+	else
+	{
+		inotice("libop fatal error — aborting");
+	}
+
+	if(pidFileName != NULL)
+		unlink(pidFileName);
+
+	exit(EXIT_FAILURE);
+}
+
+/* -------------------------------------------------------------------------
+ * PRNG seeding
+ * ---------------------------------------------------------------------- */
+
+static int
+seed_with_urandom(void)
+{
+	unsigned int seed;
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	if(fd < 0)
+		return 0;
+
+	bool ok = (read(fd, &seed, sizeof(seed)) == (ssize_t)sizeof(seed));
+	close(fd);
+
+	if(ok)
+		srand(seed);
+
+	return ok ? 1 : 0;
+}
+
+static void
+seed_with_clock(void)
+{
+	op_set_time();
+	const struct timeval *tv = op_current_time_tv();
+	srand((unsigned int)(tv->tv_sec ^ (tv->tv_usec | ((unsigned int)getpid() << 20))));
+}
+
+static void
+seed_random(void *unused)
+{
+	(void)unused;
+	unsigned int seed;
+
+	if(op_get_random(&seed, sizeof(seed)) == 0)
+	{
+		srand(seed);
+		return;
+	}
+
+	if(!seed_with_urandom())
+		seed_with_clock();
+}
+
+/* -------------------------------------------------------------------------
+ * Signal-driven rehash
+ * ---------------------------------------------------------------------- */
 
 static void
 check_rehash(void *unused)
 {
-	/*
-	 * Check to see whether we have to rehash the configuration ..
-	 */
+	(void)unused;
+
 	if(dorehash)
 	{
 		rehash(true);
@@ -374,27 +514,24 @@ check_rehash(void *unused)
 	if(doremotd)
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Got signal SIGUSR1, reloading ircd motd file");
+			"Got signal SIGUSR1, reloading ircd motd file");
 		cache_user_motd();
 		doremotd = false;
 	}
 }
 
-/*
- * initalialize_global_set_options
- *
- * inputs       - none
- * output       - none
- * side effects - This sets all global set options needed
- */
+/* -------------------------------------------------------------------------
+ * Global set-options initialization
+ * ---------------------------------------------------------------------- */
+
 static void
 initialize_global_set_options(void)
 {
 	memset(&GlobalSetOptions, 0, sizeof(GlobalSetOptions));
-	/* memset( &ConfigFileEntry, 0, sizeof(ConfigFileEntry)); */
 
-	/* All built-in features default to enabled; ircd.conf features {}
-	 * can disable individual ones.  Must be set before read_conf_files(). */
+	/* All built-in feature flags default to enabled.
+	 * A features {} block in ircd.conf can disable individual ones.
+	 * This must be called before read_conf_files(). */
 	ConfigFeatures.channel_nocolour = 1;
 	ConfigFeatures.channel_noctcp   = 1;
 	ConfigFeatures.channel_operonly = 1;
@@ -417,15 +554,13 @@ initialize_global_set_options(void)
 	ConfigFeatures.extban_timed     = 1;
 
 	GlobalSetOptions.maxclients = ServerInfo.default_max_clients;
-
-	if(GlobalSetOptions.maxclients > (maxconnections - MAX_BUFFER) || (GlobalSetOptions.maxclients <= 0))
+	if(GlobalSetOptions.maxclients > (maxconnections - MAX_BUFFER) ||
+	   GlobalSetOptions.maxclients <= 0)
 		GlobalSetOptions.maxclients = maxconnections - MAX_BUFFER;
 
-	GlobalSetOptions.autoconn = 1;
-
+	GlobalSetOptions.autoconn  = 1;
 	GlobalSetOptions.spam_time = MIN_JOIN_LEAVE_TIME;
-	GlobalSetOptions.spam_num = MAX_JOIN_LEAVE_COUNT;
-
+	GlobalSetOptions.spam_num  = MAX_JOIN_LEAVE_COUNT;
 	GlobalSetOptions.floodcount = ConfigFileEntry.default_floodcount;
 
 	op_strlcpy(GlobalSetOptions.operstring,
@@ -434,321 +569,93 @@ initialize_global_set_options(void)
 	op_strlcpy(GlobalSetOptions.adminstring,
 		ConfigFileEntry.default_adminstring,
 		sizeof(GlobalSetOptions.adminstring));
-
-	/* memset( &ConfigChannel, 0, sizeof(ConfigChannel)); */
-
-	/* End of global set options */
-
 }
 
+/* -------------------------------------------------------------------------
+ * Windows path relocation
+ * ---------------------------------------------------------------------- */
+
 #ifdef _WIN32
-/*
- * relocate_paths
- *
- * inputs       - none
- * output       - none
- * side effects - items in ircd_paths[] array are relocated
- */
 static void
 relocate_paths(void)
 {
 	char prefix[PATH_MAX], workbuf[PATH_MAX];
-	char *p;
 
-	op_strlcpy(prefix, op_path_to_self(), sizeof prefix);
-
+	op_strlcpy(prefix, op_path_to_self(), sizeof(prefix));
 	ircd_paths[IRCD_PATH_IRCD_EXEC] = op_strdup(prefix);
 
-	/* if we're running from inside the source tree, we probably do not want to relocate any other paths */
-	if (strstr(prefix, ".libs") != NULL)
+	if(strstr(prefix, ".libs") != NULL)
 		return;
 
-	/* prefix = /home/kaniini/ircd/bin/ircd */
+	char *p = strrchr(prefix, OP_PATH_SEPARATOR);
+	if(op_unlikely(p == NULL)) return;
+	*p = '\0';
+
 	p = strrchr(prefix, OP_PATH_SEPARATOR);
-	if (op_unlikely(p == NULL))
-		return;
-	*p = 0;
+	if(op_unlikely(p == NULL)) return;
+	*p = '\0';
 
-	/* prefix = /home/kaniini/ircd/bin */
-	p = strrchr(prefix, OP_PATH_SEPARATOR);
-	if (op_unlikely(p == NULL))
-		return;
-	*p = 0;
-
-	/* prefix = /home/kaniini/ircd */
 	ircd_paths[IRCD_PATH_PREFIX] = op_strdup(prefix);
 
-	/* now that we have our prefix, we can relocate the other paths... */
-	snprintf(workbuf, sizeof workbuf, "%s%cmodules", prefix, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_MODULES] = op_strdup(workbuf);
+	static const struct { int idx; const char *fmt; } path_map[] = {
+		{ IRCD_PATH_MODULES,         "%s%cmodules"                          },
+		{ IRCD_PATH_AUTOLOAD_MODULES,"%s%cmodules%cautoload"                },
+		{ IRCD_PATH_ETC,             "%s%cetc"                              },
+		{ IRCD_PATH_LOG,             "%s%clog"                              },
+		{ IRCD_PATH_USERHELP,        "%s%chelp%cusers"                      },
+		{ IRCD_PATH_OPERHELP,        "%s%chelp%copers"                      },
+		{ IRCD_PATH_IRCD_CONF,       "%s%cetc%circd.conf"                   },
+		{ IRCD_PATH_IRCD_MOTD,       "%s%cetc%circd.motd"                   },
+		{ IRCD_PATH_IRCD_OMOTD,      "%s%cetc%copers.motd"                  },
+		{ IRCD_PATH_BANDB,           "%s%cetc%cban.db"                      },
+		{ IRCD_PATH_IRCD_PID,        "%s%cetc%circd.pid"                    },
+		{ IRCD_PATH_IRCD_LOG,        "%s%clogs%circd.log"                   },
+		{ IRCD_PATH_PYTHON_MODULES,  "%s%cmodules%cpython"                  },
+		{ IRCD_PATH_BIN,             "%s%cbin"                               },
+	};
 
-	snprintf(workbuf, sizeof workbuf, "%s%cmodules%cautoload", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_AUTOLOAD_MODULES] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%cetc", prefix, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_ETC] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%clog", prefix, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_LOG] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%chelp%cusers", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_USERHELP] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%chelp%copers", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_OPERHELP] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.conf", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_CONF] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.motd", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_MOTD] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%copers.motd", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_OMOTD] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%cban.db", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_BANDB] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%cetc%circd.pid", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_PID] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%clogs%circd.log", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_IRCD_LOG] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%cmodules%cpython", prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_PYTHON_MODULES] = op_strdup(workbuf);
-
-	snprintf(workbuf, sizeof workbuf, "%s%cbin", prefix, OP_PATH_SEPARATOR);
-	ircd_paths[IRCD_PATH_BIN] = op_strdup(workbuf);
-	ircd_paths[IRCD_PATH_LIBEXEC] = op_strdup(workbuf);
+	for(size_t i = 0; i < sizeof(path_map)/sizeof(path_map[0]); i++)
+	{
+		snprintf(workbuf, sizeof(workbuf), path_map[i].fmt,
+			prefix, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+		ircd_paths[path_map[i].idx] = op_strdup(workbuf);
+	}
+	ircd_paths[IRCD_PATH_LIBEXEC] = op_strdup(ircd_paths[IRCD_PATH_BIN]);
 
 	inotice("runtime paths:");
-	for (int i = 0; i < IRCD_PATH_COUNT; i++)
-	{
+	for(int i = 0; i < IRCD_PATH_COUNT; i++)
 		inotice("  %s: %s", ircd_pathnames[i], ircd_paths[i]);
-	}
 }
-#endif
+#endif /* _WIN32 */
 
-/*
- * write_pidfile
- *
- * inputs       - filename+path of pid file
- * output       - none
- * side effects - write the pid of the ircd to filename
- */
-static void
-write_pidfile(const char *filename)
-{
-	FILE *fb;
-	char buff[32];
-	if(!filename)
-		return;
-	if((fb = fopen(filename, "w")))
-	{
-		unsigned int pid = (unsigned int) getpid();
+/* -------------------------------------------------------------------------
+ * Command-line options
+ * ---------------------------------------------------------------------- */
 
-		snprintf(buff, sizeof(buff), "%u\n", pid);
-		if((fputs(buff, fb) == -1))
-		{
-			ilog(L_MAIN, "Error writing %u to pid file %s (%s)",
-			     pid, filename, strerror(errno));
-		}
-		fclose(fb);
-		return;
-	}
-	else
-	{
-		ilog(L_MAIN, "Error opening pid file %s", filename);
-	}
-}
+static int printVersion = 0;
 
-/*
- * check_pidfile
- *
- * inputs       - filename+path of pid file
- * output       - none
- * side effects - reads pid from pidfile and checks if ircd is in process
- *                list. if it is, gracefully exits
- * -kre
- */
-static void
-check_pidfile(const char *filename)
-{
-	FILE *fb;
-	char buff[32];
-	pid_t pidfromfile;
+struct lgetopt myopts[] = {
+	{"configfile",  &ConfigFileEntry.configfile,  STRING, "File to use for ircd.conf"},
+	{"logfile",     &logFileName,                 STRING, "File to use for ircd.log"},
+	{"pidfile",     &pidFileName,                 STRING, "File to use for process ID"},
+	{"foreground",  &server_state_foreground,     YESNO,  "Run in foreground (don't detach)"},
+	{"version",     &printVersion,                YESNO,  "Print version and exit"},
+	{"conftest",    &testing_conf,                YESNO,  "Test the configuration files and exit"},
+	{"help",        NULL,                         USAGE,  "Print this text"},
+	{NULL, NULL, STRING, NULL},
+};
 
-	/* Don't do logging here, since we don't have log() initialised */
-	if(!filename)
-		return;
-	if((fb = fopen(filename, "r")) == NULL)
-		return;
+/* -------------------------------------------------------------------------
+ * Entry point
+ * ---------------------------------------------------------------------- */
 
-	if(fgets(buff, 20, fb) != NULL)
-	{
-		pidfromfile = (int)strtol(buff, NULL, 10);
-
-		if(pidfromfile <= 0)
-		{
-			/* Empty or corrupt PID file — kill(0,sig) would target
-			 * the whole process group, giving a false positive.
-			 * Treat as stale and let write_pidfile() overwrite it. */
-			fclose(fb);
-			printf("ircd: removing corrupt PID file %s\n", filename);
-			unlink(filename);
-			return;
-		}
-
-		if(op_kill(pidfromfile, 0) == 0)
-		{
-			/* Signal 0 succeeded: a process with this PID exists. */
-			printf("ircd: daemon is already running (pid %d)\n",
-			       (int)pidfromfile);
-			exit(-1);
-		}
-
-		/* errno == EPERM: process exists but we can't signal it — still running. */
-		if(errno == EPERM)
-		{
-			printf("ircd: daemon is already running (pid %d, permission denied)\n",
-			       (int)pidfromfile);
-			exit(-1);
-		}
-
-		/* errno == ESRCH: no such process — stale PID file left by a crash
-		 * or SIGKILL.  Remove it so there is no confusion, then start up. */
-		fclose(fb);
-		printf("ircd: removing stale PID file %s (pid %d no longer exists)\n",
-		       filename, (int)pidfromfile);
-		unlink(filename);
-		return;
-	}
-
-	fclose(fb);
-}
-
-/*
- * setup_corefile
- *
- * inputs       - nothing
- * output       - nothing
- * side effects - setups corefile to system limits.
- * -kre
- */
-static void
-setup_corefile(void)
-{
-#ifdef HAVE_SYS_RESOURCE_H
-	struct rlimit rlim;	/* resource limits */
-
-	/* Set corefilesize to maximum */
-	if(!getrlimit(RLIMIT_CORE, &rlim))
-	{
-		rlim.rlim_cur = rlim.rlim_max;
-		setrlimit(RLIMIT_CORE, &rlim);
-	}
-#endif
-}
-
-static void
-ircd_log_cb(const char *str)
-{
-	ilog(L_MAIN, "libop reports: %s", str);
-}
-
-static void
-ircd_restart_cb(const char *str)
-{
-	inotice("libop has called the restart callback: %s", str);
-	restart(str);
-}
-
-/*
- * Why EXIT_FAILURE here?
- * Because if ircd_die_cb() is called it's because of a fatal
- * error inside libcharybdis, and we don't know how to handle the
- * exception, so it is logical to return a FAILURE exit code here.
- *    --nenolod
- */
-static void
-ircd_die_cb(const char *str)
-{
-	if(str != NULL)
-	{
-		/* Try to get the message out to currently logged in operators. */
-		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE, "libop has called the die callback..aborting: %s", str);
-		inotice("libop has called the die callback..aborting: %s", str);
-	}
-	else
-		inotice("libop has called the die callback..aborting");
-
-	if(pidFileName != NULL)
-		unlink(pidFileName);
-	exit(EXIT_FAILURE);
-}
-
-static int
-seed_with_urandom(void)
-{
-	unsigned int seed;
-	int fd;
-
-	fd = open("/dev/urandom", O_RDONLY);
-	if(fd >= 0)
-	{
-		if(read(fd, &seed, sizeof(seed)) == sizeof(seed))
-		{
-			close(fd);
-			srand(seed);
-			return 1;
-		}
-		close(fd);
-	}
-	return 0;
-}
-
-static void
-seed_with_clock(void)
-{
- 	const struct timeval *tv;
-	op_set_time();
-	tv = op_current_time_tv();
-	srand(tv->tv_sec ^ (tv->tv_usec | (getpid() << 20)));
-}
-
-static void
-seed_random(void *unused)
-{
-	unsigned int seed;
-	if(op_get_random(&seed, sizeof(seed)) == -1)
-	{
-		if(!seed_with_urandom())
-			seed_with_clock();
-		return;
-	}
-	srand(seed);
-}
-
-/*
- * main
- *
- * Initializes the IRCd.
- *
- * Inputs       - number of commandline args, args themselves
- * Outputs      - none
- * Side Effects - this is where the ircd gets going right now
- */
 int
-charybdis_main(int argc, char * const argv[])
+ophion_main(int argc, char * const argv[])
 {
-	int fd;
-
 #ifndef _WIN32
-	/* Check to see if the user is running us as root, which is a nono */
 	if(geteuid() == 0)
 	{
-		fprintf(stderr, "Don't run ircd as root!!!\n");
+		fprintf(stderr, "ERROR: Do not run ophion as root.\n");
 		return -1;
 	}
 #endif
@@ -760,53 +667,48 @@ charybdis_main(int argc, char * const argv[])
 	logFileName = ircd_paths[IRCD_PATH_IRCD_LOG];
 	pidFileName = ircd_paths[IRCD_PATH_IRCD_PID];
 
-	ConfigFileEntry.dpath = ircd_paths[IRCD_PATH_PREFIX];
-	ConfigFileEntry.configfile = ircd_paths[IRCD_PATH_IRCD_CONF];	/* Server configuration file */
-	ConfigFileEntry.connect_timeout = 10;	/* Default to 10 -- fast connect */
+	ConfigFileEntry.dpath         = ircd_paths[IRCD_PATH_PREFIX];
+	ConfigFileEntry.configfile    = ircd_paths[IRCD_PATH_IRCD_CONF];
+	ConfigFileEntry.connect_timeout = 10;
 
 	init_sys();
-
-	umask(077);		/* better safe than sorry --SRB */
+	umask(077);
 
 	myargv = argv;
 	parseargs(&argc, &argv, myopts);
 
 	if(chdir(ConfigFileEntry.dpath))
 	{
-		fprintf(stderr, "Unable to chdir to %s: %s\n", ConfigFileEntry.dpath, strerror(errno));
+		fprintf(stderr, "Unable to chdir to %s: %s\n",
+			ConfigFileEntry.dpath, strerror(errno));
 		exit(EXIT_FAILURE);
 	}
 
 	op_set_time();
-
-	/*
-	 * Setup corefile size immediately after boot -kre
-	 */
 	setup_corefile();
 
-	/* initialise operhash fairly early. */
+	/* --- Early subsystem boot --- */
 	init_operhash();
 	account_init();
 
-	memset(&me, 0, sizeof(me));
-	memset(&meLocalUser, 0, sizeof(meLocalUser));
+	/* Zero all global client and server lists. */
+	memset(&me,              0, sizeof(me));
+	memset(&meLocalUser,     0, sizeof(meLocalUser));
 	me.localClient = &meLocalUser;
 
-	/* Make sure all lists are zeroed */
 	memset(&global_client_list, 0, sizeof(global_client_list));
-	memset(&unknown_list, 0, sizeof(unknown_list));
-	memset(&lclient_list, 0, sizeof(lclient_list));
-	memset(&serv_list, 0, sizeof(serv_list));
-	memset(&global_serv_list, 0, sizeof(global_serv_list));
-	memset(&local_oper_list, 0, sizeof(local_oper_list));
-	memset(&oper_list, 0, sizeof(oper_list));
-
+	memset(&unknown_list,       0, sizeof(unknown_list));
+	memset(&lclient_list,       0, sizeof(lclient_list));
+	memset(&serv_list,          0, sizeof(serv_list));
+	memset(&global_serv_list,   0, sizeof(global_serv_list));
+	memset(&local_oper_list,    0, sizeof(local_oper_list));
+	memset(&oper_list,          0, sizeof(oper_list));
 	op_dlinkAddTail(&me, &me.node, &global_client_list);
 
-	memset(&Count, 0, sizeof(Count));
-	memset(&ServerInfo, 0, sizeof(ServerInfo));
-	memset(&AdminInfo, 0, sizeof(AdminInfo));
-	memset(&ServerStats, 0, sizeof(struct ServerStatistics));
+	memset(&Count,       0, sizeof(Count));
+	memset(&ServerInfo,  0, sizeof(ServerInfo));
+	memset(&AdminInfo,   0, sizeof(AdminInfo));
+	memset(&ServerStats, 0, sizeof(ServerStats));
 
 	if(printVersion)
 	{
@@ -820,66 +722,61 @@ charybdis_main(int argc, char * const argv[])
 
 	setup_signals();
 
-	if (testing_conf)
+	if(testing_conf)
 		server_state_foreground = true;
 
 #ifndef _WIN32
-	/* Make sure fd 0, 1 and 2 are in use -- jilles */
-	do
+	/* Ensure fd 0, 1, 2 are open before we do anything else. */
 	{
-		fd = open("/dev/null", O_RDWR);
-	} while (fd < 2 && fd != -1);
-	if (fd > 2)
-		close(fd);
-	else if (fd == -1)
-		exit(1);
+		int fd;
+		do { fd = open("/dev/null", O_RDWR); } while(fd < 2 && fd != -1);
+		if(fd > 2) close(fd);
+		else if(fd == -1) exit(1);
+	}
 #endif
 
-	/* Check if there is pidfile and daemon already running */
 	if(!testing_conf)
 	{
 		check_pidfile(pidFileName);
-
 		inotice("starting %s ...", ircd_version);
 		inotice("%s", op_lib_version());
-
 #ifndef _WIN32
 		if(!server_state_foreground)
 			make_daemon();
 #endif
 	}
 
-	/* Init the event subsystem */
-	op_lib_init(ircd_log_cb, ircd_restart_cb, ircd_die_cb, !server_state_foreground, maxconnections, DNODE_HEAP_SIZE, FD_HEAP_SIZE);
+	/* --- Core library initialization --- */
+	op_lib_init(ircd_log_cb, ircd_restart_cb, ircd_die_cb,
+		!server_state_foreground, maxconnections,
+		DNODE_HEAP_SIZE, FD_HEAP_SIZE);
 	op_linebuf_init(LINEBUF_HEAP_SIZE);
-	op_sendbuf_init(128);   /* 128 × 4 KB blocks pre-allocated */
+	op_sendbuf_init(128);
 
 	{
-		/* Emit a supplemental startup line listing the active I/O
-		 * backend and any optional protocol/compression features
-		 * compiled in.  op_get_iotype() is valid after op_lib_init(). */
+		/* Log I/O backend and compiled-in optional features. */
 		char features[128] = "";
 #ifdef HAVE_LIBZSTD
-		op_strlcat(features, " zstd", sizeof(features));
+		op_strlcat(features, " zstd",    sizeof(features));
 #endif
 #ifdef HAVE_LIBSCTP
-		op_strlcat(features, " sctp", sizeof(features));
+		op_strlcat(features, " sctp",    sizeof(features));
 #endif
 #ifdef HAVE_LIBZ
-		op_strlcat(features, " zlib", sizeof(features));
+		op_strlcat(features, " zlib",    sizeof(features));
 #endif
 #ifdef HAVE_WOLFSSL
 		op_strlcat(features, " wolfssl", sizeof(features));
 #endif
 		inotice("I/O backend: %s | optional features:%s",
-		        op_get_iotype(),
-		        features[0] ? features : " (none)");
+			op_get_iotype(),
+			features[0] ? features : " (none)");
 	}
 
 	op_init_prng(NULL, OP_PRNG_DEFAULT);
-
 	seed_random(NULL);
 
+	/* --- IRC subsystem initialization --- */
 	init_builtin_capabs();
 	default_server_capabs = CAP_MASK;
 
@@ -889,7 +786,7 @@ charybdis_main(int argc, char * const argv[])
 	init_s_conf();
 	init_s_newconf();
 	init_hash();
-	clear_scache_hash_table();	/* server cache name table */
+	clear_scache_hash_table();
 	init_host_hash();
 	clear_hash_parse();
 	init_client();
@@ -900,25 +797,25 @@ charybdis_main(int argc, char * const argv[])
 	init_cache();
 	init_monitor();
 
-        chmode_init();
-        extban_init();
-        chm_builtin_init();
-        um_builtin_init();
-        construct_cflags_strings();
+	chmode_init();
+	extban_init();
+	chm_builtin_init();
+	um_builtin_init();
+	construct_cflags_strings();
 
-	init_authd();		/* Start up authd. */
-	init_dns();		/* Start up DNS query system */
-	init_modules();		/* Start up modules system */
+	init_authd();
+	init_dns();
+	init_modules();
 
 	privilegeset_set_new("default", "", 0);
 
-	if (testing_conf)
+	/* --- Configuration load --- */
+	if(testing_conf)
 		fprintf(stderr, "\nBeginning config test\n");
-	read_conf_files(true);	/* cold start init conf files */
 
+	read_conf_files(true);
 	load_all_modules(1);
 	load_core_modules(1);
-
 	init_isupport();
 
 	if(!bans_db_init())
@@ -926,15 +823,17 @@ charybdis_main(int argc, char * const argv[])
 		ilog(L_MAIN, "Failed to open ban database — aborting");
 		exit(1);
 	}
+
+	/* --- External process helpers --- */
 	init_ssld();
 	init_wsockd();
-	init_discordproc();	/* Initialise Discord bridge subsystem. */
-	start_discord_bridge();	/* Start discordd if discord{} block is configured. */
+	init_discordproc();
+	start_discord_bridge();
 
 	rehash_bans();
-
 	initialize_global_set_options();
 
+	/* --- Server identity --- */
 	if(ServerInfo.name == NULL)
 	{
 		ierror("no server name specified in serverinfo block.");
@@ -946,13 +845,12 @@ charybdis_main(int argc, char * const argv[])
 	{
 		generate_sid_from_name(me.name, ServerInfo.sid);
 		inotice("no sid in serverinfo{} — auto-generated %s from server name"
-		        " (set sid = \"%.3s\"; to silence this notice)",
-		        ServerInfo.sid, ServerInfo.sid);
+			" (set sid = \"%.3s\"; to silence this notice)",
+			ServerInfo.sid, ServerInfo.sid);
 	}
 	op_strlcpy(me.id, ServerInfo.sid, sizeof(me.id));
 	init_uid();
 
-	/* serverinfo{} description must exist.  If not, error out. */
 	if(ServerInfo.description == NULL)
 	{
 		ierror("no server description specified in serverinfo block.");
@@ -962,17 +860,18 @@ charybdis_main(int argc, char * const argv[])
 
 	if(ServerInfo.ssl_cert != NULL)
 	{
-		/* just do the op_setup_ssl_server to validate the config */
-		if(!op_setup_ssl_server(ServerInfo.ssl_cert, ServerInfo.ssl_private_key, ServerInfo.ssl_dh_params, ServerInfo.ssl_cipher_list, ServerInfo.ssl_client_cert))
-		{
+		ircd_ssl_ok = op_setup_ssl_server(
+			ServerInfo.ssl_cert,
+			ServerInfo.ssl_private_key,
+			ServerInfo.ssl_dh_params,
+			ServerInfo.ssl_cipher_list,
+			ServerInfo.ssl_client_cert);
+
+		if(!ircd_ssl_ok)
 			ilog(L_MAIN, "WARNING: Unable to setup SSL.");
-			ircd_ssl_ok = false;
-		}
-		else
-			ircd_ssl_ok = true;
 	}
 
-	me.from = &me;
+	me.from    = &me;
 	me.servptr = &me;
 	SetMe(&me);
 	make_server(&me);
@@ -980,47 +879,37 @@ charybdis_main(int argc, char * const argv[])
 	add_to_client_hash(me.name, &me);
 	add_to_id_hash(me.id, &me);
 	me.serv->nameinfo = scache_connect(me.name, me.info, 0);
-
 	op_dlinkAddAlloc(&me, &global_serv_list);
 
 	construct_umodebuf();
 
-	if (testing_conf)
+	if(testing_conf)
 	{
 		fprintf(stderr, "\nConfig testing complete.\n");
 		fflush(stderr);
-		return 0;	/* Why? We want the launcher to exit out. */
+		return 0;
 	}
 
+	/* --- Final startup --- */
 	check_class();
 	write_pidfile(pidFileName);
 	load_help();
 	open_logfiles();
-
-	/* Initialise the built-in services layer (NickServ, ChanServ, etc.).
-	 * Must be called after config is read and modules are loaded. */
 	services_init();
-
 	configure_authd();
 
 	ilog(L_MAIN, "Server Ready");
 
-	/* We want try_connections to be called as soon as possible now! -- adrian */
-	/* No, 'cause after a restart it would cause all sorts of nick collides */
-	/* um.  by waiting even longer, that just means we have even *more*
-	 * nick collisions.  what a stupid idea. set an event for the IO loop --fl
-	 */
-	op_event_addish("try_connections", try_connections, NULL, STARTUP_CONNECTIONS_TIME);
+	op_event_addish("try_connections",         try_connections, NULL, STARTUP_CONNECTIONS_TIME);
 	op_event_addonce("try_connections_startup", try_connections, NULL, 2);
-	op_event_add("check_rehash", check_rehash, NULL, 3);
-	op_event_addish("reseed_srand", seed_random, NULL, 300); /* reseed every 10 minutes */
-	op_event_add("check_loop_lag", check_loop_lag, NULL, 1);
+	op_event_add("check_rehash",               check_rehash,    NULL, 3);
+	op_event_addish("reseed_srand",            seed_random,     NULL, 300);
+	op_event_add("check_loop_lag",             check_loop_lag,  NULL, 1);
 
 	if(server_state_foreground)
 		inotice("now running in foreground mode from %s as pid %d ...",
-		        ConfigFileEntry.dpath, getpid());
+			ConfigFileEntry.dpath, getpid());
 
 	op_lib_loop(0);
-
 	return 0;
 }
