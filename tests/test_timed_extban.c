@@ -24,7 +24,6 @@
  * ---------------------------------------------------------------------- */
 
 static int _failures = 0;
-static const char *_section = "";
 
 #define CHECK(cond) \
 	do { \
