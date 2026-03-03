@@ -23,7 +23,7 @@ mapi_hfn_list_av1 sasl_usercloak_hfnlist[] = {
 };
 
 
-unsigned int fnv_hash_string(char *str)
+static unsigned int fnv_hash_string(char *str)
 {
 	unsigned int hash = 0x811c9dc5; // Magic value for 32-bit fnv1 hash initialisation.
 	unsigned char *p = (unsigned char *)str;
