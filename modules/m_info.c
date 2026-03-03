@@ -463,14 +463,16 @@ send_info_text(struct Client *source_p)
 static void
 format_uptime(char *buf, size_t len)
 {
-	time_t uptime  = op_current_time() - startup_time;
-	long   days    = uptime / 86400;
-	long   hours   = (uptime % 86400) / 3600;
-	long   minutes = (uptime % 3600) / 60;
-	snprintf(buf, len, "%ld day%s, %ld hour%s, %ld minute%s",
+	time_t uptime   = op_current_time() - startup_time;
+	long   days     = uptime / 86400;
+	long   hours    = (uptime % 86400) / 3600;
+	long   minutes  = (uptime % 3600) / 60;
+	long   seconds  = uptime % 60;
+	snprintf(buf, len, "%ld day%s, %ld hour%s, %ld minute%s, %ld second%s",
 		days,    days    == 1 ? "" : "s",
 		hours,   hours   == 1 ? "" : "s",
-		minutes, minutes == 1 ? "" : "s");
+		minutes, minutes == 1 ? "" : "s",
+		seconds, seconds == 1 ? "" : "s");
 }
 
 
