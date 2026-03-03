@@ -1,139 +1,171 @@
-linebuf - a dbuf replacement for the New World Order(tm)
+op_linebuf — line-oriented I/O buffer
+Ophion IRC daemon — libop line buffer subsystem
+================================================
 
-By Adrian Chadd <adrian@creative.net.au>
-
-
-History
--------
-
-I could probably learn the dbuf history, but basically its evil. The
-general idea is that a dbuf holds incoming and outgoing data streams.
-The trouble is that well.. it was evil. You can check it out by getting
-the old src/dbuf.c and include/dbuf.h files if you really want.
+op_linebuf replaces the old dbuf system with a line-oriented buffer that
+stores incoming and outgoing data as discrete IRC lines rather than a flat
+byte stream.  It is implemented in libop/src/linebuf.c and declared in
+libop/include/op_linebuf.h (included automatically via op_lib.h / stdinc.h).
 
 
-Replacement
------------
+Structures
+----------
 
-The linebuf system is a replacement for the dbuf code. The general idea here
-is that the data should be buffered in "lines" rather than just linearly
-like in the dbuf code. This lends to easier manipulation at a later date
-(think flushing data lines to a socket, and even "sharing" linebufs to
-reduce the copying required for one to many delivery.)
+  buf_line_t
 
-The linebuf system is broken into two structures, the buf_head and buf_line .
-buf_head contains the buffer information (queue head/tail, length, allocated
-length and the write offset for flushing), and buf_line contains the
-line buffer information (buffer and various flags.)
+A single line buffer.  Holds up to LINEBUF_SIZE (1022) bytes of payload
+plus a trailing CR/LF and NUL.  Key fields:
 
-linebuf->terminated is *only* set when a CR/LF combination is received.
+  char    buf[]       — raw line data (including CR/LF, NUL-terminated)
+  int     len         — number of bytes currently stored
+  uint8_t terminated  — set when a CR/LF has been received
+  uint8_t raw         — set when the line may hold 8-bit data
+  int     refcount    — number of references held (see op_linebuf_ref)
 
-linebuf->overflow is set if we get more data than we should, and we simply
-  truncate the incoming data.
+  buf_head_t
 
-linebuf->flushing is set when we are currently writing the buffer. We should
-  _NEVER_ be appending to a buffer which we're flushing!
+Queue head.  Holds a dlink_list of buf_line_t entries plus bookkeeping:
 
-When you get a buffer through linebuf_get() or write one through
-linebuf_flush(), it will *always* be terminated with a CR/LF (and a NUL if
-its a linebuf_get()).
+  int len       — total payload bytes across all lines
+  int alloclen  — total allocated space (use for anti-flood accounting)
+  int numlines  — number of lines in the queue
+  int writeofs  — write offset into the head line (for flush)
 
 
-Linebuf manipulation
---------------------
+Accessor macros
+---------------
 
-To use a linebuf, you simply stick a buf_head_t in your structure somewhere.
-You then use the following routines:
-
-int
-linebuf_parse(buf_head_t *bufhead, char *buf, int len)
-
-Parse the given buf. This routine does some complex manipulation:
-
-- if there is an incomplete buffer at the tail, buf is parsed to try and
-  fill that incomplete buffer
-- a buffer is completed by a CR/LF/CRLF/LFCR. It accepts everything purely
-  because I wanted to be "liberal in what you accept" .. 
-- If a buffer is terminated, the linebuf is flagged terminated
-- If more data is trying to be squeezed into the buffer than space LEFT
-  in the buffer, we skip to the next "CRLF", and tag the buffer terminated
-  _and_ overflowed.
-- We treat multiple runs of CR/LF/CRLF/LFCR as a single CRLF. This is just
-  a little extra goody to stop people sending hundreds of "CRLF"s and creating
-  unnecessary buffers.
-- The number of lines parsed is returned (so you can implement per-line flood
-  protection ..)
+  op_linebuf_len(bufhead)       — payload bytes (same as bufhead->len)
+  op_linebuf_alloclen(bufhead)  — allocated bytes (use for RecvQ/SendQ limits)
+  op_linebuf_numlines(bufhead)  — number of lines queued
 
 
-void
-linebuf_put(buf_head_t *bufhead, char *buf, int len)
+Lifecycle
+---------
 
-Parse the given buf, ASSUMING it is a single buffer line. This is useful
-for server-generated messages where you know you have a single line, and
-you don't want to go through the overhead of parsing the data just for
-this.
+  void op_linebuf_newbuf(buf_head_t *bufhead);
 
+Initialise a buffer head before first use.  Must be called exactly once.
 
-int
-linebuf_get(buf_head_t *bufhead, char *buf, int maxlen)
+  void op_linebuf_donebuf(buf_head_t *bufhead);
 
-Get a single line from the buffer. This removes data from the head of the
-buffer. If the first buffer is empty or is not terminated, 0 is returned
-which indicates that there is no data to parse. Terminated buffers are
-returned (CR/LF/NUL), and the length INCLUDING the CR/LF/NUL is returned.
-The buffer is copied and the linebuf is then deallocated.
+Release all lines held by bufhead.  Call when the associated connection is
+being torn down.
+
+  void op_linebuf_init(size_t heap_size);
+
+Initialise the linebuf memory pool.  Called once at startup by op_lib_init().
 
 
-int
-linebuf_flush(int fd, buf_head_t *bufhead)
+Receive path — parsing
+----------------------
 
-Attempt to flush some data to the given socket. bufhead->writeofs tracks
-where in the head buffer we currently are. If the buffer is not terminated,
--1 is returned with errno == EWOULDBLOCK to simulate a "retry me" condition.
-(See TODO..)
+  int op_linebuf_parse(buf_head_t *bufhead, char *buf, int len, int raw);
 
-linebuf_flush() returns whatever write() returns, and sets (ie doesn't touch
-after write()) errno accordingly.
+Feed raw socket data into bufhead.  Returns the number of complete lines
+now available.
 
+  - Lines are delimited by CR, LF, CRLF, or LFCR; multiple consecutive
+    line-endings are treated as one.
+  - Oversized lines (> LINEBUF_SIZE) are truncated; the overflow flag is
+    set so the caller can discard the result.
+  - raw=LINEBUF_RAW allows 8-bit data; raw=LINEBUF_PARSED enforces 7-bit.
 
-int
-linebuf_len(buf_head_t *bufhead)
-
-Return the length of the buffer, in bytes. This should be used when calculating
-how big a buffer is for statistics.
+The returned count may be used to implement per-line flood protection.
 
 
-int
-linebuf_alloclen(buf_head_t *bufhead)
+Receive path — consuming lines (preferred: zero-copy)
+------------------------------------------------------
 
-Return how big the *allocated* space is. This is much more suitable for
-anti-flood checking, as someone might be sending a whole bunch of 1-byte
-linebufs which might not trigger a recvq / sendq limit but might chew up
-way too much memory.
+  const buf_line_t *op_linebuf_peek(buf_head_t *bufhead);
 
+Return a direct pointer to the first complete, terminated line without
+copying.  Returns NULL if no complete line is available.  The pointer
+remains valid until op_linebuf_consume() is called.
+
+  void op_linebuf_consume(buf_head_t *bufhead);
+
+Remove the first line from bufhead and drop the implied reference.  Must
+be paired with op_linebuf_peek().
+
+Preferred pattern for the packet receive loop:
+
+  const buf_line_t *line;
+  while ((line = op_linebuf_peek(&client->localClient->buf_recvq)) != NULL)
+  {
+      parse(client, line->buf, line->len);
+      op_linebuf_consume(&client->localClient->buf_recvq);
+  }
+
+
+Receive path — consuming lines (copying fallback)
+-------------------------------------------------
+
+  int op_linebuf_get(buf_head_t *bufhead, char *buf, int maxlen,
+                     int raw, int flags);
+
+Copy the first complete line into buf (up to maxlen bytes).  The line is
+removed from the queue.  Returns the number of bytes copied (including the
+trailing NUL), or 0 if no complete line is available.  The returned string
+is always NUL-terminated; the caller should not count the NUL in length
+comparisons.
+
+
+Send path
+---------
+
+  void op_linebuf_put(buf_head_t *bufhead, const op_strf_t *strf);
+
+Append a pre-formatted server-generated message to bufhead.  The caller
+guarantees that strf holds a single complete IRC line.  Cheaper than
+op_linebuf_parse() because no delimiter scanning is needed.
+
+  void op_linebuf_attach(buf_head_t *dst, buf_head_t *src);
+
+Move all lines from src onto the tail of dst.  src is left empty.
+Used by the send machinery to move data between queue stages.
+
+  int op_linebuf_flush(op_fde_t *F, buf_head_t *bufhead);
+
+Attempt to write buffered data to the file descriptor F.  Returns the
+number of bytes written, 0 if the buffer is empty, or -1 with errno set
+on error (including EAGAIN/EWOULDBLOCK).  bufhead->writeofs tracks the
+partial-write position within the head line across calls.
+
+
+Reference counting
+------------------
+
+buf_line_t supports reference counting so that a single line can be shared
+across multiple send queues without copying (zero-copy multicast).
+
+  void op_linebuf_ref(buf_line_t *line);    — acquire a reference
+  void op_linebuf_unref(buf_line_t *line);  — release a reference; frees if zero
+
+op_sendbuf uses these internally.  Callers using op_linebuf_peek() /
+op_linebuf_consume() do not need to manage references directly.
+
+
+Memory accounting
+-----------------
+
+  void op_count_op_linebuf_memory(size_t *used, size_t *allocated);
+
+Fill *used and *allocated with the total linebuf pool usage.  Called by
+the memory stats reporter.
 
 
 Notes
 -----
 
-* Remember that the trailing NUL isn't covered in the string length.
+* op_linebuf_alloclen() counts allocated space, not payload.  Use it (not
+  op_linebuf_len()) when enforcing RecvQ/SendQ memory limits, as a client
+  sending many short lines can exhaust memory without triggering a byte-
+  count threshold.
 
+* The trailing NUL appended by op_linebuf_get() is not included in the
+  returned length.
 
-Limitations
------------
-
-* Buffer size is configurable at the libop layer and is no longer
-  hard-coded.  The default allocation granularity is set to accommodate
-  standard IRC lines (512 bytes + CR/LF/NUL = 515 bytes) but the linebuf
-  code itself does not enforce a per-line maximum; oversized lines are
-  handled by the overflow flag at the caller level.
-
-
-TODO
-----
-
-* linebuf_flush() should be changed a little so if the buffer isn't
-  terminated, we *dont* retry flushing a buffer until we get more data.
-
-* Implement a reference-friendly linebuf to reduce copies ..
-
+* Buffer size: LINEBUF_SIZE = 1022 bytes (512 IRCv3 tag bytes + 510 RFC1459
+  message bytes).  The buffer itself stores LINEBUF_SIZE + CRLF_LEN + 1
+  bytes to accommodate the terminator and NUL.

@@ -1,114 +1,198 @@
-The hostmask/netmask system.
-Copyright(C) 2001 by Andrew Miller(A1kmm)<a1kmm@mware.virtualave.net>
+The hostmask/netmask system
+Ophion IRC daemon — ircd/hostmask.c
+====================================
+
+Copyright (C) 2001 Andrew Miller <a1kmm@mware.virtualave.net>
+Copyright (C) 2026 ophion development team
 
 Contents
 ========
 * Section 1: Motivation
 * Section 2: Underlying mechanism
-  - 2.1: General overview.
-  - 2.2: IPv4 netmasks.
-  - 2.3: IPv6 netmasks.
-  - 2.4: Hostmasks.
+  - 2.1: General overview
+  - 2.2: IPv4 netmasks
+  - 2.3: IPv6 netmasks
+  - 2.4: Hostmasks
+  - 2.5: Bitwise matching optimisation
 * Section 3: Exposed abstraction layer
-  - 3.1: Parsing masks.
-  - 3.2: Adding configuration items.
-  - 3.3: Initialising or rehashing.
-  - 3.4: Finding IP/host confs.
-  - 3.5: Deleting entries.
-  - 3.6: Reporting entries.
+  - 3.1: Parsing masks
+  - 3.2: Adding configuration items
+  - 3.3: Initialising or rehashing
+  - 3.4: Finding IP/host confs
+  - 3.5: Deleting entries
+  - 3.6: Reporting entries
+
 
 Section 1: Motivation
 =====================
-Looking up config hostnames and IP addresses(such as for I-lines and
-K-lines) needs to be implemented efficiently. It turns out a hash
-based algorithm like that employed here performs well on the average
-case, which is what we should be the most concerned about. A profiling
+Looking up config hostnames and IP addresses (such as for K-lines and
+D-lines) needs to be implemented efficiently.  A hash-based algorithm
+like that employed here performs well on the average case.  A profiling
 comparison with the mtrie code using data from a real network confirmed
 that this algorithm performs much better.
 
+
 Section 2: Underlying mechanism
 ===============================
+
 2.1: General overview
 ---------------------
-In short, a hash-table with linked lists for buckets is used to locate
-the correct hostname/netmask entries. In order to support CIDR IPs and
-wildcard masks, the entire key cannot be hashed, and there is a need to
-rehash. The means for deciding how much to hash differs between hostmasks
-and IPv4/6 netmasks.
+A hash-table with linked-list buckets (struct AddressRec *atable[]) is
+used to locate the correct hostname/netmask entries.  In order to support
+CIDR IPs and wildcard masks, the entire key cannot be hashed, and there
+is a need to re-hash at decreasing prefix granularities.  The strategy
+for choosing how much to hash differs between hostmasks and IP netmasks.
 
 2.2: IPv4 netmasks
 ------------------
-In order to hash IPv4 netmasks for addition to the hash, the mask is first
-processed to a 32 bit address and a number of bits used. All unused bits
-are set to 0. The mask could be in the forms:
-1.2.3.4     => 1.2.3.4  32
-1.2.3.*     => 1.2.3.0  24
-1.2         => 1.2.0.0  16
-1.2.3.64/26 => 1.2.3.64 26
-The number of whole bytes is then calculated, and only those bytes are
-hashed. (e.g. 1.2.3.64/26 and 1.2.3.0/24 hash the same).
-When a complete IPv4 address is given so that an IPv4 match can be found,
-the entire IP address is first hashed, and looked up in the table. Then
-the most significant three bytes are hashed, followed by the most
-significant two, the most significant one, and finally the 'identity hash'
-bucket is searched(to match masks like 192/7).
+The mask is processed to a 32-bit address and a prefix length.  All host
+bits are zeroed.  Example forms:
+
+  1.2.3.4     => 1.2.3.4  /32
+  1.2.3.*     => 1.2.3.0  /24
+  1.2         => 1.2.0.0  /16
+  1.2.3.64/26 => 1.2.3.64 /26
+
+Only the whole-byte prefix is hashed (e.g. /26 and /24 hash the same).
+When matching a complete IPv4 address the full address is hashed first,
+then the most-significant three bytes, then two, then one, and finally
+the identity bucket (catches masks like 192/7).
 
 2.3: IPv6 netmasks
 ------------------
-As per IPv4 netmasks, except that instead of rehashing with a one byte
-granularity, a 16 bit(two byte) granularity is used, as 16 rehashes is
-considered too great a fixed offset to be justified for a (possible)
-slight reduction in hash collisions.
+As per IPv4 but with a 16-bit (two-byte) granularity instead of one byte,
+keeping the rehash depth at 8 levels rather than 16.
 
 2.4: Hostmasks
 --------------
-On adding a hostmask to the hash, all of the hostmask right of the next
-dot after the last wildcard character in the string is hashed, or in the
-case that there are no wildcards in the hostmask, the entire string is
-hashed.
-On searching for a hostmask match, the entire hostname is hashed, followed
-by the entire hostmask after the first dot, followed by the entire
-hostmask after the second dot, and so on. Finally, the 'identity' hash
-bucket is checked, to catch hostnames like *test*.
+On insert, the portion of the hostmask right of the dot after the last
+wildcard is hashed; if there are no wildcards, the entire string is hashed.
+
+On lookup, the entire hostname is hashed first, then the portion after the
+first dot, then the second dot, and so on.  Finally the identity bucket is
+checked to catch patterns like *test*.
+
+2.5: Bitwise matching optimisation
+-----------------------------------
+The hot ban-scan path (find_conf_by_address) uses two inline helpers:
+
+  match_ipv4_bits(addr, mask_addr, bits)
+
+  Applies a single uint32_t bitmask derived from 'bits' to both addresses
+  (after ntohl) and compares with one '==' operation.  No loops.
+
+  match_ipv6_bits(addr, mask_addr, bits)
+
+  Compares the IPv6 addresses as four uint32_t words.  Full words that lie
+  entirely within the prefix are compared with '!='; the partial word at
+  the prefix boundary gets a single word-mask applied; words beyond the
+  prefix are skipped entirely.
+
+Both helpers are __attribute__((hot)) and are inlined by the compiler into
+find_conf_by_address, eliminating the old byte-by-byte loop.
+
 
 Section 3: Exposed abstraction layer
-====================================
-Section 3.1: Parsing masks
---------------------------
-Call "parse_netmask()" with the netmask and a pointer to an irc_inaddr
-structure to be filled in, as well as a pointer to an integer where the
-number of bits will be placed.
-Always check the return value. If it returns HM_HOST, it means that the
-mask is probably a hostname mask. If it returns HM_IPV4, it means it was
-an IPv4 address. If it returns HM_IPV6, it means it was an IPv6 address.
-If parse_netmask returns HM_HOST, no change is made to the irc_inaddr
-structure or the number of bits.
+=====================================
 
-Section 3.2: Adding configuration items
----------------------------------------
-Call "add_conf_by_address" with the hostname or IP mask, the username,
-and the ConfItem* to associate with this mask.
+3.1: Parsing masks
+------------------
+  int parse_netmask(const char *mask, struct op_sockaddr_storage *addr,
+                    int *bits);
 
-Section 3.3: Initialising and rehashing
-----------------------------------------
-To initialise, call init_host_hash(). This only needs to be done once on
-startup.
-On rehash, to wipe out the old unwanted conf, and free them if there are
-no references to them, call clear_out_address_conf().
+Parse a host or CIDR mask.  Returns HM_HOST, HM_IPV4, or HM_IPV6.
 
-Section 3.4: Finding IP/host confs
-----------------------------------
-Call find_address_conf() with the hostname, the username, the address,
-and the address family.
-To find a d-line, call find_dline() with the address and address family.
+  int parse_netmask_strict(const char *mask, struct op_sockaddr_storage *addr,
+                           int *bits);
 
-Section 3.5: Deletiing entries
-------------------------------
-Call delete_one_address_conf() with the hostname and the ConfItem*.
+Like parse_netmask() but rejects ambiguous forms (e.g. bare hostnames
+that could be mistaken for IP addresses).
 
-Section 3.6: Reporting entries
-------------------------------
-Call report_dlines, report_exemptlines, report_Klines() or report_Ilines()
-with the client pointer to report to. Note these walk the hash, which is
-inefficient, but these are not called often enough to justify the memory
-and maintenance clockcycles to for more efficient data structure.
+Return values:
+  HM_HOST  — mask is a hostname pattern; addr and bits are not set
+  HM_IPV4  — mask is an IPv4 address or CIDR; addr/bits are filled
+  HM_IPV6  — mask is an IPv6 address or CIDR; addr/bits are filled
+  HM_ERROR — parse failure
+
+3.2: Adding configuration items
+--------------------------------
+  void add_conf_by_address(const char *mask, int type, const char *username,
+                           const char *auth_user, struct ConfItem *aconf);
+
+Insert an address record into the hash table, associating 'aconf' with
+the given mask, type (CONF_CLIENT, CONF_KILL, CONF_DLINE, etc.) and
+optional username/auth_user filters.
+
+3.3: Initialising and rehashing
+---------------------------------
+  void init_host_hash(void);
+
+Initialise the hash table.  Called once at startup.
+
+  void clear_out_address_conf(void);
+
+Remove all address records and free associated ConfItems that have no
+remaining references.  Called on rehash to purge stale configuration.
+
+  void clear_out_address_conf_bans(void);
+
+Remove only ban records (K-lines, D-lines); auth records are preserved.
+Used by targeted ban-flush operations.
+
+3.4: Finding IP/host confs
+----------------------------
+  struct ConfItem *find_address_conf(const char *host, const char *sockhost,
+                                     const char *orighost, const char *username,
+                                     struct sockaddr *addr, int aftype,
+                                     char *auth_user);
+
+Find the best matching auth/ban record for a connecting client.  Walks
+the hash at decreasing prefix lengths, returning the entry with the
+highest precedence.
+
+  struct ConfItem *find_conf_by_address(const char *host,
+                                        const char *sockhost,
+                                        const char *orighost,
+                                        struct sockaddr *addr,
+                                        int type, int aftype,
+                                        const char *username,
+                                        const char *auth_user);
+
+Lower-level lookup restricted to a specific record type.
+
+  struct ConfItem *find_dline(struct sockaddr *addr, int aftype);
+
+Find a D-line matching the given address.
+
+  struct ConfItem *find_exact_conf_by_address(const char *address,
+                                              int type,
+                                              const char *username);
+
+Exact-match lookup (no wildcard expansion).  Used for targeted removal.
+
+3.5: Deleting entries
+-----------------------
+  void delete_one_address_conf(const char *address, struct ConfItem *aconf);
+
+Remove a specific record identified by the address string and ConfItem
+pointer.  The ConfItem is freed if its reference count reaches zero.
+
+3.6: Reporting entries
+------------------------
+  void report_auth(struct Client *client);
+
+Send all I-line (auth) entries to 'client'.
+
+The report_* functions walk the full hash table, which is O(n) in the
+number of entries.  They are called only from /stats commands and are not
+on any hot path.
+
+3.7: Direct IP matching helpers
+---------------------------------
+  int match_ipv4(struct sockaddr *addr, struct sockaddr *mask, int bits);
+  int match_ipv6(struct sockaddr *addr, struct sockaddr *mask, int bits);
+
+Return non-zero if 'addr' falls within the network described by 'mask'
+and prefix length 'bits'.  Both are __attribute__((hot)); the IPv4 variant
+uses a single uint32_t mask operation and the IPv6 variant uses four
+uint32_t word comparisons.
