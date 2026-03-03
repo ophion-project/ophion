@@ -481,9 +481,11 @@ format_uptime(char *buf, size_t len)
 		snprintf(buf, len, "%ld minute%s, %ld second%s",
 			minutes, minutes == 1 ? "" : "s",
 			seconds, seconds == 1 ? "" : "s");
-	else
+	else if(seconds > 0)
 		snprintf(buf, len, "%ld second%s",
 			seconds, seconds == 1 ? "" : "s");
+	else
+		snprintf(buf, len, "just started");
 }
 
 
