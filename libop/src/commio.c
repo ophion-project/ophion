@@ -1462,14 +1462,14 @@ op_fake_writev(op_fde_t *F, const struct op_iovec *vp, size_t vpcount)
 
 #if defined(WIN32) || !defined(HAVE_WRITEV)
 ssize_t
-op_writev(const op_fde_t *F, struct op_iovec * vecount, int count)
+op_writev(op_fde_t *F, struct op_iovec * vecount, int count)
 {
 	return op_fake_writev(F, vecount, count);
 }
 
 #else
 ssize_t
-op_writev(const op_fde_t *F, struct op_iovec * vector, int count)
+op_writev(op_fde_t *F, struct op_iovec * vector, int count)
 {
 	if(F == NULL)
 	{
