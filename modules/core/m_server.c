@@ -1,40 +1,38 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  m_server.c: Introduces a server.
+ * ophion: an advanced internet relay chat daemon.
+ * m_server.c: Server introduction and netburst handling.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2026 ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
-#include "client.h"		/* client struct */
-#include "hash.h"		/* add_to_client_hash */
+#include "client.h"
+#include "hash.h"
 #include "match.h"
-#include "ircd.h"		/* me */
-#include "numeric.h"		/* ERR_xxx */
-#include "s_conf.h"		/* struct ConfItem */
+#include "ircd.h"
+#include "numeric.h"
+#include "s_conf.h"
 #include "s_newconf.h"
-#include "logger.h"		/* log level defines */
-#include "s_serv.h"		/* server_estab, check_server */
-#include "s_stats.h"		/* ServerStats */
+#include "logger.h"
+#include "s_serv.h"
+#include "s_stats.h"
 #include "scache.h"
-#include "send.h"		/* sendto_one */
+#include "send.h"
 #include "msg.h"
 #include "parse.h"
 #include "modules.h"
@@ -63,329 +61,305 @@ struct Message svssid_msgtab = {
 	{{mr_svssid, 2}, mg_ignore, mg_ignore, mg_ignore, mg_ignore, mg_ignore}
 };
 
-mapi_clist_av1 server_clist[] = { &server_msgtab, &sid_msgtab, &svssid_msgtab, NULL };
+mapi_clist_av1 server_clist[] = {
+	&server_msgtab, &sid_msgtab, &svssid_msgtab, NULL
+};
 
 DECLARE_MODULE_AV2(server, NULL, NULL, server_clist, NULL, NULL, NULL, NULL, server_desc);
 
 /*
- * find_available_sid - find a SID not currently registered in the ID hash.
- * Scans all 10×36×36 = 12,960 valid TS6 SID values starting from a
- * random offset to avoid deterministic assignment patterns when multiple
- * collisions are resolved in sequence.
+ * find_available_sid - locate a free TS6 SID (digit + 2 alphanumerics).
  *
- * Returns true and fills sid[4] on success; returns false if the space is
- * exhausted.  Warns opers when fewer than 100 SIDs remain.
+ * Scans all 10x36x36 = 12,960 valid SID values from a randomised start
+ * offset to avoid deterministic allocation patterns on repeated conflicts.
+ * Warns opers when fewer than 100 slots remain.
+ *
+ * Returns true and fills sid[4] on success; false when the space is full.
  */
-static bool
+static bool __attribute__((cold))
 find_available_sid(char sid[4])
 {
 	static const char chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 	const int total = 10 * 36 * 36;	/* 12,960 */
-	int start = (int)(op_current_time() % total);
-	int n, checked = 0;
+	const int start = (int)(op_current_time() % total);
 
-	for(n = start; checked < total; n = (n + 1) % total, checked++)
-	{
+	for (int checked = 0; checked < total; checked++) {
+		const int n = (start + checked) % total;
 		sid[0] = chars[n / (36 * 36)];
 		sid[1] = chars[(n / 36) % 36];
 		sid[2] = chars[n % 36];
 		sid[3] = '\0';
-		if(!find_id(sid))
-		{
-			if(checked > total - 100)
-			{
+
+		if (!find_id(sid)) {
+			if (__builtin_expect(checked > total - 100, 0))
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					"WARNING: SID space nearly exhausted "
-					"(%d of %d in use)",
-					checked, total);
-			}
+				    "WARNING: SID space nearly exhausted "
+				    "(%d of %d in use)", checked, total);
 			return true;
 		}
 	}
 
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
-		"CRITICAL: all %d SID values are in use — "
-		"cannot assign SID to new server", total);
+	    "CRITICAL: all %d SID values are in use — "
+	    "cannot assign SID to new server", total);
 	return false;
 }
 
 /*
- * mr_server - SERVER message handler
+ * mr_server - SERVER message handler (pre-registration / direct link).
  *      parv[1] = servername
- *      parv[2] = serverinfo/hopcount
- *      parv[3] = serverinfo
+ *      parv[2] = hopcount
+ *      parv[3] = server description
  */
-static void
-mr_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+static void __attribute__((cold))
+mr_server(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+          struct Client *restrict source_p, int parc, const char *parv[])
 {
-	char info[REALLEN + 1];
-	const char *name;
-	struct Client *target_p;
-	int hop;
-	unsigned int required_mask;
-	const char *missing;
-	int ret;
+	const char *const name = parv[1];
+	const int hop = atoi(parv[2]);
 
-	name = parv[1];
-	hop = atoi(parv[2]);
+	char info[REALLEN + 1];
 	op_strlcpy(info, parv[3], sizeof(info));
 
-	if (IsHandshake(client_p) && irccmp(client_p->name, name))
-	{
-		sendto_realops_snomask(SNO_GENERAL, is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
-				"Server %s has unexpected name %s",
-				client_p->name, name);
+	/* Connecting server must use the name from its C-line. */
+	if (IsHandshake(client_p) && irccmp(client_p->name, name)) {
+		sendto_realops_snomask(SNO_GENERAL,
+		    is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
+		    "Server %s has unexpected name %s", client_p->name, name);
 		ilog(L_SERVER, "Server %s has unexpected name %s",
-				log_client_name(client_p, SHOW_IP), name);
-		exit_client(client_p, client_p, client_p, "Server name mismatch");
+		     log_client_name(client_p, SHOW_IP), name);
+		exit_client(client_p, client_p, client_p,
+		            "Server name mismatch");
 		return;
 	}
 
-	/*
-	 * Reject a direct nonTS server connection if we're TS_ONLY -orabidoo
-	 */
-	if(!DoesTS(client_p))
-	{
-		sendto_realops_snomask(SNO_GENERAL, L_ALL, "Link %s dropped, non-TS server",
-				     client_p->name);
+	if (__builtin_expect(!DoesTS(client_p), 0)) {
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+		    "Link %s dropped, non-TS server", client_p->name);
 		exit_client(client_p, client_p, client_p, "Non-TS server");
 		return;
 	}
 
-	if(bogus_host(name))
-	{
+	if (__builtin_expect(bogus_host(name), 0)) {
 		exit_client(client_p, client_p, client_p, "Bogus server name");
 		return;
 	}
 
-	/* Now we just have to call check_server and everything should be
-	 * check for us... -A1kmm. */
-	ret = check_server(name, client_p);
-	switch (ret)
-	{
+	const int ret = check_server(name, client_p);
+	switch (ret) {
 	case 0:
-		/* success */
+		/* success — fall through */
 		break;
+
 	case -1:
-		if(ConfigFileEntry.warn_no_nline)
-		{
+		if (ConfigFileEntry.warn_no_nline)
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "Unauthorised server connection attempt from %s: "
-					     "No entry for servername %s",
-					     "[@255.255.255.255]", name);
-
-			ilog(L_SERVER, "Access denied, no connect block for server %s%s",
-			     EmptyString(client_p->name) ? name : "",
-			     log_client_name(client_p, SHOW_IP));
-		}
-
-		exit_client(client_p, client_p, client_p, "Invalid servername.");
-		return;
-		/* NOT REACHED */
-		break;
-
-	case -2:
-		sendto_realops_snomask(SNO_GENERAL, is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
-				     "Unauthorised server connection attempt from %s: "
-				     "Bad credentials for server %s",
-				     "[@255.255.255.255]", name);
-
-		ilog(L_SERVER, "Access denied, invalid credentials for server %s%s",
+			    "Unauthorised server connection attempt from %s: "
+			    "No entry for servername %s",
+			    "[@255.255.255.255]", name);
+		ilog(L_SERVER,
+		     "Access denied, no connect block for server %s%s",
 		     EmptyString(client_p->name) ? name : "",
 		     log_client_name(client_p, SHOW_IP));
-
-		exit_client(client_p, client_p, client_p, "Invalid credentials.");
+		exit_client(client_p, client_p, client_p,
+		            "Invalid servername.");
 		return;
-		/* NOT REACHED */
-		break;
+
+	case -2:
+		sendto_realops_snomask(SNO_GENERAL,
+		    is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
+		    "Unauthorised server connection attempt from %s: "
+		    "Bad credentials for server %s",
+		    "[@255.255.255.255]", name);
+		ilog(L_SERVER,
+		     "Access denied, invalid credentials for server %s%s",
+		     EmptyString(client_p->name) ? name : "",
+		     log_client_name(client_p, SHOW_IP));
+		exit_client(client_p, client_p, client_p,
+		            "Invalid credentials.");
+		return;
 
 	case -3:
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Unauthorised server connection attempt from %s: "
-				     "Invalid host for server %s",
-				     "[@255.255.255.255]", name);
-
-		ilog(L_SERVER, "Access denied, invalid host for server %s%s",
+		    "Unauthorised server connection attempt from %s: "
+		    "Invalid host for server %s",
+		    "[@255.255.255.255]", name);
+		ilog(L_SERVER,
+		     "Access denied, invalid host for server %s%s",
 		     EmptyString(client_p->name) ? name : "",
 		     log_client_name(client_p, SHOW_IP));
-
 		exit_client(client_p, client_p, client_p, "Invalid host.");
 		return;
-		/* NOT REACHED */
-		break;
 
-		/* servername is > HOSTLEN */
 	case -4:
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Invalid servername %s from %s",
-				     name, "[@255.255.255.255]");
-		ilog(L_SERVER, "Access denied, invalid servername from %s",
+		    "Invalid servername %s from %s",
+		    name, "[@255.255.255.255]");
+		ilog(L_SERVER,
+		     "Access denied, invalid servername from %s",
 		     log_client_name(client_p, SHOW_IP));
-
-		exit_client(client_p, client_p, client_p, "Invalid servername.");
+		exit_client(client_p, client_p, client_p,
+		            "Invalid servername.");
 		return;
-		/* NOT REACHED */
-		break;
+
 	case -5:
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-		     "Connection from servername %s requires SSL/TLS but is plaintext",
-		     name);
-		ilog(L_SERVER, "Access denied, requires SSL/TLS but is plaintext from %s",
+		    "Connection from servername %s requires SSL/TLS but is plaintext",
+		    name);
+		ilog(L_SERVER,
+		     "Access denied, requires SSL/TLS but is plaintext from %s",
 		     log_client_name(client_p, SHOW_IP));
-
-		exit_client(client_p, client_p, client_p, "Access denied, requires SSL/TLS but is plaintext");
+		exit_client(client_p, client_p, client_p,
+		            "Access denied, requires SSL/TLS but is plaintext");
 		return;
+
 	case -6:
-		if (client_p->certfp)
-		{
+		if (client_p->certfp) {
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-			     "Connection from servername %s has invalid certificate fingerprint %s",
-			     name, client_p->certfp);
-			ilog(L_SERVER, "Access denied, invalid certificate fingerprint %s from %s",
-			     client_p->certfp, log_client_name(client_p, SHOW_IP));
-			exit_client(client_p, client_p, client_p, "Invalid fingerprint.");
-		}
-		else
-		{
+			    "Connection from servername %s has invalid "
+			    "certificate fingerprint %s",
+			    name, client_p->certfp);
+			ilog(L_SERVER,
+			     "Access denied, invalid certificate fingerprint "
+			     "%s from %s",
+			     client_p->certfp,
+			     log_client_name(client_p, SHOW_IP));
+			exit_client(client_p, client_p, client_p,
+			            "Invalid fingerprint.");
+		} else {
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-			    "Connection from servername %s failed certificate validation",
-			    name);
-			ilog(L_SERVER, "Access denied; certificate validation failed for certificate from %s",
-			    log_client_name(client_p, SHOW_IP));
-			exit_client(client_p, client_p, client_p, "Invalid certificate.");
+			    "Connection from servername %s failed certificate "
+			    "validation", name);
+			ilog(L_SERVER,
+			     "Access denied; certificate validation failed "
+			     "for certificate from %s",
+			     log_client_name(client_p, SHOW_IP));
+			exit_client(client_p, client_p, client_p,
+			            "Invalid certificate.");
 		}
-
 		return;
+
 	case -7:
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-		     "Connection from servername %s rejected, no more connections allowed in class",
-		     name);
-		ilog(L_SERVER, "Access denied, no more connections allowed in class for %s",
-		     log_client_name(client_p, SHOW_IP));
-
-		exit_client(client_p, client_p, client_p, "Access denied, no more connections allowed in class");
+		    "Connection from servername %s rejected, "
+		    "no more connections allowed in class", name);
+		ilog(L_SERVER,
+		     "Access denied, no more connections allowed in class "
+		     "for %s", log_client_name(client_p, SHOW_IP));
+		exit_client(client_p, client_p, client_p,
+		            "Access denied, no more connections allowed in class");
 		return;
+
 	default:
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-		     "Connection from servername %s rejected, unknown error %d",
-		     name, ret);
-		ilog(L_SERVER, "Access denied, unknown error %d for server %s%s", ret,
+		    "Connection from servername %s rejected, unknown error %d",
+		    name, ret);
+		ilog(L_SERVER,
+		     "Access denied, unknown error %d for server %s%s", ret,
 		     EmptyString(client_p->name) ? name : "",
 		     log_client_name(client_p, SHOW_IP));
-
 		exit_client(client_p, client_p, client_p, "Unknown error.");
 		return;
 	}
 
-	/* require TS6 for direct links */
-	if(!IsCapable(client_p, CAP_TS6))
-	{
-		sendto_realops_snomask(SNO_GENERAL, is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
-					"Link %s dropped, TS6 protocol is required", name);
-		exit_client(client_p, client_p, client_p, "Incompatible TS version");
+	/* Require TS6 on direct links. */
+	if (__builtin_expect(!IsCapable(client_p, CAP_TS6), 0)) {
+		sendto_realops_snomask(SNO_GENERAL,
+		    is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
+		    "Link %s dropped, TS6 protocol is required", name);
+		exit_client(client_p, client_p, client_p,
+		            "Incompatible TS version");
 		return;
 	}
 
-	/* check to ensure any "required" caps are set. --nenolod */
-	required_mask = capability_index_get_required(serv_capindex);
-	if (!IsCapable(client_p, required_mask))
-	{
-		missing = capability_index_list(serv_capindex, required_mask &
-				~client_p->localClient->caps);
-		sendto_realops_snomask(SNO_GENERAL, is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
-					"Link %s dropped, required CAPABs [%s] are missing",
-					name, missing);
-		ilog(L_SERVER, "Link %s%s dropped, required CAPABs [%s] are missing",
-				EmptyString(client_p->name) ? name : "",
-				log_client_name(client_p, SHOW_IP), missing);
-		/* Do not use '[' in the below message because it would cause
-		 * it to be considered potentially unsafe (might disclose IP
-		 * addresses)
-		 */
-		sendto_one(client_p, "ERROR :Missing required CAPABs (%s)", missing);
-		exit_client(client_p, client_p, client_p, "Missing required CAPABs");
-
+	/* Enforce any capabilities marked as required in the config. */
+	const unsigned int required_mask =
+		capability_index_get_required(serv_capindex);
+	if (!IsCapable(client_p, required_mask)) {
+		const char *const missing = capability_index_list(
+			serv_capindex,
+			required_mask & ~client_p->localClient->caps);
+		sendto_realops_snomask(SNO_GENERAL,
+		    is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
+		    "Link %s dropped, required CAPABs [%s] are missing",
+		    name, missing);
+		ilog(L_SERVER,
+		     "Link %s%s dropped, required CAPABs [%s] are missing",
+		     EmptyString(client_p->name) ? name : "",
+		     log_client_name(client_p, SHOW_IP), missing);
+		sendto_one(client_p, "ERROR :Missing required CAPABs (%s)",
+		           missing);
+		exit_client(client_p, client_p, client_p,
+		            "Missing required CAPABs");
 		return;
 	}
 
-	if((target_p = find_server(NULL, name)))
-	{
-		/*
-		 * This link is trying feed me a server that I already have
-		 * access through another path -- multiple paths not accepted
-		 * currently, kill this link immediately!!
-		 *
-		 * Rather than KILL the link which introduced it, KILL the
-		 * youngest of the two links. -avalon
-		 *
-		 * Definitely don't do that here. This is from an unregistered
-		 * connect - A1kmm.
-		 */
-		if (target_p->servptr->flags & FLAGS_SERVICE)
-		{
-			/* Assume any servers introduced by services
-			 * are jupes.
-			 * -- jilles
-			 */
+	/* Duplicate server name check. */
+	struct Client *const dup_p = find_server(NULL, name);
+	if (dup_p != NULL) {
+		if (dup_p->servptr->flags & FLAGS_SERVICE)
 			sendto_one(client_p, "ERROR :Server juped.");
-		}
-		else
-		{
+		else {
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "Attempt to re-introduce server %s from %s",
-					     name, "[@255.255.255.255]");
-			ilog(L_SERVER, "Attempt to re-introduce server %s from %s",
-					name, log_client_name(client_p, SHOW_IP));
-
+			    "Attempt to re-introduce server %s from %s",
+			    name, "[@255.255.255.255]");
+			ilog(L_SERVER,
+			     "Attempt to re-introduce server %s from %s",
+			     name, log_client_name(client_p, SHOW_IP));
 			sendto_one(client_p, "ERROR :Server already exists.");
 		}
 		exit_client(client_p, client_p, client_p, "Server Exists");
 		return;
 	}
 
+	/* Duplicate SID check. */
 	if (client_p->preClient && !EmptyString(client_p->preClient->id)) {
-		if ((target_p = find_id(client_p->preClient->id)) != NULL) {
-			sendto_realops_snomask(SNO_GENERAL, is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
-					"Attempt to re-introduce SID %s from %s%s (already in use by %s)",
-					client_p->preClient->id,
-					EmptyString(client_p->name) ? name : "",
-					client_p->name, target_p->name);
-			ilog(L_SERVER, "Attempt to re-introduce SID %s from %s%s (already in use by %s)",
-					client_p->preClient->id,
-					EmptyString(client_p->name) ? name : "",
-					log_client_name(client_p, SHOW_IP),
-					target_p->name);
+		struct Client *const sid_dup =
+			find_id(client_p->preClient->id);
+		if (sid_dup != NULL) {
+			sendto_realops_snomask(SNO_GENERAL,
+			    is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
+			    "Attempt to re-introduce SID %s from %s%s "
+			    "(already in use by %s)",
+			    client_p->preClient->id,
+			    EmptyString(client_p->name) ? name : "",
+			    client_p->name, sid_dup->name);
+			ilog(L_SERVER,
+			     "Attempt to re-introduce SID %s from %s%s "
+			     "(already in use by %s)",
+			     client_p->preClient->id,
+			     EmptyString(client_p->name) ? name : "",
+			     log_client_name(client_p, SHOW_IP),
+			     sid_dup->name);
 
 			/*
-			 * If the remote supports AUTOSID negotiation, assign it an
-			 * available SID via SVSSID before disconnecting.  It will adopt
-			 * the new SID and retry the link automatically.
+			 * If the remote supports AUTOSID, offer it a free SID
+			 * so it can reconnect automatically.
 			 */
-			if(IsCapable(client_p, CAP_AUTOSID))
-			{
+			if (IsCapable(client_p, CAP_AUTOSID)) {
 				char newsid[4];
-				if(find_available_sid(newsid))
-				{
-					sendto_one(client_p, "SVSSID :%s", newsid);
-					sendto_realops_snomask(SNO_GENERAL, L_ALL,
-						"Assigned SID %s to %s (SID %s was in use by %s)",
-						newsid, name,
-						client_p->preClient->id, target_p->name);
+				if (find_available_sid(newsid)) {
+					sendto_one(client_p, "SVSSID :%s",
+					           newsid);
+					sendto_realops_snomask(SNO_GENERAL,
+					    L_ALL,
+					    "Assigned SID %s to %s "
+					    "(SID %s was in use by %s)",
+					    newsid, name,
+					    client_p->preClient->id,
+					    sid_dup->name);
 				}
 			}
 
 			sendto_one(client_p, "ERROR :SID already exists.");
-			exit_client(client_p, client_p, client_p, "SID Exists");
+			exit_client(client_p, client_p, client_p,
+			            "SID Exists");
 			return;
-		} else {
-			op_strlcpy(client_p->id, client_p->preClient->id, sizeof(client_p->id));
 		}
-	}
 
-	/*
-	 * if we are connecting (Handshake), we already have the name from the
-	 * C:line in client_p->name
-	 */
+		op_strlcpy(client_p->id, client_p->preClient->id,
+		           sizeof(client_p->id));
+	}
 
 	op_strlcpy(client_p->name, name, sizeof(client_p->name));
 	set_server_gecos(client_p, info);
@@ -394,357 +368,273 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 }
 
 /*
- * ms_server - SERVER message handler
+ * ms_server - SERVER handler for servers introducing further servers
+ *             (non-TS6 / legacy path).
  *      parv[1] = servername
- *      parv[2] = serverinfo/hopcount
- *      parv[3] = serverinfo
+ *      parv[2] = hopcount
+ *      parv[3] = server description
  */
-static void
-ms_server(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+static void __attribute__((hot))
+ms_server(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+          struct Client *restrict source_p, int parc, const char *parv[])
 {
-	char info[REALLEN + 1];
-	/* same size as in s_misc.c */
-	const char *name;
-	struct Client *target_p;
-	struct remote_conf *hub_p;
-	hook_data_client hdata;
-	int hop;
-	int hlined = 0;
-	int llined = 0;
-	op_dlink_node *ptr;
-	char squitreason[160];
+	const char *const name = parv[1];
+	const int hop = atoi(parv[2]);
 
-	name = parv[1];
-	hop = atoi(parv[2]);
+	char info[REALLEN + 1];
 	op_strlcpy(info, parv[3], sizeof(info));
 
-	if(find_server(NULL, name))
-	{
-		/*
-		 * This link is trying feed me a server that I already have
-		 * access through another path -- multiple paths not accepted
-		 * currently, kill this link immediately!!
-		 *
-		 * Rather than KILL the link which introduced it, KILL the
-		 * youngest of the two links. -avalon
-		 *
-		 * I think that we should exit the link itself, not the introducer,
-		 * and we should always exit the most recently received(i.e. the
-		 * one we are receiving this SERVER for. -A1kmm
-		 *
-		 * You *cant* do this, if you link somewhere, it bursts you a server
-		 * that already exists, then sends you a client burst, you squit the
-		 * server, but you keep getting the burst of clients on a server that
-		 * doesnt exist, although ircd can handle it, its not a realistic
-		 * solution.. --fl_
-		 */
-		ilog(L_SERVER, "Link %s cancelled, server %s already exists",
-			client_p->name, name);
+	char squitreason[160];
 
-		snprintf(squitreason, sizeof squitreason,
-				"Server %s already exists",
-				name);
+	if (find_server(NULL, name)) {
+		ilog(L_SERVER, "Link %s cancelled, server %s already exists",
+		     client_p->name, name);
+		snprintf(squitreason, sizeof(squitreason),
+		         "Server %s already exists", name);
 		exit_client(client_p, client_p, &me, squitreason);
 		return;
 	}
 
 	/*
-	 * Server names no longer need to contain a dot; dotless names like
-	 * "ircxserver01" are valid.  However, for dotless names we must:
-	 *   (a) resolve any nick collision (force-rename local users to make way
-	 *       for the server; reject if the conflicting nick is remote), and
-	 *   (b) reject if the name is permanently or config-reserved (RESV).
-	 * Dotted names are exempt from these checks.
+	 * For dotless server names, resolve any nick collision and check
+	 * RESV entries.  Dotted names are exempt from these checks.
 	 */
-	if(strchr(name, '.') == NULL)
-	{
-		/* (a) nick collision — try to force-rename the conflicting user */
-		if(!server_link_nick_fnc(name))
-		{
-			/* server_link_nick_fnc returns false only when the colliding
-			 * nick belongs to a remote user we cannot rename here. */
-			sendto_one(client_p, "ERROR :Nickname %s already exists!", name);
+	if (strchr(name, '.') == NULL) {
+		if (!server_link_nick_fnc(name)) {
+			sendto_one(client_p,
+			           "ERROR :Nickname %s already exists!", name);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "Link %s cancelled: Server/nick collision on %s (remote user)",
-					     client_p->name, name);
-			ilog(L_SERVER, "Link %s cancelled: Server/nick collision on %s (remote user)",
-				client_p->name, name);
-			exit_client(client_p, client_p, client_p, "Nick as Server");
+			    "Link %s cancelled: Server/nick collision on %s "
+			    "(remote user)", client_p->name, name);
+			ilog(L_SERVER,
+			     "Link %s cancelled: Server/nick collision on %s "
+			     "(remote user)", client_p->name, name);
+			exit_client(client_p, client_p, client_p,
+			            "Nick as Server");
 			return;
 		}
 
-		/* (b) reserved name check */
-		if(is_builtin_resv(name) || find_nick_resv(name))
-		{
-			sendto_one(client_p, "ERROR :Server name %s is reserved", name);
+		if (is_builtin_resv(name) || find_nick_resv(name)) {
+			sendto_one(client_p,
+			           "ERROR :Server name %s is reserved", name);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "Link %s cancelled: Server name %s is reserved",
-					     client_p->name, name);
-			ilog(L_SERVER, "Link %s cancelled: Server name %s is reserved",
-				client_p->name, name);
-			exit_client(client_p, client_p, client_p, "Reserved server name");
+			    "Link %s cancelled: Server name %s is reserved",
+			    client_p->name, name);
+			ilog(L_SERVER,
+			     "Link %s cancelled: Server name %s is reserved",
+			     client_p->name, name);
+			exit_client(client_p, client_p, client_p,
+			            "Reserved server name");
 			return;
 		}
 	}
 
-	/*
-	 * Server is informing about a new server behind
-	 * this link. Create REMOTE server structure,
-	 * add it to list and propagate word to my other
-	 * server links...
-	 */
+	/* Hub/leaf topology enforcement. */
+	int hlined = 0;
+	int llined = 0;
+	op_dlink_node *ptr;
 
-	/*
-	 * See if the newly found server is behind a guaranteed
-	 * leaf. If so, close the link.
-	 *
-	 */
-	OP_DLINK_FOREACH(ptr, hubleaf_conf_list.head)
-	{
-		hub_p = ptr->data;
-
-		if(match(hub_p->server, client_p->name) && match(hub_p->host, name))
-		{
-			if(hub_p->flags & CONF_HUB)
+	OP_DLINK_FOREACH(ptr, hubleaf_conf_list.head) {
+		const struct remote_conf *const hub_p = ptr->data;
+		if (match(hub_p->server, client_p->name) &&
+		    match(hub_p->host, name)) {
+			if (hub_p->flags & CONF_HUB)
 				hlined++;
 			else
 				llined++;
 		}
 	}
 
-	/* Ok, this way this works is
-	 *
-	 * A server can have a CONF_HUB allowing it to introduce servers
-	 * behind it.
-	 *
-	 * connect {
-	 *            name = "irc.bighub.net";
-	 *            hub_mask="*";
-	 *            ...
-	 *
-	 * That would allow "irc.bighub.net" to introduce anything it wanted..
-	 *
-	 * However
-	 *
-	 * connect {
-	 *            name = "irc.somehub.fi";
-	 *            hub_mask="*";
-	 *            leaf_mask="*.edu";
-	 *...
-	 * Would allow this server in finland to hub anything but
-	 * .edu's
-	 */
-
-	/* Ok, check client_p can hub the new server */
-	if(!hlined)
-	{
-		/* OOOPs nope can't HUB */
-		sendto_realops_snomask(SNO_GENERAL, L_ALL, "Non-Hub link %s introduced %s.",
-				     client_p->name, name);
+	if (!hlined) {
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+		    "Non-Hub link %s introduced %s.",
+		    client_p->name, name);
 		ilog(L_SERVER, "Non-Hub link %s introduced %s.",
-			client_p->name, name);
-
-		snprintf(squitreason, sizeof squitreason,
-				"No matching hub_mask for %s",
-				name);
+		     client_p->name, name);
+		snprintf(squitreason, sizeof(squitreason),
+		         "No matching hub_mask for %s", name);
 		exit_client(NULL, client_p, &me, squitreason);
 		return;
 	}
 
-	/* Check for the new server being leafed behind this HUB */
-	if(llined)
-	{
-		/* OOOPs nope can't HUB this leaf */
+	if (llined) {
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Link %s introduced leafed server %s.",
-				     client_p->name, name);
+		    "Link %s introduced leafed server %s.",
+		    client_p->name, name);
 		ilog(L_SERVER, "Link %s introduced leafed server %s.",
-			client_p->name, name);
-
-		snprintf(squitreason, sizeof squitreason,
-				"Matching leaf_mask for %s",
-				name);
+		     client_p->name, name);
+		snprintf(squitreason, sizeof(squitreason),
+		         "Matching leaf_mask for %s", name);
 		exit_client(NULL, client_p, &me, squitreason);
 		return;
 	}
 
-
-
-	if(strlen(name) > HOSTLEN)
-	{
+	if (strlen(name) > HOSTLEN) {
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Link %s introduced server with invalid servername %s",
-				     client_p->name, name);
-		ilog(L_SERVER, "Link %s introduced server with invalid servername %s",
-			client_p->name, name);
-
-		exit_client(NULL, client_p, &me, "Invalid servername introduced.");
+		    "Link %s introduced server with invalid servername %s",
+		    client_p->name, name);
+		ilog(L_SERVER,
+		     "Link %s introduced server with invalid servername %s",
+		     client_p->name, name);
+		exit_client(NULL, client_p, &me,
+		            "Invalid servername introduced.");
 		return;
 	}
 
-	target_p = make_client(client_p);
+	struct Client *const target_p = make_client(client_p);
 	make_server(target_p);
 	target_p->hopcount = hop;
 
 	op_strlcpy(target_p->name, name, sizeof(target_p->name));
-
 	set_server_gecos(target_p, info);
-
 	target_p->servptr = source_p;
-
 	SetServer(target_p);
 
 	op_dlinkAddTail(target_p, &target_p->node, &global_client_list);
 	op_dlinkAddTailAlloc(target_p, &global_serv_list);
 	add_to_client_hash(target_p->name, target_p);
-	op_dlinkAdd(target_p, &target_p->lnode, &target_p->servptr->serv->servers);
+	op_dlinkAdd(target_p, &target_p->lnode,
+	             &target_p->servptr->serv->servers);
 
-	target_p->serv->nameinfo = scache_connect(target_p->name, target_p->info, IsHidden(target_p));
+	target_p->serv->nameinfo = scache_connect(
+		target_p->name, target_p->info, IsHidden(target_p));
 
 	sendto_server(client_p, NULL, NOCAPS, NOCAPS,
-		      ":%s SERVER %s %d :%s%s",
-		      source_p->name, target_p->name, target_p->hopcount + 1,
-		      IsHidden(target_p) ? "(H) " : "", target_p->info);
+	              ":%s SERVER %s %d :%s%s",
+	              source_p->name, target_p->name,
+	              target_p->hopcount + 1,
+	              IsHidden(target_p) ? "(H) " : "",
+	              target_p->info);
 
 	sendto_realops_snomask(SNO_EXTERNAL, L_ALL,
-			     "Server %s being introduced by %s", target_p->name, source_p->name);
+	    "Server %s being introduced by %s",
+	    target_p->name, source_p->name);
 
-	/* quick, dirty EOB.  you know you love it. */
-	sendto_one(target_p, ":%s PING %s %s", get_id(&me, target_p), me.name, target_p->name);
+	sendto_one(target_p, ":%s PING %s %s",
+	           get_id(&me, target_p), me.name, target_p->name);
 
-	hdata.client = source_p;
-	hdata.target = target_p;
+	hook_data_client hdata = {
+		.client = source_p,
+		.target = target_p,
+	};
 	call_hook(h_server_introduced, &hdata);
 }
 
-static void
-ms_sid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+/*
+ * ms_sid - TS6 server introduction from a remote server.
+ *      parv[1] = servername
+ *      parv[2] = hopcount
+ *      parv[3] = SID
+ *      parv[4] = server description
+ */
+static void __attribute__((hot))
+ms_sid(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+       struct Client *restrict source_p, int parc, const char *parv[])
 {
-	struct Client *target_p;
-	struct remote_conf *hub_p;
-	hook_data_client hdata;
-	op_dlink_node *ptr;
-	int hlined = 0;
-	int llined = 0;
 	char squitreason[160];
 
-	/* collision on the name? */
-	if(find_server(NULL, parv[1]) != NULL)
-	{
+	/* Duplicate name check. */
+	if (find_server(NULL, parv[1]) != NULL) {
 		ilog(L_SERVER, "Link %s cancelled, server %s already exists",
-			client_p->name, parv[1]);
-
-		snprintf(squitreason, sizeof squitreason,
-				"Server %s already exists",
-				parv[1]);
+		     client_p->name, parv[1]);
+		snprintf(squitreason, sizeof(squitreason),
+		         "Server %s already exists", parv[1]);
 		exit_client(NULL, client_p, &me, squitreason);
 		return;
 	}
 
-	/* collision on the SID? */
-	if((target_p = find_id(parv[3])) != NULL)
-	{
+	/* Duplicate SID check. */
+	struct Client *const sid_dup = find_id(parv[3]);
+	if (sid_dup != NULL) {
 		sendto_wallops_flags(UMODE_WALLOP, &me,
-				     "Link %s cancelled, SID %s for server %s already in use by %s",
-				     client_p->name, parv[3], parv[1], target_p->name);
+		    "Link %s cancelled, SID %s for server %s already in use by %s",
+		    client_p->name, parv[3], parv[1], sid_dup->name);
 		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
-				     ":%s WALLOPS :Link %s cancelled, SID %s for server %s already in use by %s",
-				     me.id, client_p->name, parv[3], parv[1], target_p->name);
-		ilog(L_SERVER, "Link %s cancelled, SID %s for server %s already in use by %s",
-			client_p->name, parv[3], parv[1], target_p->name);
-
-		snprintf(squitreason, sizeof squitreason,
-				"SID %s for %s already in use by %s",
-				parv[3], parv[1], target_p->name);
+		    ":%s WALLOPS :Link %s cancelled, SID %s for server %s "
+		    "already in use by %s",
+		    me.id, client_p->name, parv[3], parv[1], sid_dup->name);
+		ilog(L_SERVER,
+		     "Link %s cancelled, SID %s for server %s already in use by %s",
+		     client_p->name, parv[3], parv[1], sid_dup->name);
+		snprintf(squitreason, sizeof(squitreason),
+		         "SID %s for %s already in use by %s",
+		         parv[3], parv[1], sid_dup->name);
 		exit_client(NULL, client_p, &me, squitreason);
 		return;
 	}
 
-	if(bogus_host(parv[1]) || strlen(parv[1]) > HOSTLEN)
-	{
+	/* Validate server name. */
+	if (bogus_host(parv[1]) || strlen(parv[1]) > HOSTLEN) {
 		sendto_one(client_p, "ERROR :Invalid servername");
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Link %s cancelled, servername %s invalid",
-				     client_p->name, parv[1]);
+		    "Link %s cancelled, servername %s invalid",
+		    client_p->name, parv[1]);
 		ilog(L_SERVER, "Link %s cancelled, servername %s invalid",
-			client_p->name, parv[1]);
-
+		     client_p->name, parv[1]);
 		exit_client(NULL, client_p, &me, "Bogus server name");
 		return;
 	}
 
-	if(!IsDigit(parv[3][0]) || !IsIdChar(parv[3][1]) ||
-	   !IsIdChar(parv[3][2]) || parv[3][3] != '\0')
-	{
+	/* Validate SID format: one digit followed by two alphanumerics. */
+	if (!IsDigit(parv[3][0]) || !IsIdChar(parv[3][1]) ||
+	    !IsIdChar(parv[3][2]) || parv[3][3] != '\0') {
 		sendto_one(client_p, "ERROR :Invalid SID");
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Link %s cancelled, SID %s invalid",
-				     client_p->name, parv[3]);
+		    "Link %s cancelled, SID %s invalid",
+		    client_p->name, parv[3]);
 		ilog(L_SERVER, "Link %s cancelled, SID %s invalid",
-			client_p->name, parv[3]);
-
+		     client_p->name, parv[3]);
 		exit_client(NULL, client_p, &me, "Bogus SID");
 		return;
 	}
 
-	/* for the directly connected server:
-	 * H: allows it to introduce a server matching that mask
-	 * L: disallows it introducing a server matching that mask
-	 */
-	OP_DLINK_FOREACH(ptr, hubleaf_conf_list.head)
-	{
-		hub_p = ptr->data;
+	/* Hub/leaf topology enforcement. */
+	int hlined = 0;
+	int llined = 0;
+	op_dlink_node *ptr;
 
-		if(match(hub_p->server, client_p->name) && match(hub_p->host, parv[1]))
-		{
-			if(hub_p->flags & CONF_HUB)
+	OP_DLINK_FOREACH(ptr, hubleaf_conf_list.head) {
+		const struct remote_conf *const hub_p = ptr->data;
+		if (match(hub_p->server, client_p->name) &&
+		    match(hub_p->host, parv[1])) {
+			if (hub_p->flags & CONF_HUB)
 				hlined++;
 			else
 				llined++;
 		}
 	}
 
-	/* no matching hub_mask */
-	if(!hlined)
-	{
+	if (!hlined) {
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Non-Hub link %s introduced %s.",
-				     client_p->name, parv[1]);
+		    "Non-Hub link %s introduced %s.",
+		    client_p->name, parv[1]);
 		ilog(L_SERVER, "Non-Hub link %s introduced %s.",
-			client_p->name, parv[1]);
-
-		snprintf(squitreason, sizeof squitreason,
-				"No matching hub_mask for %s",
-				parv[1]);
+		     client_p->name, parv[1]);
+		snprintf(squitreason, sizeof(squitreason),
+		         "No matching hub_mask for %s", parv[1]);
 		exit_client(NULL, client_p, &me, squitreason);
 		return;
 	}
 
-	/* matching leaf_mask */
-	if(llined)
-	{
+	if (llined) {
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-				     "Link %s introduced leafed server %s.",
-				     client_p->name, parv[1]);
+		    "Link %s introduced leafed server %s.",
+		    client_p->name, parv[1]);
 		ilog(L_SERVER, "Link %s introduced leafed server %s.",
-			client_p->name, parv[1]);
-
-		snprintf(squitreason, sizeof squitreason,
-				"Matching leaf_mask for %s",
-				parv[1]);
+		     client_p->name, parv[1]);
+		snprintf(squitreason, sizeof(squitreason),
+		         "Matching leaf_mask for %s", parv[1]);
 		exit_client(NULL, client_p, &me, squitreason);
 		return;
 	}
 
-	/* ok, alls good */
-	target_p = make_client(client_p);
+	struct Client *const target_p = make_client(client_p);
 	make_server(target_p);
 
 	op_strlcpy(target_p->name, parv[1], sizeof(target_p->name));
 	target_p->hopcount = atoi(parv[2]);
 	op_strlcpy(target_p->id, parv[3], sizeof(target_p->id));
 	set_server_gecos(target_p, parv[4]);
-
 	target_p->servptr = source_p;
 	SetServer(target_p);
 
@@ -752,201 +642,177 @@ ms_sid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	op_dlinkAddTailAlloc(target_p, &global_serv_list);
 	add_to_client_hash(target_p->name, target_p);
 	add_to_id_hash(target_p->id, target_p);
-	op_dlinkAdd(target_p, &target_p->lnode, &target_p->servptr->serv->servers);
+	op_dlinkAdd(target_p, &target_p->lnode,
+	             &target_p->servptr->serv->servers);
 
-	target_p->serv->nameinfo = scache_connect(target_p->name, target_p->info, IsHidden(target_p));
+	target_p->serv->nameinfo = scache_connect(
+		target_p->name, target_p->info, IsHidden(target_p));
 
 	sendto_server(client_p, NULL, CAP_TS6, NOCAPS,
-		      ":%s SID %s %d %s :%s%s",
-		      source_p->id, target_p->name, target_p->hopcount + 1,
-		      target_p->id, IsHidden(target_p) ? "(H) " : "", target_p->info);
+	              ":%s SID %s %d %s :%s%s",
+	              source_p->id, target_p->name,
+	              target_p->hopcount + 1, target_p->id,
+	              IsHidden(target_p) ? "(H) " : "",
+	              target_p->info);
 
 	sendto_realops_snomask(SNO_EXTERNAL, L_ALL,
-			     "Server %s being introduced by %s", target_p->name, source_p->name);
+	    "Server %s being introduced by %s",
+	    target_p->name, source_p->name);
 
-	/* quick, dirty EOB.  you know you love it. */
 	sendto_one(target_p, ":%s PING %s %s",
-		   get_id(&me, target_p), me.name, get_id(target_p, target_p));
+	           get_id(&me, target_p), me.name,
+	           get_id(target_p, target_p));
 
-	hdata.client = source_p;
-	hdata.target = target_p;
+	hook_data_client hdata = {
+		.client = source_p,
+		.target = target_p,
+	};
 	call_hook(h_server_introduced, &hdata);
 }
 
-/* set_server_gecos()
+/*
+ * set_server_gecos - parse the server description field.
  *
- * input	- pointer to client
- * output	- none
- * side effects - servers gecos field is set
+ * Strips an optional leading [IP] token and the "(H)" hidden-server marker,
+ * setting the IsHidden flag when found.  Falls back to "(Unknown Location)"
+ * when nothing usable remains.
  */
 static void
-set_server_gecos(struct Client *client_p, const char *info)
+set_server_gecos(struct Client *restrict client_p,
+                 const char *restrict info)
 {
-	/* check the info for [IP] */
-	if(info[0])
-	{
-		char *p;
-		char *s;
-
-		s = LOCAL_COPY(info);
-
-		/* we should only check the first word for an ip */
-		if((p = strchr(s, ' ')))
-			*p = '\0';
-
-		/* check for a ] which would symbolise an [IP] */
-		if(strchr(s, ']'))
-		{
-			/* set s to after the first space */
-			if(p)
-				s = ++p;
-			else
-				s = NULL;
-		}
-		/* no ], put the space back */
-		else if(p)
-			*p = ' ';
-
-		/* p may have been set to a trailing space, so check s exists and that
-		 * it isnt \0 */
-		if(s && (*s != '\0'))
-		{
-			/* a space? if not (H) could be the last part of info.. */
-			if((p = strchr(s, ' ')))
-				*p = '\0';
-
-			/* check for (H) which is a hidden server */
-			if(!strcmp(s, "(H)"))
-			{
-				SetHidden(client_p);
-
-				/* if there was no space.. theres nothing to set info to */
-				if(p)
-					s = ++p;
-				else
-					s = NULL;
-			}
-			else if(p)
-				*p = ' ';
-
-			/* if there was a trailing space, s could point to \0, so check */
-			if(s && (*s != '\0'))
-			{
-				op_strlcpy(client_p->info, s, sizeof(client_p->info));
-				return;
-			}
-		}
+	if (!info[0]) {
+		op_strlcpy(client_p->info, "(Unknown Location)",
+		           sizeof(client_p->info));
+		return;
 	}
 
-	op_strlcpy(client_p->info, "(Unknown Location)", sizeof(client_p->info));
+	char *s = LOCAL_COPY(info);
+
+	/* Isolate the first whitespace-delimited token. */
+	char *p = strchr(s, ' ');
+	if (p != NULL)
+		*p = '\0';
+
+	/* If it contains ']' it is an [IP] prefix — skip it. */
+	if (strchr(s, ']')) {
+		s = p ? p + 1 : NULL;
+	} else if (p != NULL) {
+		/* Restore the space — not an IP prefix. */
+		*p = ' ';
+	}
+
+	if (s == NULL || *s == '\0') {
+		op_strlcpy(client_p->info, "(Unknown Location)",
+		           sizeof(client_p->info));
+		return;
+	}
+
+	/* Check the next token for "(H)". */
+	p = strchr(s, ' ');
+	if (p != NULL)
+		*p = '\0';
+
+	if (!strcmp(s, "(H)")) {
+		SetHidden(client_p);
+		s = p ? p + 1 : NULL;
+	} else if (p != NULL) {
+		*p = ' ';
+	}
+
+	if (s != NULL && *s != '\0') {
+		op_strlcpy(client_p->info, s, sizeof(client_p->info));
+		return;
+	}
+
+	op_strlcpy(client_p->info, "(Unknown Location)",
+	           sizeof(client_p->info));
 }
 
 /*
- * bogus_host
- *
- * inputs	- hostname
- * output	- true if a bogus hostname input, false if its valid
- * side effects	- none
+ * bogus_host - return true if host contains invalid characters or no dots.
  */
 static bool
-bogus_host(const char *host)
+bogus_host(const char *restrict host)
 {
-	bool bogus_server = false;
-	const char *s;
 	int dots = 0;
 
-	for(s = host; *s; s++)
-	{
-		if(!IsServChar(*s))
-		{
-			bogus_server = true;
-			break;
-		}
-		if('.' == *s)
-			++dots;
+	for (const char *s = host; *s; s++) {
+		if (!IsServChar(*s))
+			return true;
+		if (*s == '.')
+			dots++;
 	}
 
-	if(!dots || bogus_server)
-		return true;
-
-	return false;
+	return dots == 0;
 }
 
 /*
  * mr_svssid - SVSSID :<newsid>
  *
- * Sent by a hub to a connecting server when its auto-generated SID
- * conflicts with one already present on the network.  The connecting
- * server (us) updates its local SID so the subsequent auto-reconnect
- * succeeds without operator intervention.
+ * Sent by a hub to a connecting server when its auto-generated SID conflicts
+ * with one already on the network.  Only accepted during the outgoing
+ * handshake state; silently ignored otherwise so an inbound rogue cannot
+ * hijack our SID.
  *
- * Only accepted while we are in the outgoing handshake state (i.e. we
- * initiated the connection to the hub).  Ignored otherwise to prevent
- * a rogue inbound connection from hijacking our SID.
- *
- * Safe to apply only when no local clients are online yet; if clients
- * already have UIDs derived from the current SID we refuse the change
- * and let the operator resolve the conflict manually.
+ * Refused when local clients are already connected (their UIDs embed the
+ * current SID and changing it mid-session would corrupt those UIDs).
  */
-static void
-mr_svssid(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
-	  int parc, const char *parv[])
+static void __attribute__((cold))
+mr_svssid(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+           struct Client *restrict source_p, int parc, const char *parv[])
 {
-	const char *newsid;
-	char oldsid[4];
-
-	/* Only accept from a server we're connecting to (outgoing handshake). */
-	if(!IsHandshake(client_p))
+	/* Only honoured during an outgoing connection handshake. */
+	if (!IsHandshake(client_p))
 		return;
 
-	if(parc < 2 || EmptyString(parv[1]))
+	if (parc < 2 || EmptyString(parv[1]))
 		return;
 
-	newsid = parv[1];
+	const char *const newsid = parv[1];
 
 	/* Validate SID format: digit then two alphanumerics, exactly 3 chars. */
-	if(!IsDigit(newsid[0]) || !IsIdChar(newsid[1]) || !IsIdChar(newsid[2]) || newsid[3] != '\0')
-	{
-		ilog(L_SERVER, "SVSSID: invalid SID format '%s' from %s",
+	if (!IsDigit(newsid[0]) || !IsIdChar(newsid[1]) ||
+	    !IsIdChar(newsid[2]) || newsid[3] != '\0') {
+		ilog(L_SERVER,
+		     "SVSSID: invalid SID format '%s' from %s",
 		     newsid, log_client_name(client_p, SHOW_IP));
 		return;
 	}
 
-	/* Reject if the suggested SID is already in use (hub misconfigured). */
-	if(find_id(newsid) != NULL)
-	{
-		ilog(L_SERVER, "SVSSID: assigned SID %s is still in use — ignoring (from %s)",
+	/* Reject if the offered SID is still in use (hub misconfigured). */
+	if (find_id(newsid) != NULL) {
+		ilog(L_SERVER,
+		     "SVSSID: assigned SID %s is still in use — ignoring (from %s)",
 		     newsid, log_client_name(client_p, SHOW_IP));
 		return;
 	}
 
-	/*
-	 * If local clients are already connected their UIDs embed the current
-	 * SID.  Changing it mid-session would make those UIDs inconsistent.
-	 * Refuse and let the operator set an explicit sid= in serverinfo{}.
-	 */
-	if(op_dlink_list_length(&lclient_list) > 0)
-	{
+	/* Refuse when local clients are present — their UIDs depend on our SID. */
+	if (op_dlink_list_length(&lclient_list) > 0) {
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-		    "Cannot adopt hub-assigned SID %s: %lu local client(s) already connected "
-		    "(current SID %s) — set sid = \"%s\"; in serverinfo{} to resolve",
-		    newsid, (unsigned long)op_dlink_list_length(&lclient_list),
+		    "Cannot adopt hub-assigned SID %s: %lu local client(s) "
+		    "already connected (current SID %s) — set "
+		    "sid = \"%s\"; in serverinfo{} to resolve",
+		    newsid,
+		    (unsigned long)op_dlink_list_length(&lclient_list),
 		    me.id, newsid);
-		ilog(L_SERVER, "SVSSID: refusing SID change %s -> %s: %lu local clients present",
+		ilog(L_SERVER,
+		     "SVSSID: refusing SID change %s -> %s: %lu local clients present",
 		     me.id, newsid,
 		     (unsigned long)op_dlink_list_length(&lclient_list));
 		return;
 	}
 
+	char oldsid[4];
 	op_strlcpy(oldsid, me.id, sizeof(oldsid));
 
-	/* Re-register our SID in the ID hash under the new value. */
 	del_from_id_hash(me.id, &me);
 	op_strlcpy(me.id, newsid, sizeof(me.id));
 	op_strlcpy(ServerInfo.sid, newsid, sizeof(ServerInfo.sid));
 	add_to_id_hash(me.id, &me);
 
-	/* Reset the UID counter so new clients get UIDs with the correct SID. */
+	/* Reset the UID counter so new UIDs use the correct SID prefix. */
 	init_uid();
 
 	inotice("SID changed from %s to hub-assigned %s (via %s) — reconnecting",

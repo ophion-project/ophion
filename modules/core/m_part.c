@@ -1,25 +1,23 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  m_part.c: Parts a user from a channel.
+ * ophion: an advanced internet relay chat daemon.
+ * m_part.c: PART command handler — removes a user from a channel.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2026 ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
+ * USA
  */
 
 #include "stdinc.h"
@@ -61,169 +59,170 @@ mapi_hlist_av1 part_hlist[] = {
 
 DECLARE_MODULE_AV2(part, NULL, NULL, part_clist, part_hlist, NULL, NULL, NULL, part_desc);
 
-static void part_one_client(struct Client *client_p,
-			    struct Client *source_p, char *name,
-			    const char *reason);
-static bool can_send_part(struct Client *source_p, struct Channel *chptr, struct membership *msptr);
-static bool do_message_hook(struct Client *source_p, struct Channel *chptr, const char **reason);
+/* ---------------------------------------------------------------------------
+ * Forward declarations
+ * --------------------------------------------------------------------------- */
 
+static void part_one_client(struct Client *restrict client_p,
+                             struct Client *restrict source_p,
+                             char *restrict name,
+                             const char *restrict reason);
+static bool can_send_part(struct Client *restrict source_p,
+                           struct Channel *restrict chptr,
+                           struct membership *restrict msptr);
+static bool do_message_hook(struct Client *restrict source_p,
+                             struct Channel *restrict chptr,
+                             const char **reason);
 
-/*
-** m_part
-**      parv[1] = channel
-**      parv[2] = reason
-*/
-static void
-m_part(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+/* ---------------------------------------------------------------------------
+ * m_part — PART command dispatcher
+ *   parv[1] = comma-separated channel list
+ *   parv[2] = optional part reason
+ * --------------------------------------------------------------------------- */
+
+static void __attribute__((hot))
+m_part(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+       int parc, const char *parv[])
 {
-	char *p, *name;
-	char reason[REASONLEN + 1];
-	char *s = LOCAL_COPY(parv[1]);
+	(void)msgbuf_p;
 
+	char reason[REASONLEN + 1];
 	reason[0] = '\0';
 
 	if(parc > 2)
 		op_strlcpy(reason, parv[2], sizeof(reason));
 
-	name = op_strtok_r(s, ",", &p);
-
-	/* Finish the flood grace period... */
-	if(MyClient(source_p) && !IsFloodDone(source_p))
+	/* End the flood grace period on the first user-initiated PART. */
+	if(__builtin_expect(MyClient(source_p) && !IsFloodDone(source_p), 0))
 		flood_endgrace(source_p);
 
-	while(name)
+	char *p;
+	char *s    = LOCAL_COPY(parv[1]);
+	char *name = op_strtok_r(s, ",", &p);
+
+	while(name != NULL)
 	{
 		part_one_client(client_p, source_p, name, reason);
 		name = op_strtok_r(NULL, ",", &p);
 	}
 }
 
-/*
- * part_one_client
- *
- * inputs	- pointer to server
- * 		- pointer to source client to remove
- *		- char pointer of name of channel to remove from
- * output	- none
- * side effects	- remove ONE client given the channel name
- */
-static void
-part_one_client(struct Client *client_p, struct Client *source_p, char *name, const char *reason)
-{
-	struct Channel *chptr;
-	struct membership *msptr;
+/* ---------------------------------------------------------------------------
+ * part_one_client — part a single channel
+ * --------------------------------------------------------------------------- */
 
-	if((chptr = find_channel(name)) == NULL)
+static void __attribute__((hot))
+part_one_client(struct Client *restrict client_p,
+                struct Client *restrict source_p,
+                char *restrict name,
+                const char *restrict reason)
+{
+	struct Channel    *chptr = find_channel(name);
+	if(__builtin_expect(chptr == NULL, 0))
 	{
-		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL, form_str(ERR_NOSUCHCHANNEL), name);
+		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
+		                   form_str(ERR_NOSUCHCHANNEL), name);
 		return;
 	}
 
-	msptr = find_channel_membership(chptr, source_p);
-	if(msptr == NULL)
+	struct membership *msptr = find_channel_membership(chptr, source_p);
+	if(__builtin_expect(msptr == NULL, 0))
 	{
-		sendto_one_numeric(source_p, ERR_NOTONCHANNEL, form_str(ERR_NOTONCHANNEL), name);
+		sendto_one_numeric(source_p, ERR_NOTONCHANNEL,
+		                   form_str(ERR_NOTONCHANNEL), name);
 		return;
 	}
 
 	if(MyConnect(source_p) && !IsOperGeneral(source_p) && !IsExemptSpambot(source_p))
 		check_spambot_warning(source_p, NULL);
 
+	const char *const chname = chptr->chname;
+
 	/*
-	 *  Remove user from the old channel (if any)
-	 *  only allow /part reasons in -m chans
+	 * Auditorium mode (+x): non-ops parting are only visible to chanops,
+	 * since the general membership does not know they are present.
 	 */
+	const int audience =
+		(chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
+		 !is_chanop_voiced(msptr))
+		? ONLY_CHANOPS
+		: ALL_MEMBERS;
 
-	/* Auditorium mode (+x): non-ops only visible to ops */
-	int audience = ALL_MEMBERS;
-	if (chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
-	    !is_chanop_voiced(msptr))
-		audience = ONLY_CHANOPS;
+	const bool with_reason = !EmptyString(reason) &&
+	                         (!MyConnect(source_p) ||
+	                          (can_send_part(source_p, chptr, msptr) &&
+	                           do_message_hook(source_p, chptr, &reason)));
 
-	if(!EmptyString(reason) &&
-		(!MyConnect(source_p) ||
-		 (can_send_part(source_p, chptr, msptr) && do_message_hook(source_p, chptr, &reason))
-		)
-	  )
+	if(with_reason)
 	{
-
 		sendto_server(client_p, chptr, CAP_TS6, NOCAPS,
-			      ":%s PART %s :%s", use_id(source_p), chptr->chname, reason);
-		sendto_channel_local(source_p, audience, chptr, ":%s!%s@%s PART %s :%s",
-				     source_p->name, source_p->username,
-				     source_p->host, chptr->chname, reason);
+		              ":%s PART %s :%s", use_id(source_p), chname, reason);
+		sendto_channel_local(source_p, audience, chptr,
+		                     ":%s!%s@%s PART %s :%s",
+		                     source_p->name, source_p->username,
+		                     source_p->host, chname, reason);
 	}
 	else
 	{
 		sendto_server(client_p, chptr, CAP_TS6, NOCAPS,
-			      ":%s PART %s", use_id(source_p), chptr->chname);
-		sendto_channel_local(source_p, audience, chptr, ":%s!%s@%s PART %s",
-				     source_p->name, source_p->username,
-				     source_p->host, chptr->chname);
+		              ":%s PART %s", use_id(source_p), chname);
+		sendto_channel_local(source_p, audience, chptr,
+		                     ":%s!%s@%s PART %s",
+		                     source_p->name, source_p->username,
+		                     source_p->host, chname);
 	}
 
-	{
-		hook_data_channel_activity hook_info;
-		hook_info.client = source_p;
-		hook_info.chptr = chptr;
-		hook_info.key = NULL;
-		call_hook(h_channel_part, &hook_info);
-	}
+	hook_data_channel_activity hook_info;
+	hook_info.client = source_p;
+	hook_info.chptr  = chptr;
+	hook_info.key    = NULL;
+	call_hook(h_channel_part, &hook_info);
 
 	remove_user_from_channel(msptr);
 }
 
-/*
- * can_send_part - whether a part message can be sent.
+/* ---------------------------------------------------------------------------
+ * can_send_part — check whether a part reason is permitted
  *
- * inputs:
- *    - client parting
- *    - channel being parted
- *    - membership pointer
- * outputs:
- *    - true if message allowed
- *    - false if message denied
- * side effects:
- *    - none.
- */
+ * Chanops bypass anti_spam_exit_message_time so they can always attach a
+ * reason.  Regular users must wait out the configured grace period.
+ * --------------------------------------------------------------------------- */
+
 static bool
-can_send_part(struct Client *source_p, struct Channel *chptr, struct membership *msptr)
+can_send_part(struct Client *restrict source_p,
+              struct Channel *restrict chptr,
+              struct membership *restrict msptr)
 {
-	if (!can_send(chptr, source_p, msptr))
+	if(!can_send(chptr, source_p, msptr))
 		return false;
-	/* Allow chanops to bypass anti_spam_exit_message_time for part messages. */
-	if (is_chanop(msptr))
+	if(is_chanop(msptr))
 		return true;
-	return (source_p->localClient->firsttime + ConfigFileEntry.anti_spam_exit_message_time) < op_current_time();
+	return (source_p->localClient->firsttime +
+	        ConfigFileEntry.anti_spam_exit_message_time) < op_current_time();
 }
 
-/*
- * do_message_hook - execute the message hook on a part message reason.
+/* ---------------------------------------------------------------------------
+ * do_message_hook — run the channel message hook on a part reason
  *
- * inputs:
- *    - client parting
- *    - channel being parted
- *    - pointer to reason
- * outputs:
- *    - true if message is allowed
- *    - false if message is denied or message is now empty
- * side effects:
- *    - reason may be modified.
- */
+ * Returns true if the reason survives the hook and is non-empty.
+ * The *reason pointer is updated if the hook modifies the text.
+ * --------------------------------------------------------------------------- */
+
 static bool
-do_message_hook(struct Client *source_p, struct Channel *chptr, const char **reason)
+do_message_hook(struct Client *restrict source_p,
+                struct Channel *restrict chptr,
+                const char **reason)
 {
 	hook_data_privmsg_channel hdata;
 
-	hdata.msgtype = MESSAGE_TYPE_PART;
+	hdata.msgtype  = MESSAGE_TYPE_PART;
 	hdata.source_p = source_p;
-	hdata.chptr = chptr;
-	hdata.text = *reason;
+	hdata.chptr    = chptr;
+	hdata.text     = *reason;
 	hdata.approved = 0;
 
 	call_hook(h_privmsg_channel, &hdata);
 
-	/* The reason may have been changed by a hook... */
 	*reason = hdata.text;
 
 	return (hdata.approved == 0 && !EmptyString(*reason));

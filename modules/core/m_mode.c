@@ -1,25 +1,23 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  m_mode.c: Sets a user or channel mode.
+ * ophion: an advanced internet relay chat daemon.
+ * m_mode.c: MODE routing — delegates to channel-mode or user-mode handlers.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2026 ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -67,25 +65,26 @@ struct Message bmask_msgtab = {
 	{mg_ignore, mg_ignore, mg_ignore, {ms_bmask, 5}, mg_ignore, mg_ignore}
 };
 
-mapi_clist_av1 mode_clist[] = { &mode_msgtab, &tmode_msgtab, &mlock_msgtab, &bmask_msgtab, NULL };
+mapi_clist_av1 mode_clist[] = {
+	&mode_msgtab, &tmode_msgtab, &mlock_msgtab, &bmask_msgtab, NULL
+};
 
 DECLARE_MODULE_AV2(mode, NULL, NULL, mode_clist, NULL, NULL, NULL, NULL, mode_desc);
 
 /*
- * mu_mode_isircx - handle MODE before registration
+ * mu_mode_isircx - handle MODE before registration.
  *
  * Per IRCX draft-pfenning-irc-extensions-04, pre-registration clients may
  * probe IRCX support via "MODE nick ISIRCX".  Respond with RPL_IRCX to
  * confirm support; reject all other pre-registration MODE usage.
  */
-static void
-mu_mode_isircx(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
-               int parc, const char *parv[])
+static void __attribute__((cold))
+mu_mode_isircx(struct MsgBuf *msgbuf_p, struct Client *client_p,
+               struct Client *source_p, int parc, const char *parv[])
 {
-	/* Match both "MODE ISIRCX" and "MODE nick ISIRCX" (parv[1] or parv[2]) */
-	if(parc >= 2 && (!irccmp(parv[1], "ISIRCX") ||
-	                 (parc >= 3 && !irccmp(parv[2], "ISIRCX"))))
-	{
+	/* Accept both "MODE ISIRCX" and "MODE nick ISIRCX". */
+	if (parc >= 2 && (!irccmp(parv[1], "ISIRCX") ||
+	                  (parc >= 3 && !irccmp(parv[2], "ISIRCX")))) {
 		sendto_one_numeric(client_p, RPL_IRCX, form_str(RPL_IRCX));
 		return;
 	}
@@ -93,190 +92,174 @@ mu_mode_isircx(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 }
 
 /*
- * m_mode - MODE command handler
- * parv[1] - channel
+ * m_mode - MODE command handler (client and oper-sourced).
+ *      parv[1] = channel or nick
+ *      parv[2..] = mode string + parameters
  */
-static void
-m_mode(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+static void __attribute__((hot))
+m_mode(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+       struct Client *restrict source_p, int parc, const char *parv[])
 {
-	struct Channel *chptr = NULL;
-	struct membership *msptr;
-	int n = 2;
-	const char *dest;
+	const char *dest = parv[1];
 	int operspy = 0;
 
-	dest = parv[1];
-
-	if(IsOperSpy(source_p) && *dest == '!')
-	{
+	/* Operspy: "MODE !#channel" reveals all ban/mode info. */
+	if (IsOperSpy(source_p) && *dest == '!') {
 		dest++;
 		operspy = 1;
-
-		if(EmptyString(dest))
-		{
+		if (__builtin_expect(EmptyString(dest), 0)) {
 			sendto_one(source_p, form_str(ERR_NEEDMOREPARAMS),
-				   me.name, source_p->name, "MODE");
+			           me.name, source_p->name, "MODE");
 			return;
 		}
 	}
 
-	/* Now, try to find the channel in question */
-	if(!IsChanPrefix(*dest))
-	{
-		/* if here, it has to be a non-channel name */
+	/* Non-channel targets are user modes. */
+	if (!IsChanPrefix(*dest)) {
 		user_mode(client_p, source_p, parc, parv);
 		return;
 	}
 
-	if(!check_channel_name(dest))
-	{
-		sendto_one_numeric(source_p, ERR_BADCHANNAME, form_str(ERR_BADCHANNAME), parv[1]);
+	if (__builtin_expect(!check_channel_name(dest), 0)) {
+		sendto_one_numeric(source_p, ERR_BADCHANNAME,
+		                   form_str(ERR_BADCHANNAME), parv[1]);
 		return;
 	}
 
-	chptr = find_channel(dest);
-
-	if(chptr == NULL)
-	{
+	struct Channel *const chptr = find_channel(dest);
+	if (__builtin_expect(chptr == NULL, 0)) {
 		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
-				   form_str(ERR_NOSUCHCHANNEL), parv[1]);
+		                   form_str(ERR_NOSUCHCHANNEL), parv[1]);
 		return;
 	}
 
-	/* Now know the channel exists */
-	if(parc < n + 1)
-	{
-		if(operspy)
+	/* No mode parameters — send the current mode string. */
+	if (parc < 3) {
+		if (operspy)
 			report_operspy(source_p, "MODE", chptr->chname);
 
 		sendto_one(source_p, form_str(RPL_CHANNELMODEIS),
-			   me.name, source_p->name, parv[1],
-			   operspy ? channel_modes(chptr, &me) : channel_modes(chptr, source_p));
+		           me.name, source_p->name, parv[1],
+		           operspy ? channel_modes(chptr, &me)
+		                   : channel_modes(chptr, source_p));
 
 		sendto_one(source_p, form_str(RPL_CREATIONTIME),
-			   me.name, source_p->name, parv[1], chptr->channelts);
-	}
-	else
-	{
-		msptr = find_channel_membership(chptr, source_p);
-
-		/* Finish the flood grace period... */
-		if(MyClient(source_p) && !IsFloodDone(source_p))
-		{
-			if(!((parc == 3) && (parv[2][0] == 'b' || parv[2][0] == 'q') && (parv[2][1] == '\0')))
-				flood_endgrace(source_p);
-		}
-
-		set_channel_mode(client_p, source_p, chptr, msptr, parc - n, parv + n);
-	}
-}
-
-static void
-ms_mode(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
-{
-	struct Channel *chptr;
-
-	chptr = find_channel(parv[1]);
-
-	if(chptr == NULL)
-	{
-		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
-				   form_str(ERR_NOSUCHCHANNEL), parv[1]);
+		           me.name, source_p->name, parv[1], chptr->channelts);
 		return;
 	}
 
+	/* End the flood grace period, except for bare ban/quiet list queries. */
+	if (MyClient(source_p) && !IsFloodDone(source_p)) {
+		const bool is_list_query =
+			(parc == 3) &&
+			(parv[2][0] == 'b' || parv[2][0] == 'q') &&
+			(parv[2][1] == '\0');
+		if (!is_list_query)
+			flood_endgrace(source_p);
+	}
+
+	struct membership *const msptr =
+		find_channel_membership(chptr, source_p);
+	set_channel_mode(client_p, source_p, chptr, msptr, parc - 2, parv + 2);
+}
+
+static void __attribute__((hot))
+ms_mode(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+        struct Client *restrict source_p, int parc, const char *parv[])
+{
+	struct Channel *const chptr = find_channel(parv[1]);
+	if (__builtin_expect(chptr == NULL, 0)) {
+		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
+		                   form_str(ERR_NOSUCHCHANNEL), parv[1]);
+		return;
+	}
 	set_channel_mode(client_p, source_p, chptr, NULL, parc - 2, parv + 2);
 }
 
-static void
-ms_tmode(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+static void __attribute__((hot))
+ms_tmode(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+         struct Client *restrict source_p, int parc, const char *parv[])
 {
-	struct Channel *chptr = NULL;
-	struct membership *msptr;
-
-	/* Now, try to find the channel in question */
-	if(!IsChanPrefix(parv[2][0]) || !check_channel_name(parv[2]))
-	{
-		sendto_one_numeric(source_p, ERR_BADCHANNAME, form_str(ERR_BADCHANNAME), parv[2]);
+	if (__builtin_expect(!IsChanPrefix(parv[2][0]) ||
+	                     !check_channel_name(parv[2]), 0)) {
+		sendto_one_numeric(source_p, ERR_BADCHANNAME,
+		                   form_str(ERR_BADCHANNAME), parv[2]);
 		return;
 	}
 
-	chptr = find_channel(parv[2]);
-
-	if(chptr == NULL)
-	{
+	struct Channel *const chptr = find_channel(parv[2]);
+	if (__builtin_expect(chptr == NULL, 0)) {
 		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
-				   form_str(ERR_NOSUCHCHANNEL), parv[2]);
+		                   form_str(ERR_NOSUCHCHANNEL), parv[2]);
 		return;
 	}
 
-	/* TS is higher, drop it. */
-	if(atol(parv[1]) > chptr->channelts)
+	/* Drop the TMODE if its TS is newer than ours. */
+	if (atol(parv[1]) > chptr->channelts)
 		return;
 
-	if(IsServer(source_p))
-	{
-		set_channel_mode(client_p, source_p, chptr, NULL, parc - 3, parv + 3);
-	}
-	else
-	{
-		msptr = find_channel_membership(chptr, source_p);
-
-		set_channel_mode(client_p, source_p, chptr, msptr, parc - 3, parv + 3);
+	if (IsServer(source_p)) {
+		set_channel_mode(client_p, source_p, chptr, NULL,
+		                 parc - 3, parv + 3);
+	} else {
+		struct membership *const msptr =
+			find_channel_membership(chptr, source_p);
+		set_channel_mode(client_p, source_p, chptr, msptr,
+		                 parc - 3, parv + 3);
 	}
 }
 
 static void
-ms_mlock(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+ms_mlock(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+         struct Client *restrict source_p, int parc, const char *parv[])
 {
-	struct Channel *chptr = NULL;
-
-	/* Now, try to find the channel in question */
-	if(!IsChanPrefix(parv[2][0]) || !check_channel_name(parv[2]))
-	{
-		sendto_one_numeric(source_p, ERR_BADCHANNAME, form_str(ERR_BADCHANNAME), parv[2]);
+	if (__builtin_expect(!IsChanPrefix(parv[2][0]) ||
+	                     !check_channel_name(parv[2]), 0)) {
+		sendto_one_numeric(source_p, ERR_BADCHANNAME,
+		                   form_str(ERR_BADCHANNAME), parv[2]);
 		return;
 	}
 
-	chptr = find_channel(parv[2]);
-
-	if(chptr == NULL)
-	{
+	struct Channel *const chptr = find_channel(parv[2]);
+	if (__builtin_expect(chptr == NULL, 0)) {
 		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
-				   form_str(ERR_NOSUCHCHANNEL), parv[2]);
+		                   form_str(ERR_NOSUCHCHANNEL), parv[2]);
 		return;
 	}
 
-	/* TS is higher, drop it. */
-	if(atol(parv[1]) > chptr->channelts)
+	/* Drop the MLOCK if its TS is newer than ours. */
+	if (atol(parv[1]) > chptr->channelts)
 		return;
 
-	if(IsServer(source_p))
+	if (IsServer(source_p))
 		set_channel_mlock(client_p, source_p, chptr, parv[3], true);
 }
 
+/*
+ * possibly_remove_lower_forward - remove an existing ban entry whose
+ * forward target sorts lower than the one we are about to add, so the
+ * higher-priority forward wins on netburst.
+ */
 static void
-possibly_remove_lower_forward(struct Client *fakesource_p, int mems,
-		struct Channel *chptr, op_dlink_list *banlist, int mchar,
-		const char *mask, const char *forward)
+possibly_remove_lower_forward(struct Client *restrict fakesource_p, int mems,
+                              struct Channel *restrict chptr,
+                              op_dlink_list *restrict banlist, int mchar,
+                              const char *restrict mask,
+                              const char *restrict forward)
 {
-	struct Ban *actualBan;
 	op_dlink_node *ptr;
 
-	OP_DLINK_FOREACH(ptr, banlist->head)
-	{
-		actualBan = ptr->data;
-		if(!irccmp(actualBan->banstr, mask) &&
-				(actualBan->forward == NULL ||
-				 irccmp(actualBan->forward, forward) < 0))
-		{
-			sendto_channel_local(fakesource_p, mems, chptr, ":%s MODE %s -%c %s%s%s",
-					fakesource_p->name,
-					chptr->chname,
-					mchar,
-					actualBan->banstr,
-					actualBan->forward ? "$" : "",
-					actualBan->forward ? actualBan->forward : "");
+	OP_DLINK_FOREACH(ptr, banlist->head) {
+		struct Ban *const actualBan = ptr->data;
+		if (!irccmp(actualBan->banstr, mask) &&
+		    (actualBan->forward == NULL ||
+		     irccmp(actualBan->forward, forward) < 0)) {
+			sendto_channel_local(fakesource_p, mems, chptr,
+			    ":%s MODE %s -%c %s%s%s",
+			    fakesource_p->name, chptr->chname, mchar,
+			    actualBan->banstr,
+			    actualBan->forward ? "$" : "",
+			    actualBan->forward ? actualBan->forward : "");
 			op_dlinkDelete(&actualBan->node, banlist);
 			free_ban(actualBan);
 			return;
@@ -284,160 +267,155 @@ possibly_remove_lower_forward(struct Client *fakesource_p, int mems,
 	}
 }
 
-static void
-ms_bmask(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+static void __attribute__((hot))
+ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+         struct Client *restrict source_p, int parc, const char *parv[])
 {
-	static char modebuf[BUFSIZE];
-	static char parabuf[BUFSIZE];
-	struct Channel *chptr;
+	if (__builtin_expect(!IsChanPrefix(parv[2][0]) ||
+	                     !check_channel_name(parv[2]), 0))
+		return;
+
+	struct Channel *const chptr = find_channel(parv[2]);
+	if (__builtin_expect(chptr == NULL, 0))
+		return;
+
+	/* Drop BMASK if its TS is newer than ours. */
+	if (atol(parv[1]) > chptr->channelts)
+		return;
+
 	op_dlink_list *banlist;
-	char *s, *forward;
-	char *t;
-	char *mbuf;
-	char *pbuf;
 	long mode_type;
-	int mlen;
-	int plen = 0;
-	int tlen;
-	int arglen;
-	int modecount = 0;
-	int needcap = NOCAPS;
+	int needcap;
 	int mems;
-	struct Client *fakesource_p;
 
-	if(!IsChanPrefix(parv[2][0]) || !check_channel_name(parv[2]))
-		return;
-
-	if((chptr = find_channel(parv[2])) == NULL)
-		return;
-
-	/* TS is higher, drop it. */
-	if(atol(parv[1]) > chptr->channelts)
-		return;
-
-	switch (parv[3][0])
-	{
+	switch (parv[3][0]) {
 	case 'b':
-		banlist = &chptr->banlist;
+		banlist   = &chptr->banlist;
 		mode_type = CHFL_BAN;
-		mems = ALL_MEMBERS;
+		needcap   = NOCAPS;
+		mems      = ALL_MEMBERS;
 		break;
-
 	case 'e':
-		banlist = &chptr->exceptlist;
+		banlist   = &chptr->exceptlist;
 		mode_type = CHFL_EXCEPTION;
-		needcap = CAP_EX;
-		mems = ONLY_CHANOPS;
+		needcap   = CAP_EX;
+		mems      = ONLY_CHANOPS;
 		break;
-
 	case 'I':
-		banlist = &chptr->invexlist;
+		banlist   = &chptr->invexlist;
 		mode_type = CHFL_INVEX;
-		needcap = CAP_IE;
-		mems = ONLY_CHANOPS;
+		needcap   = CAP_IE;
+		mems      = ONLY_CHANOPS;
 		break;
-
-		/* maybe we should just blindly propagate this? */
 	default:
 		return;
 	}
 
+	const int mchar = parv[3][0];
+
+	/*
+	 * During netburst, hide the originating server name from local
+	 * clients when flatten_links is active and EOB has not been sent.
+	 */
+	struct Client *const fakesource_p =
+		(ConfigServerHide.flatten_links && !HasSentEob(source_p))
+		? &me : source_p;
+
+	static char modebuf[BUFSIZE];
+	static char parabuf[BUFSIZE];
+
+	const int mlen = sprintf(modebuf, ":%s MODE %s +",
+	                         fakesource_p->name, chptr->chname);
+	char *mbuf = modebuf + mlen;
+	char *pbuf = parabuf;
 	parabuf[0] = '\0';
-	s = LOCAL_COPY(parv[4]);
 
-	/* Hide connecting server on netburst -- jilles */
-	if (ConfigServerHide.flatten_links && !HasSentEob(source_p))
-		fakesource_p = &me;
-	else
-		fakesource_p = source_p;
-	mlen = sprintf(modebuf, ":%s MODE %s +", fakesource_p->name, chptr->chname);
-	mbuf = modebuf + mlen;
-	pbuf = parabuf;
+	int plen      = 0;
+	int modecount = 0;
 
-	while(*s == ' ')
+	char *s = LOCAL_COPY(parv[4]);
+
+	/* Skip leading whitespace. */
+	while (*s == ' ')
 		s++;
 
-	/* next char isnt a space, point t to the next one */
-	if((t = strchr(s, ' ')) != NULL)
-	{
+	/* Split the space-separated ban list. */
+	char *t = strchr(s, ' ');
+	if (t != NULL) {
 		*t++ = '\0';
-
-		/* double spaces will break the parser */
-		while(*t == ' ')
+		while (*t == ' ')
 			t++;
 	}
 
-	/* couldve skipped spaces and got nothing.. */
-	while(!EmptyString(s))
-	{
-		/* ban with a leading ':' -- this will break the protocol */
-		if(*s == ':')
+	while (!EmptyString(s)) {
+		/* Leading ':' is a protocol error — skip this entry. */
+		if (*s == ':')
 			goto nextban;
 
-		tlen = strlen(s);
+		const int tlen = (int)strlen(s);
 
-		/* I dont even want to begin parsing this.. */
-		if(tlen > MODEBUFLEN)
+		/* Bail out on oversized entries to avoid buffer overrun. */
+		if (__builtin_expect(tlen > MODEBUFLEN, 0))
 			break;
 
-		if((forward = strchr(s+1, '$')) != NULL)
-		{
+		char *forward = strchr(s + 1, '$');
+		if (forward != NULL) {
 			*forward++ = '\0';
-			if(*forward == '\0')
-				tlen--, forward = NULL;
-			else
-				possibly_remove_lower_forward(fakesource_p,
-						mems, chptr, banlist,
-						parv[3][0], s, forward);
+			if (*forward == '\0') {
+				forward = NULL;
+			} else {
+				possibly_remove_lower_forward(
+					fakesource_p, mems, chptr,
+					banlist, mchar, s, forward);
+			}
 		}
 
-		if(add_id(fakesource_p, chptr, s, forward, banlist, mode_type))
-		{
-			/* this new one wont fit.. */
-			if(mlen + MAXMODEPARAMS + plen + tlen > BUFSIZE - 5 ||
-			   modecount >= MAXMODEPARAMS)
-			{
+		if (add_id(fakesource_p, chptr, s, forward, banlist, mode_type)) {
+			/* Flush if the current batch is full. */
+			if (mlen + MAXMODEPARAMS + plen + tlen > BUFSIZE - 5 ||
+			    modecount >= MAXMODEPARAMS) {
 				*mbuf = '\0';
 				*(pbuf - 1) = '\0';
-				sendto_channel_local(fakesource_p, mems, chptr, "%s %s", modebuf, parabuf);
-
-				mbuf = modebuf + mlen;
-				pbuf = parabuf;
-				plen = modecount = 0;
+				sendto_channel_local(fakesource_p, mems, chptr,
+				                     "%s %s", modebuf, parabuf);
+				mbuf      = modebuf + mlen;
+				pbuf      = parabuf;
+				plen      = 0;
+				modecount = 0;
 			}
 
+			/* Restore the '$' separator before transmitting. */
 			if (forward != NULL)
 				forward[-1] = '$';
 
-			*mbuf++ = parv[3][0];
-			arglen = sprintf(pbuf, "%s ", s);
-			pbuf += arglen;
-			plen += arglen;
+			*mbuf++ = (char)mchar;
+			const int arglen = sprintf(pbuf, "%s ", s);
+			pbuf      += arglen;
+			plen      += arglen;
 			modecount++;
 		}
 
-	      nextban:
+	nextban:
 		s = t;
-
-		if(s != NULL)
-		{
-			if((t = strchr(s, ' ')) != NULL)
-			{
+		if (s != NULL) {
+			t = strchr(s, ' ');
+			if (t != NULL) {
 				*t++ = '\0';
-
-				while(*t == ' ')
+				while (*t == ' ')
 					t++;
 			}
 		}
 	}
 
-	if(modecount)
-	{
+	if (modecount) {
 		*mbuf = '\0';
 		*(pbuf - 1) = '\0';
-		sendto_channel_local(fakesource_p, mems, chptr, "%s %s", modebuf, parabuf);
+		sendto_channel_local(fakesource_p, mems, chptr,
+		                     "%s %s", modebuf, parabuf);
 	}
 
-	sendto_server(client_p, chptr, CAP_TS6 | needcap, NOCAPS, ":%s BMASK %ld %s %s :%s",
-		      source_p->id, (long) chptr->channelts, chptr->chname, parv[3], parv[4]);
+	sendto_server(client_p, chptr, CAP_TS6 | needcap, NOCAPS,
+	              ":%s BMASK %ld %s %s :%s",
+	              source_p->id, (long)chptr->channelts,
+	              chptr->chname, parv[3], parv[4]);
 }

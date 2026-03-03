@@ -1,82 +1,123 @@
-Overview of the event subsystem
-Adrian Chadd <adrian@creative.net.au>
+Event subsystem
+Ophion IRC daemon — libop event scheduler
+=========================================
+
+The event system allows code to schedule callbacks at a future time
+without blocking the main I/O loop.  It is implemented in
+libop/src/event.c and declared in libop/include/op_event.h (included
+automatically via op_lib.h / stdinc.h).
 
 
-One of the things that immediately struck me whilst first looking at the
-code was that the ircd periodically scheduled things in io_loop() but
-it did them manually. This is very wasteful and very tedious.
+API
+---
 
-Therefore, an event system was added to hybrid. src/event.c contains an
-event system ported from the squid web cache. It is pretty self contained,
-and only a few things (debugging, time resolution) needed changing.
+  struct ev_entry *op_event_add(const char *name, EVH *func,
+                                void *arg, time_t when);
 
-An event is scheduled through eventAdd() or eventAddIsh() :
+Schedule 'func(arg)' to be called after 'when' seconds.  The event fires
+once and is automatically removed.  Returns an opaque handle.
 
-eventAdd(const char *name, EVH * func, void *arg, time_t when, int weight)
-eventAddIsh(const char *name, EVH * func, void *arg, time_t delta_ish,
-  int weight)
+  struct ev_entry *op_event_addonce(const char *name, EVH *func,
+                                    void *arg, time_t when);
 
-after 'when' (or delta_ish) seconds has elapsed from the time the above
-functions are called, the 'func' is called with the given data 'arg'. The
-event is then deleted.
+Identical to op_event_add().  The name distinguishes intent at call sites.
 
-To delete an event, use eventDelete() :
+  struct ev_entry *op_event_addish(const char *name, EVH *func,
+                                   void *arg, time_t delta_ish);
 
-eventDelete(EVH * func, void *arg)
+Schedule 'func(arg)' to fire approximately 'delta_ish' seconds from now.
+The actual delay may be slightly less to allow batching with nearby events,
+reducing the number of wakeups.  Prefer this over op_event_add() for
+periodic housekeeping that does not require precise timing.
 
-An event is identified by its callback function and data pair.
+  void op_event_delete(struct ev_entry *ev);
 
-Events are run through eventRun(). This is designed to be called *BEFORE*
-your IO handlers, to let events scheduled immediately (ie a time of 0)
-to initiate IO before the IO handlers are called.
+Cancel a pending event by handle.  Safe to call with NULL.
 
-(Believe me, its useful.)
+  void op_event_find_delete(EVH *func, void *arg);
+
+Cancel all pending events that match the (func, arg) pair.  Used when the
+event owner is being torn down and the handle is not available.
+
+  void op_event_update(struct ev_entry *ev, time_t freq);
+
+Reschedule an existing event 'freq' seconds from now.  Used inside a
+recurring callback to re-arm itself without allocating a new handle.
+
+  void op_event_run(void);
+
+Fire all events whose deadline has passed.  Called by the main I/O loop
+before polling for I/O so that zero-delay events run first.
+
+  void op_event_init(void);
+
+Initialise the event subsystem.  Called once at startup by op_lib_init().
+
+  time_t op_event_next(void);
+
+Return the number of seconds until the next scheduled event, or a large
+value if no events are pending.  Used to set the I/O poll timeout.
+
+  void op_dump_events(void (*cb)(char *, void *), void *ptr);
+
+Enumerate all pending events, calling cb(description, ptr) for each.
+Used by /stats E.
+
+  void op_set_back_events(time_t delta);
+
+Advance all event deadlines by 'delta' seconds.  Called when a large
+clock jump is detected to prevent a flood of stale events firing at once.
+
+  void op_run_one_event(struct ev_entry *ev);
+
+Fire a specific event immediately regardless of its deadline.  Internal
+use only.
 
 
+Callback type
+-------------
 
-Example:
+  typedef void EVH(void *);
 
-Say you have something which must be called every 15 seconds.
-
-* You would first define the callback in your module:
-
-static EVH foo_periodic_event;
-static int initialised = 0;
-
-* You would then add the event in your initialization function:
-
-void foo_init(void)
-{
-    if (!initialised) {
-        eventAdd("foo_periodic_event", foo_periodic_event, NULL, 0, 0);
-        initialised = 1;
-    }
-}
-
-  This will force the event to be called the next time eventRun() is called,
-  rather than waiting 15 seconds.
-
-* You then define your event callback:
-
-static void
-foo_periodic_event(void *data)
-{
-    /* We'd do our work here */
-
-    /* Then we'd finish */
-    eventAdd("foo_periodic_event", foo_periodic_event, NULL, 15, 0);
-}
+All event callbacks receive a single void * argument (the 'arg' passed
+to op_event_add / op_event_addish).
 
 
-Notes:
+Example: recurring 15-second housekeeping task
+-----------------------------------------------
 
-* I really should change the timeout value to be in milliseconds. Squid used
-  a double, but Dianora had something against floating point code in the main
-  loop (which is understandable). If someone wants a fun task .. :-)
+  static void foo_periodic(void *unused);
+  static struct ev_entry *foo_ev;
 
-* Note that the 'name' parameter to eventAdd() / eventAddIsh() is a const
-  char *, and is *not copied* but *referenced*. Therefore, it is in your
-  best interest to use string constants.
+  static void
+  foo_periodic(void *unused)
+  {
+      /* ... do work ... */
+      op_event_update(foo_ev, 15);
+  }
 
-* /stats E for an oper shows pending events. Thanks Diane!
+  void
+  foo_init(void)
+  {
+      foo_ev = op_event_addish("foo_periodic", foo_periodic, NULL, 15);
+  }
 
+  void
+  foo_deinit(void)
+  {
+      op_event_delete(foo_ev);
+      foo_ev = NULL;
+  }
+
+
+Notes
+-----
+
+* The 'name' parameter is a const char * and is referenced, not copied.
+  Always pass a string literal or a pointer with static storage duration.
+
+* op_event_add / op_event_addish return NULL if allocation fails.
+  In practice this is fatal; the caller need not check the return value
+  unless it intends to cancel the event later.
+
+* /stats E shows pending events to IRC operators.

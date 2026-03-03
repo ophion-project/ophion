@@ -126,13 +126,14 @@ set_stored_timestamp(struct marker_state *ms, const char *target, const char *ts
 	op_dictionary_element *elem = op_dictionary_find(ms->targets, target);
 	if (elem != NULL)
 	{
-		void *old_key = (void *)elem->key;
-		void *old_data = op_dictionary_delete(ms->targets, target);
-		op_free(old_key);
-		op_free(old_data);
+		/* Key stays the same; just swap the value in place. */
+		op_free(elem->data);
+		elem->data = op_strdup(ts);
 	}
-
-	op_dictionary_add(ms->targets, op_strdup(target), op_strdup(ts));
+	else
+	{
+		op_dictionary_add(ms->targets, op_strdup(target), op_strdup(ts));
+	}
 }
 
 static void

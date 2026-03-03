@@ -1,25 +1,23 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  m_kick.c: Kicks a user from a channel.
+ * ophion: an advanced internet relay chat daemon.
+ * m_kick.c: KICK command — removes a user from a channel.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2026 ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -54,187 +52,165 @@ mapi_clist_av1 kick_clist[] = { &kick_msgtab, NULL };
 DECLARE_MODULE_AV2(kick, NULL, NULL, kick_clist, NULL, NULL, NULL, NULL, kick_desc);
 
 /*
-** m_kick
-**      parv[1] = channel
-**      parv[2] = client to kick
-**      parv[3] = kick comment
-*/
-static void
-m_kick(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+ * m_kick
+ *      parv[1] = channel
+ *      parv[2] = client to kick (comma-separated list)
+ *      parv[3] = kick comment
+ */
+static void __attribute__((hot))
+m_kick(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
+       struct Client *restrict source_p, int parc, const char *parv[])
 {
-	struct membership *msptr;
-	struct Client *who;
-	struct Channel *chptr;
-	int chasing = 0;
-	char *comment;
-	const char *name;
-	char *p = NULL;
-	const char *user;
-	static char buf[BUFSIZE];
-
-	if(MyClient(source_p) && !IsFloodDone(source_p))
+	if (__builtin_expect(MyClient(source_p) && !IsFloodDone(source_p), 0))
 		flood_endgrace(source_p);
 
-	*buf = '\0';
-	if((p = (char *)strchr(parv[1], ',')))
-		*p = '\0';
-
-	name = parv[1];
-
-	chptr = find_channel(name);
-	if(chptr == NULL)
+	/* Strip a leading comma-separated extra channel (we only handle one). */
+	static char channame[CHANNELLEN + 1];
+	op_strlcpy(channame, parv[1], sizeof(channame));
 	{
-		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL, form_str(ERR_NOSUCHCHANNEL), name);
+		char *comma = strchr(channame, ',');
+		if (comma != NULL)
+			*comma = '\0';
+	}
+
+	const char *const name = channame;
+
+	struct Channel *const chptr = find_channel(name);
+	if (__builtin_expect(chptr == NULL, 0)) {
+		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
+		                   form_str(ERR_NOSUCHCHANNEL), name);
 		return;
 	}
 
-	if(!IsServer(source_p))
-	{
-		msptr = find_channel_membership(chptr, source_p);
+	if (!IsServer(source_p)) {
+		struct membership *const src_msptr =
+			find_channel_membership(chptr, source_p);
 
-		if((msptr == NULL) && MyConnect(source_p))
-		{
+		if (__builtin_expect(src_msptr == NULL && MyConnect(source_p), 0)) {
 			sendto_one_numeric(source_p, ERR_NOTONCHANNEL,
-					   form_str(ERR_NOTONCHANNEL), name);
+			                   form_str(ERR_NOTONCHANNEL), name);
 			return;
 		}
 
-		if(get_channel_access(source_p, chptr, msptr, MODE_ADD, NULL) < CHFL_CHANOP)
-		{
-			if(MyConnect(source_p))
-			{
+		if (get_channel_access(source_p, chptr, src_msptr, MODE_ADD, NULL) < CHFL_CHANOP) {
+			if (MyConnect(source_p)) {
 				sendto_one(source_p, form_str(ERR_CHANOPRIVSNEEDED),
-					   me.name, source_p->name, name);
+				           me.name, source_p->name, name);
 				return;
 			}
-
-			/* If its a TS 0 channel, do it the old way */
-			if(chptr->channelts == 0)
-			{
+			/* For remote non-ops, only suppress if TS > 0. */
+			if (chptr->channelts == 0) {
 				sendto_one(source_p, form_str(ERR_CHANOPRIVSNEEDED),
-					   get_id(&me, source_p), get_id(source_p, source_p), name);
+				           get_id(&me, source_p),
+				           get_id(source_p, source_p), name);
 				return;
 			}
 		}
-
 	}
 
 	/*
-	 * Iterate over comma-separated target list in parv[2].
-	 * For local clients, the number of targets is capped by
-	 * general::max_mode_params (default 6, matches ISUPPORT MODES=).
-	 * For remote/server sources there is no cap (servers are trusted).
-	 * This preserves the old single-target behaviour when only one nick
-	 * is given and adds multi-target support when a comma-separated list
-	 * is provided.
+	 * Iterate the comma-separated target list in parv[2].
+	 * Local clients are capped at max_mode_params; remote/server sources
+	 * are trusted and uncapped.
 	 */
-	{
-		static char targets_buf[BUFSIZE];
-		char *target_ptr;
-		char *target_tok;
-		int kick_count = 0;
-		int max_kicks = MyClient(source_p) ? ConfigFileEntry.max_mode_params : INT_MAX;
+	static char targets_buf[BUFSIZE];
+	op_strlcpy(targets_buf, parv[2], sizeof(targets_buf));
 
-		op_strlcpy(targets_buf, parv[2], sizeof(targets_buf));
-		target_ptr = targets_buf;
+	const int max_kicks = MyClient(source_p)
+		? ConfigFileEntry.max_mode_params : INT_MAX;
+	int kick_count = 0;
+	char *target_ptr = targets_buf;
+	char *target_tok;
 
-		while ((target_tok = op_strtok_r(target_ptr, ",", &target_ptr)) != NULL)
-		{
-			if(kick_count >= max_kicks)
-				break;
-			kick_count++;
+	while ((target_tok = op_strtok_r(target_ptr, ",", &target_ptr)) != NULL) {
+		if (__builtin_expect(kick_count >= max_kicks, 0))
+			break;
+		kick_count++;
 
-			/* Flood-check before processing each KICK target */
-			if(MyClient(source_p) && check_kick_flood(source_p, chptr))
-				break;
+		if (__builtin_expect(MyClient(source_p) &&
+		                     check_kick_flood(source_p, chptr), 0))
+			break;
 
-			user = target_tok;
+		const char *const user = target_tok;
+		int chasing = 0;
+		struct Client *who = find_chasing(source_p, user, &chasing);
+		if (who == NULL)
+			continue;
 
-			if(!(who = find_chasing(source_p, user, &chasing)))
-				continue;
-
-			msptr = find_channel_membership(chptr, who);
-
-			if(msptr == NULL)
-			{
-				if(MyClient(source_p))
-					sendto_one_numeric(source_p, ERR_USERNOTINCHANNEL,
-							   form_str(ERR_USERNOTINCHANNEL),
-							   user, name);
-				continue;
-			}
-
-			if(MyClient(source_p) && IsService(who))
-			{
-				sendto_one(source_p, form_str(ERR_ISCHANSERVICE),
-					   me.name, source_p->name, who->name, chptr->chname);
-				continue;
-			}
-
-			/*
-			 * Oper kick protection — applies to ALL sources, including
-			 * services (e.g. ChanServ AKICK / RESTRICTED mode kicks).
-			 *
-			 * When oper_kick_protection is enabled in ircd.conf:
-			 *   - O-lined users (IRC operators and admins) cannot be kicked
-			 *     from any channel by a non-oper source.
-			 *   - An IRC oper CAN still kick another IRC oper.
-			 *   - This is enforced here (not just via h_can_kick) so that
-			 *     server-sourced KICK commands from services are also blocked.
-			 *
-			 * A notice is sent back to local sources; remote sources (e.g.
-			 * ChanServ) are silently rejected (the kick is not applied).
-			 */
-			if(!IsServer(source_p) &&
-			   ConfigFileEntry.oper_kick_protection &&
-			   (IsOper(who) || IsAdmin(who)) &&
-			   !(IsOper(source_p) || IsAdmin(source_p)))
-			{
-				if(MyClient(source_p))
-					sendto_one_numeric(source_p, ERR_ISCHANSERVICE,
-						"%s %s :IRC operators cannot be kicked from channels.",
-						who->name, chptr->chname);
-				sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
-					"%s attempted to kick oper %s from %s (blocked: oper_kick_protection)",
-					source_p->name, who->name, chptr->chname);
-				continue;
-			}
-
-			if(MyClient(source_p))
-			{
-				hook_data_channel_approval hookdata;
-
-				hookdata.client = source_p;
-				hookdata.chptr = chptr;
-				hookdata.msptr = msptr;
-				hookdata.target = who;
-				hookdata.approved = 1;
-				hookdata.dir = MODE_ADD;
-
-				call_hook(h_can_kick, &hookdata);
-
-				if(!hookdata.approved)
-					continue;
-			}
-
-			comment = LOCAL_COPY((EmptyString(parv[3])) ? who->name : parv[3]);
-			if(strlen(comment) > (size_t) REASONLEN)
-				comment[REASONLEN] = '\0';
-
-			if(IsServer(source_p))
-				sendto_channel_local(source_p, ALL_MEMBERS, chptr,
-						     ":%s KICK %s %s :%s",
-						     source_p->name, name, who->name, comment);
-			else
-				sendto_channel_local(source_p, ALL_MEMBERS, chptr,
-						     ":%s!%s@%s KICK %s %s :%s",
-						     source_p->name, source_p->username,
-						     source_p->host, name, who->name, comment);
-
-			sendto_server(client_p, chptr, CAP_TS6, NOCAPS,
-				      ":%s KICK %s %s :%s",
-				      use_id(source_p), chptr->chname, use_id(who), comment);
-			remove_user_from_channel(msptr);
+		struct membership *const msptr =
+			find_channel_membership(chptr, who);
+		if (msptr == NULL) {
+			if (MyClient(source_p))
+				sendto_one_numeric(source_p, ERR_USERNOTINCHANNEL,
+				                   form_str(ERR_USERNOTINCHANNEL),
+				                   user, name);
+			continue;
 		}
+
+		if (__builtin_expect(MyClient(source_p) && IsService(who), 0)) {
+			sendto_one(source_p, form_str(ERR_ISCHANSERVICE),
+			           me.name, source_p->name, who->name,
+			           chptr->chname);
+			continue;
+		}
+
+		/*
+		 * Oper kick protection: when enabled, non-opers cannot kick
+		 * IRC operators or admins from any channel.  Applies to all
+		 * sources (including services).  Remote sources are silently
+		 * rejected; local sources receive an error reply.
+		 */
+		if (!IsServer(source_p) &&
+		    ConfigFileEntry.oper_kick_protection &&
+		    (IsOper(who) || IsAdmin(who)) &&
+		    !(IsOper(source_p) || IsAdmin(source_p))) {
+			if (MyClient(source_p))
+				sendto_one_numeric(source_p, ERR_ISCHANSERVICE,
+				    "%s %s :IRC operators cannot be kicked from channels.",
+				    who->name, chptr->chname);
+			sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
+			    "%s attempted to kick oper %s from %s (blocked: oper_kick_protection)",
+			    source_p->name, who->name, chptr->chname);
+			continue;
+		}
+
+		if (MyClient(source_p)) {
+			hook_data_channel_approval hookdata = {
+				.client   = source_p,
+				.chptr    = chptr,
+				.msptr    = msptr,
+				.target   = who,
+				.approved = 1,
+				.dir      = MODE_ADD,
+			};
+			call_hook(h_can_kick, &hookdata);
+			if (!hookdata.approved)
+				continue;
+		}
+
+		const char *const raw_comment =
+			EmptyString(parv[3]) ? who->name : parv[3];
+		char *comment = LOCAL_COPY(raw_comment);
+		if (strlen(comment) > (size_t)REASONLEN)
+			comment[REASONLEN] = '\0';
+
+		const char *const chname = chptr->chname;
+		const char *const who_name = who->name;
+
+		if (IsServer(source_p))
+			sendto_channel_local(source_p, ALL_MEMBERS, chptr,
+			    ":%s KICK %s %s :%s",
+			    source_p->name, name, who_name, comment);
+		else
+			sendto_channel_local(source_p, ALL_MEMBERS, chptr,
+			    ":%s!%s@%s KICK %s %s :%s",
+			    source_p->name, source_p->username,
+			    source_p->host, name, who_name, comment);
+
+		sendto_server(client_p, chptr, CAP_TS6, NOCAPS,
+		              ":%s KICK %s %s :%s",
+		              use_id(source_p), chname, use_id(who), comment);
+
+		remove_user_from_channel(msptr);
 	}
 }

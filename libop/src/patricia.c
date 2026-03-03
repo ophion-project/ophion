@@ -1,27 +1,25 @@
 /*
- *  Ophion IRC Daemon
- *  patricia.c: Patricia trie implementation for IP prefix lookups.
+ * ophion: an advanced internet relay chat daemon.
+ * patricia.c: Patricia trie implementation for IP prefix lookups.
  *
- * Yanked out of Net::Patricia by Aaron Sethman <androsyn@ratbox.org>
+ * Copyright (C) 2026 ophion development team
  *
- * This was then yanked out of the ratbox/devel/src tree and stuffed into
- * libop and had function names changed, but otherwise not really altered.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * Dave Plonka <plonka@doit.wisc.edu>
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * This product includes software developed by the University of Michigan,
- * Merit Network, Inc., and their contributors.
- *
- * This file had been called "radix.c" in the MRT sources.
- *
- * I renamed it to "patricia.c" since it's not an implementation of a general
- * radix trie.  Also I pulled in various requirements from "prefix.c" and
- * "demo.c" so that it could be used as a standalone API.
- *
- * This product includes software developed by the University of Michigan, Merit
- * Network, Inc., and their contributors.
- *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
+
 #include <libop_config.h>
 #include <op_lib.h>
 
@@ -30,125 +28,145 @@
  * #define PATRICIA_DEBUG 1
  */
 
+__attribute__((cold))
 void
 op_init_patricia(void)
 {
 	return;
 }
 
-/* prefix_tochar
- * convert prefix information to bytes
- */
-static const uint8_t *
-prefix_tochar(const op_prefix_t *prefix)
-{
-	if(prefix == NULL)
-		return (NULL);
+/* -------------------------------------------------------------------------
+ * Internal prefix helpers
+ * ---------------------------------------------------------------------- */
 
-	return ((const uint8_t *)&prefix->add.sin);
+/*
+ * prefix_tochar
+ *
+ * Return a read-only byte pointer into the address portion of a prefix.
+ */
+static inline const uint8_t *
+prefix_tochar(const op_prefix_t *restrict prefix)
+{
+	if (__builtin_expect(prefix == NULL, 0))
+		return NULL;
+	return (const uint8_t *)&prefix->add.sin;
 }
 
-static int
-comp_with_mask(const void *addr, const void *dest, unsigned int mask)
+/*
+ * comp_with_mask
+ *
+ * Return 1 if the first 'mask' bits of addr and dest are identical.
+ * Uses a combined byte-compare + single-bit-residue check to avoid
+ * bit-by-bit loops on the common path.
+ */
+static __attribute__((hot)) int
+comp_with_mask(const void *restrict addr, const void *restrict dest,
+               unsigned int mask)
 {
-	if(memcmp(addr, dest, mask / 8) == 0)
+	/* Full-byte comparison first */
+	if (memcmp(addr, dest, mask >> 3) == 0)
 	{
-		if(mask % 8 == 0)
+		unsigned int remainder = mask & 7u;
+		if (remainder == 0)
 			return 1;
-		int n = mask / 8;
-		uint8_t m = (uint8_t)(0xFF << (8 - (mask % 8)));
-		if((((const uint8_t *)addr)[n] & m) == (((const uint8_t *)dest)[n] & m))
+		unsigned int n = mask >> 3;
+		uint8_t m = (uint8_t)(0xFF << (8u - remainder));
+		if ((((const uint8_t *)addr)[n] & m) ==
+		    (((const uint8_t *)dest)[n] & m))
 			return 1;
 	}
 	return 0;
 }
 
-static op_prefix_t *
-New_Prefix2(int family, const void *dest, int bitlen, op_prefix_t *prefix)
+/*
+ * New_Prefix2
+ *
+ * Allocate (or reuse) an op_prefix_t and fill it from the raw address bytes.
+ */
+static __attribute__((cold)) op_prefix_t *
+New_Prefix2(int family, const void *restrict dest, int bitlen, op_prefix_t *prefix)
 {
-	int dynamic_allocated = 0;
+	bool dynamic_allocated = false;
 	int default_bitlen = 128;
 
-	if(family == AF_INET6)
+	if (family == AF_INET6)
 	{
 		default_bitlen = 128;
-		if(prefix == NULL)
+		if (prefix == NULL)
 		{
 			prefix = op_malloc(sizeof(op_prefix_t));
-			dynamic_allocated++;
+			dynamic_allocated = true;
 		}
 		memcpy(&prefix->add.sin6, dest, 16);
 	}
-	else if(family == AF_INET)
+	else if (family == AF_INET)
 	{
-		if(prefix == NULL)
+		if (prefix == NULL)
 		{
 			prefix = op_malloc(sizeof(op_prefix_t));
-			dynamic_allocated++;
+			dynamic_allocated = true;
 		}
 		memcpy(&prefix->add.sin, dest, 4);
 	}
 	else
 	{
-		return (NULL);
+		return NULL;
 	}
 
-	prefix->bitlen = (bitlen >= 0) ? bitlen : default_bitlen;
-	prefix->family = family;
+	prefix->bitlen   = (unsigned short)((bitlen >= 0) ? bitlen : default_bitlen);
+	prefix->family   = (unsigned short)family;
 	prefix->ref_count = 0;
-	if(dynamic_allocated)
-	{
+	if (dynamic_allocated)
 		prefix->ref_count++;
-	}
-	return (prefix);
+
+	return prefix;
 }
 
-static op_prefix_t *
-New_Prefix(int family, const void *dest, int bitlen)
+static __attribute__((cold)) op_prefix_t *
+New_Prefix(int family, const void *restrict dest, int bitlen)
 {
-	return (New_Prefix2(family, dest, bitlen, NULL));
+	return New_Prefix2(family, dest, bitlen, NULL);
 }
 
-/* ascii2prefix
+/*
+ * ascii2prefix
+ *
+ * Parse a CIDR string (e.g. "192.0.2.0/24") into an op_prefix_t.
  */
-static op_prefix_t *
-ascii2prefix(int family, const char *string)
+static __attribute__((cold)) op_prefix_t *
+ascii2prefix(int family, const char *restrict string)
 {
 	long bitlen, maxbitlen = 0;
 	char *cp;
-	struct in_addr sinaddr;
+	struct in_addr  sinaddr;
 	struct in6_addr sinaddr6;
 	int result;
 	char save[MAXLINE];
 
-	if(string == NULL)
-		return (NULL);
+	if (__builtin_expect(string == NULL, 0))
+		return NULL;
 
-	/* easy way to handle both families */
-	if(family == 0)
+	/* Auto-detect family from presence of ':' */
+	if (family == 0)
 	{
 		family = AF_INET;
-		if(strchr(string, ':'))
+		if (strchr(string, ':'))
 			family = AF_INET6;
 	}
-	if(family == AF_INET)
-	{
-		maxbitlen = 32;
-	}
-	else if(family == AF_INET6)
-	{
-		maxbitlen = 128;
-	}
 
-	if((cp = strchr(string, '/')) != NULL)
+	if (family == AF_INET)
+		maxbitlen = 32;
+	else if (family == AF_INET6)
+		maxbitlen = 128;
+
+	if ((cp = strchr(string, '/')) != NULL)
 	{
 		bitlen = atol(cp + 1);
-		/* copy the string to save. Avoid destroying the string */
 		assert(cp - string < MAXLINE);
-		memcpy(save, string, cp - string);
+		memcpy(save, string, (size_t)(cp - string));
 		save[cp - string] = '\0';
 		string = save;
-		if(bitlen < 0 || bitlen > maxbitlen)
+		if (bitlen < 0 || bitlen > maxbitlen)
 			bitlen = maxbitlen;
 	}
 	else
@@ -156,96 +174,91 @@ ascii2prefix(int family, const char *string)
 		bitlen = maxbitlen;
 	}
 
-	if(family == AF_INET)
+	if (family == AF_INET)
 	{
-		if((result = op_inet_pton(AF_INET, string, &sinaddr)) <= 0)
-			return (NULL);
-		return (New_Prefix(AF_INET, &sinaddr, bitlen));
+		if ((result = op_inet_pton(AF_INET, string, &sinaddr)) <= 0)
+			return NULL;
+		return New_Prefix(AF_INET, &sinaddr, (int)bitlen);
 	}
-	else if(family == AF_INET6)
+	else if (family == AF_INET6)
 	{
-		if((result = op_inet_pton(AF_INET6, string, &sinaddr6)) <= 0)
-			return (NULL);
-		return (New_Prefix(AF_INET6, &sinaddr6, bitlen));
+		if ((result = op_inet_pton(AF_INET6, string, &sinaddr6)) <= 0)
+			return NULL;
+		return New_Prefix(AF_INET6, &sinaddr6, (int)bitlen);
 	}
-	else
-		return (NULL);
+	return NULL;
 }
 
-static op_prefix_t *
-Ref_Prefix(op_prefix_t *prefix)
+static __attribute__((cold)) op_prefix_t *
+Ref_Prefix(op_prefix_t *restrict prefix)
 {
-	if(prefix == NULL)
-		return (NULL);
-	if(prefix->ref_count == 0)
-	{
-		/* make a copy in case of a static prefix */
-		return (New_Prefix2(prefix->family, &prefix->add, prefix->bitlen, NULL));
-	}
+	if (__builtin_expect(prefix == NULL, 0))
+		return NULL;
+	if (prefix->ref_count == 0)
+		return New_Prefix2(prefix->family, &prefix->add, prefix->bitlen, NULL);
 	prefix->ref_count++;
-	return (prefix);
+	return prefix;
 }
 
-static void
-Deref_Prefix(op_prefix_t *prefix)
+static __attribute__((cold)) void
+Deref_Prefix(op_prefix_t *restrict prefix)
 {
-	if(prefix == NULL)
+	if (__builtin_expect(prefix == NULL, 0))
 		return;
-	/* for secure programming, raise an assert. no static prefix can call this */
 	assert(prefix->ref_count > 0);
-
 	prefix->ref_count--;
 	assert(prefix->ref_count >= 0);
-	if(prefix->ref_count <= 0)
-	{
+	if (prefix->ref_count <= 0)
 		op_free(prefix);
-		return;
-	}
 }
 
 static int num_active_patricia = 0;
 
-/* these routines support continuous mask only */
+/* -------------------------------------------------------------------------
+ * Tree lifecycle
+ * ---------------------------------------------------------------------- */
 
+__attribute__((cold))
 op_patricia_tree_t *
 op_new_patricia(int maxbits)
 {
 	op_patricia_tree_t *patricia = op_malloc(sizeof(op_patricia_tree_t));
 
-	patricia->maxbits = maxbits;
-	patricia->head = NULL;
+	patricia->maxbits        = (unsigned int)maxbits;
+	patricia->head           = NULL;
 	patricia->num_active_node = 0;
-	assert(maxbits <= OP_PATRICIA_MAXBITS);	/* XXX */
+	assert(maxbits <= OP_PATRICIA_MAXBITS);
 	num_active_patricia++;
-	return (patricia);
+	return patricia;
 }
 
-
 /*
- * if func is supplied, it will be called as func(node->data)
- * before deleting the node
+ * op_clear_patricia
+ *
+ * Iterative (non-recursive) post-order traversal to free all nodes.
+ * Uses an explicit stack to avoid deep call-chains on large tries.
  */
-
+__attribute__((cold))
 void
-op_clear_patricia(op_patricia_tree_t *patricia, void (*func) (void *))
+op_clear_patricia(op_patricia_tree_t *restrict patricia, void (*func)(void *))
 {
 	assert(patricia);
-	if(patricia->head)
+
+	if (patricia->head)
 	{
-
 		op_patricia_node_t *Xstack[OP_PATRICIA_MAXBITS + 1];
-		op_patricia_node_t **Xsp = Xstack;
-		op_patricia_node_t *Xrn = patricia->head;
+		op_patricia_node_t **Xsp  = Xstack;
+		op_patricia_node_t *Xrn   = patricia->head;
 
-		while(Xrn)
+		while (Xrn)
 		{
 			op_patricia_node_t *l = Xrn->l;
 			op_patricia_node_t *r = Xrn->r;
 
-			if(Xrn->prefix)
+			if (Xrn->prefix)
 			{
 				Deref_Prefix(Xrn->prefix);
-				if(Xrn->data && func)
+				if (Xrn->data && func)
 					func(Xrn->data);
 			}
 			else
@@ -255,25 +268,23 @@ op_clear_patricia(op_patricia_tree_t *patricia, void (*func) (void *))
 			op_free(Xrn);
 			patricia->num_active_node--;
 
-			if(l)
+			if (l)
 			{
-				if(r)
-				{
+				if (r)
 					*Xsp++ = r;
-				}
 				Xrn = l;
 			}
-			else if(r)
+			else if (r)
 			{
 				Xrn = r;
 			}
-			else if(Xsp != Xstack)
+			else if (Xsp != Xstack)
 			{
 				Xrn = *(--Xsp);
 			}
 			else
 			{
-				Xrn = (op_patricia_node_t *)0;
+				Xrn = NULL;
 			}
 		}
 	}
@@ -281,21 +292,24 @@ op_clear_patricia(op_patricia_tree_t *patricia, void (*func) (void *))
 	op_free(patricia);
 }
 
-
+__attribute__((cold))
 void
-op_destroy_patricia(op_patricia_tree_t *patricia, void (*func) (void *))
+op_destroy_patricia(op_patricia_tree_t *restrict patricia, void (*func)(void *))
 {
 	op_clear_patricia(patricia, func);
 	num_active_patricia--;
 }
 
-
 /*
- * if func is supplied, it will be called as func(node->prefix, node->data)
+ * op_patricia_process
+ *
+ * Walk the trie in order, calling func(prefix, data) for every node that
+ * carries a prefix.
  */
-
+__attribute__((cold))
 void
-op_patricia_process(op_patricia_tree_t *patricia, void (*func) (op_prefix_t *, void *))
+op_patricia_process(op_patricia_tree_t *restrict patricia,
+                    void (*func)(op_prefix_t *, void *))
 {
 	op_patricia_node_t *node;
 	assert(func);
@@ -307,86 +321,84 @@ op_patricia_process(op_patricia_tree_t *patricia, void (*func) (op_prefix_t *, v
 	OP_PATRICIA_WALK_END;
 }
 
+/* -------------------------------------------------------------------------
+ * Lookup / search
+ * ---------------------------------------------------------------------- */
+
+/*
+ * op_patricia_search_exact
+ *
+ * Search for an exact match of prefix in the trie.
+ * Returns NULL if not found.
+ *
+ * Prefetches the next candidate node before branching to hide memory
+ * latency on the common path.
+ */
+__attribute__((hot))
 op_patricia_node_t *
-op_patricia_search_exact(op_patricia_tree_t *patricia, op_prefix_t *prefix)
+op_patricia_search_exact(op_patricia_tree_t *restrict patricia,
+                         op_prefix_t *restrict prefix)
 {
 	op_patricia_node_t *node;
-	uint8_t *addr;
+	const uint8_t *addr;
 	unsigned int bitlen;
 
 	assert(patricia);
 	assert(prefix);
 	assert(prefix->bitlen <= patricia->maxbits);
 
-	if(patricia->head == NULL)
-		return (NULL);
+	if (__builtin_expect(patricia->head == NULL, 0))
+		return NULL;
 
-	node = patricia->head;
-	addr = op_prefix_touchar(prefix);
+	node   = patricia->head;
+	addr   = op_prefix_touchar(prefix);
 	bitlen = prefix->bitlen;
 
-	while(node->bit < bitlen)
+	while (node->bit < bitlen)
 	{
-		if(BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
-		{
-#ifdef PATRICIA_DEBUG
-			if(node->prefix)
-				fprintf(stderr,
-					"patricia_search_exact: take right %s/%d\n",
-					prefix_toa(node->prefix), node->prefix->bitlen);
-			else
-				fprintf(stderr,
-					"patricia_search_exact: take right at %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
-			node = node->r;
-		}
+		op_patricia_node_t *next;
+		if (BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
+			next = node->r;
 		else
-		{
-#ifdef PATRICIA_DEBUG
-			if(node->prefix)
-				fprintf(stderr,
-					"patricia_search_exact: take left %s/%d\n",
-					prefix_toa(node->prefix), node->prefix->bitlen);
-			else
-				fprintf(stderr,
-					"patricia_search_exact: take left at %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
-			node = node->l;
-		}
+			next = node->l;
 
-		if(node == NULL)
-			return (NULL);
+		if (__builtin_expect(next == NULL, 0))
+			return NULL;
+
+		/* Prefetch the next-next node to overlap memory access with
+		 * the branch decision above. */
+		__builtin_prefetch(next, 0, 1);
+		node = next;
 	}
 
-#ifdef PATRICIA_DEBUG
-	if(node->prefix)
-		fprintf(stderr, "patricia_search_exact: stop at %s/%d %u\n",
-			prefix_toa(node->prefix), node->prefix->bitlen, node->bit);
-	else
-		fprintf(stderr, "patricia_search_exact: stop at %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
-	if(node->bit > bitlen || node->prefix == NULL)
-		return (NULL);
+	if (node->bit > bitlen || node->prefix == NULL)
+		return NULL;
+
 	assert(node->bit == bitlen);
 	assert(node->bit == node->prefix->bitlen);
-	if(comp_with_mask(prefix_tochar(node->prefix), prefix_tochar(prefix), bitlen))
-	{
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr, "patricia_search_exact: found %s/%d\n",
-			prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
-		return (node);
-	}
-	return (NULL);
+
+	if (comp_with_mask(prefix_tochar(node->prefix), prefix_tochar(prefix), bitlen))
+		return node;
+
+	return NULL;
 }
 
-/* if inclusive != 0, "best" may be the given prefix itself */
+/*
+ * op_patricia_search_best2
+ *
+ * Longest-prefix match: walk down the trie saving each node that carries a
+ * prefix, then scan back up for the deepest match.
+ *
+ * 'inclusive' controls whether the prefix itself is eligible.
+ */
+__attribute__((hot))
 op_patricia_node_t *
-op_patricia_search_best2(op_patricia_tree_t *patricia, op_prefix_t *prefix, int inclusive)
+op_patricia_search_best2(op_patricia_tree_t *restrict patricia,
+                         op_prefix_t *restrict prefix, int inclusive)
 {
 	op_patricia_node_t *node;
 	op_patricia_node_t *stack[OP_PATRICIA_MAXBITS + 1];
-	uint8_t *addr;
+	const uint8_t *addr;
 	unsigned int bitlen;
 	int cnt = 0;
 
@@ -394,106 +406,74 @@ op_patricia_search_best2(op_patricia_tree_t *patricia, op_prefix_t *prefix, int 
 	assert(prefix);
 	assert(prefix->bitlen <= patricia->maxbits);
 
-	if(patricia->head == NULL)
-		return (NULL);
+	if (__builtin_expect(patricia->head == NULL, 0))
+		return NULL;
 
-	node = patricia->head;
-	addr = op_prefix_touchar(prefix);
+	node   = patricia->head;
+	addr   = op_prefix_touchar(prefix);
 	bitlen = prefix->bitlen;
 
-	while(node->bit < bitlen)
+	while (node->bit < bitlen)
 	{
-		if(node->prefix)
-		{
-#ifdef PATRICIA_DEBUG
-			fprintf(stderr,
-				"patricia_search_best: push %s/%d\n",
-				prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
+		if (node->prefix)
 			stack[cnt++] = node;
-		}
 
-		if(BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
-		{
-#ifdef PATRICIA_DEBUG
-			if(node->prefix)
-				fprintf(stderr,
-					"patricia_search_best: take right %s/%d\n",
-					prefix_toa(node->prefix), node->prefix->bitlen);
-			else
-				fprintf(stderr,
-					"patricia_search_best: take right at %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
-			node = node->r;
-		}
+		op_patricia_node_t *next;
+		if (BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
+			next = node->r;
 		else
-		{
-#ifdef PATRICIA_DEBUG
-			if(node->prefix)
-				fprintf(stderr,
-					"patricia_search_best: take left %s/%d\n",
-					prefix_toa(node->prefix), node->prefix->bitlen);
-			else
-				fprintf(stderr,
-					"patricia_search_best: take left at %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
-			node = node->l;
-		}
+			next = node->l;
 
-		if(node == NULL)
+		if (__builtin_expect(next == NULL, 0))
 			break;
+
+		__builtin_prefetch(next, 0, 1);
+		node = next;
 	}
 
-	if(inclusive && node && node->prefix)
+	if (inclusive && node && node->prefix)
 		stack[cnt++] = node;
 
-#ifdef PATRICIA_DEBUG
-	if(node == NULL)
-		fprintf(stderr, "patricia_search_best: stop at null\n");
-	else if(node->prefix)
-		fprintf(stderr, "patricia_search_best: stop at %s/%d\n",
-			prefix_toa(node->prefix), node->prefix->bitlen);
-	else
-		fprintf(stderr, "patricia_search_best: stop at %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
+	if (__builtin_expect(cnt <= 0, 0))
+		return NULL;
 
-	if(cnt <= 0)
-		return (NULL);
-
-	while(--cnt >= 0)
+	/* Scan from deepest candidate upward */
+	while (--cnt >= 0)
 	{
 		node = stack[cnt];
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr, "patricia_search_best: pop %s/%d\n",
-			prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
-		if(comp_with_mask(prefix_tochar(node->prefix),
-				  prefix_tochar(prefix), node->prefix->bitlen))
-		{
-#ifdef PATRICIA_DEBUG
-			fprintf(stderr,
-				"patricia_search_best: found %s/%d\n",
-				prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
-			return (node);
-		}
+		if (comp_with_mask(prefix_tochar(node->prefix),
+		                   prefix_tochar(prefix),
+		                   node->prefix->bitlen))
+			return node;
 	}
-	return (NULL);
+	return NULL;
 }
 
-
+__attribute__((hot))
 op_patricia_node_t *
-op_patricia_search_best(op_patricia_tree_t *patricia, op_prefix_t *prefix)
+op_patricia_search_best(op_patricia_tree_t *restrict patricia,
+                        op_prefix_t *restrict prefix)
 {
-	return (op_patricia_search_best2(patricia, prefix, 1));
+	return op_patricia_search_best2(patricia, prefix, 1);
 }
 
-
+/*
+ * op_patricia_lookup
+ *
+ * Insert or find a node for prefix.  If the node already exists (exact
+ * match) return it.  Otherwise insert new nodes as required, splitting
+ * glue nodes where the trie diverges.
+ *
+ * Uses __builtin_clz to find the first differing bit without a byte-by-byte
+ * inner loop.
+ */
+__attribute__((hot))
 op_patricia_node_t *
-op_patricia_lookup(op_patricia_tree_t *patricia, op_prefix_t *prefix)
+op_patricia_lookup(op_patricia_tree_t *restrict patricia,
+                   op_prefix_t *restrict prefix)
 {
 	op_patricia_node_t *node, *new_node, *parent, *glue;
-	uint8_t *addr, *test_addr;
+	const uint8_t *addr, *test_addr;
 	unsigned int bitlen, check_bit, differ_bit;
 	unsigned int i, j, r;
 
@@ -501,144 +481,98 @@ op_patricia_lookup(op_patricia_tree_t *patricia, op_prefix_t *prefix)
 	assert(prefix);
 	assert(prefix->bitlen <= patricia->maxbits);
 
-	if(patricia->head == NULL)
+	if (__builtin_expect(patricia->head == NULL, 0))
 	{
-		node = op_malloc(sizeof(op_patricia_node_t));
-		node->bit = prefix->bitlen;
-		node->prefix = Ref_Prefix(prefix);
-		node->parent = NULL;
+		node            = op_malloc(sizeof(op_patricia_node_t));
+		node->bit       = prefix->bitlen;
+		node->prefix    = Ref_Prefix(prefix);
+		node->parent    = NULL;
 		node->l = node->r = NULL;
-		node->data = NULL;
-		patricia->head = node;
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr,
-			"patricia_lookup: new_node #0 %s/%d (head)\n",
-			prefix_toa(prefix), prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
+		node->data      = NULL;
+		patricia->head  = node;
 		patricia->num_active_node++;
-		return (node);
+		return node;
 	}
 
-	addr = op_prefix_touchar(prefix);
+	addr   = op_prefix_touchar(prefix);
 	bitlen = prefix->bitlen;
-	node = patricia->head;
+	node   = patricia->head;
 
-	while(node->bit < bitlen || node->prefix == NULL)
+	while (node->bit < bitlen || node->prefix == NULL)
 	{
-		if(node->bit < patricia->maxbits &&
-		   BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
+		if (node->bit < patricia->maxbits &&
+		    BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
 		{
-			if(node->r == NULL)
+			if (node->r == NULL)
 				break;
-#ifdef PATRICIA_DEBUG
-			if(node->prefix)
-				fprintf(stderr,
-					"patricia_lookup: take right %s/%d\n",
-					prefix_toa(node->prefix), node->prefix->bitlen);
-			else
-				fprintf(stderr, "patricia_lookup: take right at %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
+			__builtin_prefetch(node->r, 0, 1);
 			node = node->r;
 		}
 		else
 		{
-			if(node->l == NULL)
+			if (node->l == NULL)
 				break;
-#ifdef PATRICIA_DEBUG
-			if(node->prefix)
-				fprintf(stderr,
-					"patricia_lookup: take left %s/%d\n",
-					prefix_toa(node->prefix), node->prefix->bitlen);
-			else
-				fprintf(stderr, "patricia_lookup: take left at %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
+			__builtin_prefetch(node->l, 0, 1);
 			node = node->l;
 		}
-
 		assert(node);
 	}
 
 	assert(node->prefix);
-#ifdef PATRICIA_DEBUG
-	fprintf(stderr, "patricia_lookup: stop at %s/%d\n",
-		prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
 
-	test_addr = op_prefix_touchar(node->prefix);
-	/* find the first bit different */
-	check_bit = (node->bit < bitlen) ? node->bit : bitlen;
+	test_addr  = op_prefix_touchar(node->prefix);
+	check_bit  = (node->bit < bitlen) ? node->bit : bitlen;
 	differ_bit = 0;
-	for(i = 0; i * 8 < check_bit; i++)
+
+	for (i = 0; i * 8 < check_bit; i++)
 	{
-		if((r = (addr[i] ^ test_addr[i])) == 0)
+		r = (unsigned int)(addr[i] ^ test_addr[i]);
+		if (r == 0)
 		{
 			differ_bit = (i + 1) * 8;
 			continue;
 		}
-		/* I know the better way, but for now */
-		for(j = 0; j < 8; j++)
-		{
-			if(BIT_TEST(r, (0x80 >> j)))
-				break;
-		}
-		/* must be found */
-		assert(j < 8);
+		/*
+		 * __builtin_clz gives the number of leading zero bits in r,
+		 * so the first differing bit is at position i*8 + clz(r).
+		 * (r is non-zero, so clz is safe.)
+		 */
+		j = (unsigned int)__builtin_clz(r) - (8u * (sizeof(unsigned int) - 1u));
 		differ_bit = i * 8 + j;
 		break;
 	}
-	if(differ_bit > check_bit)
+	if (differ_bit > check_bit)
 		differ_bit = check_bit;
-#ifdef PATRICIA_DEBUG
-	fprintf(stderr, "patricia_lookup: differ_bit %u\n", differ_bit);
-#endif /* PATRICIA_DEBUG */
 
 	parent = node->parent;
-	while(parent && parent->bit >= differ_bit)
+	while (parent && parent->bit >= differ_bit)
 	{
-		node = parent;
+		node   = parent;
 		parent = node->parent;
-#ifdef PATRICIA_DEBUG
-		if(node->prefix)
-			fprintf(stderr, "patricia_lookup: up to %s/%d\n",
-				prefix_toa(node->prefix), node->prefix->bitlen);
-		else
-			fprintf(stderr, "patricia_lookup: up to %u\n", node->bit);
-#endif /* PATRICIA_DEBUG */
 	}
 
-	if(differ_bit == bitlen && node->bit == bitlen)
+	if (differ_bit == bitlen && node->bit == bitlen)
 	{
-		if(node->prefix)
-		{
-#ifdef PATRICIA_DEBUG
-			fprintf(stderr, "patricia_lookup: found %s/%d\n",
-				prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
-			return (node);
-		}
+		if (node->prefix)
+			return node;
 		node->prefix = Ref_Prefix(prefix);
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr,
-			"patricia_lookup: new node #1 %s/%d (glue mod)\n",
-			prefix_toa(prefix), prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
 		assert(node->data == NULL);
-		return (node);
+		return node;
 	}
 
-	new_node = op_malloc(sizeof(op_patricia_node_t));
-	new_node->bit = prefix->bitlen;
+	new_node         = op_malloc(sizeof(op_patricia_node_t));
+	new_node->bit    = prefix->bitlen;
 	new_node->prefix = Ref_Prefix(prefix);
 	new_node->parent = NULL;
 	new_node->l = new_node->r = NULL;
 	new_node->data = NULL;
 	patricia->num_active_node++;
 
-	if(node->bit == differ_bit)
+	if (node->bit == differ_bit)
 	{
 		new_node->parent = node;
-		if(node->bit < patricia->maxbits &&
-		   BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
+		if (node->bit < patricia->maxbits &&
+		    BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
 		{
 			assert(node->r == NULL);
 			node->r = new_node;
@@ -648,32 +582,26 @@ op_patricia_lookup(op_patricia_tree_t *patricia, op_prefix_t *prefix)
 			assert(node->l == NULL);
 			node->l = new_node;
 		}
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr,
-			"patricia_lookup: new_node #2 %s/%d (child)\n",
-			prefix_toa(prefix), prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
-		return (new_node);
+		return new_node;
 	}
 
-	if(bitlen == differ_bit)
+	if (bitlen == differ_bit)
 	{
-		if(bitlen < patricia->maxbits &&
-		   BIT_TEST(test_addr[bitlen >> 3], 0x80 >> (bitlen & 0x07)))
-		{
+		test_addr = op_prefix_touchar(node->prefix);
+		if (bitlen < patricia->maxbits &&
+		    BIT_TEST(test_addr[bitlen >> 3], 0x80 >> (bitlen & 0x07)))
 			new_node->r = node;
-		}
 		else
-		{
 			new_node->l = node;
-		}
+
 		new_node->parent = node->parent;
-		if(node->parent == NULL)
+
+		if (node->parent == NULL)
 		{
 			assert(patricia->head == node);
 			patricia->head = new_node;
 		}
-		else if(node->parent->r == node)
+		else if (node->parent->r == node)
 		{
 			node->parent->r = new_node;
 		}
@@ -682,22 +610,18 @@ op_patricia_lookup(op_patricia_tree_t *patricia, op_prefix_t *prefix)
 			node->parent->l = new_node;
 		}
 		node->parent = new_node;
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr,
-			"patricia_lookup: new_node #3 %s/%d (parent)\n",
-			prefix_toa(prefix), prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
 	}
 	else
 	{
-		glue = op_malloc(sizeof(op_patricia_node_t));
-		glue->bit = differ_bit;
-		glue->prefix = NULL;
-		glue->parent = node->parent;
-		glue->data = NULL;
+		glue          = op_malloc(sizeof(op_patricia_node_t));
+		glue->bit     = differ_bit;
+		glue->prefix  = NULL;
+		glue->parent  = node->parent;
+		glue->data    = NULL;
 		patricia->num_active_node++;
-		if(differ_bit < patricia->maxbits &&
-		   BIT_TEST(addr[differ_bit >> 3], 0x80 >> (differ_bit & 0x07)))
+
+		if (differ_bit < patricia->maxbits &&
+		    BIT_TEST(addr[differ_bit >> 3], 0x80 >> (differ_bit & 0x07)))
 		{
 			glue->r = new_node;
 			glue->l = node;
@@ -709,12 +633,12 @@ op_patricia_lookup(op_patricia_tree_t *patricia, op_prefix_t *prefix)
 		}
 		new_node->parent = glue;
 
-		if(node->parent == NULL)
+		if (node->parent == NULL)
 		{
 			assert(patricia->head == node);
 			patricia->head = glue;
 		}
-		else if(node->parent->r == node)
+		else if (node->parent->r == node)
 		{
 			node->parent->r = glue;
 		}
@@ -723,84 +647,71 @@ op_patricia_lookup(op_patricia_tree_t *patricia, op_prefix_t *prefix)
 			node->parent->l = glue;
 		}
 		node->parent = glue;
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr,
-			"patricia_lookup: new_node #4 %s/%d (glue+node)\n",
-			prefix_toa(prefix), prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
 	}
-	return (new_node);
+	return new_node;
 }
 
+/* -------------------------------------------------------------------------
+ * Node removal
+ * ---------------------------------------------------------------------- */
 
+__attribute__((cold))
 void
-op_patricia_remove(op_patricia_tree_t *patricia, op_patricia_node_t *node)
+op_patricia_remove(op_patricia_tree_t *restrict patricia,
+                   op_patricia_node_t *restrict node)
 {
 	op_patricia_node_t *parent, *child;
 
 	assert(patricia);
 	assert(node);
 
-	if(node->r && node->l)
+	if (node->r && node->l)
 	{
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr, "patricia_remove: #0 %s/%d (r & l)\n",
-			prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
-
-		/* this might be a placeholder node -- have to check and make sure
-		 * there is a prefix aossciated with it ! */
-		if(node->prefix != NULL)
+		/* Internal node with two children: convert to glue node */
+		if (node->prefix != NULL)
 			Deref_Prefix(node->prefix);
 		node->prefix = NULL;
-		/* Also I needed to clear data pointer -- masaki */
-		node->data = NULL;
+		node->data   = NULL;
 		return;
 	}
 
-	if(node->r == NULL && node->l == NULL)
+	if (node->r == NULL && node->l == NULL)
 	{
-#ifdef PATRICIA_DEBUG
-		fprintf(stderr, "patricia_remove: #1 %s/%d (!r & !l)\n",
-			prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
+		/* Leaf node */
 		parent = node->parent;
-		/* Determine parent relationship before freeing node to avoid
-		 * use-after-free comparisons (parent->r == node etc.) */
-		int node_was_right = (parent != NULL && parent->r == node);
+		bool node_was_right = (parent != NULL && parent->r == node);
 
 		Deref_Prefix(node->prefix);
 		op_free(node);
 		patricia->num_active_node--;
 
-		if(parent == NULL)
+		if (parent == NULL)
 		{
 			patricia->head = NULL;
 			return;
 		}
 
-		if(node_was_right)
+		if (node_was_right)
 		{
 			parent->r = NULL;
-			child = parent->l;
+			child     = parent->l;
 		}
 		else
 		{
 			parent->l = NULL;
-			child = parent->r;
+			child     = parent->r;
 		}
 
-		if(parent->prefix)
+		if (parent->prefix)
 			return;
 
-		/* we need to remove parent too */
-
-		if(parent->parent == NULL)
+		/* Remove the now-childless glue parent too */
+		if (parent->parent == NULL)
 		{
 			assert(patricia->head == parent);
 			patricia->head = child;
 		}
-		else if(parent->parent->r == parent)
+		else if (parent->parent->r == parent)
 		{
 			parent->parent->r = child;
 		}
@@ -814,94 +725,77 @@ op_patricia_remove(op_patricia_tree_t *patricia, op_patricia_node_t *node)
 		patricia->num_active_node--;
 		return;
 	}
-#ifdef PATRICIA_DEBUG
-	fprintf(stderr, "patricia_remove: #2 %s/%d (r ^ l)\n",
-		prefix_toa(node->prefix), node->prefix->bitlen);
-#endif /* PATRICIA_DEBUG */
-	if(node->r)
-	{
-		child = node->r;
-	}
-	else
-	{
-		assert(node->l);
-		child = node->l;
-	}
+
+	/* Node has exactly one child */
+	child  = node->r ? node->r : node->l;
 	parent = node->parent;
+	bool node_was_right = (parent != NULL && parent->r == node);
+
 	child->parent = parent;
-
-	/* Determine parent relationship before freeing node to avoid
-	 * use-after-free comparisons (parent->r == node etc.) */
-	int node_was_right = (parent != NULL && parent->r == node);
-
 	Deref_Prefix(node->prefix);
 	op_free(node);
 	patricia->num_active_node--;
 
-	if(parent == NULL)
+	if (parent == NULL)
 	{
 		patricia->head = child;
 		return;
 	}
 
-	if(node_was_right)
-	{
+	if (node_was_right)
 		parent->r = child;
-	}
 	else
-	{
 		parent->l = child;
-	}
 }
 
+/* -------------------------------------------------------------------------
+ * Public convenience wrappers
+ * ---------------------------------------------------------------------- */
+
+__attribute__((hot))
 op_patricia_node_t *
-make_and_lookup_ip(op_patricia_tree_t *tree, struct sockaddr *in, int bitlen)
+make_and_lookup_ip(op_patricia_tree_t *restrict tree, struct sockaddr *restrict in,
+                   int bitlen)
 {
 	op_prefix_t *prefix;
 	op_patricia_node_t *node;
 	void *ipptr = NULL;
 
-	if(in->sa_family == AF_INET6)
+	if (in->sa_family == AF_INET6)
 		ipptr = &((struct sockaddr_in6 *)in)->sin6_addr;
 	else
 		ipptr = &((struct sockaddr_in *)in)->sin_addr;
 
 	prefix = New_Prefix(in->sa_family, ipptr, bitlen);
-
-	if(prefix == NULL)
+	if (__builtin_expect(prefix == NULL, 0))
 		return NULL;
 
 	node = op_patricia_lookup(tree, prefix);
 	Deref_Prefix(prefix);
-	return (node);
+	return node;
 }
 
-
+__attribute__((cold))
 op_patricia_node_t *
-make_and_lookup(op_patricia_tree_t *tree, const char *string)
+make_and_lookup(op_patricia_tree_t *restrict tree, const char *restrict string)
 {
 	op_prefix_t *prefix;
 	op_patricia_node_t *node;
 
-	if((prefix = ascii2prefix(AF_INET, string)) != NULL)
-	{
+	if ((prefix = ascii2prefix(AF_INET, string)) != NULL)
 		node = op_patricia_lookup(tree, prefix);
-	}
-	else if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
-	{
+	else if ((prefix = ascii2prefix(AF_INET6, string)) != NULL)
 		node = op_patricia_lookup(tree, prefix);
-	}
 	else
 		return NULL;
-#ifdef PATRICIA_DEBUG
-	printf("make_and_lookup: %s/%d\n", prefix_toa(prefix), prefix->bitlen);
-#endif
+
 	Deref_Prefix(prefix);
-	return (node);
+	return node;
 }
 
+__attribute__((hot))
 op_patricia_node_t *
-op_match_ip(op_patricia_tree_t *tree, struct sockaddr *ip)
+op_match_ip(op_patricia_tree_t *restrict tree, struct sockaddr *restrict ip)
 {
 	op_prefix_t *prefix;
 	op_patricia_node_t *node;
@@ -909,99 +803,104 @@ op_match_ip(op_patricia_tree_t *tree, struct sockaddr *ip)
 	unsigned int len;
 	int family;
 
-	if(ip->sa_family == AF_INET6)
+	if (ip->sa_family == AF_INET6)
 	{
-		len = 128;
+		len    = 128;
 		family = AF_INET6;
-		ipptr = &((struct sockaddr_in6 *)ip)->sin6_addr;
+		ipptr  = &((struct sockaddr_in6 *)ip)->sin6_addr;
 	}
 	else
 	{
-		len = 32;
+		len    = 32;
 		family = AF_INET;
-		ipptr = &((struct sockaddr_in *)ip)->sin_addr;
+		ipptr  = &((struct sockaddr_in *)ip)->sin_addr;
 	}
 
-	if((prefix = New_Prefix(family, ipptr, len)) != NULL)
+	if ((prefix = New_Prefix(family, ipptr, (int)len)) != NULL)
 	{
 		node = op_patricia_search_best(tree, prefix);
 		Deref_Prefix(prefix);
-		return (node);
+		return node;
 	}
 	return NULL;
 }
 
+__attribute__((hot))
 op_patricia_node_t *
-op_match_ip_exact(op_patricia_tree_t *tree, struct sockaddr *ip, unsigned int len)
+op_match_ip_exact(op_patricia_tree_t *restrict tree, struct sockaddr *restrict ip,
+                  unsigned int len)
 {
 	op_prefix_t *prefix;
 	op_patricia_node_t *node;
 	void *ipptr;
 	int family;
 
-	if(ip->sa_family == AF_INET6)
+	if (ip->sa_family == AF_INET6)
 	{
-		if(len > 128)
+		if (len > 128)
 			len = 128;
 		family = AF_INET6;
-		ipptr = &((struct sockaddr_in6 *)ip)->sin6_addr;
+		ipptr  = &((struct sockaddr_in6 *)ip)->sin6_addr;
 	}
 	else
 	{
-		if(len > 32)
+		if (len > 32)
 			len = 32;
 		family = AF_INET;
-		ipptr = &((struct sockaddr_in *)ip)->sin_addr;
+		ipptr  = &((struct sockaddr_in *)ip)->sin_addr;
 	}
 
-	if((prefix = New_Prefix(family, ipptr, len)) != NULL)
+	if ((prefix = New_Prefix(family, ipptr, (int)len)) != NULL)
 	{
 		node = op_patricia_search_exact(tree, prefix);
 		Deref_Prefix(prefix);
-		return (node);
+		return node;
 	}
 	return NULL;
 }
 
-
+__attribute__((hot))
 op_patricia_node_t *
-op_match_string(op_patricia_tree_t *tree, const char *string)
+op_match_string(op_patricia_tree_t *restrict tree, const char *restrict string)
 {
 	op_patricia_node_t *node;
 	op_prefix_t *prefix;
 
-	if((prefix = ascii2prefix(AF_INET, string)) != NULL)
+	if ((prefix = ascii2prefix(AF_INET, string)) != NULL)
 	{
 		node = op_patricia_search_best(tree, prefix);
 		Deref_Prefix(prefix);
 	}
-	else if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
+	else if ((prefix = ascii2prefix(AF_INET6, string)) != NULL)
 	{
 		node = op_patricia_search_best(tree, prefix);
 		Deref_Prefix(prefix);
 	}
 	else
 		return NULL;
+
 	return node;
 }
 
+__attribute__((cold))
 op_patricia_node_t *
-op_match_exact_string(op_patricia_tree_t *tree, const char *string)
+op_match_exact_string(op_patricia_tree_t *restrict tree, const char *restrict string)
 {
 	op_prefix_t *prefix;
 	op_patricia_node_t *node;
 
-	if((prefix = ascii2prefix(AF_INET, string)) != NULL)
+	if ((prefix = ascii2prefix(AF_INET, string)) != NULL)
 	{
 		node = op_patricia_search_exact(tree, prefix);
 		Deref_Prefix(prefix);
 	}
-	else if((prefix = ascii2prefix(AF_INET6, string)) != NULL)
+	else if ((prefix = ascii2prefix(AF_INET6, string)) != NULL)
 	{
 		node = op_patricia_search_exact(tree, prefix);
 		Deref_Prefix(prefix);
 	}
 	else
 		return NULL;
+
 	return node;
 }

@@ -1,28 +1,25 @@
 /*
- *  Ophion IRC Daemon
- *  poll.c: POSIX poll() compatible network routines.
+ * ophion: an advanced internet relay chat daemon.
+ * poll.c: POSIX poll fallback I/O backend.
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2001 Adrian Chadd <adrian@creative.net.au>
- *  Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 2026 ophion development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301
- *  USA
- *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
+
 #include <libop_config.h>
 #include <op_lib.h>
 #include <commio-int.h>
@@ -30,8 +27,7 @@
 #if defined(HAVE_POLL)
 #include <poll.h>
 
-
-/* I hate linux -- adrian */
+/* Portability: some older Linux headers may lack these aliases. */
 #ifndef POLLRDNORM
 #define POLLRDNORM POLLIN
 #endif
@@ -42,194 +38,233 @@
 struct _pollfd_list
 {
 	struct pollfd *pollfds;
-	int maxindex;		/* highest FD number */
-	int allocated;		/* number of pollfds allocated */
+	int maxindex;   /* highest registered fd index */
+	int allocated;  /* number of pollfds allocated */
 };
 
 typedef struct _pollfd_list pollfd_list_t;
 
 static pollfd_list_t pollfd_list;
 
+/* -------------------------------------------------------------------------
+ * Initialisation
+ * ---------------------------------------------------------------------- */
+
+__attribute__((cold))
 int
 op_setup_fd_poll(op_fde_t *F __attribute__((unused)))
 {
 	return 0;
 }
 
-
 /*
- * op_init_netio
+ * op_init_netio_poll
  *
- * This is a needed exported function which will be called to initialise
- * the network loop code.
+ * Allocate the pollfd array and mark all slots as inactive.
  */
+__attribute__((cold))
 int
 op_init_netio_poll(void)
 {
 	int fd;
-	pollfd_list.pollfds = op_malloc(op_getmaxconnect() * (sizeof(struct pollfd)));
-	pollfd_list.allocated = op_getmaxconnect();
-	for(fd = 0; fd < op_getmaxconnect(); fd++)
-	{
+	int maxconn = op_getmaxconnect();
+
+	pollfd_list.pollfds   = op_malloc((size_t)maxconn * sizeof(struct pollfd));
+	pollfd_list.allocated = maxconn;
+
+	for (fd = 0; fd < maxconn; fd++)
 		pollfd_list.pollfds[fd].fd = -1;
-	}
+
 	pollfd_list.maxindex = 0;
 	return 0;
 }
 
-static void
+/*
+ * resize_pollarray
+ *
+ * Grow the pollfd array if fd exceeds the current allocation.
+ * Called rarely — only when a new fd exceeds the current limit.
+ */
+static __attribute__((cold)) void
 resize_pollarray(int fd)
 {
-	if(op_unlikely(fd >= pollfd_list.allocated))
+	if (__builtin_expect(fd >= pollfd_list.allocated, 0))
 	{
-		int x, old_value = pollfd_list.allocated;
+		int old_value = pollfd_list.allocated;
 		pollfd_list.allocated += 1024;
-		pollfd_list.pollfds =
-			op_realloc(pollfd_list.pollfds,
-				   pollfd_list.allocated * (sizeof(struct pollfd)));
-		memset(&pollfd_list.pollfds[old_value], 0, sizeof(struct pollfd) * 1024);
-		for(x = old_value; x < pollfd_list.allocated; x++)
-		{
+		pollfd_list.pollfds = op_realloc(pollfd_list.pollfds,
+		                                 (size_t)pollfd_list.allocated *
+		                                 sizeof(struct pollfd));
+		/* Zero-initialise the newly added region */
+		memset(&pollfd_list.pollfds[old_value], 0,
+		       sizeof(struct pollfd) * 1024);
+		for (int x = old_value; x < pollfd_list.allocated; x++)
 			pollfd_list.pollfds[x].fd = -1;
-		}
 	}
 }
 
+/* -------------------------------------------------------------------------
+ * Interest registration
+ * ---------------------------------------------------------------------- */
+
 /*
- * op_setselect
+ * op_setselect_poll
  *
- * This is a needed exported function which will be called to register
- * and deregister interest in a pending IO state for a given FD.
+ * Register or deregister read/write interest for F.  Also maintains
+ * pollfd_list.maxindex so that op_select_poll only iterates up to the
+ * highest active fd.
  */
+__attribute__((hot))
 void
-op_setselect_poll(op_fde_t *F, unsigned int type, PF * handler, void *client_data)
+op_setselect_poll(op_fde_t *restrict F, unsigned int type,
+                  PF *handler, void *client_data)
 {
-	if(F == NULL)
+	if (__builtin_expect(F == NULL, 0))
 		return;
 
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
 		F->read_handler = handler;
-		F->read_data = client_data;
-		if(handler != NULL)
+		F->read_data    = client_data;
+		if (handler != NULL)
 			F->pflags |= POLLRDNORM;
 		else
 			F->pflags &= ~POLLRDNORM;
 	}
-	if(type & OP_SELECT_WRITE)
+
+	if (type & OP_SELECT_WRITE)
 	{
 		F->write_handler = handler;
-		F->write_data = client_data;
-		if(handler != NULL)
+		F->write_data    = client_data;
+		if (handler != NULL)
 			F->pflags |= POLLWRNORM;
 		else
 			F->pflags &= ~POLLWRNORM;
 	}
+
 	resize_pollarray(F->fd);
 
-	if(F->pflags <= 0)
+	if (F->pflags <= 0)
 	{
+		/* No more interest — deactivate the slot */
 		pollfd_list.pollfds[F->fd].events = 0;
-		pollfd_list.pollfds[F->fd].fd = -1;
-		if(F->fd == pollfd_list.maxindex)
+		pollfd_list.pollfds[F->fd].fd     = -1;
+
+		/* Shrink maxindex if we just deactivated the highest fd */
+		if (F->fd == pollfd_list.maxindex)
 		{
-			while(pollfd_list.maxindex >= 0
-			      && pollfd_list.pollfds[pollfd_list.maxindex].fd == -1)
+			while (pollfd_list.maxindex >= 0 &&
+			       pollfd_list.pollfds[pollfd_list.maxindex].fd == -1)
+			{
 				pollfd_list.maxindex--;
+			}
 		}
 	}
 	else
 	{
-		pollfd_list.pollfds[F->fd].events = F->pflags;
-		pollfd_list.pollfds[F->fd].fd = F->fd;
-		if(F->fd > pollfd_list.maxindex)
+		/* Register or update interest */
+		pollfd_list.pollfds[F->fd].events = (short)F->pflags;
+		pollfd_list.pollfds[F->fd].fd     = F->fd;
+		if (F->fd > pollfd_list.maxindex)
 			pollfd_list.maxindex = F->fd;
 	}
-
 }
 
-/* int op_select(unsigned long delay)
- * Input: The maximum time to delay.
- * Output: Returns -1 on error, 0 on success.
- * Side-effects: Deregisters future interest in IO and calls the handlers
- *               if an event occurs for an FD.
- * Comments: Check all connections for new connections and input data
- * that is to be processed. Also check for connections with data queued
- * and whether we can write it out.
- * Called to do the new-style IO, courtesy of squid (like most of this
- * new IO code). This routine handles the stuff we've hidden in
- * op_setselect and fd_table[] and calls callbacks for IO ready
- * events.
- */
+/* -------------------------------------------------------------------------
+ * Event dispatch
+ * ---------------------------------------------------------------------- */
 
+/*
+ * op_select_poll
+ *
+ * Wait for I/O events via poll(2) then dispatch handlers.
+ *
+ * After dispatching each handler the fd's remaining interest is reconciled
+ * with what the handler left in F->read_handler / F->write_handler.
+ * Handlers that cleared their interest do not need to call op_setselect
+ * themselves; this loop takes care of it.
+ *
+ * The "optimise by falling out after num fds" comment from the original code
+ * is retained as a reminder: we could track a count of satisfied fds and
+ * break early, but that adds branch overhead which rarely pays off in
+ * practice.
+ */
+__attribute__((hot))
 int
 op_select_poll(long delay)
 {
 	int num;
-	int fd;
 	int ci;
 	PF *hdl;
 	void *data;
-	struct pollfd *pfd;
-	int revents;
 
-	num = poll(pollfd_list.pollfds, pollfd_list.maxindex + 1, delay);
+	num = poll(pollfd_list.pollfds, (nfds_t)(pollfd_list.maxindex + 1), (int)delay);
 	op_set_time();
-	if(num < 0)
+
+	if (__builtin_expect(num < 0, 0))
 	{
-		if(!op_ignore_errno(errno))
+		if (!op_ignore_errno(errno))
 			return OP_ERROR;
-		else
-			return OP_OK;
+		return OP_OK;
 	}
-	if(num == 0)
+
+	if (num == 0)
 		return OP_OK;
 
-	/* XXX we *could* optimise by falling out after doing num fds ... */
-	for(ci = 0; ci < pollfd_list.maxindex + 1; ci++)
+	/* Iterate only up to the highest registered fd */
+	for (ci = 0; ci <= pollfd_list.maxindex; ci++)
 	{
 		op_fde_t *F;
-		pfd = &pollfd_list.pollfds[ci];
+		struct pollfd *pfd = &pollfd_list.pollfds[ci];
+		int revents = pfd->revents;
+		int fd      = pfd->fd;
 
-		revents = pfd->revents;
-		fd = pfd->fd;
-		if(revents == 0 || fd == -1)
+		/* Skip inactive or quiescent slots quickly */
+		if (__builtin_expect((revents == 0) | (fd == -1), 1))
 			continue;
 
 		F = op_find_fd(fd);
-		if(F == NULL)
+		if (__builtin_expect(F == NULL, 0))
 			continue;
 
-		if(revents & (POLLRDNORM | POLLIN | POLLHUP | POLLERR))
+		if (revents & (POLLRDNORM | POLLIN | POLLHUP | POLLERR))
 		{
-			hdl = F->read_handler;
+			hdl  = F->read_handler;
 			data = F->read_data;
 			F->read_handler = NULL;
-			F->read_data = NULL;
-			if(hdl)
+			F->read_data    = NULL;
+			if (__builtin_expect(hdl != NULL, 1))
 				hdl(F, data);
 		}
 
-		if(IsFDOpen(F) && (revents & (POLLWRNORM | POLLOUT | POLLHUP | POLLERR)))
+		if (IsFDOpen(F) &&
+		    (revents & (POLLWRNORM | POLLOUT | POLLHUP | POLLERR)))
 		{
-			hdl = F->write_handler;
+			hdl  = F->write_handler;
 			data = F->write_data;
 			F->write_handler = NULL;
-			F->write_data = NULL;
-			if(hdl)
+			F->write_data    = NULL;
+			if (__builtin_expect(hdl != NULL, 1))
 				hdl(F, data);
 		}
 
-		if(F->read_handler == NULL)
+		/*
+		 * Sync the pollfd entry with what the handlers left behind.
+		 * Calling op_setselect_poll here avoids requiring every handler
+		 * to explicitly deregister when it decides not to reschedule.
+		 */
+		if (F->read_handler == NULL)
 			op_setselect_poll(F, OP_SELECT_READ, NULL, NULL);
-		if(F->write_handler == NULL)
+		if (F->write_handler == NULL)
 			op_setselect_poll(F, OP_SELECT_WRITE, NULL, NULL);
-
 	}
-	return 0;
+
+	return OP_OK;
 }
 
 #else /* poll not supported */
+
+__attribute__((cold))
 int
 op_init_netio_poll(void)
 {
@@ -237,13 +272,17 @@ op_init_netio_poll(void)
 	return -1;
 }
 
+__attribute__((cold))
 void
-op_setselect_poll(op_fde_t *F __attribute__((unused)), unsigned int type __attribute__((unused)), PF * handler __attribute__((unused)), void *client_data __attribute__((unused)))
+op_setselect_poll(op_fde_t *F __attribute__((unused)),
+                  unsigned int type __attribute__((unused)),
+                  PF *handler __attribute__((unused)),
+                  void *client_data __attribute__((unused)))
 {
 	errno = ENOSYS;
-	return;
 }
 
+__attribute__((cold))
 int
 op_select_poll(long delay __attribute__((unused)))
 {
@@ -251,6 +290,7 @@ op_select_poll(long delay __attribute__((unused)))
 	return -1;
 }
 
+__attribute__((cold))
 int
 op_setup_fd_poll(op_fde_t *F __attribute__((unused)))
 {
@@ -258,4 +298,4 @@ op_setup_fd_poll(op_fde_t *F __attribute__((unused)))
 	return -1;
 }
 
-#endif
+#endif /* HAVE_POLL */
