@@ -1488,7 +1488,34 @@ rdns\_lookups
     in environments where DNS is slow or unavailable.  Has no effect when
     ``disable_auth = yes``.
 
-    Default: ``yes``.
+    Default: ``no``.
+
+secure\_dns
+    Boolean (yes/no).  Encrypt all DNS queries (forward lookups, rDNS,
+    and DNSBL queries) using DNS over TLS (DoT, RFC 7858) instead of
+    plain UDP.  Requires Ophion compiled with wolfSSL support (standard
+    in all packages).
+
+    When enabled, set ``dns_server`` to the IP address of your preferred
+    DoT resolver.
+
+    Default: ``no``.
+
+dns\_server
+    Quoted string.  IP address of the DNS over TLS resolver to use when
+    ``secure_dns = yes``.  Must be a dotted-decimal IPv4 or bracketed
+    IPv6 address — hostnames are not accepted here.
+
+    Well-known public resolvers: ``"1.1.1.1"`` (Cloudflare),
+    ``"9.9.9.9"`` (Quad9), ``"8.8.8.8"`` (Google).
+
+    Default: ``"1.1.1.1"``.
+
+dns\_port
+    Integer.  TCP port for the DoT connection.  The RFC 7858 standard
+    port is 853; only change this if your resolver listens elsewhere.
+
+    Default: ``853``.
 
 **IRC operator protection options**
 
@@ -1583,30 +1610,176 @@ serverhide {} block
 The serverhide block specifies options related to server hiding. The
 options are documented in ``reference.conf``.
 
-blacklist {} block
-------------------
+dnsbl {} block
+--------------
+
+.. note::
+
+   ``blacklist {}`` is a deprecated alias for ``dnsbl {}``.  It accepts
+   the same directives but logs a warning on config load.  Convert all
+   ``blacklist {}`` blocks to ``dnsbl {}`` blocks.
 
 ::
 
-    blacklist {
-    	host = "text";
-    	reject_reason = "text";
+    dnsbl {
+        host = "rbl.efnetrbl.org";
+        type = ipv4;
+        reject_reason = "${nick}, your IP (${ip}) is listed in ${dnsbl-host}.";
+        action = reject;
+        log = yes;
+        enabled = yes;
     };
 
-The blacklist block specifies DNS blacklists to check. Listed clients
-will not be allowed to connect. IPv6 clients are not checked against
-these.
+Each ``dnsbl {}`` block configures one DNS-based blocklist zone.  All
+configured zones are queried in parallel for every incoming client.
+The first positive match from any zone triggers the configured action.
 
-Multiple blacklists can be specified, in pairs with first host then
-reject\_reason.
+Use IRC-specific lists only — e-mail spam lists (SPEWS, SORBS, etc.)
+have poor overlap with IRC users and will cause excessive false positives.
 
-**blacklist {} variables**
+**How it works**
 
-host
-    The DNSBL to use.
+The connecting client's IP is reversed and prepended to the zone hostname
+to form a DNS A-record query::
 
-reject\_reason
-    The reason to send to listed clients when disconnecting them.
+    IPv4:  d.c.b.a.zone.example.com
+    IPv6:  nibble-reversed-expanded.zone.example.com
+
+If the query returns any A record (NXDOMAIN = clean) the result is compared
+against the ``matches`` list (when configured).
+
+**dnsbl {} variables**
+
+host (required)
+    The DNSBL zone hostname.  Example: ``"rbl.efnetrbl.org"``.
+
+type (optional)
+    Address families to query: ``ipv4``, ``ipv6``, or both
+    (``ipv4, ipv6``).  Default: ``ipv4``.
+
+matches (optional)
+    A quoted list of A-record return values that count as hits.  When
+    omitted, any DNS answer counts as a match.
+
+    Two formats:
+
+    - Last-octet: ``"4"`` ``"127"`` — matches if the last byte equals this
+    - Full IPv4: ``"127.0.0.10"`` — matches only that exact return address
+
+    Most zones return ``127.0.0.x`` with different ``x`` per abuse
+    category.  Use ``matches`` to accept only relevant categories.
+
+reject\_reason (required)
+    Message sent to blocked clients (numeric 465 / ERROR).  Supports
+    template variables:
+
+    - ``${ip}`` — connecting IP address
+    - ``${host}`` — resolved hostname (or IP if rDNS is disabled)
+    - ``${dnsbl-host}`` — DNSBL zone that produced the match
+    - ``${nick}`` — client's nick
+    - ``${network-name}`` — ``serverinfo::network_name``
+
+action (optional)
+    What to do on a positive match.  Default: ``reject``.
+
+    ``reject``
+        Disconnect the client immediately with ``reject_reason``.
+
+    ``warn``
+        Allow the client through but send an SNO\_REJ (+j) oper notice.
+        Useful for monitoring a new zone before enforcing it.
+
+    ``kline``
+        Block the client and add a temporary K-line for their IP.
+        Hold time is controlled by the ``duration`` directive.
+
+duration (optional)
+    K-line hold time when ``action = kline``.  Accepts time suffixes
+    (``minutes``, ``hours``, ``days``).  Default: ``1 hour``.
+
+log (optional)
+    Boolean (yes/no).  Whether to send an SNO\_REJ (+j) oper notice
+    when this zone blocks or warns.  Default: ``yes``.
+
+enabled (optional)
+    Boolean (yes/no).  Set to ``no`` to disable the zone without
+    removing the block from the config file.  Disabled zones are never
+    queried.  Default: ``yes``.
+
+**Exemptions**
+
+DNSBL checks are skipped for clients whose ``auth {}`` block has:
+
+- ``dnsbl_exempt`` — skip DNSBL only
+- ``kline_exempt`` — implies ``dnsbl_exempt``
+
+**Statistics**
+
+``/STATS d`` shows each configured DNSBL zone with its cumulative hit count.
+
+iplist {} block
+---------------
+
+::
+
+    iplist {
+        url = "https://www.spamhaus.org/drop/drop.txt";
+        name = "Spamhaus DROP";
+        reject_reason = "${nick}, your IP (${ip}) is on a local blocklist.";
+        action = reject;
+        refresh = 86400;
+        log = yes;
+        enabled = yes;
+    };
+
+Each ``iplist {}`` block downloads a plain-text CIDR/IP blocklist file
+and checks every connecting client against it **before** any DNSBL DNS
+queries fire.  Matched IPs skip DNS entirely — the check is an in-memory
+bitwise CIDR comparison with no network round-trip.
+
+The download runs asynchronously (non-blocking fork + exec of ``curl``
+or ``wget``).  The main event loop is never blocked.  Lists are refreshed
+at the configured interval.
+
+**File format**
+
+One CIDR prefix or bare IP per line.  Lines beginning with ``#`` or
+``;`` are comments and ignored.  Both IPv4 and IPv6 entries are accepted::
+
+    192.0.2.0/24
+    10.20.0.0/20
+    2001:db8::/32
+    198.51.100.42
+
+**iplist {} variables**
+
+url (required)
+    Full HTTP/HTTPS URL of the CIDR list to download.
+
+name (optional)
+    Short label shown in oper notices and the ``${list-name}`` template
+    variable.  Defaults to the URL when omitted.
+
+reject\_reason (required)
+    Message sent to blocked clients.  Same template variables as
+    ``dnsbl {}`` plus ``${list-name}`` (the ``name`` directive).
+
+action (optional)
+    Same as ``dnsbl {}``: ``reject``, ``warn``, or ``kline``.
+    Default: ``reject``.
+
+duration (optional)
+    K-line hold time when ``action = kline``.  Default: ``1 hour``.
+
+refresh (optional)
+    Re-download interval in seconds.  Set to ``0`` to download once at
+    startup and never again.  Default: ``3600`` (one hour).
+
+log (optional)
+    Boolean (yes/no).  Default: ``yes``.
+
+enabled (optional)
+    Boolean (yes/no).  Default: ``yes``.
 
 alias {} block
 --------------

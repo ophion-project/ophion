@@ -626,6 +626,78 @@ and the per-listener MOTD against a live server instance.
   §24 tests would hang until authd's DNS timeout fired; they now complete
   in milliseconds.
 
+#### Connection filtering — DNSBL expansion, iplist, DNS over TLS
+
+##### DNSBL expanded directives
+
+Four new directives are available in every `dnsbl {}` block:
+
+| Directive | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `action` | `reject` \| `warn` \| `kline` | `reject` | What to do on a hit. `warn` allows the client through but notifies opers. `kline` also adds a temporary K-line. |
+| `duration` | time value | `1 hour` | K-line hold time; only meaningful with `action = kline`. |
+| `log` | yes/no | `yes` | Whether to send an SNO_REJ oper notice on a hit. |
+| `enabled` | yes/no | `yes` | Disable a zone without removing its block from the config. |
+
+Example with all new fields:
+
+```
+dnsbl {
+    host = "dnsbl.example.com";
+    type = ipv4, ipv6;
+    matches = "1", "2";
+    reject_reason = "${nick}, your IP (${ip}) is in ${dnsbl-host}.";
+    action = kline;
+    duration = 6 hours;
+    log = yes;
+    enabled = yes;
+};
+```
+
+##### iplist{} — downloadable CIDR blocklist
+
+A new top-level config block downloads a plain-text CIDR/IP file at startup
+and checks each connecting client against it **before** any DNSBL DNS queries
+fire.  Matched IPs are handled without any DNS round-trip.
+
+The download runs via a non-blocking fork+exec of `curl` (falling back to
+`wget`).  The main event loop never blocks.  The list is parsed and loaded
+into memory when the child exits, and re-downloaded at the configured refresh
+interval.
+
+```
+iplist {
+    url = "https://www.spamhaus.org/drop/drop.txt";   /* required */
+    name = "Spamhaus DROP";                           /* optional label */
+    reject_reason = "${nick}, your IP (${ip}) is on a local blocklist.";
+    action = reject;        /* reject | warn | kline */
+    duration = 1 hour;      /* K-line duration when action=kline */
+    refresh = 86400;        /* re-download interval in seconds; 0=once */
+    log = yes;
+    enabled = yes;
+};
+```
+
+Template variables in `reject_reason`: same as `dnsbl{}` plus `${list-name}`
+(the value of the `name` directive).
+
+##### DNS over TLS (DoT, RFC 7858)
+
+All DNS queries (forward, rDNS, DNSBL) can now be encrypted over a TLS
+connection to a configurable DoT resolver.  Requires wolfSSL (standard in
+all Ophion builds).
+
+```
+general {
+    secure_dns = yes;          /* enable DNS over TLS */
+    dns_server = "1.1.1.1";   /* DoT server IP (default: 1.1.1.1 Cloudflare) */
+    dns_port   = 853;          /* TCP port (default: 853, RFC 7858 standard) */
+};
+```
+
+Well-known public DoT resolvers: `1.1.1.1` (Cloudflare), `9.9.9.9` (Quad9),
+`8.8.8.8` (Google), `208.67.222.222` (OpenDNS).
+
 #### DNSBL connection filtering
 
 The DNSBL subsystem was rewritten in-process (`ircd/authproc.c`), replacing
@@ -702,11 +774,10 @@ Exempt match notice (to client):
 
 **Client notices during connection**
 
-While lookups are in progress the connecting client receives:
-- `*** Looking up your hostname...`
-- `*** Found your hostname: <hostname>` / `*** Couldn't look up your hostname`
+No notices are sent to the client while lookups are in progress — the
+connection proceeds silently.
 
-Blocked clients additionally receive:
+Blocked clients receive:
 - ERR_YOUREBANNEDCREEP (465) with the parsed `reject_reason` message
 - A reject-list entry (prevents immediate reconnect flooding)
 
