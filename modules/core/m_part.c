@@ -66,7 +66,7 @@ DECLARE_MODULE_AV2(part, NULL, NULL, part_clist, part_hlist, NULL, NULL, NULL, p
 static void part_one_client(struct Client *restrict client_p,
                              struct Client *restrict source_p,
                              char *restrict name,
-                             const char *restrict reason);
+                             const char *reason);
 static bool can_send_part(struct Client *restrict source_p,
                            struct Channel *restrict chptr,
                            struct membership *restrict msptr);
@@ -115,7 +115,7 @@ static void __attribute__((hot))
 part_one_client(struct Client *restrict client_p,
                 struct Client *restrict source_p,
                 char *restrict name,
-                const char *restrict reason)
+                const char *reason)
 {
 	struct Channel    *chptr = find_channel(name);
 	if(__builtin_expect(chptr == NULL, 0))
