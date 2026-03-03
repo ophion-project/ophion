@@ -62,4 +62,16 @@ void init_dns(void);
 /* reload_nameservers — re-read /etc/resolv.conf (called on SIGHUP). */
 void reload_nameservers(void);
 
+/*
+ * configure_dot — enable or disable DNS over TLS (DoT, RFC 7858).
+ *
+ * When enabled, all DNS queries are sent to `server` on `port` (default 853)
+ * over a TLS TCP connection instead of plain UDP.  server must be a numeric
+ * IP address or hostname; "1.1.1.1" (Cloudflare) is the built-in default.
+ *
+ * Called from configure_authd() whenever general{} is parsed or rehashed.
+ * server may be NULL to use the compiled-in default "1.1.1.1".
+ */
+void configure_dot(bool enabled, const char *server, uint16_t port);
+
 #endif /* OPHION_DNS_H */

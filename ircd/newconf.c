@@ -57,6 +57,19 @@ static char *yy_dnsbl_entry_host = NULL;
 static char *yy_dnsbl_entry_reason = NULL;
 static uint8_t yy_dnsbl_entry_iptype = 0;
 static op_dlink_list yy_dnsbl_entry_filters = { NULL, NULL, 0 };
+static uint8_t yy_dnsbl_entry_action = DNSBL_ACTION_REJECT;
+static time_t  yy_dnsbl_entry_duration = 0;
+static bool    yy_dnsbl_entry_log = true;
+static bool    yy_dnsbl_entry_enabled = true;
+
+static char   *yy_iplist_entry_url = NULL;
+static char   *yy_iplist_entry_name = NULL;
+static char   *yy_iplist_entry_reason = NULL;
+static uint8_t yy_iplist_entry_action = DNSBL_ACTION_REJECT;
+static time_t  yy_iplist_entry_duration = 0;
+static time_t  yy_iplist_entry_refresh = 0;
+static bool    yy_iplist_entry_log = true;
+static bool    yy_iplist_entry_enabled = true;
 
 static char *yy_opm_address_ipv4 = NULL;
 static char *yy_opm_address_ipv6 = NULL;
@@ -1996,6 +2009,22 @@ conf_set_channel_autochanmodes(void *data)
 
 /* XXX for below */
 static void conf_set_dnsbl_entry_reason(void *data);
+static int conf_end_iplist(struct TopConf *tc);
+
+/* ---- shared: parse "reject" / "warn" / "kline" string → action code --- */
+static uint8_t
+parse_auth_action(const char *str, const char *block)
+{
+	if (!op_strcasecmp(str, "reject"))
+		return DNSBL_ACTION_REJECT;
+	if (!op_strcasecmp(str, "warn"))
+		return DNSBL_ACTION_WARN;
+	if (!op_strcasecmp(str, "kline"))
+		return DNSBL_ACTION_KLINE;
+
+	conf_report_error("%s::action has unknown value '%s' (use reject/warn/kline)", block, str);
+	return DNSBL_ACTION_REJECT;
+}
 
 #define IPTYPE_IPV4 1
 #define IPTYPE_IPV6 2
@@ -2127,6 +2156,30 @@ conf_set_dnsbl_entry_matches(void *data)
 }
 
 static void
+conf_set_dnsbl_entry_action(void *data)
+{
+	yy_dnsbl_entry_action = parse_auth_action((char *)data, "dnsbl");
+}
+
+static void
+conf_set_dnsbl_entry_duration(void *data)
+{
+	yy_dnsbl_entry_duration = *(time_t *)data;
+}
+
+static void
+conf_set_dnsbl_entry_log(void *data)
+{
+	yy_dnsbl_entry_log = *(int *)data ? true : false;
+}
+
+static void
+conf_set_dnsbl_entry_enabled(void *data)
+{
+	yy_dnsbl_entry_enabled = *(int *)data ? true : false;
+}
+
+static void
 conf_set_dnsbl_entry_reason(void *data)
 {
 	op_dlink_node *ptr, *nptr;
@@ -2160,7 +2213,10 @@ conf_set_dnsbl_entry_reason(void *data)
 			}
 		}
 
-		add_dnsbl_entry(yy_dnsbl_entry_host, yy_dnsbl_entry_reason, yy_dnsbl_entry_iptype, &yy_dnsbl_entry_filters);
+		add_dnsbl_entry(yy_dnsbl_entry_host, yy_dnsbl_entry_reason,
+		                yy_dnsbl_entry_iptype, &yy_dnsbl_entry_filters,
+		                yy_dnsbl_entry_action, yy_dnsbl_entry_duration,
+		                yy_dnsbl_entry_log, yy_dnsbl_entry_enabled);
 	}
 
 cleanup_bl:
@@ -2174,9 +2230,13 @@ cleanup_bl:
 
 	op_free(yy_dnsbl_entry_host);
 	op_free(yy_dnsbl_entry_reason);
-	yy_dnsbl_entry_host = NULL;
-	yy_dnsbl_entry_reason = NULL;
-	yy_dnsbl_entry_iptype = 0;
+	yy_dnsbl_entry_host     = NULL;
+	yy_dnsbl_entry_reason   = NULL;
+	yy_dnsbl_entry_iptype   = 0;
+	yy_dnsbl_entry_action   = DNSBL_ACTION_REJECT;
+	yy_dnsbl_entry_duration = 0;
+	yy_dnsbl_entry_log      = true;
+	yy_dnsbl_entry_enabled  = true;
 }
 
 
@@ -2933,6 +2993,9 @@ static struct ConfEntry conf_general_table[] =
 	{ "prop_flood_time",		CF_TIME,  NULL, 0, &ConfigFileEntry.prop_flood_time		},
 	{ "server_max_sendq",		CF_INT,   NULL, 0, &ConfigFileEntry.server_max_sendq		},
 	{ "server_sendq_warn_percent",	CF_INT,   NULL, 0, &ConfigFileEntry.server_sendq_warn_percent	},
+	{ "secure_dns",		CF_YESNO, NULL, 0, &ConfigFileEntry.secure_dns	},
+	{ "dns_server",		CF_QSTRING, NULL, HOSTIPLEN, &ConfigFileEntry.dns_server	},
+	{ "dns_port",		CF_INT,   NULL, 0, &ConfigFileEntry.dns_port	},
 	{ "\0", 		0, 	  NULL, 0, NULL }
 };
 
@@ -3182,10 +3245,101 @@ static struct ConfEntry conf_alias_table[] =
 
 static struct ConfEntry conf_dnsbl_table[] =
 {
-	{ "host",          CF_QSTRING,            conf_set_dnsbl_entry_host,    0, NULL },
-	{ "type",          CF_STRING | CF_FLIST,  conf_set_dnsbl_entry_type,    0, NULL },
-	{ "matches",       CF_QSTRING | CF_FLIST, conf_set_dnsbl_entry_matches, 0, NULL },
-	{ "reject_reason", CF_QSTRING,            conf_set_dnsbl_entry_reason,  0, NULL },
+	{ "host",          CF_QSTRING,            conf_set_dnsbl_entry_host,     0, NULL },
+	{ "type",          CF_STRING | CF_FLIST,  conf_set_dnsbl_entry_type,     0, NULL },
+	{ "matches",       CF_QSTRING | CF_FLIST, conf_set_dnsbl_entry_matches,  0, NULL },
+	{ "reject_reason", CF_QSTRING,            conf_set_dnsbl_entry_reason,   0, NULL },
+	{ "action",        CF_STRING,             conf_set_dnsbl_entry_action,   0, NULL },
+	{ "duration",      CF_TIME,               conf_set_dnsbl_entry_duration, 0, NULL },
+	{ "log",           CF_YESNO,              conf_set_dnsbl_entry_log,      0, NULL },
+	{ "enabled",       CF_YESNO,              conf_set_dnsbl_entry_enabled,  0, NULL },
+	{ "\0", 0, NULL, 0, NULL }
+};
+
+/* ---- iplist{} configuration handlers ---------------------------------- */
+
+static int
+conf_begin_iplist(struct TopConf *tc)
+{
+	(void)tc;
+	op_free(yy_iplist_entry_url);
+	op_free(yy_iplist_entry_name);
+	op_free(yy_iplist_entry_reason);
+	yy_iplist_entry_url      = NULL;
+	yy_iplist_entry_name     = NULL;
+	yy_iplist_entry_reason   = NULL;
+	yy_iplist_entry_action   = DNSBL_ACTION_REJECT;
+	yy_iplist_entry_duration = 0;
+	yy_iplist_entry_refresh  = 0;
+	yy_iplist_entry_log      = true;
+	yy_iplist_entry_enabled  = true;
+	return 0;
+}
+
+static int
+conf_end_iplist(struct TopConf *tc)
+{
+	(void)tc;
+
+	if (yy_iplist_entry_url == NULL)
+	{
+		conf_report_error("iplist{} block missing required 'url' directive");
+		goto cleanup;
+	}
+	if (yy_iplist_entry_reason == NULL)
+	{
+		conf_report_error("iplist{} block missing required 'reject_reason' directive");
+		goto cleanup;
+	}
+
+	add_iplist_entry(
+	    yy_iplist_entry_url,
+	    yy_iplist_entry_name ? yy_iplist_entry_name : yy_iplist_entry_url,
+	    yy_iplist_entry_reason,
+	    yy_iplist_entry_action,
+	    yy_iplist_entry_duration,
+	    yy_iplist_entry_refresh,
+	    yy_iplist_entry_log,
+	    yy_iplist_entry_enabled
+	);
+
+cleanup:
+	op_free(yy_iplist_entry_url);
+	op_free(yy_iplist_entry_name);
+	op_free(yy_iplist_entry_reason);
+	yy_iplist_entry_url      = NULL;
+	yy_iplist_entry_name     = NULL;
+	yy_iplist_entry_reason   = NULL;
+	yy_iplist_entry_action   = DNSBL_ACTION_REJECT;
+	yy_iplist_entry_duration = 0;
+	yy_iplist_entry_refresh  = 0;
+	yy_iplist_entry_log      = true;
+	yy_iplist_entry_enabled  = true;
+	return 0;
+}
+
+static void conf_set_iplist_url(void *data)      { yy_iplist_entry_url    = op_strdup(data); }
+static void conf_set_iplist_name(void *data)     { yy_iplist_entry_name   = op_strdup(data); }
+static void conf_set_iplist_reason(void *data)   { yy_iplist_entry_reason = op_strdup(data); }
+static void conf_set_iplist_duration(void *data) { yy_iplist_entry_duration = *(time_t *)data; }
+static void conf_set_iplist_refresh(void *data)  { yy_iplist_entry_refresh  = *(time_t *)data; }
+static void conf_set_iplist_log(void *data)      { yy_iplist_entry_log     = *(int *)data ? true : false; }
+static void conf_set_iplist_enabled(void *data)  { yy_iplist_entry_enabled = *(int *)data ? true : false; }
+static void conf_set_iplist_action(void *data)
+{
+	yy_iplist_entry_action = parse_auth_action((char *)data, "iplist");
+}
+
+static struct ConfEntry conf_iplist_table[] =
+{
+	{ "url",           CF_QSTRING, conf_set_iplist_url,      0, NULL },
+	{ "name",          CF_QSTRING, conf_set_iplist_name,     0, NULL },
+	{ "reject_reason", CF_QSTRING, conf_set_iplist_reason,   0, NULL },
+	{ "action",        CF_STRING,  conf_set_iplist_action,   0, NULL },
+	{ "duration",      CF_TIME,    conf_set_iplist_duration, 0, NULL },
+	{ "refresh",       CF_TIME,    conf_set_iplist_refresh,  0, NULL },
+	{ "log",           CF_YESNO,   conf_set_iplist_log,      0, NULL },
+	{ "enabled",       CF_YESNO,   conf_set_iplist_enabled,  0, NULL },
 	{ "\0", 0, NULL, 0, NULL }
 };
 
@@ -3262,6 +3416,7 @@ newconf_init(void)
 
 	add_top_conf("dnsbl",         NULL,                          NULL,                 conf_dnsbl_table,        NULL);
 	add_top_conf("blacklist",     conf_warn_blacklist_deprecation, NULL,               conf_dnsbl_table,        NULL);
+	add_top_conf("iplist",        conf_begin_iplist,             conf_end_iplist,      conf_iplist_table,       NULL);
 
 	add_top_conf("opm",           conf_begin_opm,                conf_end_opm,         conf_opm_table,          NULL);
 	add_top_conf("sts",           NULL,                          NULL,                 conf_sts_table,          NULL);

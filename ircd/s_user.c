@@ -244,11 +244,13 @@ authd_check(struct Client *client_p, struct Client *source_p)
 				break;
 			}
 
-			sendto_realops_snomask(SNO_REJ, L_NETWIDE,
-			    "Listed on DNSBL %s: %s (%s@%s) [%s] [%s]",
-			    dnsbl_name, source_p->name, source_p->username, source_p->host,
-			    IsIPSpoof(source_p) ? "255.255.255.255" : source_p->sockhost,
-			    source_p->info);
+			if(!(source_p->preClient->auth.flags & AUTHC_F_NOLOG))
+				sendto_realops_snomask(SNO_REJ, L_NETWIDE,
+				    "Listed on DNSBL %s: %s (%s@%s) [%s] [%s]",
+				    dnsbl_name, source_p->name, source_p->username,
+				    source_p->host,
+				    IsIPSpoof(source_p) ? "255.255.255.255" : source_p->sockhost,
+				    source_p->info);
 
 			sendto_one(source_p, form_str(ERR_YOUREBANNEDCREEP),
 			    me.name, source_p->name, reason);

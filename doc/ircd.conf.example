@@ -478,6 +478,10 @@ serverhide {
  *                     ${dnsbl-host}   zone that matched
  *                     ${nick}         nick
  *                     ${network-name} network name from serverinfo{}
+ *   action        — reject (default), warn, or kline
+ *   duration      — K-line hold time when action=kline (default: 1 hour)
+ *   log           — yes (default) or no: send SNO_REJ oper notice on hit
+ *   enabled       — yes (default) or no: disable without removing block
  *
  * Results are cached for 60 s (up to 4096 entries).  Exempt clients via
  * auth{} flag "dnsbl_exempt".  STATS d shows per-zone hit counts.
@@ -488,20 +492,64 @@ dnsbl {
 	host = "rbl.efnetrbl.org";
 	type = ipv4;
 	reject_reason = "${nick}, your IP (${ip}) is listed in EFnet's RBL. For assistance, see http://efnetrbl.org/?i=${ip}";
+	action = reject;
+	log = yes;
+	enabled = yes;
 };
 
-/* dnsbl {}: IPv4+IPv6 zone with result-code filtering */
+/* dnsbl {}: IPv4+IPv6 zone with result-code filtering and auto K-line */
 #dnsbl {
 #	host = "dnsbl.example.com";
 #	type = ipv4, ipv6;
 #	matches = "1", "2";
 #	reject_reason = "${nick}, your IP (${ip}) is listed in ${dnsbl-host}. See https://example.com/?ip=${ip}";
+#	action = kline;
+#	duration = 6 hours;
+#};
+
+/* dnsbl {}: warn-only zone — notify opers but allow client through */
+#dnsbl {
+#	host = "all.s5h.net";
+#	type = ipv4;
+#	matches = "127.0.0.1";
+#	reject_reason = "${nick}, your IP (${ip}) is listed in ${dnsbl-host}.";
+#	action = warn;
 #};
 
 /* OPM (open proxy monitor) has been removed from Ophion.
  * Any opm{} blocks are silently ignored.
  * Use an external tool such as BOPM if open proxy scanning is required.
  */
+
+/* iplist {}: Downloadable CIDR IP blocklist (checked before DNS queries).
+ *
+ * Downloads a plain-text list of CIDRs/IPs at startup and checks every
+ * connecting client against it before firing any DNSBL DNS queries.
+ * Fast in-memory matching — no DNS round-trip required for blocked IPs.
+ *
+ * Directives:
+ *   url           — full URL of the CIDR list (required)
+ *   name          — human-readable label for oper notices (optional)
+ *   reject_reason — message shown to blocked clients; supports
+ *                   ${ip}, ${host}, ${nick}, ${network-name}, ${list-name}
+ *   action        — reject (default), warn, or kline
+ *   duration      — K-line hold time when action=kline (default: 1 hour)
+ *   refresh       — re-download interval in seconds; 0 = startup only
+ *                   (default: 3600)
+ *   log           — yes (default) or no
+ *   enabled       — yes (default) or no
+ *
+ * See reference.conf for full documentation.
+ */
+#iplist {
+#	url = "https://www.spamhaus.org/drop/drop.txt";
+#	name = "Spamhaus DROP";
+#	reject_reason = "${nick}, your IP (${ip}) is in the Spamhaus DROP list.";
+#	action = reject;
+#	refresh = 86400;
+#	log = yes;
+#	enabled = yes;
+#};
 
 alias "NickServ" {
 	target = "NickServ";
@@ -615,6 +663,16 @@ general {
 	connect_timeout = 30 seconds;
 	disable_auth = no;
 	rdns_lookups = no;
+
+	/* secure_dns: encrypt all DNS queries using DNS over TLS (DoT, RFC 7858).
+	 * Requires ophion compiled with wolfSSL.  Default: no.
+	 * dns_server: DoT resolver IP (default: "1.1.1.1" — Cloudflare).
+	 * dns_port:   DoT port (default: 853, the standard RFC 7858 port).
+	 */
+	secure_dns = no;
+	#dns_server = "1.1.1.1";
+	#dns_port = 853;
+
 	no_oper_flood = yes;
 	max_targets = 4;
 	client_flood_max_lines = 20;

@@ -801,6 +801,7 @@ rehash(bool sig)
 	 * the fresh values into the in-process auth subsystem; rehash_authd()
 	 * above is a lightweight no-op stub kept for ABI compatibility. */
 	configure_authd();
+	iplist_fetch_all();
 
 	/* Reload /etc/resolv.conf so any changed nameserver addresses are
 	 * picked up immediately without a full daemon restart. */
@@ -1706,6 +1707,7 @@ clear_out_old_conf(void)
 	}
 
 	del_dnsbl_entry_all();
+	del_iplist_entry_all();
 
 	privilegeset_mark_all_illegal();
 

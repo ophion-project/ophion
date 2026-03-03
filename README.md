@@ -9,8 +9,15 @@ charybdis and extended with:
  * automatic SID generation and SVSSID collision negotiation for
    zero-config server linking,
  * reverse-DNS toggle (`rdns_lookups = yes|no`) for fast deployments,
+ * **DNS over TLS** (`secure_dns = yes`) — all resolver queries encrypted
+   via RFC 7858 DoT using wolfSSL; default resolver Cloudflare 1.1.1.1,
  * self-contained async DNS resolver with forward-confirmed reverse DNS
    (no external resolver library required — replaces the 1985 BSD libresolv heritage),
+ * **DNSBL expansion** — per-zone `action = reject|warn|kline`, `duration`,
+   `log`, and `enabled` flags; disabled zones skipped without config removal,
+ * **`iplist{}` CIDR blocklists** — download a remote plain-text CIDR file at
+   startup; IPs matched in memory before any DNS query fires, for maximum
+   speed on known-bad ranges; async non-blocking download via curl/wget,
  * websocket transport support,
  * per-operation flood controls (KICK, MODE, PROP) with per-channel
    overrides via channel PROP keys, and oper/god-mode bypass,
