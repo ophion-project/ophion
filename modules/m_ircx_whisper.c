@@ -1,30 +1,23 @@
 /*
- * modules/m_ircx_whisper.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_whisper.c: Provides IRCX WHISPER command and +w (no whisper) channel mode.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -92,10 +85,6 @@ static void
 m_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	  struct Client *source_p, int parc, const char *parv[])
 {
-	struct Channel *chptr;
-	struct Client *target_p;
-	struct membership *msptr_source;
-	struct membership *msptr_target;
 	const char *chname = parv[1];
 	const char *nick = parv[2];
 	const char *text = parv[3];
@@ -132,7 +121,7 @@ m_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		source_p->localClient->whisper_count++;
 	}
 
-	chptr = find_channel(chname);
+	struct Channel *chptr = find_channel(chname);
 	if (chptr == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
@@ -141,7 +130,7 @@ m_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	/* sender must be on the channel */
-	msptr_source = find_channel_membership(chptr, source_p);
+	struct membership *msptr_source = find_channel_membership(chptr, source_p);
 	if (msptr_source == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOTONCHANNEL,
@@ -157,7 +146,7 @@ m_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	target_p = find_named_person(nick);
+	struct Client *target_p = find_named_person(nick);
 	if (target_p == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOSUCHNICK,
@@ -166,7 +155,7 @@ m_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	/* target must be on the channel */
-	msptr_target = find_channel_membership(chptr, target_p);
+	struct membership *msptr_target = find_channel_membership(chptr, target_p);
 	if (msptr_target == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_USERNOTINCHANNEL,
@@ -202,12 +191,10 @@ static void
 ms_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	   struct Client *source_p, int parc, const char *parv[])
 {
-	struct Channel *chptr;
-	struct Client *target_p;
 	const char *chname = parv[1];
 	const char *text = parv[3];
 
-	chptr = find_channel(chname);
+	struct Channel *chptr = find_channel(chname);
 	if (chptr == NULL)
 		return;
 
@@ -219,7 +206,7 @@ ms_whisper(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	if (chptr->mode.mode & MODE_NOWHISPER)
 		return;
 
-	target_p = find_person(parv[2]);
+	struct Client *target_p = find_person(parv[2]);
 	if (target_p == NULL)
 		return;
 

@@ -1,32 +1,23 @@
 /*
- * modules/m_chathistory.c
- * IRCv3 draft/chathistory capability and CHATHISTORY command
+ * ophion: an advanced internet relay chat daemon.
+ * m_chathistory.c: IRCv3 draft/chathistory capability and CHATHISTORY command.
  *
- * Copyright (c) 2024 ophion contributors
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 /*
@@ -244,17 +235,17 @@ generate_msgid(char *buf, size_t buflen)
 		"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 	uint64_t val = ++msgid_counter;
 	char tmp[MSGID_LEN + 1];
-	int i = 0;
+	int n = 0;
 
 	do {
-		tmp[i++] = b62[val % 62];
+		tmp[n++] = b62[val % 62];
 		val /= 62;
-	} while (val > 0 && i < MSGID_LEN);
+	} while (val > 0 && n < MSGID_LEN);
 
 	/* reverse into buf */
 	int j;
-	for (j = 0; j < i && (size_t)j < buflen - 1; j++)
-		buf[j] = tmp[i - 1 - j];
+	for (j = 0; j < n && (size_t)j < buflen - 1; j++)
+		buf[j] = tmp[n - 1 - j];
 	buf[j] = '\0';
 }
 
@@ -306,9 +297,9 @@ get_ring(op_dictionary *dict, const char *key, bool create)
 static struct history_entry *
 ring_entry(struct history_ring *ring, int i)
 {
-	int idx;
 	if (i < 0 || i >= ring->count)
 		return NULL;
+	int idx;
 	if (ring->count < HISTORY_MAX_MESSAGES)
 		idx = i;
 	else
@@ -352,10 +343,8 @@ ring_append(struct history_ring *ring, const char *nick, const char *user,
 static void
 format_timestamp(char *buf, size_t buflen, time_t ts, int msec)
 {
-	struct tm *tm;
-
 	buf[0] = '\0';
-	tm = gmtime(&ts);
+	struct tm *tm = gmtime(&ts);
 	if (tm == NULL)
 		return;
 	if (strftime(buf, buflen, "%Y-%m-%dT%H:%M:%S.", tm) == 0)
@@ -383,27 +372,26 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 	if (sscanf(ref, "%d-%d-%dT%d:%d:%d", &year, &month, &day, &hour, &min, &sec) != 6)
 		return false;
 
-	struct tm tm;
-	memset(&tm, 0, sizeof(tm));
-	tm.tm_year = year - 1900;
-	tm.tm_mon = month - 1;
-	tm.tm_mday = day;
-	tm.tm_hour = hour;
-	tm.tm_min = min;
-	tm.tm_sec = sec;
-	tm.tm_isdst = 0;
+	struct tm parsed_tm;
+	memset(&parsed_tm, 0, sizeof(parsed_tm));
+	parsed_tm.tm_year = year - 1900;
+	parsed_tm.tm_mon = month - 1;
+	parsed_tm.tm_mday = day;
+	parsed_tm.tm_hour = hour;
+	parsed_tm.tm_min = min;
+	parsed_tm.tm_sec = sec;
+	parsed_tm.tm_isdst = 0;
 
 	/* Convert to UTC epoch – use mktime and adjust for local timezone */
-	time_t epoch_local = mktime(&tm);
+	time_t epoch_local = mktime(&parsed_tm);
 	if (epoch_local == (time_t)-1)
 		return false;
 
 	/* Adjust for UTC: mktime interprets as local, so compute offset */
 	struct tm *gm = gmtime(&epoch_local);
-	struct tm gm_copy;
 	if (gm == NULL)
 		return false;
-	gm_copy = *gm;
+	struct tm gm_copy = *gm;
 	time_t utc_as_local = mktime(&gm_copy);
 	*ts_out = epoch_local + (epoch_local - utc_as_local);
 
@@ -486,13 +474,13 @@ generate_batch_id(char *buf, size_t buflen)
 {
 	static const char chars[] =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-	uint32_t r = (uint32_t)op_current_time() ^ (uint32_t)(uintptr_t)buf;
-	r ^= (uint32_t)msgid_counter;
+	uint32_t rval = (uint32_t)op_current_time() ^ (uint32_t)(uintptr_t)buf;
+	rval ^= (uint32_t)msgid_counter;
 
 	size_t i;
 	for (i = 0; i < buflen - 1 && i < 12; i++) {
-		r = r * 1103515245 + 12345;
-		buf[i] = chars[(r >> 16) % (sizeof(chars) - 1)];
+		rval = rval * 1103515245 + 12345;
+		buf[i] = chars[(rval >> 16) % (sizeof(chars) - 1)];
 	}
 	buf[i] = '\0';
 }
@@ -688,10 +676,6 @@ static void
 m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	      int parc, const char *parv[])
 {
-	const char *subcmd;
-	const char *target;
-	int limit;
-
 	if (!MyClient(source_p))
 		return;
 
@@ -701,7 +685,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 		return;
 	}
 
-	subcmd = parv[1];
+	const char *subcmd = parv[1];
 
 	/* --- TARGETS subcommand --- */
 	if (irccmp(subcmd, "TARGETS") == 0) {
@@ -723,7 +707,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			return;
 		}
 
-		limit = (int)strtol(parv[4], NULL, 10);
+		int limit = (int)strtol(parv[4], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -739,7 +723,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 		return;
 	}
 
-	target = parv[2];
+	const char *target = parv[2];
 
 	/* Determine history ring */
 	struct history_ring *ring = NULL;
@@ -780,7 +764,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 
 	/* --- LATEST --- */
 	if (irccmp(subcmd, "LATEST") == 0) {
-		limit = (int)strtol(parv[parc - 1], NULL, 10);
+		int limit = (int)strtol(parv[parc - 1], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -809,7 +793,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 	}
 	/* --- BEFORE --- */
 	else if (irccmp(subcmd, "BEFORE") == 0) {
-		limit = (int)strtol(parv[parc - 1], NULL, 10);
+		int limit = (int)strtol(parv[parc - 1], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -828,7 +812,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 	}
 	/* --- AFTER --- */
 	else if (irccmp(subcmd, "AFTER") == 0) {
-		limit = (int)strtol(parv[parc - 1], NULL, 10);
+		int limit = (int)strtol(parv[parc - 1], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -847,7 +831,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 	}
 	/* --- AROUND --- */
 	else if (irccmp(subcmd, "AROUND") == 0) {
-		limit = (int)strtol(parv[parc - 1], NULL, 10);
+		int limit = (int)strtol(parv[parc - 1], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 
@@ -876,7 +860,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			return;
 		}
 
-		limit = (int)strtol(parv[5], NULL, 10);
+		int limit = (int)strtol(parv[5], NULL, 10);
 		if (limit <= 0 || limit > chathistory_limit)
 			limit = chathistory_limit;
 

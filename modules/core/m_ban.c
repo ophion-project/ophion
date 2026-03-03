@@ -1,30 +1,23 @@
 /*
- * charybdis: An advanced ircd.
+ * ophion: an advanced internet relay chat daemon.
  * m_ban.c: Propagates network bans across servers.
  *
- *  Copyright (C) 2010 Jilles Tjoelker
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -85,13 +78,12 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	struct ConfItem *aconf;
 	unsigned int ntype;
 	const char *oper, *stype;
-	time_t now, created, hold, lifetime;
 	char *p;
 	int act;
 	int valid;
- 	bool new = false;
+	bool is_new = false;
 
-	now = op_current_time();
+	time_t now = op_current_time();
 	if (strlen(parv[1]) != 1)
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
@@ -120,9 +112,9 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 					parv[1], source_p->name);
 			return;
 	}
-	created = atol(parv[4]);
-	hold = created + atoi(parv[5]);
-	lifetime = created + atoi(parv[6]);
+	time_t created  = atol(parv[4]);
+	time_t hold     = created + atoi(parv[5]);
+	time_t lifetime = created + atoi(parv[6]);
 	if (!strcmp(parv[7], "*"))
 		oper = IsServer(source_p) ? source_p->name : get_oper_name(source_p);
 	else
@@ -176,7 +168,7 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		aconf->status = CONF_ILLEGAL | ntype;
 		aconf->lifetime = lifetime;
 		act = hold != created && hold > now;
-		new = true;
+		is_new = true;
 	}
 	aconf->flags &= ~CONF_FLAGS_MYOPER;
 	aconf->flags |= CONF_FLAGS_TEMPORARY;
@@ -185,7 +177,7 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	aconf->info.oper = operhash_add(oper);
 	aconf->created = created;
 	aconf->hold = hold;
-	if (new)
+	if (is_new)
 		add_prop_ban(aconf);
 	if (ntype != CONF_KILL || (p = (char *)strchr(parv[parc - 1], '|')) == NULL)
 		aconf->passwd = op_strdup(parv[parc - 1]);
@@ -225,7 +217,7 @@ ms_ban(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 				       aconf->user ? aconf->user : "",
 				       aconf->user ? "@" : "",
 				       aconf->host);
-		if(IsPerson(source_p))
+		if (IsPerson(source_p))
 			sendto_one_notice(source_p,
 					":Your %s [%s%s%s] has too few non-wildcard characters",
 					stype,

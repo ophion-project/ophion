@@ -67,6 +67,7 @@ disabled independently.
 | `draft/multiline` | m_multiline | Multi-line message batches |
 | `draft/read-marker` | m_read_marker | Read position synchronisation across sessions |
 | `draft/typing` | core | Typing indicator notifications |
+| `ophion/prop-notify` | cap_prop_notify | Notifies clients when a PROP key on a channel or user changes |
 
 ### IRCv3 Commands
 

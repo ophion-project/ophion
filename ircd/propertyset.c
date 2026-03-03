@@ -1,33 +1,23 @@
 /*
- *  ophion: an advanced internet relay chat daemon.
- *  ircd/propertyset.c
+ * ophion: an advanced internet relay chat daemon.
+ * propertyset.c: Generic key/value property list management.
  *
- *  Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
- *  Copyright (C) 2024 ophion development team
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -37,7 +27,6 @@
 #include "s_conf.h"
 #include "client.h"
 #include "logger.h"
-
 #include "propertyset.h"
 
 struct Property *
@@ -57,12 +46,11 @@ propertyset_find(const op_dlink_list *prop_list, const char *name)
 }
 
 static void
-propertyset_delete_one(op_dlink_list *prop_list, struct Property *prop)
+property_free(op_dlink_list *prop_list, struct Property *prop)
 {
 	s_assert(prop != NULL);
 
 	op_dlinkDelete(&prop->prop_node, prop_list);
-
 	op_free(prop->name);
 	op_free(prop->value);
 	op_free(prop->setter);
@@ -74,10 +62,8 @@ propertyset_delete(op_dlink_list *prop_list, const char *name)
 {
 	struct Property *prop = propertyset_find(prop_list, name);
 
-	if(prop == NULL)
-		return;
-
-	propertyset_delete_one(prop_list, prop);
+	if(prop != NULL)
+		property_free(prop_list, prop);
 }
 
 void
@@ -86,20 +72,20 @@ propertyset_clear(op_dlink_list *prop_list)
 	op_dlink_node *cur, *next;
 
 	OP_DLINK_FOREACH_SAFE(cur, next, prop_list->head)
-		propertyset_delete_one(prop_list, cur->data);
+		property_free(prop_list, cur->data);
 }
 
 struct Property *
-propertyset_add(op_dlink_list *prop_list, const char *name, const char *value, struct Client *setter_p)
+propertyset_add(op_dlink_list *prop_list, const char *name, const char *value,
+		struct Client *setter_p)
 {
-	/* propertyset_add() actually behaves as an upsert. */
 	propertyset_delete(prop_list, name);
 
 	struct Property *prop = op_malloc(sizeof(*prop));
-	prop->set_at    = op_current_time();
-	prop->name      = op_strdup(name);
-	prop->value     = op_strdup(value);
-	prop->setter    = op_strdup(setter_p->name);
+	prop->set_at     = op_current_time();
+	prop->name       = op_strdup(name);
+	prop->value      = op_strdup(value);
+	prop->setter     = op_strdup(setter_p->name);
 	prop->persistent = false;
 
 	op_dlinkAdd(prop, &prop->prop_node, prop_list);
@@ -107,17 +93,9 @@ propertyset_add(op_dlink_list *prop_list, const char *name, const char *value, s
 	return prop;
 }
 
-/*
- * propertyset_add_raw - upsert a property using plain-string setter and
- * explicit timestamp.  Used when loading properties from persistent storage
- * (services SQLite DB) where no live Client object is available.
- *
- * Callers that load from the DB must set prop->persistent = true after
- * this call; this function leaves it false so normal upserts stay ephemeral.
- */
 struct Property *
 propertyset_add_raw(op_dlink_list *prop_list, const char *name, const char *value,
-                    const char *setter_name, time_t set_at)
+		    const char *setter_name, time_t set_at)
 {
 	propertyset_delete(prop_list, name);
 

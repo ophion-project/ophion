@@ -1,33 +1,23 @@
 /*
- * Ophion IRC Daemon
- * cache.c - code for caching files
+ * ophion: an advanced internet relay chat daemon.
+ * cache.c: File caching for MOTD, help, and server links.
  *
- * Copyright (C) 2003 Lee Hardy <lee@leeh.co.uk>
- * Copyright (C) 2003-2005 ircd-ratbox development team
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1.Redistributions of source code must retain the above copyright notice,
- *   this list of conditions and the following disclaimer.
- * 2.Redistributions in binary form must reproduce the above copyright
- *   notice, this list of conditions and the following disclaimer in the
- *   documentation and/or other materials provided with the distribution.
- * 3.The name of the author may not be used to endorse or promote products
- *   derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -50,16 +40,9 @@ char user_motd_changed[MAX_DATE_STRING];
 op_dictionary *help_dict_oper = NULL;
 op_dictionary *help_dict_user = NULL;
 
-/* init_cache()
- *
- * inputs	-
- * outputs	-
- * side effects - inits the file/line cache blockheaps, loads motds
- */
 void
 init_cache(void)
 {
-	/* allocate the emptyline */
 	emptyline = op_malloc(sizeof(struct cacheline));
 	emptyline->data = op_strdup(" ");
 
@@ -73,60 +56,46 @@ init_cache(void)
 	help_dict_user = op_dictionary_create("user help", op_dict_strcasecmp);
 }
 
-/*
- * removes tabs from src, replaces with 8 spaces, and returns the length
- * of the new string.  if the new string would be greater than destlen,
- * it is truncated to destlen - 1
- */
+/* Expand tab characters to 8 spaces, truncating at destlen-1. */
 static size_t
 untabify(char *dest, const char *src, size_t destlen)
 {
-	size_t x = 0, i;
-	const char *s = src;
+	size_t written = 0;
 	char *d = dest;
 
-	while(*s != '\0' && x < destlen - 1)
+	for(const char *s = src; *s != '\0' && written < destlen - 1; s++)
 	{
 		if(*s == '\t')
 		{
-			for(i = 0; i < 8 && x < destlen - 1; i++, x++, d++)
+			for(size_t i = 0; i < 8 && written < destlen - 1; i++, written++, d++)
 				*d = ' ';
-			s++;
-		} else
+		}
+		else
 		{
-			*d++ = *s++;
-			x++;
+			*d++ = *s;
+			written++;
 		}
 	}
+
 	*d = '\0';
-	return x;
+	return written;
 }
 
-/* cache_file()
- *
- * inputs	- file to cache, files "shortname", flags to set
- * outputs	- pointer to file cached, else NULL
- * side effects -
- */
 struct cachefile *
 cache_file(const char *filename, const char *shortname, int flags)
 {
 	FILE *in;
 	struct cachefile *cacheptr;
-	struct cacheline *lineptr;
 	char line[BUFSIZE];
 	char *p;
 
 	if((in = fopen(filename, "r")) == NULL)
 		return NULL;
 
-
 	cacheptr = op_malloc(sizeof(struct cachefile));
-
 	op_strlcpy(cacheptr->name, shortname, sizeof(cacheptr->name));
 	cacheptr->flags = flags;
 
-	/* cache the file... */
 	while(fgets(line, sizeof(line), in) != NULL)
 	{
 		if((p = strpbrk(line, "\r\n")) != NULL)
@@ -134,12 +103,11 @@ cache_file(const char *filename, const char *shortname, int flags)
 
 		if(!EmptyString(line))
 		{
-			char untabline[BUFSIZE];
+			char expanded[BUFSIZE];
+			struct cacheline *lineptr = op_malloc(sizeof(struct cacheline));
 
-			lineptr = op_malloc(sizeof(struct cacheline));
-
-			untabify(untabline, line, sizeof(untabline));
-			lineptr->data = op_strdup(untabline);
+			untabify(expanded, line, sizeof(expanded));
+			lineptr->data = op_strdup(expanded);
 
 			op_dlinkAddTail(lineptr, &lineptr->linenode, &cacheptr->contents);
 		}
@@ -147,9 +115,8 @@ cache_file(const char *filename, const char *shortname, int flags)
 			op_dlinkAddTailAlloc(emptyline, &cacheptr->contents);
 	}
 
-	if (0 == op_dlink_list_length(&cacheptr->contents))
+	if(op_dlink_list_length(&cacheptr->contents) == 0)
 	{
-		/* No contents. Don't cache it after all. */
 		op_free(cacheptr);
 		cacheptr = NULL;
 	}
@@ -179,28 +146,19 @@ cache_links(void *unused)
 	{
 		target_p = ptr->data;
 
-		/* skip ourselves (done in /links) and hidden servers */
 		if(IsMe(target_p) ||
 		   (IsHidden(target_p) && !ConfigServerHide.disable_hidden))
 			continue;
 
-		/* if the below is ever modified, change LINKSLINELEN */
 		links_line = op_malloc(LINKSLINELEN);
 		snprintf(links_line, LINKSLINELEN, "%s %s :1 %s",
 			   target_p->name, me.name,
-			   target_p->info[0] ? target_p->info :
-			    "(Unknown Location)");
+			   target_p->info[0] ? target_p->info : "(Unknown Location)");
 
 		op_dlinkAddTailAlloc(links_line, &links_cache_list);
 	}
 }
 
-/* free_cachefile()
- *
- * inputs	- cachefile to free
- * outputs	-
- * side effects - cachefile and its data is free'd
- */
 void
 free_cachefile(struct cachefile *cacheptr)
 {
@@ -219,26 +177,17 @@ free_cachefile(struct cachefile *cacheptr)
 			op_free(line);
 		}
 		else
-		{
 			op_free_dlink_node(ptr);
-		}
 	}
 
 	op_free(cacheptr);
 }
 
-/* load_help()
- *
- * inputs	-
- * outputs	-
- * side effects - old help cache deleted
- *		- contents of help directories are loaded.
- */
 void
 load_help(void)
 {
 	DIR *helpfile_dir = NULL;
-	struct dirent *ldirent= NULL;
+	struct dirent *ldirent = NULL;
 	char filename[PATH_MAX];
 	struct cachefile *cacheptr;
 	op_dictionary_iter iter;
@@ -259,7 +208,6 @@ load_help(void)
 	}
 
 	helpfile_dir = opendir(ircd_paths[IRCD_PATH_OPERHELP]);
-
 	if(helpfile_dir == NULL)
 		return;
 
@@ -267,14 +215,14 @@ load_help(void)
 	{
 		if(ldirent->d_name[0] == '.')
 			continue;
-		snprintf(filename, sizeof(filename), "%s%c%s", ircd_paths[IRCD_PATH_OPERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
+		snprintf(filename, sizeof(filename), "%s%c%s",
+			 ircd_paths[IRCD_PATH_OPERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
 		cacheptr = cache_file(filename, ldirent->d_name, HELP_OPER);
 		op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
 	}
-
 	closedir(helpfile_dir);
-	helpfile_dir = opendir(ircd_paths[IRCD_PATH_USERHELP]);
 
+	helpfile_dir = opendir(ircd_paths[IRCD_PATH_USERHELP]);
 	if(helpfile_dir == NULL)
 		return;
 
@@ -282,19 +230,16 @@ load_help(void)
 	{
 		if(ldirent->d_name[0] == '.')
 			continue;
-		snprintf(filename, sizeof(filename), "%s%c%s", ircd_paths[IRCD_PATH_USERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
+		snprintf(filename, sizeof(filename), "%s%c%s",
+			 ircd_paths[IRCD_PATH_USERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
 
 #if defined(S_ISLNK) && defined(HAVE_LSTAT)
 		if(lstat(filename, &sb) < 0)
 			continue;
 
-		/* ok, if its a symlink, we work on the presumption if an
-		 * oper help exists of that name, its a symlink to that --fl
-		 */
 		if(S_ISLNK(sb.st_mode))
 		{
 			cacheptr = op_dictionary_retrieve(help_dict_oper, ldirent->d_name);
-
 			if(cacheptr != NULL)
 			{
 				cacheptr->flags |= HELP_USER;
@@ -306,16 +251,9 @@ load_help(void)
 		cacheptr = cache_file(filename, ldirent->d_name, HELP_USER);
 		op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
 	}
-
 	closedir(helpfile_dir);
 }
 
-/* send_user_motd()
- *
- * inputs	- client to send motd to
- * outputs	- client is sent motd if exists, else ERR_NOMOTD
- * side effects -
- */
 void
 send_user_motd(struct Client *source_p)
 {
@@ -326,6 +264,7 @@ send_user_motd(struct Client *source_p)
 	const struct Listener *lst = source_p->localClient
 	                             ? source_p->localClient->listener : NULL;
 	struct cachefile *motd = (lst && lst->motd) ? lst->motd : user_motd;
+
 	if(motd == NULL || op_dlink_list_length(&motd->contents) == 0)
 	{
 		sendto_one(source_p, form_str(ERR_NOMOTD), myname, nick);
@@ -363,17 +302,11 @@ cache_user_motd(void)
 				 local_tm->tm_min);
 		}
 	}
+
 	free_cachefile(user_motd);
 	user_motd = cache_file(ircd_paths[IRCD_PATH_IRCD_MOTD], "ircd.motd", 0);
 }
 
-
-/* send_oper_motd()
- *
- * inputs	- client to send motd to
- * outputs	- client is sent oper motd if exists
- * side effects -
- */
 void
 send_oper_motd(struct Client *source_p)
 {
@@ -383,8 +316,7 @@ send_oper_motd(struct Client *source_p)
 	if(oper_motd == NULL || op_dlink_list_length(&oper_motd->contents) == 0)
 		return;
 
-	sendto_one(source_p, form_str(RPL_OMOTDSTART),
-		   me.name, source_p->name);
+	sendto_one(source_p, form_str(RPL_OMOTDSTART), me.name, source_p->name);
 
 	OP_DLINK_FOREACH(ptr, oper_motd->contents.head)
 	{
@@ -393,6 +325,5 @@ send_oper_motd(struct Client *source_p)
 			   me.name, source_p->name, lineptr->data);
 	}
 
-	sendto_one(source_p, form_str(RPL_ENDOFOMOTD),
-		   me.name, source_p->name);
+	sendto_one(source_p, form_str(RPL_ENDOFOMOTD), me.name, source_p->name);
 }

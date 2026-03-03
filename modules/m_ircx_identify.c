@@ -1,6 +1,26 @@
 /*
- * modules/m_ircx_identify.c
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_identify.c: IRCX IDENTIFY command for channel key-based access.
  *
+ * Copyright (C) 2026 ophion development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * IRCX IDENTIFY command for channel key-based access.
  *
  * IDENTIFY #channel <key>
@@ -53,11 +73,6 @@ static void
 m_identify(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	struct Client *source_p, int parc, const char *parv[])
 {
-	struct Channel *chptr;
-	struct membership *msptr;
-	const char *key;
-	struct Property *prop;
-
 	if (!IsChanPrefix(parv[1][0]))
 	{
 		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
@@ -65,7 +80,7 @@ m_identify(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	chptr = find_channel(parv[1]);
+	struct Channel *chptr = find_channel(parv[1]);
 	if (chptr == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
@@ -73,7 +88,7 @@ m_identify(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	msptr = find_channel_membership(chptr, source_p);
+	struct membership *msptr = find_channel_membership(chptr, source_p);
 	if (msptr == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOTONCHANNEL,
@@ -81,10 +96,10 @@ m_identify(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	key = parv[2];
+	const char *key = parv[2];
 
 	/* Check OWNERKEY -> +q */
-	prop = propertyset_find(&chptr->prop_list, "OWNERKEY");
+	struct Property *prop = propertyset_find(&chptr->prop_list, "OWNERKEY");
 
 	if (prop != NULL && !op_strcasecmp(prop->value, key))
 	{
@@ -96,8 +111,8 @@ m_identify(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		const char *para[] = {"+q", source_p->name};
-		set_channel_mode(source_p, &me, chptr, NULL, 2, para);
+		const char *mode_args[] = {"+q", source_p->name};
+		set_channel_mode(source_p, &me, chptr, NULL, 2, mode_args);
 
 		sendto_one_notice(source_p,
 			":IDENTIFY successful - owner access granted on %s",
@@ -120,8 +135,8 @@ m_identify(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		const char *para[] = {"+o", source_p->name};
-		set_channel_mode(source_p, &me, chptr, NULL, 2, para);
+		const char *mode_args[] = {"+o", source_p->name};
+		set_channel_mode(source_p, &me, chptr, NULL, 2, mode_args);
 
 		sendto_one_notice(source_p,
 			":IDENTIFY successful - operator access granted on %s",
@@ -140,8 +155,8 @@ m_identify(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			return;
 		}
 
-		const char *para[] = {"+v", source_p->name};
-		set_channel_mode(source_p, &me, chptr, NULL, 2, para);
+		const char *mode_args[] = {"+v", source_p->name};
+		set_channel_mode(source_p, &me, chptr, NULL, 2, mode_args);
 
 		sendto_one_notice(source_p,
 			":IDENTIFY successful - voice access granted on %s",

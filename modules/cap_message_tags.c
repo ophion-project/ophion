@@ -1,32 +1,23 @@
 /*
- * modules/cap_message_tags.c
- * IRCv3 message-tags capability and TAGMSG command
+ * ophion: an advanced internet relay chat daemon.
+ * cap_message_tags.c: implement the IRCv3 message-tags capability and TAGMSG command.
  *
- * Copyright (c) 2024 ophion contributors
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -67,7 +58,7 @@ mapi_hfn_list_av1 cap_message_tags_hfnlist[] = {
 };
 
 DECLARE_MODULE_AV2(cap_message_tags, NULL, NULL, cap_message_tags_clist, NULL,
-		   cap_message_tags_hfnlist, NULL, NULL, cap_message_tags_desc);
+                   cap_message_tags_hfnlist, NULL, NULL, cap_message_tags_desc);
 
 /*
  * cap_message_tags_outbound
@@ -85,8 +76,7 @@ cap_message_tags_outbound(hook_data *data)
 	if (g_client_msgbuf == NULL)
 		return;
 
-	for (size_t i = 0; i < g_client_msgbuf->n_tags; i++)
-	{
+	for (size_t i = 0; i < g_client_msgbuf->n_tags; i++) {
 		const char *key = g_client_msgbuf->tags[i].key;
 
 		/* Only relay client-only tags (prefixed with '+') */
@@ -94,7 +84,7 @@ cap_message_tags_outbound(hook_data *data)
 			continue;
 
 		msgbuf_append_tag(msgbuf, key, g_client_msgbuf->tags[i].value,
-				  CLICAP_MESSAGE_TAGS);
+		                  CLICAP_MESSAGE_TAGS);
 	}
 }
 
@@ -111,24 +101,20 @@ cap_message_tags_outbound(hook_data *data)
  */
 static void
 m_tagmsg(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
-	 int parc, const char *parv[])
+         int parc, const char *parv[])
 {
-	int result;
-
-	if (parc < 2 || EmptyString(parv[1]))
-	{
+	if (parc < 2 || EmptyString(parv[1])) {
 		sendto_one(source_p, form_str(ERR_NORECIPIENT),
-			   me.name, source_p->name, "TAGMSG");
+		           me.name, source_p->name, "TAGMSG");
 		return;
 	}
 
 	if (!MyClient(source_p))
 		return;
 
-	if (!IsCapable(source_p, CLICAP_MESSAGE_TAGS))
-	{
+	if (!IsCapable(source_p, CLICAP_MESSAGE_TAGS)) {
 		sendto_one(source_p, form_str(ERR_UNKNOWNCOMMAND),
-			   me.name, source_p->name, "TAGMSG");
+		           me.name, source_p->name, "TAGMSG");
 		return;
 	}
 
@@ -137,26 +123,24 @@ m_tagmsg(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 
 	const char *target = parv[1];
 
-	if (IsChanPrefix(*target))
-	{
+	if (IsChanPrefix(*target)) {
 		struct Channel *chptr = find_channel(target);
 
-		if (chptr == NULL)
-		{
+		if (chptr == NULL) {
 			sendto_one_numeric(source_p, ERR_NOSUCHNICK,
-					   form_str(ERR_NOSUCHNICK), target);
+			                   form_str(ERR_NOSUCHNICK), target);
 			return;
 		}
 
 		/* Enforce can_send() – same checks as PRIVMSG/NOTICE */
-		if ((result = can_send(chptr, source_p, NULL)))
-		{
+		int result = can_send(chptr, source_p, NULL);
+		if (result) {
 			if (result != CAN_SEND_OPV &&
 			    !IsOperGeneral(source_p) &&
 			    !add_channel_target(source_p, chptr))
 			{
 				sendto_one(source_p, form_str(ERR_TARGCHANGE),
-					   me.name, source_p->name, chptr->chname);
+				           me.name, source_p->name, chptr->chname);
 				return;
 			}
 
@@ -164,10 +148,10 @@ m_tagmsg(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 			    !flood_attack_channel(MESSAGE_TYPE_PRIVMSG, source_p, chptr))
 			{
 				sendto_channel_local_with_capability_butone(source_p, ALL_MEMBERS,
-					CLICAP_MESSAGE_TAGS, NOCAPS, chptr,
-					":%s!%s@%s TAGMSG %s",
-					source_p->name, source_p->username, source_p->host,
-					chptr->chname);
+				        CLICAP_MESSAGE_TAGS, NOCAPS, chptr,
+				        ":%s!%s@%s TAGMSG %s",
+				        source_p->name, source_p->username, source_p->host,
+				        chptr->chname);
 
 				/* Notify other subsystems (e.g. Discord bridge) */
 				hook_data_channel_activity hdata = {
@@ -177,28 +161,23 @@ m_tagmsg(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 				};
 				call_hook(h_tagmsg_channel, &hdata);
 			}
-		}
-		else
-		{
+		} else {
 			sendto_one_numeric(source_p, ERR_CANNOTSENDTOCHAN,
-					   form_str(ERR_CANNOTSENDTOCHAN), chptr->chname);
+			                   form_str(ERR_CANNOTSENDTOCHAN), chptr->chname);
 			return;
 		}
 
 		/* Echo back to sender if they have echo-message */
 		if (IsCapable(source_p, CLICAP_ECHO_MESSAGE))
 			sendto_one(source_p, ":%s!%s@%s TAGMSG %s",
-				   source_p->name, source_p->username, source_p->host,
-				   chptr->chname);
-	}
-	else
-	{
+			           source_p->name, source_p->username, source_p->host,
+			           chptr->chname);
+	} else {
 		struct Client *target_p = find_named_person(target);
 
-		if (target_p == NULL)
-		{
+		if (target_p == NULL) {
 			sendto_one_numeric(source_p, ERR_NOSUCHNICK,
-					   form_str(ERR_NOSUCHNICK), target);
+			                   form_str(ERR_NOSUCHNICK), target);
 			return;
 		}
 
@@ -208,23 +187,19 @@ m_tagmsg(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		    !add_target(source_p, target_p))
 		{
 			sendto_one(source_p, form_str(ERR_TARGCHANGE),
-				   me.name, source_p->name, target_p->name);
+			           me.name, source_p->name, target_p->name);
 			return;
 		}
 
-		if (MyClient(target_p))
-		{
+		if (MyClient(target_p)) {
 			/* Only deliver if target has message-tags */
-			if (IsCapable(target_p, CLICAP_MESSAGE_TAGS))
-			{
+			if (IsCapable(target_p, CLICAP_MESSAGE_TAGS)) {
 				add_reply_target(target_p, source_p);
 				sendto_one(target_p, ":%s!%s@%s TAGMSG %s",
-					   source_p->name, source_p->username, source_p->host,
-					   target_p->name);
+				           source_p->name, source_p->username, source_p->host,
+				           target_p->name);
 			}
-		}
-		else
-		{
+		} else {
 			/* Forward to remote server; remote server will decide delivery */
 			sendto_one_prefix(target_p, source_p, "TAGMSG", "%s", "");
 		}
@@ -232,6 +207,6 @@ m_tagmsg(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		/* Echo back to sender if they have echo-message and it's not self */
 		if (IsCapable(source_p, CLICAP_ECHO_MESSAGE) && target_p != source_p)
 			sendto_anywhere_echo(target_p, source_p, "TAGMSG", ":%s",
-					     target_p->name);
+			                     target_p->name);
 	}
 }

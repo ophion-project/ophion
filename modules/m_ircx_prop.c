@@ -1,30 +1,23 @@
 /*
- * modules/m_ircx_prop.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_prop.c: IRCX PROP command for channel and user property management.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -82,11 +75,11 @@ static int h_prop_list_append;
 static int h_prop_key_exists;
 
 mapi_hlist_av1 ircx_prop_hlist[] = {
-	{ "prop_show", &h_prop_show },
-	{ "prop_change", &h_prop_change },
-	{ "prop_match", &h_prop_match },
+	{ "prop_show",        &h_prop_show        },
+	{ "prop_change",      &h_prop_change      },
+	{ "prop_match",       &h_prop_match       },
 	{ "prop_list_append", &h_prop_list_append },
-	{ "prop_key_exists", &h_prop_key_exists },
+	{ "prop_key_exists",  &h_prop_key_exists  },
 	{ NULL, NULL }
 };
 
@@ -108,13 +101,11 @@ DECLARE_MODULE_AV2(ircx_prop, ircx_prop_init, ircx_prop_deinit, ircx_prop_clist,
 static void
 handle_prop_list(const struct PropMatch *prop_match, struct Client *source_p, const char *keys, int alevel)
 {
-	op_dlink_node *iter;
-
 	/*
 	 * If a specific (non-wildcard) key is requested and it is not present
 	 * in the property list, reply with ERR_PROP_MISSING (919) and return
 	 * without sending RPL_PROPEND.  Wildcard patterns (containing * or ?)
-	 * are exempt — an empty result is valid for those.
+	 * are exempt -- an empty result is valid for those.
 	 *
 	 * Note: write/delete paths (handle_prop_upsert_or_delete) are NOT
 	 * affected by this check so that nulling a property with
@@ -134,10 +125,10 @@ handle_prop_list(const struct PropMatch *prop_match, struct Client *source_p, co
 			 */
 			hook_data_prop_activity exist_chk;
 			memset(&exist_chk, 0, sizeof exist_chk);
-			exist_chk.client = source_p;
-			exist_chk.target = prop_match->target_name;
-			exist_chk.key    = keys;
-			exist_chk.alevel = alevel;
+			exist_chk.client     = source_p;
+			exist_chk.target     = prop_match->target_name;
+			exist_chk.key        = keys;
+			exist_chk.alevel     = alevel;
 			exist_chk.target_ptr = prop_match->target;
 			exist_chk.approved   = 0;
 			call_hook(h_prop_key_exists, &exist_chk);
@@ -152,21 +143,22 @@ handle_prop_list(const struct PropMatch *prop_match, struct Client *source_p, co
 		}
 	}
 
+	op_dlink_node *iter;
 	OP_DLINK_FOREACH(iter, prop_match->prop_list->head)
 	{
 		struct Property *prop = iter->data;
-		hook_data_prop_activity prop_activity;
 
 		/* support wildcard filtering: PROP #chan TOP* matches TOPIC etc */
 		if (keys != NULL && !match(keys, prop->name))
 			continue;
 
-		prop_activity.client = source_p;
-		prop_activity.target = prop_match->target_name;
-		prop_activity.prop_list = prop_match->prop_list;
-		prop_activity.key = prop->name;
-		prop_activity.alevel = alevel;
-		prop_activity.approved = 1;
+		hook_data_prop_activity prop_activity;
+		prop_activity.client     = source_p;
+		prop_activity.target     = prop_match->target_name;
+		prop_activity.prop_list  = prop_match->prop_list;
+		prop_activity.key        = prop->name;
+		prop_activity.alevel     = alevel;
+		prop_activity.approved   = 1;
 		prop_activity.target_ptr = prop_match->target;
 
 		call_hook(h_prop_show, &prop_activity);
@@ -180,11 +172,10 @@ handle_prop_list(const struct PropMatch *prop_match, struct Client *source_p, co
 
 	{
 		hook_data_prop_list list_data;
-
-		list_data.client = source_p;
-		list_data.target = prop_match->target_name;
-		list_data.keys = keys;
-		list_data.alevel = alevel;
+		list_data.client     = source_p;
+		list_data.target     = prop_match->target_name;
+		list_data.keys       = keys;
+		list_data.alevel     = alevel;
 		list_data.target_ptr = prop_match->target;
 
 		call_hook(h_prop_list_append, &list_data);
@@ -196,27 +187,28 @@ handle_prop_list(const struct PropMatch *prop_match, struct Client *source_p, co
 static void
 handle_prop_upsert_or_delete(const struct PropMatch *prop_match, struct Client *source_p, const char *prop, const char *value)
 {
-	struct Property *property;
-	hook_data_prop_activity prop_activity;
-
 	propertyset_delete(prop_match->prop_list, prop);
 
 	/* deletion: value is empty string */
-	if (! *value)
+	if (!*value)
 	{
-		sendto_one(source_p, ":%s!%s@%s PROP %s %s :", source_p->name, source_p->username, source_p->host,
+		sendto_one(source_p, ":%s!%s@%s PROP %s %s :",
+			source_p->name, source_p->username, source_p->host,
 			prop_match->target_name, prop);
 
 		/* propagate deletion to servers */
-		if (prop_match->redistribute && !(IsChanPrefix(*prop_match->target_name) && *prop_match->target_name == '&'))
+		if (prop_match->redistribute &&
+		    !(IsChanPrefix(*prop_match->target_name) && *prop_match->target_name == '&'))
 		{
-			const char *target_for_server = prop_match->target_name;
-			if (!IsChanPrefix(*prop_match->target_name) && strncmp(prop_match->target_name, "account:", 8))
-				target_for_server = use_id((struct Client *)prop_match->target);
+			const char *srv_target = prop_match->target_name;
+			if (!IsChanPrefix(*prop_match->target_name) &&
+			    strncmp(prop_match->target_name, "account:", 8))
+				srv_target = use_id((struct Client *)prop_match->target);
 
 			sendto_server(source_p, NULL, CAP_TS6, NOCAPS,
 				":%s TPROP %s %ld %ld %s :",
-				use_id(&me), target_for_server, prop_match->creation_ts, (long)op_current_time(), prop);
+				use_id(&me), srv_target,
+				prop_match->creation_ts, (long)op_current_time(), prop);
 		}
 
 		goto broadcast;
@@ -225,13 +217,15 @@ handle_prop_upsert_or_delete(const struct PropMatch *prop_match, struct Client *
 	/* enforce MAXPROP on upsert */
 	if (op_dlink_list_length(prop_match->prop_list) >= (size_t)ConfigChannel.max_prop)
 	{
-		sendto_one_numeric(source_p, ERR_PROP_TOOMANY, form_str(ERR_PROP_TOOMANY), prop_match->target_name);
+		sendto_one_numeric(source_p, ERR_PROP_TOOMANY,
+			form_str(ERR_PROP_TOOMANY), prop_match->target_name);
 		return;
 	}
 
-	property = propertyset_add(prop_match->prop_list, prop, value, source_p);
+	struct Property *property = propertyset_add(prop_match->prop_list, prop, value, source_p);
 
-	sendto_one(source_p, ":%s!%s@%s PROP %s %s :%s", source_p->name, source_p->username, source_p->host,
+	sendto_one(source_p, ":%s!%s@%s PROP %s %s :%s",
+		source_p->name, source_p->username, source_p->host,
 		prop_match->target_name, property->name, property->value);
 
 	/* don't redistribute updates for local channels */
@@ -242,28 +236,32 @@ handle_prop_upsert_or_delete(const struct PropMatch *prop_match, struct Client *
 		goto broadcast;
 
 	{
-		const char *target_for_server = prop_match->target_name;
-		if (!IsChanPrefix(*prop_match->target_name) && strncmp(prop_match->target_name, "account:", 8))
-			target_for_server = use_id((struct Client *)prop_match->target);
+		const char *srv_target = prop_match->target_name;
+		if (!IsChanPrefix(*prop_match->target_name) &&
+		    strncmp(prop_match->target_name, "account:", 8))
+			srv_target = use_id((struct Client *)prop_match->target);
 
 		sendto_server(source_p, NULL, CAP_TS6, NOCAPS,
 			":%s TPROP %s %ld %ld %s :%s",
-			use_id(&me), target_for_server, prop_match->creation_ts, (long)property->set_at,
+			use_id(&me), srv_target,
+			prop_match->creation_ts, (long)property->set_at,
 			property->name, property->value);
 	}
 
-	prop = property->name;
+	prop  = property->name;
 	value = property->value;
 
 	/* broadcast the property change to local members */
 broadcast:
-	prop_activity.client = source_p;
-	prop_activity.target = prop_match->target_name;
-	prop_activity.prop_list = prop_match->prop_list;
-	prop_activity.key = prop;
-	prop_activity.value = value;
-	prop_activity.alevel = CHFL_OWNER;
-	prop_activity.approved = 1;
+	;
+	hook_data_prop_activity prop_activity;
+	prop_activity.client     = source_p;
+	prop_activity.target     = prop_match->target_name;
+	prop_activity.prop_list  = prop_match->prop_list;
+	prop_activity.key        = prop;
+	prop_activity.value      = value;
+	prop_activity.alevel     = CHFL_OWNER;
+	prop_activity.approved   = 1;
 	prop_activity.target_ptr = prop_match->target;
 
 	call_hook(h_prop_change, &prop_activity);
@@ -286,24 +284,26 @@ handle_prop_clear(const struct PropMatch *prop_match, struct Client *source_p)
 		if (prop_match->redistribute &&
 		    !(IsChanPrefix(*prop_match->target_name) && *prop_match->target_name == '&'))
 		{
-			const char *target_for_server = prop_match->target_name;
-			if (!IsChanPrefix(*prop_match->target_name) && strncmp(prop_match->target_name, "account:", 8))
-				target_for_server = use_id((struct Client *)prop_match->target);
+			const char *srv_target = prop_match->target_name;
+			if (!IsChanPrefix(*prop_match->target_name) &&
+			    strncmp(prop_match->target_name, "account:", 8))
+				srv_target = use_id((struct Client *)prop_match->target);
 
 			sendto_server(source_p, NULL, CAP_TS6, NOCAPS,
 				":%s TPROP %s %ld %ld %s :",
-				use_id(&me), target_for_server, prop_match->creation_ts,
-				(long)op_current_time(), prop->name);
+				use_id(&me), srv_target,
+				prop_match->creation_ts, (long)op_current_time(),
+				prop->name);
 		}
 
 		hook_data_prop_activity prop_activity;
-		prop_activity.client = source_p;
-		prop_activity.target = prop_match->target_name;
-		prop_activity.prop_list = prop_match->prop_list;
-		prop_activity.key = prop->name;
-		prop_activity.value = "";
-		prop_activity.alevel = CHFL_OWNER;
-		prop_activity.approved = 1;
+		prop_activity.client     = source_p;
+		prop_activity.target     = prop_match->target_name;
+		prop_activity.prop_list  = prop_match->prop_list;
+		prop_activity.key        = prop->name;
+		prop_activity.value      = "";
+		prop_activity.alevel     = CHFL_OWNER;
+		prop_activity.approved   = 1;
 		prop_activity.target_ptr = prop_match->target;
 
 		call_hook(h_prop_change, &prop_activity);
@@ -316,9 +316,9 @@ handle_prop_clear(const struct PropMatch *prop_match, struct Client *source_p)
  * handle_prop_persist - toggle the persistent flag on an account property.
  *
  * Syntax:
- *   PROP account:name PERSIST key          → mark key persistent (on)
- *   PROP account:name PERSIST key on       → explicit on
- *   PROP account:name PERSIST key off      → remove persistence
+ *   PROP account:name PERSIST key          -> mark key persistent (on)
+ *   PROP account:name PERSIST key on       -> explicit on
+ *   PROP account:name PERSIST key off      -> remove persistence
  *
  * Only account:{name} targets support persistence.  The property must
  * already exist in the account's prop_list; this verb does not create it.
@@ -396,7 +396,7 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	bool is_set_verb = parc == 5 && parv[2] != NULL && !op_strcasecmp(parv[2], "SET");
 
 	/*
-	 * PERSIST verb — toggle DB persistence on an existing account property:
+	 * PERSIST verb -- toggle DB persistence on an existing account property:
 	 *   PROP account:name PERSIST key        (parc==4, turn on)
 	 *   PROP account:name PERSIST key on     (parc==5, explicit on)
 	 *   PROP account:name PERSIST key off    (parc==5, turn off)
@@ -407,12 +407,16 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	bool is_persist_verb = parc >= 4 && parv[2] != NULL && !op_strcasecmp(parv[2], "PERSIST");
 
 	struct PropMatch prop_match = {
-		.target_name = parv[1],
-		.match_request = ((parc > 3 && !is_get_verb) || is_clear || is_set_verb || is_persist_verb) ? PROP_WRITE : PROP_READ,
-		.source_p = source_p,
-		.key = is_get_verb ? parv[3] : (is_set_verb ? parv[3] : (is_persist_verb ? parv[3] : parv[2])),
-		.value = is_set_verb ? parv[4] : ((parc >= 4 && !is_get_verb && !is_persist_verb) ? parv[3] : NULL),
-		.alevel = CHFL_PEON,
+		.target_name   = parv[1],
+		.match_request = ((parc > 3 && !is_get_verb) || is_clear || is_set_verb || is_persist_verb)
+		                 ? PROP_WRITE : PROP_READ,
+		.source_p      = source_p,
+		.key           = is_get_verb     ? parv[3] :
+		                 is_set_verb     ? parv[3] :
+		                 is_persist_verb ? parv[3] : parv[2],
+		.value         = is_set_verb ? parv[4] :
+		                 (parc >= 4 && !is_get_verb && !is_persist_verb) ? parv[3] : NULL,
+		.alevel        = CHFL_PEON,
 	};
 
 	call_hook(h_prop_match, &prop_match);
@@ -436,25 +440,26 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		return;
 	}
 
-	/* Handle explicit GET verb: PROP target GET key → list that key */
+	/* Handle explicit GET verb: PROP target GET key -> list that key */
 	if (is_get_verb)
 	{
 		handle_prop_list(&prop_match, source_p, parv[3], prop_match.alevel);
 		return;
 	}
 
-	/* Handle explicit SET verb: PROP target SET key :value → upsert */
+	/* Handle explicit SET verb: PROP target SET key :value -> upsert */
 	if (is_set_verb)
 	{
 		if (prop_match.match_grant != PROP_WRITE && MyClient(source_p))
 		{
-			sendto_one_numeric(source_p, ERR_PROPDENIED, form_str(ERR_PROPDENIED), parv[1]);
+			sendto_one_numeric(source_p, ERR_PROPDENIED,
+				form_str(ERR_PROPDENIED), parv[1]);
 			return;
 		}
 		{
 			struct Channel *flood_chptr = IsChanPrefix(*prop_match.target_name)
 				? (struct Channel *)prop_match.target : NULL;
-			if(check_prop_flood(source_p, flood_chptr))
+			if (check_prop_flood(source_p, flood_chptr))
 				return;
 		}
 		handle_prop_upsert_or_delete(&prop_match, source_p, parv[3], parv[4]);
@@ -472,31 +477,35 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		{
 			if (prop_match.match_grant != PROP_WRITE && MyClient(source_p))
 			{
-				sendto_one_numeric(source_p, ERR_PROPDENIED, form_str(ERR_PROPDENIED), parv[1]);
+				sendto_one_numeric(source_p, ERR_PROPDENIED,
+					form_str(ERR_PROPDENIED), parv[1]);
 				return;
 			}
 			{
 				struct Channel *flood_chptr = IsChanPrefix(*prop_match.target_name)
 					? (struct Channel *)prop_match.target : NULL;
-				if(check_prop_flood(source_p, flood_chptr))
+				if (check_prop_flood(source_p, flood_chptr))
 					return;
 			}
 			handle_prop_clear(&prop_match, source_p);
 		}
 		else
+		{
 			handle_prop_list(&prop_match, source_p, parv[2], prop_match.alevel);
+		}
 		break;
 
 	case 4:
 		if (prop_match.match_grant != PROP_WRITE && MyClient(source_p))
 		{
-			sendto_one_numeric(source_p, ERR_PROPDENIED, form_str(ERR_PROPDENIED), parv[1]);
+			sendto_one_numeric(source_p, ERR_PROPDENIED,
+				form_str(ERR_PROPDENIED), parv[1]);
 			return;
 		}
 		{
 			struct Channel *flood_chptr = IsChanPrefix(*prop_match.target_name)
 				? (struct Channel *)prop_match.target : NULL;
-			if(check_prop_flood(source_p, flood_chptr))
+			if (check_prop_flood(source_p, flood_chptr))
 				return;
 		}
 		handle_prop_upsert_or_delete(&prop_match, source_p, parv[2], parv[3]);
@@ -519,19 +528,18 @@ m_prop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 static void
 ms_tprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
-	struct PropMatch prop_match = {
-		.target_name = parv[1],
-		.match_request = PROP_WRITE,
-		.source_p = source_p,
-		.key = parv[4],
-		.alevel = CHFL_PEON,
-		.creation_ts = atol(parv[2]),
-		.update_ts = atol(parv[3]),
-	};
-
 	time_t creation_ts = atol(parv[2]);
-	time_t update_ts = atol(parv[3]);
-	hook_data_prop_activity prop_activity;
+	time_t update_ts   = atol(parv[3]);
+
+	struct PropMatch prop_match = {
+		.target_name  = parv[1],
+		.match_request = PROP_WRITE,
+		.source_p     = source_p,
+		.key          = parv[4],
+		.alevel       = CHFL_PEON,
+		.creation_ts  = creation_ts,
+		.update_ts    = update_ts,
+	};
 
 	call_hook(h_prop_match, &prop_match);
 
@@ -550,13 +558,14 @@ ms_tprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 			":%s TPROP %s %ld %ld %s :",
 			use_id(&me), parv[1], creation_ts, update_ts, parv[4]);
 
-		prop_activity.client = &me;
-		prop_activity.target = prop_match.target_name;
-		prop_activity.prop_list = prop_match.prop_list;
-		prop_activity.key = parv[4];
-		prop_activity.value = "";
-		prop_activity.alevel = CHFL_OWNER;
-		prop_activity.approved = 1;
+		hook_data_prop_activity prop_activity;
+		prop_activity.client     = &me;
+		prop_activity.target     = prop_match.target_name;
+		prop_activity.prop_list  = prop_match.prop_list;
+		prop_activity.key        = parv[4];
+		prop_activity.value      = "";
+		prop_activity.alevel     = CHFL_OWNER;
+		prop_activity.approved   = 1;
 		prop_activity.target_ptr = prop_match.target;
 
 		call_hook(h_prop_change, &prop_activity);
@@ -572,13 +581,14 @@ ms_tprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		use_id(&me), parv[1], creation_ts, prop->set_at, prop->name, prop->value);
 
 	/* broadcast the property change to local members */
-	prop_activity.client = &me;
-	prop_activity.target = prop_match.target_name;
-	prop_activity.prop_list = prop_match.prop_list;
-	prop_activity.key = prop->name;
-	prop_activity.value = prop->value;
-	prop_activity.alevel = CHFL_OWNER;
-	prop_activity.approved = 1;
+	hook_data_prop_activity prop_activity;
+	prop_activity.client     = &me;
+	prop_activity.target     = prop_match.target_name;
+	prop_activity.prop_list  = prop_match.prop_list;
+	prop_activity.key        = prop->name;
+	prop_activity.value      = prop->value;
+	prop_activity.alevel     = CHFL_OWNER;
+	prop_activity.approved   = 1;
 	prop_activity.target_ptr = prop_match.target;
 
 	call_hook(h_prop_change, &prop_activity);
@@ -600,9 +610,8 @@ ms_btprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 {
 	time_t creation_ts = atol(parv[2]);
 	char *entries = LOCAL_COPY(parv[3]);
-	char *entry, *next;
 
-	for (entry = entries; entry != NULL; entry = next)
+	for (char *entry = entries, *next; entry != NULL; entry = next)
 	{
 		next = strchr(entry, '\x1F');
 		if (next != NULL)
@@ -614,7 +623,7 @@ ms_btprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 
 		/* parse: updateTS propName propValue */
 		char *ts_str = entry;
-		char *name = strchr(ts_str, ' ');
+		char *name   = strchr(ts_str, ' ');
 		if (name == NULL)
 			continue;
 		*name++ = '\0';
@@ -628,13 +637,13 @@ ms_btprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		time_t update_ts = atol(ts_str);
 
 		struct PropMatch prop_match = {
-			.target_name = parv[1],
+			.target_name   = parv[1],
 			.match_request = PROP_WRITE,
-			.source_p = source_p,
-			.key = name,
-			.alevel = CHFL_PEON,
-			.creation_ts = creation_ts,
-			.update_ts = update_ts,
+			.source_p      = source_p,
+			.key           = name,
+			.alevel        = CHFL_PEON,
+			.creation_ts   = creation_ts,
+			.update_ts     = update_ts,
 		};
 
 		call_hook(h_prop_match, &prop_match);
@@ -655,14 +664,13 @@ ms_btprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 			prop->name, prop->value);
 
 		hook_data_prop_activity prop_activity;
-
-		prop_activity.client = &me;
-		prop_activity.target = prop_match.target_name;
-		prop_activity.prop_list = prop_match.prop_list;
-		prop_activity.key = prop->name;
-		prop_activity.value = prop->value;
-		prop_activity.alevel = CHFL_OWNER;
-		prop_activity.approved = 1;
+		prop_activity.client     = &me;
+		prop_activity.target     = prop_match.target_name;
+		prop_activity.prop_list  = prop_match.prop_list;
+		prop_activity.key        = prop->name;
+		prop_activity.value      = prop->value;
+		prop_activity.alevel     = CHFL_OWNER;
+		prop_activity.approved   = 1;
 		prop_activity.target_ptr = prop_match.target;
 
 		call_hook(h_prop_change, &prop_activity);

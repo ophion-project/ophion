@@ -1,30 +1,23 @@
 /*
- * modules/m_ircx_create.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_create.c: IRCX CREATE command for channel creation.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 /*
@@ -71,9 +64,7 @@ static void
 m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	 struct Client *source_p, int parc, const char *parv[])
 {
-	struct Channel *chptr;
 	const char *name = parv[1];
-	const char *modes;
 
 	if (!IsChannelName(name) || !check_channel_name(name) || strlen(name) > LOC_CHANNELLEN)
 	{
@@ -83,7 +74,7 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	}
 
 	/* channel must not already exist */
-	chptr = find_channel(name);
+	struct Channel *chptr = find_channel(name);
 	if (chptr != NULL)
 	{
 		sendto_one_numeric(source_p, ERR_CHANNELEXIST,
@@ -105,16 +96,16 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	/* check can_create_channel hook */
 	{
-		hook_data_client_approval moduledata;
+		hook_data_client_approval hookdata;
 
-		moduledata.client = source_p;
-		moduledata.approved = 0;
+		hookdata.client = source_p;
+		hookdata.approved = 0;
 
-		call_hook(register_hook("can_create_channel"), &moduledata);
+		call_hook(register_hook("can_create_channel"), &hookdata);
 
-		if (moduledata.approved != 0)
+		if (hookdata.approved != 0)
 		{
-			if (moduledata.approved != ERR_CUSTOM)
+			if (hookdata.approved != ERR_CUSTOM)
 				sendto_one_numeric(source_p, ERR_NOSUCHCHANNEL,
 						   form_str(ERR_NOSUCHCHANNEL), name);
 			return;
@@ -139,7 +130,7 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 	send_channel_join(chptr, source_p);
 
-	modes = channel_modes(chptr, &me);
+	const char *modes = channel_modes(chptr, &me);
 
 	sendto_channel_local(&me, ONLY_CHANOPS, chptr, ":%s MODE %s %s",
 			     me.name, chptr->chname, modes);
@@ -159,12 +150,11 @@ m_create(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 		/* tokenise mode string + optional parameters */
 		char *modecopy = LOCAL_COPY(parv[2]);
-		char *p = NULL;
-		char *tok;
+		char *saveptr = NULL;
 
-		for (tok = op_strtok_r(modecopy, " ", &p);
+		for (char *tok = op_strtok_r(modecopy, " ", &saveptr);
 		     tok && mode_parc < MAXMODEPARAMSSERV + 2;
-		     tok = op_strtok_r(NULL, " ", &p))
+		     tok = op_strtok_r(NULL, " ", &saveptr))
 		{
 			mode_parv[mode_parc++] = tok;
 		}

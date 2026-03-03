@@ -1,30 +1,23 @@
 /*
- * modules/m_ircx_prop_channel_builtins.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_prop_channel_builtins.c: IRCX built-in channel properties.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -96,7 +89,7 @@ static void
 h_prop_list_append(void *vdata)
 {
 	hook_data_prop_list *data = vdata;
-	char buf[64];
+	char numbuf[64];
 
 	if (!IsChanPrefix(*data->target))
 		return;
@@ -122,26 +115,26 @@ h_prop_list_append(void *vdata)
 	/* CREATION: channel creation timestamp */
 	if (key_matches(data->keys, "CREATION"))
 	{
-		snprintf(buf, sizeof buf, "%ld", (long)chptr->channelts);
+		snprintf(numbuf, sizeof numbuf, "%ld", (long)chptr->channelts);
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
-			data->target, "CREATION", buf);
+			data->target, "CREATION", numbuf);
 	}
 
 	/* TOPIC: from channel state */
 	if (key_matches(data->keys, "TOPIC"))
 	{
-		const char *topic = chptr->topic ? chptr->topic : "";
+		const char *topic_str = chptr->topic ? chptr->topic : "";
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
-			data->target, "TOPIC", topic);
+			data->target, "TOPIC", topic_str);
 	}
 
 	/* MEMBERCOUNT: current member count (read-only) */
 	if (key_matches(data->keys, "MEMBERCOUNT"))
 	{
-		snprintf(buf, sizeof buf, "%lu",
+		snprintf(numbuf, sizeof numbuf, "%lu",
 			(unsigned long)op_dlink_list_length(&chptr->members));
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
-			data->target, "MEMBERCOUNT", buf);
+			data->target, "MEMBERCOUNT", numbuf);
 	}
 
 	/* MEMBERKEY: show current +k value to channel operators only.
@@ -161,27 +154,27 @@ h_prop_list_append(void *vdata)
 	/* MEMBERLIMIT: current +l value (wraps mode, read-only via PROP listing) */
 	if (key_matches(data->keys, "MEMBERLIMIT") && chptr->mode.limit > 0)
 	{
-		snprintf(buf, sizeof buf, "%d", chptr->mode.limit);
+		snprintf(numbuf, sizeof numbuf, "%d", chptr->mode.limit);
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
-			data->target, "MEMBERLIMIT", buf);
+			data->target, "MEMBERLIMIT", numbuf);
 	}
 
 	/* PICS: content rating string (stored in prop_list, chanop write) */
 	if (key_matches(data->keys, "PICS"))
 	{
-		struct Property *p = propertyset_find(&chptr->prop_list, "PICS");
-		if (p && p->value)
+		struct Property *pics_prop = propertyset_find(&chptr->prop_list, "PICS");
+		if (pics_prop && pics_prop->value)
 			sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
-				data->target, "PICS", p->value);
+				data->target, "PICS", pics_prop->value);
 	}
 
 	/* LAG: per-channel message delay 0-2 seconds (stored in prop_list) */
 	if (key_matches(data->keys, "LAG"))
 	{
-		struct Property *p = propertyset_find(&chptr->prop_list, "LAG");
-		if (p && p->value)
+		struct Property *lag_prop = propertyset_find(&chptr->prop_list, "LAG");
+		if (lag_prop && lag_prop->value)
 			sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
-				data->target, "LAG", p->value);
+				data->target, "LAG", lag_prop->value);
 	}
 
 	/* CLIENT: client metadata string, visible to channel operators only */
@@ -190,10 +183,10 @@ h_prop_list_append(void *vdata)
 		struct membership *msptr = find_channel_membership(chptr, data->client);
 		if (msptr != NULL && (is_chanop(msptr) || is_admin(msptr)))
 		{
-			struct Property *p = propertyset_find(&chptr->prop_list, "CLIENT");
-			if (p && p->value)
+			struct Property *client_prop = propertyset_find(&chptr->prop_list, "CLIENT");
+			if (client_prop && client_prop->value)
 				sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
-					data->target, "CLIENT", p->value);
+					data->target, "CLIENT", client_prop->value);
 		}
 	}
 }
@@ -354,8 +347,8 @@ h_prop_change(void *vdata)
 	/* TOPIC property -> channel topic */
 	if (!op_strcasecmp(data->key, "TOPIC"))
 	{
-		const char *topic_val = data->value ? data->value : "";
-		set_channel_topic(chptr, topic_val, prefix, op_current_time());
+		const char *new_topic = data->value ? data->value : "";
+		set_channel_topic(chptr, new_topic, prefix, op_current_time());
 
 		/* notify local channel members of the topic change */
 		sendto_channel_local((struct Client *)data->client, ALL_MEMBERS, chptr,

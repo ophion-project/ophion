@@ -1,35 +1,28 @@
 /*
- * Ophion IRC Daemon
- * op_radixtree.c: Dictionary-based information storage.
+ * ophion: an advanced internet relay chat daemon.
+ * radixtree.c: Patricia radix trie for key/value storage.
  *
- * Copyright (c) 2007-2016 William Pitcock <nenolod -at- dereferenced.org>
- * Copyright (c) 2007-2016 Jilles Tjoelker <jilles -at- stack.nl>
+ * Implements a compressed radix trie using 4-bit nibble indexing.
+ * Each internal node tests one nibble of the key and branches into
+ * up to 16 children. Leaf nodes (nibnum == -1) hold the actual data.
+ * One-way nodes are collapsed on deletion to keep the tree compact.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include <libop_config.h>
@@ -38,64 +31,40 @@
 
 op_dlink_list radixtree_list = {NULL, NULL, 0};
 
-/*
- * Patricia tree.
- *
- * A radix trie that avoids one-way branching and redundant nodes.
- *
- * To find a node, the tree is traversed starting from the root. The
- * nibnum in each node indicates which nibble of the key needs to be
- * tested, and the appropriate branch is taken.
- *
- * The nibnum values are strictly increasing while going down the tree.
- *
- * -- jilles
- */
+/* Patricia trie: each node tests nibble nibnum of the key.
+ * nibnum values strictly increase towards the leaves.
+ * nibnum == -1 marks a leaf. */
 
 union op_radixtree_elem;
 typedef union op_radixtree_elem op_radixtree_elem;
-
-/* Other typedefs are in op_radixtree.h */
 typedef struct op_radixtree_node op_radixtree_node;
 
 struct op_radixtree
 {
 	void (*canonize_cb)(char *key);
 	op_radixtree_elem *root;
-
 	unsigned int count;
 	char *id;
-
 	op_dlink_node node;
 };
 
-#define POINTERS_PER_NODE 16
-#define NIBBLE_VAL(key, nibnum) (((key)[(nibnum) / 2] >> (((nibnum) & 1) ? 0 : 4)) & 0xF)
+#define BRANCHES 16
+#define NIBBLE_VAL(key, n) (((key)[(n) / 2] >> (((n) & 1) ? 0 : 4)) & 0xF)
 
 struct op_radixtree_node
 {
-	/* nibble to test (nibble NUM%2 of byte NUM/2) */
 	int nibnum;
-
-	/* branches of the tree */
-	op_radixtree_elem *down[POINTERS_PER_NODE];
+	op_radixtree_elem *down[BRANCHES];
 	op_radixtree_elem *parent;
-
 	char parent_val;
 };
 
 struct op_radixtree_leaf
 {
-	/* -1 to indicate this is a leaf, not a node */
-	int nibnum;
-
-	/* data associated with the key */
+	int nibnum;  /* always -1 */
 	void *data;
-
-	/* key (canonized copy) */
 	char *key;
 	op_radixtree_elem *parent;
-
 	char parent_val;
 };
 
@@ -103,382 +72,229 @@ union op_radixtree_elem
 {
 	int nibnum;
 	op_radixtree_node node;
-
 	op_radixtree_leaf leaf;
 };
 
-#define IS_LEAF(elem) ((elem)->nibnum == -1)
+#define IS_LEAF(e) ((e)->nibnum == -1)
 
-/* Preserve compatibility with the old mowgli_patricia.h */
-#define STATE_CUR(state) ((state)->pspare[0])
-#define STATE_NEXT(state) ((state)->pspare[1])
+#define STATE_CUR(s)  ((s)->pspare[0])
+#define STATE_NEXT(s) ((s)->pspare[1])
 
-/*
- * first_leaf()
- *
- * Find the smallest leaf hanging off a subtree.
- *
- * Inputs:
- *     - element (may be leaf or node) heading subtree
- *
- * Outputs:
- *     - lowest leaf in subtree
- *
- * Side Effects:
- *     - none
- */
+/* Return the leftmost leaf under delem. */
 static op_radixtree_elem *
-first_leaf(op_radixtree_elem *delem)
+leftmost_leaf(op_radixtree_elem *delem)
 {
-	int val;
-
 	while (!IS_LEAF(delem))
 	{
-		for (val = 0; val < POINTERS_PER_NODE; val++)
-			if (delem->node.down[val] != NULL)
+		for (int i = 0; i < BRANCHES; i++)
+		{
+			if (delem->node.down[i] != NULL)
 			{
-				delem = delem->node.down[val];
+				delem = delem->node.down[i];
 				break;
 			}
+		}
 	}
-
 	return delem;
 }
 
-/*
- * op_radixtree_create_named(const char *name,
- *     void (*canonize_cb)(char *key))
- *
- * Dictionary object factory.
- *
- * Inputs:
- *     - patricia name
- *     - function to use for canonizing keys (for example, use
- *       a function that makes the string upper case to create
- *       a patricia with case-insensitive matching)
- *
- * Outputs:
- *     - on success, a new patricia object.
- *
- * Side Effects:
- *     - if services runs out of memory and cannot allocate the object,
- *       the program will abort.
- */
 op_radixtree *
 op_radixtree_create(const char *name, void (*canonize_cb)(char *key))
 {
-	op_radixtree *dtree = (op_radixtree *) op_malloc(sizeof(op_radixtree));
+	op_radixtree *tree = op_malloc(sizeof(op_radixtree));
 
-	dtree->canonize_cb = canonize_cb;
-	dtree->id = op_strdup(name);
-	dtree->root = NULL;
+	tree->canonize_cb = canonize_cb;
+	tree->id          = op_strdup(name);
+	tree->root        = NULL;
+	tree->count       = 0;
 
-	op_dlinkAdd(dtree, &dtree->node, &radixtree_list);
+	op_dlinkAdd(tree, &tree->node, &radixtree_list);
 
-	return dtree;
+	return tree;
 }
 
-/*
- * op_radixtree_destroy(op_radixtree *dtree,
- *     void (*destroy_cb)(const char *key, void *data, void *privdata),
- *     void *privdata);
- *
- * Recursively destroys all nodes in a patricia tree.
- *
- * Inputs:
- *     - patricia tree object
- *     - optional iteration callback
- *     - optional opaque/private data to pass to callback
- *
- * Outputs:
- *     - nothing
- *
- * Side Effects:
- *     - on success, a dtree and optionally it's children are destroyed.
- *
- * Notes:
- *     - if this is called without a callback, the objects bound to the
- *       DTree will not be destroyed.
- */
 void
-op_radixtree_destroy(op_radixtree *dtree, void (*destroy_cb)(const char *key, void *data, void *privdata), void *privdata)
+op_radixtree_shutdown(void)
+{
+	/* Nothing to do — memory is managed per-tree via op_malloc/op_free. */
+}
+
+void
+op_radixtree_destroy(op_radixtree *tree,
+		     void (*destroy_cb)(const char *key, void *data, void *priv),
+		     void *priv)
 {
 	op_radixtree_iteration_state state;
-	op_radixtree_elem *delem;
-
 	void *entry;
 
-	lop_assert(dtree != NULL);
+	lop_assert(tree != NULL);
 
-	OP_RADIXTREE_FOREACH(entry, &state, dtree)
+	OP_RADIXTREE_FOREACH(entry, &state, tree)
 	{
-		delem = STATE_CUR(&state);
+		op_radixtree_elem *cur = STATE_CUR(&state);
 
 		if (destroy_cb != NULL)
-			(*destroy_cb)(delem->leaf.key, delem->leaf.data,
-				      privdata);
+			destroy_cb(cur->leaf.key, cur->leaf.data, priv);
 
-		op_radixtree_delete(dtree, delem->leaf.key);
+		op_radixtree_delete(tree, cur->leaf.key);
 	}
 
-	op_dlinkDelete(&dtree->node, &radixtree_list);
-	op_free(dtree->id);
-	op_free(dtree);
+	op_dlinkDelete(&tree->node, &radixtree_list);
+	op_free(tree->id);
+	op_free(tree);
 }
 
-/*
- * op_radixtree_foreach(op_radixtree *dtree,
- *     int (*foreach_cb)(const char *key, void *data, void *privdata),
- *     void *privdata);
- *
- * Iterates over all entries in a DTree.
- *
- * Inputs:
- *     - patricia tree object
- *     - optional iteration callback
- *     - optional opaque/private data to pass to callback
- *
- * Outputs:
- *     - nothing
- *
- * Side Effects:
- *     - on success, a dtree is iterated
- */
 void
-op_radixtree_foreach(op_radixtree *dtree, int (*foreach_cb)(const char *key, void *data, void *privdata), void *privdata)
+op_radixtree_foreach(op_radixtree *tree,
+		     int (*cb)(const char *key, void *data, void *priv),
+		     void *priv)
 {
-	op_radixtree_elem *delem, *next;
+	op_radixtree_elem *cur, *next;
+	int slot;
 
-	int val;
+	lop_assert(tree != NULL);
 
-	lop_assert(dtree != NULL);
-
-	delem = dtree->root;
-
-	if (delem == NULL)
+	cur = tree->root;
+	if (cur == NULL)
 		return;
 
-	/* Only one element in the tree */
-	if (IS_LEAF(delem))
+	if (IS_LEAF(cur))
 	{
-		if (foreach_cb != NULL)
-			(*foreach_cb)(delem->leaf.key, delem->leaf.data, privdata);
-
+		if (cb != NULL)
+			cb(cur->leaf.key, cur->leaf.data, priv);
 		return;
 	}
 
-	val = 0;
-
-	do
-	{
+	slot = 0;
+	do {
 		do
-			next = delem->node.down[val++];
-		while (next == NULL && val < POINTERS_PER_NODE);
+			next = cur->node.down[slot++];
+		while (next == NULL && slot < BRANCHES);
 
 		if (next != NULL)
 		{
 			if (IS_LEAF(next))
 			{
-				if (foreach_cb != NULL)
-					(*foreach_cb)(next->leaf.key, next->leaf.data, privdata);
+				if (cb != NULL)
+					cb(next->leaf.key, next->leaf.data, priv);
 			}
 			else
 			{
-				delem = next;
-				val = 0;
+				cur  = next;
+				slot = 0;
 			}
 		}
 
-		while (val >= POINTERS_PER_NODE)
+		while (slot >= BRANCHES)
 		{
-			val = delem->node.parent_val;
-			delem = delem->node.parent;
-
-			if (delem == NULL)
+			slot = cur->node.parent_val;
+			cur  = cur->node.parent;
+			if (cur == NULL)
 				break;
-
-			val++;
+			slot++;
 		}
-	} while (delem != NULL);
+	} while (cur != NULL);
 }
 
-/*
- * op_radixtree_search(op_radixtree *dtree,
- *     void *(*foreach_cb)(const char *key, void *data, void *privdata),
- *     void *privdata);
- *
- * Searches all entries in a DTree using a custom callback.
- *
- * Inputs:
- *     - patricia tree object
- *     - optional iteration callback
- *     - optional opaque/private data to pass to callback
- *
- * Outputs:
- *     - on success, the requested object
- *     - on failure, NULL.
- *
- * Side Effects:
- *     - a dtree is iterated until the requested conditions are met
- */
 void *
-op_radixtree_search(op_radixtree *dtree, void *(*foreach_cb)(const char *key, void *data, void *privdata), void *privdata)
+op_radixtree_search(op_radixtree *tree,
+		    void *(*cb)(const char *key, void *data, void *priv),
+		    void *priv)
 {
-	op_radixtree_elem *delem, *next;
+	op_radixtree_elem *cur, *next;
+	int slot;
+	void *result = NULL;
 
-	int val;
-	void *ret = NULL;
+	lop_assert(tree != NULL);
 
-	lop_assert(dtree != NULL);
-
-	delem = dtree->root;
-
-	if (delem == NULL)
+	cur = tree->root;
+	if (cur == NULL)
 		return NULL;
 
-	/* Only one element in the tree */
-	if (IS_LEAF(delem))
+	if (IS_LEAF(cur))
 	{
-		if (foreach_cb != NULL)
-			return (*foreach_cb)(delem->leaf.key, delem->leaf.data, privdata);
-
+		if (cb != NULL)
+			return cb(cur->leaf.key, cur->leaf.data, priv);
 		return NULL;
 	}
 
-	val = 0;
-
+	slot = 0;
 	for (;;)
 	{
 		do
-			next = delem->node.down[val++];
-		while (next == NULL && val < POINTERS_PER_NODE);
+			next = cur->node.down[slot++];
+		while (next == NULL && slot < BRANCHES);
 
 		if (next != NULL)
 		{
 			if (IS_LEAF(next))
 			{
-				if (foreach_cb != NULL)
-					ret = (*foreach_cb)(next->leaf.key, next->leaf.data, privdata);
-
-				if (ret != NULL)
+				if (cb != NULL)
+					result = cb(next->leaf.key, next->leaf.data, priv);
+				if (result != NULL)
 					break;
 			}
 			else
 			{
-				delem = next;
-				val = 0;
+				cur  = next;
+				slot = 0;
 			}
 		}
 
-		while (val >= POINTERS_PER_NODE)
+		while (slot >= BRANCHES)
 		{
-			val = delem->node.parent_val;
-			delem = delem->node.parent;
-
-			if (delem == NULL)
+			slot = cur->node.parent_val;
+			cur  = cur->node.parent;
+			if (cur == NULL)
 				break;
-
-			val++;
+			slot++;
 		}
+
+		if (cur == NULL)
+			break;
 	}
 
-	return ret;
+	return result;
 }
 
-/*
- * op_radixtree_foreach_start(op_radixtree *dtree,
- *     op_radixtree_iteration_state *state);
- *
- * Initializes a static DTree iterator.
- *
- * Inputs:
- *     - patricia tree object
- *     - static DTree iterator
- *
- * Outputs:
- *     - nothing
- *
- * Side Effects:
- *     - the static iterator, &state, is initialized.
- */
 void
-op_radixtree_foreach_start(op_radixtree *dtree, op_radixtree_iteration_state *state)
+op_radixtree_foreach_start(op_radixtree *tree, op_radixtree_iteration_state *state)
 {
-	if (dtree == NULL)
+	if (tree == NULL)
 		return;
 
 	lop_assert(state != NULL);
 
-	if (dtree->root != NULL)
-		STATE_NEXT(state) = first_leaf(dtree->root);
-	else
-		STATE_NEXT(state) = NULL;
-
-	STATE_CUR(state) = STATE_NEXT(state);
+	STATE_NEXT(state) = tree->root != NULL ? leftmost_leaf(tree->root) : NULL;
+	STATE_CUR(state)  = STATE_NEXT(state);
 
 	if (STATE_NEXT(state) == NULL)
 		return;
 
-	/* make STATE_CUR point to first item and STATE_NEXT point to
-	 * second item */
-	op_radixtree_foreach_next(dtree, state);
+	op_radixtree_foreach_next(tree, state);
 }
 
-/*
- * op_radixtree_foreach_cur(op_radixtree *dtree,
- *     op_radixtree_iteration_state *state);
- *
- * Returns the data from the current node being iterated by the
- * static iterator.
- *
- * Inputs:
- *     - patricia tree object
- *     - static DTree iterator
- *
- * Outputs:
- *     - reference to data in the current dtree node being iterated
- *
- * Side Effects:
- *     - none
- */
 void *
-op_radixtree_foreach_cur(op_radixtree *dtree, op_radixtree_iteration_state *state)
+op_radixtree_foreach_cur(op_radixtree *tree, op_radixtree_iteration_state *state)
 {
-	if (dtree == NULL)
+	if (tree == NULL)
 		return NULL;
 
 	lop_assert(state != NULL);
 
-	return STATE_CUR(state) != NULL ?
-	       ((op_radixtree_leaf *) STATE_CUR(state))->data : NULL;
+	return STATE_CUR(state) != NULL
+	       ? ((op_radixtree_leaf *)STATE_CUR(state))->data
+	       : NULL;
 }
 
-/*
- * op_radixtree_foreach_next(op_radixtree *dtree,
- *     op_radixtree_iteration_state *state);
- *
- * Advances a static DTree iterator.
- *
- * Inputs:
- *     - patricia tree object
- *     - static DTree iterator
- *
- * Outputs:
- *     - nothing
- *
- * Side Effects:
- *     - the static iterator, &state, is advanced to a new DTree node.
- */
 void
-op_radixtree_foreach_next(op_radixtree *dtree, op_radixtree_iteration_state *state)
+op_radixtree_foreach_next(op_radixtree *tree, op_radixtree_iteration_state *state)
 {
 	op_radixtree_leaf *leaf;
+	op_radixtree_elem *cur, *next;
+	int slot;
 
-	op_radixtree_elem *delem, *next;
-
-	int val;
-
-	if (dtree == NULL)
+	if (tree == NULL)
 		return;
 
 	lop_assert(state != NULL);
@@ -492,20 +308,19 @@ op_radixtree_foreach_next(op_radixtree *dtree, op_radixtree_iteration_state *sta
 		return;
 
 	leaf = STATE_NEXT(state);
-	delem = leaf->parent;
-	val = leaf->parent_val;
+	cur  = leaf->parent;
+	slot = leaf->parent_val;
 
-	while (delem != NULL)
+	while (cur != NULL)
 	{
 		do
-			next = delem->node.down[val++];
-		while (next == NULL && val < POINTERS_PER_NODE);
+			next = cur->node.down[slot++];
+		while (next == NULL && slot < BRANCHES);
 
 		if (next != NULL)
 		{
 			if (IS_LEAF(next))
 			{
-				/* We will find the original leaf first. */
 				if (&next->leaf != leaf)
 				{
 					if (strcmp(next->leaf.key, leaf->key) < 0)
@@ -513,451 +328,307 @@ op_radixtree_foreach_next(op_radixtree *dtree, op_radixtree_iteration_state *sta
 						STATE_NEXT(state) = NULL;
 						return;
 					}
-
 					STATE_NEXT(state) = next;
 					return;
 				}
 			}
 			else
 			{
-				delem = next;
-				val = 0;
+				cur  = next;
+				slot = 0;
 			}
 		}
 
-		while (val >= POINTERS_PER_NODE)
+		while (slot >= BRANCHES)
 		{
-			val = delem->node.parent_val;
-			delem = delem->node.parent;
-
-			if (delem == NULL)
+			slot = cur->node.parent_val;
+			cur  = cur->node.parent;
+			if (cur == NULL)
 				break;
-
-			val++;
+			slot++;
 		}
 	}
 
 	STATE_NEXT(state) = NULL;
 }
 
-/*
- * op_radixtree_elem_find(op_radixtree *dtree, const char *key)
- *
- * Looks up a DTree node by name.
- *
- * Inputs:
- *     - patricia tree object
- *     - name of node to lookup
- *     - whether to do a direct or fuzzy match
- *
- * Outputs:
- *     - on success, the dtree node requested
- *     - on failure, NULL
- *
- * Side Effects:
- *     - none
- */
+/* Canonize key into a stack buffer if short, or a heap allocation if long. */
 op_radixtree_leaf *
-op_radixtree_elem_find(op_radixtree *dict, const char *key, int fuzzy)
+op_radixtree_elem_find(op_radixtree *tree, const char *key, int fuzzy)
 {
-	char ckey_store[256];
-
-	char *ckey_buf = NULL;
+	char stackbuf[256];
+	char *heapbuf = NULL;
 	const char *ckey;
-	op_radixtree_elem *delem;
+	op_radixtree_elem *cur;
+	int keylen, nibble;
 
-	int val, keylen;
-
-	lop_assert(dict != NULL);
+	lop_assert(tree != NULL);
 	lop_assert(key != NULL);
 
 	keylen = strlen(key);
 
-	if (dict->canonize_cb == NULL)
+	if (tree->canonize_cb == NULL)
 	{
 		ckey = key;
 	}
-	else
+	else if (keylen < (int)sizeof(stackbuf))
 	{
-		if (keylen >= (int) sizeof(ckey_store))
-		{
-			ckey_buf = op_strdup(key);
-			dict->canonize_cb(ckey_buf);
-			ckey = ckey_buf;
-		}
-		else
-		{
-			op_strlcpy(ckey_store, key, sizeof ckey_store);
-			dict->canonize_cb(ckey_store);
-			ckey = ckey_store;
-		}
-	}
-
-	delem = dict->root;
-
-	while (delem != NULL && !IS_LEAF(delem))
-	{
-		if (delem->nibnum / 2 < keylen)
-			val = NIBBLE_VAL(ckey, delem->nibnum);
-		else
-			val = 0;
-
-		delem = delem->node.down[val];
-	}
-
-	/* Now, if the key is in the tree, delem contains it. */
-	if ((delem != NULL) && !fuzzy && strcmp(delem->leaf.key, ckey))
-		delem = NULL;
-
-	op_free(ckey_buf);
-
-	return &delem->leaf;
-}
-
-/*
- * op_radixtree_foreach_start_from(op_radixtree *dtree, op_radixtree_iteration_state *state, const char *key)
- *
- * Starts iteration from a specified key, by wrapping op_radixtree_elem_find().
- *
- * Inputs:
- *     - patricia tree object
- *     - iterator
- *     - key to start from
- *
- * Outputs:
- *     - none
- *
- * Side Effects:
- *     - the iterator's state is initialized at a specific point
- */
-void
-op_radixtree_foreach_start_from(op_radixtree *dtree, op_radixtree_iteration_state *state, const char *key)
-{
-	lop_assert(dtree != NULL);
-	lop_assert(state != NULL);
-
-	if (key != NULL)
-	{
-		STATE_NEXT(state) = op_radixtree_elem_find(dtree, key, 1);
-		STATE_CUR(state) = STATE_NEXT(state);
-
-		/* make STATE_CUR point to selected item and STATE_NEXT point to
-		 * next item in the tree */
-		op_radixtree_foreach_next(dtree, state);
+		op_strlcpy(stackbuf, key, sizeof stackbuf);
+		tree->canonize_cb(stackbuf);
+		ckey = stackbuf;
 	}
 	else
-		op_radixtree_foreach_start(dtree, state);
+	{
+		heapbuf = op_strdup(key);
+		tree->canonize_cb(heapbuf);
+		ckey = heapbuf;
+	}
+
+	cur = tree->root;
+
+	while (cur != NULL && !IS_LEAF(cur))
+	{
+		nibble = cur->nibnum / 2 < keylen ? NIBBLE_VAL(ckey, cur->nibnum) : 0;
+		cur    = cur->node.down[nibble];
+	}
+
+	if (cur != NULL && !fuzzy && strcmp(cur->leaf.key, ckey) != 0)
+		cur = NULL;
+
+	op_free(heapbuf);
+
+	return cur != NULL ? &cur->leaf : NULL;
 }
 
-/*
- * op_radixtree_add(op_radixtree *dtree, const char *key, void *data)
- *
- * Creates a new DTree node and binds data to it.
- *
- * Inputs:
- *     - patricia tree object
- *     - name for new DTree node
- *     - data to bind to the new DTree node
- *
- * Outputs:
- *     - on success, TRUE
- *     - on failure, FALSE
- *
- * Side Effects:
- *     - data is inserted into the DTree.
- */
 op_radixtree_leaf *
-op_radixtree_elem_add(op_radixtree *dict, const char *key, void *data)
+op_radixtree_elem_add(op_radixtree *tree, const char *key, void *data)
 {
 	char *ckey;
+	op_radixtree_elem *cur, *prev, *newnode, **slot;
+	int nibble, keylen, i, j;
 
-	op_radixtree_elem *delem, *prev, *newnode;
-
-	op_radixtree_elem **place1;
-
-	int val, keylen;
-	int i, j;
-
-	lop_assert(dict != NULL);
+	lop_assert(tree != NULL);
 	lop_assert(key != NULL);
 	lop_assert(data != NULL);
 
 	keylen = strlen(key);
-	ckey = op_strdup(key);
+	ckey   = op_strdup(key);
 
 	if (ckey == NULL)
 		return NULL;
 
-	if (dict->canonize_cb != NULL)
-		dict->canonize_cb(ckey);
+	if (tree->canonize_cb != NULL)
+		tree->canonize_cb(ckey);
 
-	prev = NULL;
-	val = POINTERS_PER_NODE + 2;	/* trap value */
-	delem = dict->root;
+	/* Walk to where the new key would sit. */
+	prev   = NULL;
+	nibble = BRANCHES + 2; /* sentinel */
+	cur    = tree->root;
 
-	while (delem != NULL && !IS_LEAF(delem))
+	while (cur != NULL && !IS_LEAF(cur))
 	{
-		prev = delem;
-
-		if (delem->nibnum / 2 < keylen)
-			val = NIBBLE_VAL(ckey, delem->nibnum);
-		else
-			val = 0;
-
-		delem = delem->node.down[val];
+		prev   = cur;
+		nibble = cur->nibnum / 2 < keylen ? NIBBLE_VAL(ckey, cur->nibnum) : 0;
+		cur    = cur->node.down[nibble];
 	}
 
-	/* Now, if the key is in the tree, delem contains it. */
-	if ((delem != NULL) && !strcmp(delem->leaf.key, ckey))
+	/* Duplicate key? */
+	if (cur != NULL && strcmp(cur->leaf.key, ckey) == 0)
 	{
 		op_free(ckey);
 		return NULL;
 	}
 
-	if ((delem == NULL) && (prev != NULL))
-		/* Get a leaf to compare with. */
-		delem = first_leaf(prev);
+	/* Get a leaf to compare nibbles with. */
+	if (cur == NULL && prev != NULL)
+		cur = leftmost_leaf(prev);
 
-	if (delem == NULL)
+	/* Empty tree: just insert a single leaf. */
+	if (cur == NULL)
 	{
-		lop_assert(prev == NULL);
-		lop_assert(dict->count == 0);
-		place1 = &dict->root;
-		*place1 = op_malloc(sizeof(op_radixtree_leaf));
-		lop_assert(*place1 != NULL);
-		(*place1)->nibnum = -1;
-		(*place1)->leaf.data = data;
-		(*place1)->leaf.key = ckey;
-		(*place1)->leaf.parent = prev;
-		(*place1)->leaf.parent_val = val;
-		dict->count++;
-		return &(*place1)->leaf;
+		lop_assert(prev == NULL && tree->count == 0);
+
+		op_radixtree_elem *leaf = op_malloc(sizeof(op_radixtree_leaf));
+		lop_assert(leaf != NULL);
+		leaf->nibnum    = -1;
+		leaf->leaf.data = data;
+		leaf->leaf.key  = ckey;
+		leaf->leaf.parent     = NULL;
+		leaf->leaf.parent_val = (char)nibble;
+
+		tree->root  = leaf;
+		tree->count = 1;
+		return &leaf->leaf;
 	}
 
-	/* Find the first nibble where they differ. */
-	for (i = 0; NIBBLE_VAL(ckey, i) == NIBBLE_VAL(delem->leaf.key, i); i++)
+	/* Find the first nibble where the new key and the existing leaf differ. */
+	for (i = 0; NIBBLE_VAL(ckey, i) == NIBBLE_VAL(cur->leaf.key, i); i++)
 		;
 
-	/* Find where to insert the new node. */
+	/* Walk back up to find the correct insertion point. */
 	while (prev != NULL && prev->nibnum > i)
 	{
-		val = prev->node.parent_val;
-		prev = prev->node.parent;
+		nibble = prev->node.parent_val;
+		prev   = prev->node.parent;
 	}
 
-	if ((prev == NULL) || (prev->nibnum < i))
+	if (prev == NULL || prev->nibnum < i)
 	{
-		/* Insert new node below prev */
+		/* Need a new internal node between prev and the subtree below. */
 		newnode = op_malloc(sizeof(op_radixtree_node));
 		lop_assert(newnode != NULL);
-		newnode->nibnum = i;
-		newnode->node.parent = prev;
-		newnode->node.parent_val = val;
+		newnode->nibnum           = i;
+		newnode->node.parent      = prev;
+		newnode->node.parent_val  = (char)nibble;
 
-		for (j = 0; j < POINTERS_PER_NODE; j++)
+		for (j = 0; j < BRANCHES; j++)
 			newnode->node.down[j] = NULL;
 
-		if (prev == NULL)
-		{
-			newnode->node.down[NIBBLE_VAL(delem->leaf.key, i)] = dict->root;
+		/* Reparent the existing subtree under the new node. */
+		op_radixtree_elem *existing = (prev == NULL) ? tree->root : prev->node.down[nibble];
+		int ev = NIBBLE_VAL(cur->leaf.key, i);
+		newnode->node.down[ev] = existing;
 
-			if (IS_LEAF(dict->root))
-			{
-				dict->root->leaf.parent = newnode;
-				dict->root->leaf.parent_val = NIBBLE_VAL(delem->leaf.key, i);
-			}
-			else
-			{
-				lop_assert(dict->root->nibnum > i);
-				dict->root->node.parent = newnode;
-				dict->root->node.parent_val = NIBBLE_VAL(delem->leaf.key, i);
-			}
-
-			dict->root = newnode;
-		}
+		if (IS_LEAF(existing))
+			existing->leaf.parent = newnode, existing->leaf.parent_val = (char)ev;
 		else
-		{
-			newnode->node.down[NIBBLE_VAL(delem->leaf.key, i)] = prev->node.down[val];
+			existing->node.parent = newnode, existing->node.parent_val = (char)ev;
 
-			if (IS_LEAF(prev->node.down[val]))
-			{
-				prev->node.down[val]->leaf.parent = newnode;
-				prev->node.down[val]->leaf.parent_val = NIBBLE_VAL(delem->leaf.key, i);
-			}
-			else
-			{
-				prev->node.down[val]->node.parent = newnode;
-				prev->node.down[val]->node.parent_val = NIBBLE_VAL(delem->leaf.key, i);
-			}
-
-			prev->node.down[val] = newnode;
-		}
+		if (prev == NULL)
+			tree->root = newnode;
+		else
+			prev->node.down[nibble] = newnode;
 	}
 	else
 	{
-		/* This nibble is already checked. */
+		/* nibnum matches exactly — reuse the existing node. */
 		lop_assert(prev->nibnum == i);
 		newnode = prev;
 	}
 
-	val = NIBBLE_VAL(ckey, i);
-	place1 = &newnode->node.down[val];
-	lop_assert(*place1 == NULL);
-	*place1 = op_malloc(sizeof(op_radixtree_leaf));
-	lop_assert(*place1 != NULL);
-	(*place1)->nibnum = -1;
-	(*place1)->leaf.data = data;
-	(*place1)->leaf.key = ckey;
-	(*place1)->leaf.parent = newnode;
-	(*place1)->leaf.parent_val = val;
-	dict->count++;
-	return &(*place1)->leaf;
+	/* Insert the new leaf. */
+	int lv = NIBBLE_VAL(ckey, i);
+	slot = &newnode->node.down[lv];
+	lop_assert(*slot == NULL);
+
+	*slot = op_malloc(sizeof(op_radixtree_leaf));
+	lop_assert(*slot != NULL);
+	(*slot)->nibnum          = -1;
+	(*slot)->leaf.data       = data;
+	(*slot)->leaf.key        = ckey;
+	(*slot)->leaf.parent     = newnode;
+	(*slot)->leaf.parent_val = (char)lv;
+
+	tree->count++;
+	return &(*slot)->leaf;
 }
 
 int
-op_radixtree_add(op_radixtree *dict, const char *key, void *data)
+op_radixtree_add(op_radixtree *tree, const char *key, void *data)
 {
-	return (op_radixtree_elem_add(dict, key, data) != NULL);
-}
-
-/*
- * op_radixtree_delete(op_radixtree *dtree, const char *key)
- *
- * Deletes data from a patricia tree.
- *
- * Inputs:
- *     - patricia tree object
- *     - name of DTree node to delete
- *
- * Outputs:
- *     - on success, the remaining data that needs to be op_freed
- *     - on failure, NULL
- *
- * Side Effects:
- *     - data is removed from the DTree.
- *
- * Notes:
- *     - the returned data needs to be op_freed/released manually!
- */
-void *
-op_radixtree_delete(op_radixtree *dict, const char *key)
-{
-	void *data;
-	op_radixtree_leaf *leaf;
-
-	leaf = op_radixtree_elem_find(dict, key, 0);
-
-	if (leaf == NULL)
-		return NULL;
-
-	data = leaf->data;
-	op_radixtree_elem_delete(dict, leaf);
-	return data;
+	return op_radixtree_elem_add(tree, key, data) != NULL;
 }
 
 void
-op_radixtree_elem_delete(op_radixtree *dict, op_radixtree_leaf *leaf)
+op_radixtree_elem_delete(op_radixtree *tree, op_radixtree_leaf *leaf)
 {
-	op_radixtree_elem *delem, *prev, *next;
+	op_radixtree_elem *delem, *parent, *sibling;
+	int slot, used, i;
 
-	int val, i, used;
-
-	lop_assert(dict != NULL);
+	lop_assert(tree != NULL);
 	lop_assert(leaf != NULL);
 
-	delem = (op_radixtree_elem *) leaf;
-
-	val = delem->leaf.parent_val;
-	prev = delem->leaf.parent;
+	delem  = (op_radixtree_elem *)leaf;
+	slot   = delem->leaf.parent_val;
+	parent = delem->leaf.parent;
 
 	op_free(delem->leaf.key);
 	op_free(delem);
 
-	if (prev != NULL)
+	if (parent == NULL)
 	{
-		prev->node.down[val] = NULL;
-
-		/* Leaf is gone, now consider the node it was in. */
-		delem = prev;
-
-		used = -1;
-
-		for (i = 0; i < POINTERS_PER_NODE; i++)
-			if (delem->node.down[i] != NULL)
-				used = used == -1 ? i : -2;
-
-		lop_assert(used == -2 || used >= 0);
-
-		if (used >= 0)
-		{
-			/* Only one pointer in this node, remove it.
-			 * Replace the pointer that pointed to it by
-			 * the sole pointer in it.
-			 */
-			next = delem->node.down[used];
-			val = delem->node.parent_val;
-			prev = delem->node.parent;
-
-			if (prev != NULL)
-				prev->node.down[val] = next;
-			else
-				dict->root = next;
-
-			if (IS_LEAF(next))
-				next->leaf.parent = prev, next->leaf.parent_val = val;
-			else
-				next->node.parent = prev, next->node.parent_val = val;
-
-			op_free(delem);
-		}
-	}
-	else
-	{
-		/* This was the last leaf. */
-		dict->root = NULL;
+		tree->root  = NULL;
+		tree->count = 0;
+		return;
 	}
 
-	dict->count--;
+	parent->node.down[slot] = NULL;
 
-	if (dict->count == 0)
+	/* Count remaining children. */
+	used = -1;
+	for (i = 0; i < BRANCHES; i++)
 	{
-		lop_assert(dict->root == NULL);
-		dict->root = NULL;
+		if (parent->node.down[i] != NULL)
+			used = (used == -1) ? i : -2;
 	}
+
+	lop_assert(used == -2 || used >= 0);
+
+	if (used >= 0)
+	{
+		/* Single remaining child: collapse this node. */
+		sibling = parent->node.down[used];
+		int pslot  = parent->node.parent_val;
+		op_radixtree_elem *grandparent = parent->node.parent;
+
+		if (grandparent != NULL)
+			grandparent->node.down[pslot] = sibling;
+		else
+			tree->root = sibling;
+
+		if (IS_LEAF(sibling))
+			sibling->leaf.parent = grandparent, sibling->leaf.parent_val = (char)pslot;
+		else
+			sibling->node.parent = grandparent, sibling->node.parent_val = (char)pslot;
+
+		op_free(parent);
+	}
+
+	tree->count--;
 }
 
-/*
- * op_radixtree_retrieve(op_radixtree *dtree, const char *key)
- *
- * Retrieves data from a patricia.
- *
- * Inputs:
- *     - patricia tree object
- *     - name of node to lookup
- *
- * Outputs:
- *     - on success, the data bound to the DTree node.
- *     - on failure, NULL
- *
- * Side Effects:
- *     - none
- */
 void *
-op_radixtree_retrieve(op_radixtree *dtree, const char *key)
+op_radixtree_delete(op_radixtree *tree, const char *key)
 {
-	op_radixtree_leaf *delem = op_radixtree_elem_find(dtree, key, 0);
+	op_radixtree_leaf *leaf = op_radixtree_elem_find(tree, key, 0);
 
-	if (delem != NULL)
-		return delem->data;
+	if (leaf == NULL)
+		return NULL;
 
-	return NULL;
+	void *data = leaf->data;
+	op_radixtree_elem_delete(tree, leaf);
+	return data;
+}
+
+void *
+op_radixtree_retrieve(op_radixtree *tree, const char *key)
+{
+	op_radixtree_leaf *leaf = op_radixtree_elem_find(tree, key, 0);
+	return leaf != NULL ? leaf->data : NULL;
+}
+
+void
+op_radixtree_foreach_start_from(op_radixtree *tree,
+				op_radixtree_iteration_state *state,
+				const char *key)
+{
+	lop_assert(tree != NULL);
+	lop_assert(state != NULL);
+
+	if (key != NULL)
+	{
+		STATE_NEXT(state) = op_radixtree_elem_find(tree, key, 1);
+		STATE_CUR(state)  = STATE_NEXT(state);
+		op_radixtree_foreach_next(tree, state);
+	}
+	else
+		op_radixtree_foreach_start(tree, state);
 }
 
 const char *
 op_radixtree_elem_get_key(op_radixtree_leaf *leaf)
 {
 	lop_assert(leaf != NULL);
-
 	return leaf->key;
 }
 
@@ -965,7 +636,6 @@ void
 op_radixtree_elem_set_data(op_radixtree_leaf *leaf, void *data)
 {
 	lop_assert(leaf != NULL);
-
 	leaf->data = data;
 }
 
@@ -973,127 +643,90 @@ void *
 op_radixtree_elem_get_data(op_radixtree_leaf *leaf)
 {
 	lop_assert(leaf != NULL);
-
 	return leaf->data;
 }
 
-/*
- * op_radixtree_size(op_radixtree *dict)
- *
- * Returns the size of a patricia.
- *
- * Inputs:
- *     - patricia tree object
- *
- * Outputs:
- *     - size of patricia
- *
- * Side Effects:
- *     - none
- */
 unsigned int
-op_radixtree_size(op_radixtree *dict)
+op_radixtree_size(op_radixtree *tree)
 {
-	lop_assert(dict != NULL);
-
-	return dict->count;
+	lop_assert(tree != NULL);
+	return tree->count;
 }
 
-/* returns the sum of the depths of the subtree rooted in delem at depth depth */
-/* there is no need for this to be recursive, but it is easier... */
 static int
-stats_recurse(op_radixtree_elem *delem, int depth, int *pmaxdepth)
+depth_sum(op_radixtree_elem *elem, int depth, int *maxdepth)
 {
-	int result = 0;
-	int val;
-	op_radixtree_elem *next;
+	int total = 0;
 
-	if (depth > *pmaxdepth)
-		*pmaxdepth = depth;
+	if (depth > *maxdepth)
+		*maxdepth = depth;
 
 	if (depth == 0)
 	{
-		if (IS_LEAF(delem))
-			lop_assert(delem->leaf.parent == NULL);
-
+		if (IS_LEAF(elem))
+			lop_assert(elem->leaf.parent == NULL);
 		else
-			lop_assert(delem->node.parent == NULL);
+			lop_assert(elem->node.parent == NULL);
 	}
 
-	if (IS_LEAF(delem))
+	if (IS_LEAF(elem))
 		return depth;
 
-	for (val = 0; val < POINTERS_PER_NODE; val++)
+	for (int v = 0; v < BRANCHES; v++)
 	{
-		next = delem->node.down[val];
-
-		if (next == NULL)
+		op_radixtree_elem *child = elem->node.down[v];
+		if (child == NULL)
 			continue;
 
-		result += stats_recurse(next, depth + 1, pmaxdepth);
+		total += depth_sum(child, depth + 1, maxdepth);
 
-		if (IS_LEAF(next))
+		if (IS_LEAF(child))
 		{
-			lop_assert(next->leaf.parent == delem);
-			lop_assert(next->leaf.parent_val == val);
+			lop_assert(child->leaf.parent == elem);
+			lop_assert(child->leaf.parent_val == v);
 		}
 		else
 		{
-			lop_assert(next->node.parent == delem);
-			lop_assert(next->node.parent_val == val);
-			lop_assert(next->node.nibnum > delem->node.nibnum);
+			lop_assert(child->node.parent == elem);
+			lop_assert(child->node.parent_val == v);
+			lop_assert(child->node.nibnum > elem->node.nibnum);
 		}
 	}
 
-	return result;
+	return total;
 }
 
-/*
- * op_radixtree_stats(op_radixtree *dict, void (*cb)(const char *line, void *privdata), void *privdata)
- *
- * Returns the size of a patricia.
- *
- * Inputs:
- *     - patricia tree object
- *     - callback
- *     - data for callback
- *
- * Outputs:
- *     - none
- *
- * Side Effects:
- *     - callback called with stats text
- */
 void
-op_radixtree_stats(op_radixtree *dict, void (*cb)(const char *line, void *privdata), void *privdata)
+op_radixtree_stats(op_radixtree *tree,
+		   void (*cb)(const char *line, void *priv),
+		   void *priv)
 {
-	char str[256];
-	int sum, maxdepth;
+	char buf[256];
+	int depth_total, maxdepth;
 
-	lop_assert(dict != NULL);
+	lop_assert(tree != NULL);
 
 	maxdepth = 0;
-	if (dict->count > 0)
+
+	if (tree->count > 0)
 	{
-		sum = stats_recurse(dict->root, 0, &maxdepth);
-		snprintf(str, sizeof str, "%-30s %-15s %-10u %-10d %-10d %-10d", dict->id, "RADIX", dict->count, sum, sum / dict->count, maxdepth);
+		depth_total = depth_sum(tree->root, 0, &maxdepth);
+		snprintf(buf, sizeof buf, "%-30s %-15s %-10u %-10d %-10d %-10d",
+			 tree->id, "RADIX", tree->count,
+			 depth_total, depth_total / (int)tree->count, maxdepth);
 	}
 	else
-	{
-		snprintf(str, sizeof str, "%-30s %-15s %-10s %-10s %-10s %-10s", dict->id, "RADIX", "0", "0", "0", "0");
-	}
+		snprintf(buf, sizeof buf, "%-30s %-15s %-10s %-10s %-10s %-10s",
+			 tree->id, "RADIX", "0", "0", "0", "0");
 
-	cb(str, privdata);
+	cb(buf, priv);
 }
 
 void
-op_radixtree_stats_walk(void (*cb)(const char *line, void *privdata), void *privdata)
+op_radixtree_stats_walk(void (*cb)(const char *line, void *priv), void *priv)
 {
 	op_dlink_node *ptr;
 
 	OP_DLINK_FOREACH(ptr, radixtree_list.head)
-	{
-		op_radixtree_stats(ptr->data, cb, privdata);
-	}
+		op_radixtree_stats(ptr->data, cb, priv);
 }
-

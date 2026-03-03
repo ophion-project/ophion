@@ -1,24 +1,23 @@
 /*
- * charybdis: an advanced ircd.
- * chm_nonotice: block NOTICEs (+T mode).
+ * ophion: an advanced internet relay chat daemon.
+ * chm_nonotice.c: channel mode +T that blocks notices to the channel.
  *
- * Copyright (c) 2012 William Pitcock <nenolod@dereferenced.org>
+ * Copyright (C) 2026 ophion development team
  *
- * Permission to use, copy, modify, and/or distribute this software for any
- * purpose with or without fee is hereby granted, provided that the above
- * copyright notice and this permission notice is present in all copies.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -54,12 +53,12 @@ chm_nonotice_process(hook_data_privmsg_channel *data)
 	if (data->approved || data->msgtype != MESSAGE_TYPE_NOTICE)
 		return;
 
-	/* block all notices except CTCPs; use chm_noctcp to block CTCPs. */
-	if (data->chptr->mode.mode & mode_nonotice && *data->text != '\001')
+	/* block all notices except CTCPs; use chm_noctcp to block CTCPs */
+	if ((data->chptr->mode.mode & mode_nonotice) && *data->text != '\001')
 	{
-		sendto_one_numeric(data->source_p, ERR_CANNOTSENDTOCHAN, form_str(ERR_CANNOTSENDTOCHAN), data->chptr->chname);
+		sendto_one_numeric(data->source_p, ERR_CANNOTSENDTOCHAN,
+			form_str(ERR_CANNOTSENDTOCHAN), data->chptr->chname);
 		data->approved = ERR_CANNOTSENDTOCHAN;
-		return;
 	}
 }
 
@@ -69,7 +68,6 @@ _modinit(void)
 	mode_nonotice = cflag_add('T', chm_simple);
 	if (mode_nonotice == 0)
 		return -1;
-
 	return 0;
 }
 

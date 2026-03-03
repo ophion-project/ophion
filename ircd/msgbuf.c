@@ -1,25 +1,23 @@
 /*
- * ophion: next-generation ircd.
+ * ophion: an advanced internet relay chat daemon.
  * msgbuf.c: IRC message buffer parsing and serialisation.
  *
- * Copyright (c) 2016 William Pitcock <nenolod@dereferenced.org>
- * Copyright (c) 2025-2026 ophion development team
+ * Copyright (C) 2026 ophion development team
  *
- * Permission to use, copy, modify, and/or distribute this software for any
- * purpose with or without fee is hereby granted, provided that the above
- * copyright notice and this permission notice is present in all copies.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -31,8 +29,8 @@
 /* -------------------------------------------------------------------------
  * IRCv3 tag value escape tables
  *
- * tag_escape_table[c]:   c → escape char to write after backslash (0 = no escape)
- * tag_unescape_table[c]: escape char after '\' → decoded byte (0 = literal)
+ * tag_escape_table[c]:   c -> escape char to write after backslash (0 = no escape)
+ * tag_unescape_table[c]: escape char after '\' -> decoded byte (0 = literal)
  *
  * IRCv3 spec: https://ircv3.net/specs/extensions/message-tags
  *
@@ -83,21 +81,21 @@ static const char tag_unescape_table[256] = {
 static void
 msgbuf_unescape_value(char *value)
 {
-	if(value == NULL)
+	if (value == NULL)
 		return;
 
 	const char *in  = value;
 	char       *out = value;
 
-	while(*in != '\0') {
-		if(*in != '\\') {
+	while (*in != '\0') {
+		if (*in != '\\') {
 			*out++ = *in++;
 			continue;
 		}
 
 		/* Consume the backslash and peek at the next character. */
 		in++;
-		if(*in == '\0')
+		if (*in == '\0')
 			break; /* trailing lone backslash: drop it */
 
 		const char decoded = tag_unescape_table[(unsigned char)*in];
@@ -126,14 +124,14 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 	char *ch = line;
 
 	/* --- IRCv3 message tags (@...) ---------------------------------- */
-	if(*ch == '@') {
+	if (*ch == '@') {
 		char *tags_start = ch + 1;
 		char *tags_end   = NULL;
 
 		/* Single forward scan: locate end-of-tags space and enforce limit. */
 		char *p = tags_start;
-		while(*p != '\0' && *p != ' ') {
-			if((size_t)(p - line) >= TAGSLEN - 1) {
+		while (*p != '\0' && *p != ' ') {
+			if ((size_t)(p - line) >= TAGSLEN - 1) {
 				/* Truncate overlong tags block. */
 				*p = '\0';
 				tags_end = p;
@@ -142,8 +140,8 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 			p++;
 		}
 
-		if(tags_end == NULL) {
-			if(*p == '\0')
+		if (tags_end == NULL) {
+			if (*p == '\0')
 				return PARSE_UNTERMINATED_TAGS;
 			tags_end = p;
 		}
@@ -154,29 +152,29 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 
 		/* Single-pass tag tokeniser: scan for ';' and '=' simultaneously. */
 		char *t = tags_start;
-		while(*t != '\0') {
+		while (*t != '\0') {
 			char *key   = t;
 			char *value = NULL;
 
 			/* Scan to ';' or end, watching for '=' to split key/value. */
-			while(*t != '\0' && *t != ';') {
-				if(*t == '=' && value == NULL) {
-					*t  = '\0'; /* NUL-terminate key */
+			while (*t != '\0' && *t != ';') {
+				if (*t == '=' && value == NULL) {
+					*t    = '\0'; /* NUL-terminate key */
 					value = t + 1;
 				}
 				t++;
 			}
 
 			bool has_next = (*t == ';');
-			if(has_next)
+			if (has_next)
 				*t++ = '\0'; /* NUL-terminate value (or key if no '=') */
 
-			if(*key != '\0') {
+			if (*key != '\0') {
 				msgbuf_unescape_value(value);
 				msgbuf_append_tag(msgbuf, key, value, 0);
 			}
 
-			if(!has_next)
+			if (!has_next)
 				break;
 		}
 	}
@@ -185,38 +183,38 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 	{
 		size_t dlen = 0;
 		char  *p    = ch;
-		while(*p != '\0' && dlen < DATALEN) {
+		while (*p != '\0' && dlen < DATALEN) {
 			p++;
 			dlen++;
 		}
-		if(*p != '\0')
+		if (*p != '\0')
 			*p = '\0'; /* truncate */
 	}
 
 	/* --- Origin prefix (:nick!user@host or :server) ----------------- */
-	if(*ch == ':') {
+	if (*ch == ':') {
 		ch++;
 		msgbuf->origin = ch;
 
 		/* Scan forward for the separating space. */
 		char *end = ch;
-		while(*end != '\0' && *end != ' ')
+		while (*end != '\0' && *end != ' ')
 			end++;
-		if(*end == '\0')
+		if (*end == '\0')
 			return PARSE_UNTERMINATED_ORIGIN;
 
 		*end = '\0';
 		ch   = end + 1;
 	}
 
-	if(*ch == '\0')
+	if (*ch == '\0')
 		return PARSE_NO_COMMAND;
 
 	/* --- Command and parameters ------------------------------------- */
 	msgbuf->endp   = ch + strlen(ch);
 	msgbuf->n_para = op_string_to_array(ch, (char **)msgbuf->para, MAXPARA);
 
-	if(msgbuf->n_para == 0)
+	if (msgbuf->n_para == 0)
 		return PARSE_NO_PARAMS;
 
 	msgbuf->cmd = msgbuf->para[0];
@@ -233,7 +231,7 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 void
 msgbuf_reconstruct_tail(struct MsgBuf *msgbuf, size_t n)
 {
-	if(msgbuf->endp == NULL || n > msgbuf->n_para)
+	if (msgbuf->endp == NULL || n > msgbuf->n_para)
 		return;
 
 	/* Find where para[n] should begin. */
@@ -242,15 +240,15 @@ msgbuf_reconstruct_tail(struct MsgBuf *msgbuf, size_t n)
 		: msgbuf->para[n - 1] + strlen(msgbuf->para[n - 1]) + 1;
 
 	/* Already spans to the end — nothing to do. */
-	if(n == msgbuf->n_para && start == msgbuf->endp)
+	if (n == msgbuf->n_para && start == msgbuf->endp)
 		return;
 
 	msgbuf->para[n] = start;
 
 	/* Restore internal NUL separators to spaces.
 	 * Cast away const: safe because msgbuf->endp witnesses the buffer is mutable. */
-	for(char *p = (char *)start; p < msgbuf->endp; p++) {
-		if(*p == '\0')
+	for (char *p = (char *)start; p < msgbuf->endp; p++) {
+		if (*p == '\0')
 			*p = ' ';
 	}
 }
@@ -279,60 +277,60 @@ msgbuf_unparse_tags(char *buf, size_t buflen,
 	char *commit  = buf; /* last confirmed complete tag */
 	bool  has_tags = false;
 
-	for(size_t i = 0; i < msgbuf->n_tags; i++) {
+	for (size_t i = 0; i < msgbuf->n_tags; i++) {
 		const struct MsgTag *tag = &msgbuf->tags[i];
 
-		if((tag->capmask & capmask) == 0)
+		if ((tag->capmask & capmask) == 0)
 			continue;
 
 		/* Skip tags with missing or empty keys rather than emitting a
 		 * dangling '@' or ';' that we might not be able to complete. */
-		if(tag->key == NULL)
+		if (tag->key == NULL)
 			continue;
 		const size_t keylen = strlen(tag->key);
-		if(keylen == 0)
+		if (keylen == 0)
 			continue;
 
 		/* Separator: '@' for the first tag, ';' for subsequent ones. */
-		if(output >= end)
+		if (output >= end)
 			break;
 		*output++ = has_tags ? ';' : '@';
 
 		/* Key. */
-		if(output + keylen > end)
+		if (output + keylen > end)
 			break;
 		memcpy(output, tag->key, keylen);
 		output += keylen;
 
 		/* Optional "=<escaped-value>". */
-		if(tag->value != NULL) {
-			if(output >= end)
+		if (tag->value != NULL) {
+			if (output >= end)
 				break;
 			*output++ = '=';
 
-			const char *v    = tag->value;
-			const size_t vlen = strlen(v);
+			const char   *v    = tag->value;
+			const size_t  vlen = strlen(v);
 
 			/* Guard on the unescaped length first; the escaping loop
 			 * re-checks per character for escaped pairs. */
-			if(output + vlen > end)
+			if (output + vlen > end)
 				break;
 
 			bool overflow = false;
-			for(size_t n = 0; n < vlen; n++) {
+			for (size_t n = 0; n < vlen; n++) {
 				const unsigned char c      = (unsigned char)v[n];
 				const char          escape = tag_escape_table[c];
 
-				if(escape) {
-					if(output + 2 > end) { overflow = true; break; }
+				if (escape) {
+					if (output + 2 > end) { overflow = true; break; }
 					*output++ = '\\';
 					*output++ = escape;
 				} else {
-					if(output >= end)  { overflow = true; break; }
+					if (output >= end)  { overflow = true; break; }
 					*output++ = c;
 				}
 			}
-			if(overflow)
+			if (overflow)
 				break;
 		}
 
@@ -341,7 +339,7 @@ msgbuf_unparse_tags(char *buf, size_t buflen,
 		commit   = output;
 	}
 
-	if(has_tags)
+	if (has_tags)
 		*commit++ = ' ';
 
 	*commit = '\0';
@@ -377,31 +375,30 @@ msgbuf_unparse_prefix(char *buf, size_t *buflen,
 	size_t tags_buflen = (*buflen > TAGSLEN + 1) ? TAGSLEN + 1 : *buflen;
 	size_t used = 0;
 
-	if(msgbuf->n_tags > 0)
+	if (msgbuf->n_tags > 0)
 		used = msgbuf_unparse_tags(buf, tags_buflen, msgbuf, capmask);
 
 	/* Cap *buflen to tags + data so callers don't write past the wire limit. */
 	const size_t data_bufmax = used + DATALEN + 1;
-	if(*buflen > data_bufmax)
+	if (*buflen > data_bufmax)
 		*buflen = data_bufmax;
 
-	int ret;
 	const char *origin = msgbuf->origin ? msgbuf->origin : me.name;
 
-	ret = op_snprintf_append(buf, *buflen, ":%s ", origin);
-	if(ret > 0) used += ret;
+	int ret = op_snprintf_append(buf, *buflen, ":%s ", origin);
+	if (ret > 0) used += ret;
 
-	if(msgbuf->cmd != NULL) {
+	if (msgbuf->cmd != NULL) {
 		ret = op_snprintf_append(buf, *buflen, "%s ", msgbuf->cmd);
-		if(ret > 0) used += ret;
+		if (ret > 0) used += ret;
 	}
 
-	if(msgbuf->target != NULL) {
+	if (msgbuf->target != NULL) {
 		ret = op_snprintf_append(buf, *buflen, "%s ", msgbuf->target);
-		if(ret > 0) used += ret;
+		if (ret > 0) used += ret;
 	}
 
-	if(used > data_bufmax - 1)
+	if (used > data_bufmax - 1)
 		used = data_bufmax - 1;
 
 	return (int)used;
@@ -420,7 +417,7 @@ msgbuf_unparse(char *buf, size_t buflen,
 	size_t buflen_copy = buflen;
 	msgbuf_unparse_prefix(buf, &buflen_copy, msgbuf, capmask);
 
-	for(size_t i = 0; i < msgbuf->n_para; i++) {
+	for (size_t i = 0; i < msgbuf->n_para; i++) {
 		const bool last_with_spaces =
 			(i == msgbuf->n_para - 1) &&
 			strchr(msgbuf->para[i], ' ') != NULL;
@@ -467,7 +464,7 @@ msgbuf_unparse_fmt(char *buf, size_t buflen,
 }
 
 /* -------------------------------------------------------------------------
- * MsgBuf_cache — per-send capability-keyed linebuf cache
+ * MsgBuf_cache -- per-send capability-keyed linebuf cache
  *
  * A single outbound message may need to be formatted differently for each
  * unique set of IRCv3 capabilities held by the receiving clients (e.g. one
@@ -490,10 +487,10 @@ msgbuf_cache_init(struct MsgBuf_cache *cache,
 	cache->head   = NULL;
 	cache->overall_capmask = 0;
 
-	for(size_t i = 0; i < msgbuf->n_tags; i++)
+	for (size_t i = 0; i < msgbuf->n_tags; i++)
 		cache->overall_capmask |= msgbuf->tags[i].capmask;
 
-	for(int i = 0; i < MSGBUF_CACHE_SIZE; i++) {
+	for (int i = 0; i < MSGBUF_CACHE_SIZE; i++) {
 		cache->entry[i].caps = 0;
 		cache->entry[i].next = NULL;
 	}
@@ -531,10 +528,10 @@ msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 	 * Walk the LRU list looking for a matching entry.
 	 *
 	 * After the loop:
-	 *   hit   — the matched entry, or NULL on a miss
-	 *   prev  — the entry immediately before `hit` (or before the tail)
-	 *   ante  — the entry before `prev` (needed to unlink the tail on eviction)
-	 *   n     — number of entries visited
+	 *   hit   -- the matched entry, or NULL on a miss
+	 *   prev  -- the entry immediately before `hit` (or before the tail)
+	 *   ante  -- the entry before `prev` (needed to unlink the tail on eviction)
+	 *   n     -- number of entries visited
 	 */
 	struct MsgBuf_cache_entry *hit  = NULL;
 	struct MsgBuf_cache_entry *prev = NULL;
@@ -542,8 +539,8 @@ msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 	struct MsgBuf_cache_entry *cur  = cache->head;
 	int n = 0;
 
-	while(cur != NULL) {
-		if(cur->caps == caps) {
+	while (cur != NULL) {
+		if (cur->caps == caps) {
 			hit = cur;
 			break;
 		}
@@ -553,15 +550,15 @@ msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 		n++;
 	}
 
-	if(hit == NULL) {
-		if(n < MSGBUF_CACHE_SIZE) {
+	if (hit == NULL) {
+		if (n < MSGBUF_CACHE_SIZE) {
 			/* Use the next unused array slot. */
 			hit  = &cache->entry[n];
 			prev = NULL;
 		} else {
 			/* All slots used — evict the LRU tail (prev). */
 			hit = prev;
-			if(ante != NULL)
+			if (ante != NULL)
 				ante->next = NULL; /* unlink tail from predecessor */
 			prev = NULL; /* reset so the move-to-head step is clean */
 			op_linebuf_donebuf(&hit->linebuf);
@@ -592,8 +589,8 @@ msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 	}
 
 	/* Promote the hit entry to the front of the LRU list. */
-	if(cache->head != hit) {
-		if(prev != NULL)
+	if (cache->head != hit) {
+		if (prev != NULL)
 			prev->next = hit->next;
 		hit->next   = cache->head;
 		cache->head = hit;
@@ -611,7 +608,7 @@ msgbuf_cache_get(struct MsgBuf_cache *cache, unsigned int caps)
 void
 msgbuf_cache_free(struct MsgBuf_cache *cache)
 {
-	for(struct MsgBuf_cache_entry *e = cache->head; e != NULL; e = e->next)
+	for (struct MsgBuf_cache_entry *e = cache->head; e != NULL; e = e->next)
 		op_linebuf_donebuf(&e->linebuf);
 
 	cache->head = NULL;

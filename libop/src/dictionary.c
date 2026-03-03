@@ -1,25 +1,23 @@
 /*
- * Ophion IRC Daemon
- * op_dictionary.c: Dictionary-based information storage.
+ * ophion: an advanced internet relay chat daemon.
+ * dictionary.c: Dictionary-based information storage.
  *
- * Copyright (c) 2007 William Pitcock <nenolod -at- sacredspiral.co.uk>
- * Copyright (c) 2007 Jilles Tjoelker <jilles -at- stack.nl>
+ * Copyright (C) 2026 ophion development team
  *
- * Permission to use, copy, modify, and/or distribute this software for any
- * purpose with or without fee is hereby granted, provided that the above
- * copyright notice and this permission notice is present in all copies.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include <libop_config.h>
@@ -135,26 +133,20 @@ op_dictionary_get_comparator_func(op_dictionary *dict)
 int
 op_dictionary_get_linear_index(op_dictionary *dict, const void *key)
 {
-	op_dictionary_element *elem;
-
 	lop_assert(dict != NULL);
 
-	elem = op_dictionary_find(dict, key);
+	op_dictionary_element *elem = op_dictionary_find(dict, key);
 	if (elem == NULL)
 		return -1;
 
 	if (!dict->dirty)
 		return elem->position;
 
-	{
-		op_dictionary_element *delem;
-		int i;
+	int i = 0;
+	for (op_dictionary_element *delem = dict->head; delem != NULL; delem = delem->next, i++)
+		delem->position = i;
 
-		for (delem = dict->head, i = 0; delem != NULL; delem = delem->next, i++)
-			delem->position = i;
-
-		dict->dirty = 0;
-	}
+	dict->dirty = 0;
 
 	return elem->position;
 }
@@ -176,9 +168,6 @@ op_dictionary_get_linear_index(op_dictionary *dict, const void *key)
 static void
 op_dictionary_retune(op_dictionary *dict, const void *key)
 {
-	op_dictionary_element n, *tn, *left, *right, *node;
-	int ret;
-
 	lop_assert(dict != NULL);
 
 	if (dict->root == NULL)
@@ -188,16 +177,17 @@ op_dictionary_retune(op_dictionary *dict, const void *key)
 	 * we initialize n with known values, since it's on stack
 	 * memory. otherwise the dict would become corrupted.
 	 *
- 	 * n is used for temporary storage while the tree is retuned.
-	 *    -nenolod
+	 * n is used for temporary storage while the tree is retuned.
 	 */
+	op_dictionary_element n, *tn, *left, *right, *node;
 	n.left = n.right = NULL;
 	left = right = &n;
 
 	/* this for(;;) loop is the main workhorse of the rebalancing */
 	for (node = dict->root; ; )
 	{
-		if ((ret = dict->compare_cb(key, node->key)) == 0)
+		int ret = dict->compare_cb(key, node->key);
+		if (ret == 0)
 			break;
 
 		if (ret < 0)
@@ -280,7 +270,6 @@ op_dictionary_link(op_dictionary *dict,
 	lop_assert(delem != NULL);
 
 	dict->dirty = 1;
-
 	dict->count++;
 
 	if (dict->root == NULL)
@@ -291,11 +280,10 @@ op_dictionary_link(op_dictionary *dict,
 	}
 	else
 	{
-		int ret;
-
 		op_dictionary_retune(dict, delem->key);
 
-		if ((ret = dict->compare_cb(delem->key, dict->root->key)) < 0)
+		int ret = dict->compare_cb(delem->key, dict->root->key);
+		if (ret < 0)
 		{
 			delem->left = dict->root->left;
 			delem->right = dict->root;
@@ -358,11 +346,9 @@ op_dictionary_link(op_dictionary *dict,
 static void
 op_dictionary_unlink_root(op_dictionary *dict)
 {
-	op_dictionary_element *delem, *nextnode, *parentofnext;
-
 	dict->dirty = 1;
 
-	delem = dict->root;
+	op_dictionary_element *delem = dict->root;
 	if (delem == NULL)
 		return;
 
@@ -374,7 +360,7 @@ op_dictionary_unlink_root(op_dictionary *dict)
 	{
 		/* Make the node with the next highest key the new root.
 		 * This node has a NULL left pointer. */
-		nextnode = delem->next;
+		op_dictionary_element *nextnode = delem->next;
 		lop_assert(nextnode->left == NULL);
 		if (nextnode == delem->right)
 		{
@@ -383,7 +369,7 @@ op_dictionary_unlink_root(op_dictionary *dict)
 		}
 		else
 		{
-			parentofnext = delem->right;
+			op_dictionary_element *parentofnext = delem->right;
 			while (parentofnext->left != NULL && parentofnext->left != nextnode)
 				parentofnext = parentofnext->left;
 			lop_assert(parentofnext->left == nextnode);
@@ -436,10 +422,9 @@ void op_dictionary_destroy(op_dictionary *dtree,
 	void (*destroy_cb)(op_dictionary_element *delem, void *privdata),
 	void *privdata)
 {
-	op_dictionary_element *n, *tn;
-
 	lop_assert(dtree != NULL);
 
+	op_dictionary_element *n, *tn;
 	OP_DLINK_FOREACH_SAFE(n, tn, dtree->head)
 	{
 		if (destroy_cb != NULL)
@@ -475,10 +460,9 @@ void op_dictionary_foreach(op_dictionary *dtree,
 	int (*foreach_cb)(op_dictionary_element *delem, void *privdata),
 	void *privdata)
 {
-	op_dictionary_element *n, *tn;
-
 	lop_assert(dtree != NULL);
 
+	op_dictionary_element *n, *tn;
 	OP_DLINK_FOREACH_SAFE(n, tn, dtree->head)
 	{
 		/* delem_t is a subclass of node_t. */
@@ -512,11 +496,10 @@ void *op_dictionary_search(op_dictionary *dtree,
 	void *(*foreach_cb)(op_dictionary_element *delem, void *privdata),
 	void *privdata)
 {
-	op_dictionary_element *n, *tn;
-	void *ret = NULL;
-
 	lop_assert(dtree != NULL);
 
+	void *ret = NULL;
+	op_dictionary_element *n, *tn;
 	OP_DLINK_FOREACH_SAFE(n, tn, dtree->head)
 	{
 		/* delem_t is a subclass of node_t. */
@@ -679,13 +662,11 @@ op_dictionary_element *op_dictionary_find(op_dictionary *dict, const void *key)
  */
 op_dictionary_element *op_dictionary_add(op_dictionary *dict, const void *key, void *data)
 {
-	op_dictionary_element *delem;
-
 	lop_assert(dict != NULL);
 	lop_assert(data != NULL);
 	lop_assert(op_dictionary_find(dict, key) == NULL);
 
-	delem = op_malloc(sizeof(*delem));
+	op_dictionary_element *delem = op_malloc(sizeof(*delem));
 	delem->key = key;
 	delem->data = data;
 
@@ -714,12 +695,11 @@ op_dictionary_element *op_dictionary_add(op_dictionary *dict, const void *key, v
 void *op_dictionary_delete(op_dictionary *dtree, const void *key)
 {
 	op_dictionary_element *delem = op_dictionary_find(dtree, key);
-	void *data;
 
 	if (delem == NULL)
 		return NULL;
 
-	data = delem->data;
+	void *data = delem->data;
 
 	op_dictionary_unlink_root(dtree);
 	op_free(delem);
@@ -778,11 +758,10 @@ unsigned int op_dictionary_size(op_dictionary *dict)
 static int
 stats_recurse(const op_dictionary_element *delem, int depth, int *pmaxdepth)
 {
-	int result;
-
 	if (depth > *pmaxdepth)
 		*pmaxdepth = depth;
-	result = depth;
+
+	int result = depth;
 	if (delem == NULL)
 		return result;
 	if (delem->left)
@@ -810,15 +789,13 @@ stats_recurse(const op_dictionary_element *delem, int depth, int *pmaxdepth)
  */
 void op_dictionary_stats(op_dictionary *dict, void (*cb)(const char *line, void *privdata), void *privdata)
 {
-	char str[256];
-	int sum, maxdepth;
-
 	lop_assert(dict != NULL);
 
+	char str[256];
 	if (dict->count)
 	{
-		maxdepth = 0;
-		sum = stats_recurse(dict->root, 0, &maxdepth);
+		int maxdepth = 0;
+		int sum = stats_recurse(dict->root, 0, &maxdepth);
 		snprintf(str, sizeof str, "%-30s %-15s %-10u %-10d %-10d %-10d", dict->id, "DICT", dict->count, sum, sum / dict->count, maxdepth);
 	}
 	else

@@ -1,6 +1,23 @@
 /*
- * Helpops system.
- *   -- kaniini
+ * ophion: an advanced internet relay chat daemon.
+ * helpops.c: the helpops system providing user mode +H for network helpers.
+ *
+ * Copyright (C) 2026 ophion development team
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -30,12 +47,12 @@ static void me_dehelper(struct MsgBuf *, struct Client *, struct Client *, int, 
 static void do_dehelper(struct Client *source_p, struct Client *target_p);
 
 mapi_hfn_list_av1 helpops_hfnlist[] = {
-	{ "doing_stats", (hookfn) h_hdl_stats_request, HOOK_NORMAL },
-	{ "new_remote_user", (hookfn) h_hdl_new_remote_user, HOOK_NORMAL },
-	{ "client_exit", (hookfn) h_hdl_client_exit, HOOK_NORMAL },
-	{ "umode_changed", (hookfn) h_hdl_umode_changed, HOOK_NORMAL },
-	{ "doing_whois", (hookfn) h_hdl_whois, HOOK_NORMAL },
-	{ "doing_whois_global", (hookfn) h_hdl_whois, HOOK_NORMAL },
+	{ "doing_stats",        (hookfn) h_hdl_stats_request,  HOOK_NORMAL },
+	{ "new_remote_user",    (hookfn) h_hdl_new_remote_user, HOOK_NORMAL },
+	{ "client_exit",        (hookfn) h_hdl_client_exit,    HOOK_NORMAL },
+	{ "umode_changed",      (hookfn) h_hdl_umode_changed,  HOOK_NORMAL },
+	{ "doing_whois",        (hookfn) h_hdl_whois,          HOOK_NORMAL },
+	{ "doing_whois_global", (hookfn) h_hdl_whois,          HOOK_NORMAL },
 	{ NULL, NULL, HOOK_NORMAL }
 };
 
@@ -51,37 +68,36 @@ mapi_clist_av1 helpops_clist[] = { &dehelper_msgtab, NULL };
 static void
 mo_dehelper(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char **parv)
 {
-	struct Client *target_p;
-
 	if (!HasPrivilege(source_p, "oper:dehelper"))
 	{
 		sendto_one(source_p, form_str(ERR_NOPRIVS), me.name, source_p->name, "dehelper");
 		return;
 	}
 
-	if(!(target_p = find_named_person(parv[1])))
+	struct Client *target_p = find_named_person(parv[1]);
+	if (target_p == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOSUCHNICK, form_str(ERR_NOSUCHNICK), parv[1]);
 		return;
 	}
 
-	if(MyClient(target_p))
+	if (MyClient(target_p))
 		do_dehelper(source_p, target_p);
 	else
 		sendto_one(target_p, ":%s ENCAP %s DEHELPER %s",
-				use_id(source_p), target_p->servptr->name, use_id(target_p));
+			use_id(source_p), target_p->servptr->name, use_id(target_p));
 }
 
 static void
 me_dehelper(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char **parv)
 {
 	struct Client *target_p = find_person(parv[1]);
-	if(!target_p)
+	if (target_p == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOSUCHNICK, form_str(ERR_NOSUCHNICK), parv[1]);
 		return;
 	}
-	if(!MyClient(target_p))
+	if (!MyClient(target_p))
 		return;
 
 	do_dehelper(source_p, target_p);
@@ -90,15 +106,14 @@ me_dehelper(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 static void
 do_dehelper(struct Client *source_p, struct Client *target_p)
 {
-	const char *fakeparv[4];
-
-	if(!(target_p->umodes & user_modes[UMODECHAR_HELPOPS]))
+	if (!(target_p->umodes & user_modes[UMODECHAR_HELPOPS]))
 		return;
 
-	sendto_realops_snomask(SNO_GENERAL, L_NETWIDE, "%s is using DEHELPER on %s",
-			source_p->name, target_p->name);
+	sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
+		"%s is using DEHELPER on %s", source_p->name, target_p->name);
 	sendto_one_notice(target_p, ":*** %s is using DEHELPER on you", source_p->name);
 
+	const char *fakeparv[4];
 	fakeparv[0] = fakeparv[1] = target_p->name;
 	fakeparv[2] = "-H";
 	fakeparv[3] = NULL;
@@ -108,12 +123,11 @@ do_dehelper(struct Client *source_p, struct Client *target_p)
 static int
 _modinit(void)
 {
-	op_dlink_node *ptr;
-
 	user_modes[UMODECHAR_HELPOPS] = find_umode_slot();
 	construct_umodebuf();
 
-	OP_DLINK_FOREACH (ptr, global_client_list.head)
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, global_client_list.head)
 	{
 		struct Client *client_p = ptr->data;
 		if (IsPerson(client_p) && (client_p->umodes & user_modes[UMODECHAR_HELPOPS]))
@@ -126,11 +140,10 @@ _modinit(void)
 static void
 _moddeinit(void)
 {
-	op_dlink_node *n, *tn;
-
 	user_modes[UMODECHAR_HELPOPS] = 0;
 	construct_umodebuf();
 
+	op_dlink_node *n, *tn;
 	OP_DLINK_FOREACH_SAFE(n, tn, helper_list.head)
 		op_dlinkDestroy(n, &helper_list);
 }
@@ -138,31 +151,23 @@ _moddeinit(void)
 static void
 h_hdl_stats_request(hook_data_int *hdata)
 {
-	struct Client *target_p;
-	op_dlink_node *helper_ptr;
-	unsigned int count = 0;
-
 	if (hdata->arg2 != 'p')
 		return;
 
-	OP_DLINK_FOREACH (helper_ptr, helper_list.head)
+	unsigned int count = 0;
+	op_dlink_node *helper_ptr;
+	OP_DLINK_FOREACH(helper_ptr, helper_list.head)
 	{
-		target_p = helper_ptr->data;
-
-		if(target_p->user->away)
+		struct Client *target_p = helper_ptr->data;
+		if (target_p->user->away)
 			continue;
-
 		count++;
-
 		sendto_one_numeric(hdata->client, RPL_STATSDEBUG,
-				   "p :%s (%s@%s)",
-				   target_p->name, target_p->username,
-				   target_p->host);
+			"p :%s (%s@%s)",
+			target_p->name, target_p->username, target_p->host);
 	}
 
-	sendto_one_numeric(hdata->client, RPL_STATSDEBUG,
-		"p :%u staff members", count);
-
+	sendto_one_numeric(hdata->client, RPL_STATSDEBUG, "p :%u staff members", count);
 	hdata->result = 1;
 }
 
@@ -171,7 +176,6 @@ helper_add(struct Client *client_p)
 {
 	if (op_dlinkFind(client_p, &helper_list) != NULL)
 		return;
-
 	op_dlinkAddAlloc(client_p, &helper_list);
 }
 
@@ -199,10 +203,8 @@ recurse_client_exit(struct Client *client_p)
 	else if (IsServer(client_p))
 	{
 		op_dlink_node *nptr;
-
 		OP_DLINK_FOREACH(nptr, client_p->serv->users.head)
 			recurse_client_exit(nptr->data);
-
 		OP_DLINK_FOREACH(nptr, client_p->serv->servers.head)
 			recurse_client_exit(nptr->data);
 	}
@@ -250,9 +252,7 @@ h_hdl_whois(hook_data_client *hdata)
 	struct Client *target_p = hdata->target;
 
 	if ((target_p->umodes & user_modes[UMODECHAR_HELPOPS]) && EmptyString(target_p->user->away))
-	{
 		sendto_one_numeric(source_p, RPL_WHOISHELPOP, form_str(RPL_WHOISHELPOP), target_p->name);
-	}
 }
 
 DECLARE_MODULE_AV2(helpops, _modinit, _moddeinit, helpops_clist, NULL, helpops_hfnlist, NULL, NULL, helpops_desc);

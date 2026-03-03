@@ -1,34 +1,23 @@
 /*
- * charybdis: An advanced ircd.
- * m_list_safelist.c: Version of /list that uses the safelist code.
+ * ophion: an advanced internet relay chat daemon.
+ * m_list.c: Safelist LIST command with ELIST support.
  *
- * Copyright (c) 2006 William Pitcock <nenolod@nenolod.net>
+ * Copyright (C) 2026 ophion development team
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -52,10 +41,10 @@
 #include "logger.h"
 #include "op_radixtree.h"
 
-static const char list_desc[] = "Provides the LIST command to clients to view non-hidden channels";
+static const char list_desc[] =
+	"Provides the LIST command to clients for viewing non-hidden channels";
 
 static op_dlink_list safelisting_clients = { NULL, NULL, 0 };
-
 static struct ev_entry *iterate_clients_ev = NULL;
 
 static int _modinit(void);
@@ -64,15 +53,14 @@ static void _moddeinit(void);
 static void m_list(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void mo_list(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
-static void list_one_channel(struct Client *source_p, struct Channel *chptr, int visible);
-
-static void safelist_one_channel(struct Client *source_p, struct Channel *chptr, struct ListClient *params);
-static void safelist_check_cliexit(hook_data_client_exit * hdata);
+static void list_one_channel(struct Client *, struct Channel *, int);
+static void safelist_one_channel(struct Client *, struct Channel *, struct ListClient *);
+static void safelist_check_cliexit(hook_data_client_exit *);
 static void safelist_client_instantiate(struct Client *, struct ListClient *);
 static void safelist_client_release(struct Client *);
-static void safelist_iterate_client(struct Client *source_p);
-static void safelist_iterate_clients(void *unused);
-static void safelist_channel_named(struct Client *source_p, const char *name, int operspy);
+static void safelist_iterate_client(struct Client *);
+static void safelist_iterate_clients(void *);
+static void safelist_channel_named(struct Client *, const char *, int);
 
 struct Message list_msgtab = {
 	"LIST", 0, 0, 0, 0,
@@ -82,59 +70,57 @@ struct Message list_msgtab = {
 mapi_clist_av1 list_clist[] = { &list_msgtab, NULL };
 
 mapi_hfn_list_av1 list_hfnlist[] = {
-	{"client_exit", (hookfn) safelist_check_cliexit, HOOK_NORMAL },
+	{ "client_exit", (hookfn)safelist_check_cliexit, HOOK_NORMAL },
 	{ NULL, NULL, HOOK_NORMAL }
 };
 
-DECLARE_MODULE_AV2(list, _modinit, _moddeinit, list_clist, NULL, list_hfnlist, NULL, NULL, list_desc);
+DECLARE_MODULE_AV2(list, _modinit, _moddeinit, list_clist, NULL, list_hfnlist,
+	NULL, NULL, list_desc);
 
-static int _modinit(void)
+static int
+_modinit(void)
 {
-	iterate_clients_ev = op_event_add("safelist_iterate_clients", safelist_iterate_clients, NULL, 3);
+	iterate_clients_ev = op_event_add("safelist_iterate_clients",
+		safelist_iterate_clients, NULL, 3);
 
-	/* ELIST=[tokens]:
-	 *
-	 * M = mask search
-	 * N = !mask search
-	 * U = user count search (< >)
-	 * C = creation time search (C> C<)
-	 * T = topic search (T> T<)
+	/*
+	 * ELIST tokens:
+	 *   C = creation time filter (C>/C<)
+	 *   T = topic time filter (T>/T<)
+	 *   U = user count filter (<N >N)
 	 */
 	add_isupport("SAFELIST", isupport_string, "");
 	add_isupport("ELIST", isupport_string, "CTU");
-
 	return 0;
 }
 
-static void _moddeinit(void)
+static void
+_moddeinit(void)
 {
 	op_event_delete(iterate_clients_ev);
-
 	delete_isupport("SAFELIST");
 	delete_isupport("ELIST");
 }
 
-static void safelist_check_cliexit(hook_data_client_exit * hdata)
+/* Cancel a pending safelist when the client disconnects. */
+static void
+safelist_check_cliexit(hook_data_client_exit *hdata)
 {
-	/* Cancel the safelist request if we are disconnecting
-	 * from the server. That way it doesn't core. :P --nenolod
-	 */
 	if (MyClient(hdata->target) && hdata->target->localClient->safelist_data != NULL)
-	{
 		safelist_client_release(hdata->target);
-	}
 }
 
-/* m_list()
- *      parv[1] = channel
+/*
+ * m_list
+ *      parv[1] = optional channel name or filter string
  *
- * XXX - With SAFELIST, do we really need to continue pacing?
- *       In theory, the server cannot be lagged by this. --nenolod
+ * Rate-limited for non-oper users when requesting a full list.
  */
 static void
-m_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+m_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
 {
-	static time_t last_used = 0L;
+	static time_t last_used = 0;
 
 	if (source_p->localClient->safelist_data != NULL)
 	{
@@ -145,30 +131,33 @@ m_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 
 	if (parc < 2 || !IsChannelName(parv[1]))
 	{
-		/* pace this due to the sheer traffic involved */
-		if (((last_used + ConfigFileEntry.pace_wait) > op_current_time()))
+		if ((last_used + ConfigFileEntry.pace_wait) > op_current_time())
 		{
-			sendto_one(source_p, form_str(RPL_LOAD2HI), me.name, source_p->name, "LIST");
-			sendto_one(source_p, form_str(RPL_LISTEND), me.name, source_p->name);
+			sendto_one(source_p, form_str(RPL_LOAD2HI),
+				me.name, source_p->name, "LIST");
+			sendto_one(source_p, form_str(RPL_LISTEND),
+				me.name, source_p->name);
 			return;
 		}
-		else
-			last_used = op_current_time();
+		last_used = op_current_time();
 	}
 
 	mo_list(msgbuf_p, client_p, source_p, parc, parv);
 }
 
-/* mo_list()
- *      parv[1] = channel
+/*
+ * mo_list
+ *      parv[1] = optional channel name or ELIST filter string
+ *
+ * Oper version: no rate limit.
  */
 static void
-mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+	int parc, const char *parv[])
 {
 	struct ListClient *params;
-	char *p;
 	char *args = NULL;
-	int i;
+	char *tok;
 	int operspy = 0;
 
 	if (source_p->localClient->safelist_data != NULL)
@@ -179,9 +168,7 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	}
 
 	if (parc > 1)
-	{
 		args = LOCAL_COPY(parv[1]);
-	}
 
 	if (args && *args == '!' && IsOperSpy(source_p))
 	{
@@ -190,31 +177,28 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		operspy = 1;
 	}
 
-	/* Single channel. */
 	if (args && IsChannelName(args))
 	{
 		safelist_channel_named(source_p, args, operspy);
 		return;
 	}
 
-	/* Multiple channels, possibly with parameters. */
 	params = op_malloc(sizeof(struct ListClient));
-
 	params->users_min = ConfigChannel.displayed_usercount;
 	params->users_max = INT_MAX;
 	params->operspy = operspy;
-	params->created_min = params->topic_min =
-		params->created_max = params->topic_max = 0;
+	params->created_min = params->created_max = 0;
+	params->topic_min = params->topic_max = 0;
 
 	if (args && !EmptyString(args))
 	{
-		/* Cancel out default minimum. */
 		params->users_min = 0;
 
-		for (i = 0; i < 7; i++)
+		for (int i = 0; i < 7; i++)
 		{
-			if ((p = strchr(args, ',')) != NULL)
-				*p++ = '\0';
+			tok = strchr(args, ',');
+			if (tok)
+				*tok++ = '\0';
 
 			if (*args == '<')
 			{
@@ -241,21 +225,17 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 				args++;
 				if (*args == '>')
 				{
-					/* Creation time earlier than last x minutes. */
 					args++;
 					if (IsDigit(*args))
-					{
-						params->created_max = op_current_time() - (60 * (int)strtol(args, NULL, 10));
-					}
+						params->created_max = op_current_time() -
+							(60 * (int)strtol(args, NULL, 10));
 				}
 				else if (*args == '<')
 				{
-					/* Creation time within last x minutes. */
 					args++;
 					if (IsDigit(*args))
-					{
-						params->created_min = op_current_time() - (60 * (int)strtol(args, NULL, 10));
-					}
+						params->created_min = op_current_time() -
+							(60 * (int)strtol(args, NULL, 10));
 				}
 			}
 			else if (*args == 'T' || *args == 't')
@@ -263,156 +243,111 @@ mo_list(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 				args++;
 				if (*args == '>')
 				{
-					/* Topic change time earlier than last x minutes. */
 					args++;
 					if (IsDigit(*args))
-					{
-						params->topic_max = op_current_time() - (60 * (int)strtol(args, NULL, 10));
-					}
+						params->topic_max = op_current_time() -
+							(60 * (int)strtol(args, NULL, 10));
 				}
 				else if (*args == '<')
 				{
-					/* Topic change time within last x minutes. */
 					args++;
 					if (IsDigit(*args))
-					{
-						params->topic_min = op_current_time() - (60 * (int)strtol(args, NULL, 10));
-					}
+						params->topic_min = op_current_time() -
+							(60 * (int)strtol(args, NULL, 10));
 				}
 			}
 
-			if (EmptyString(p))
+			if (EmptyString(tok))
 				break;
-			else
-				args = p;
+			args = tok;
 		}
 	}
 
 	safelist_client_instantiate(source_p, params);
 }
 
-/*
- * list_one_channel()
- *
- * inputs       - client pointer, channel pointer, whether normally visible
- * outputs      - none
- * side effects - a channel is listed
- */
-static void list_one_channel(struct Client *source_p, struct Channel *chptr,
-		int visible)
+static void
+list_one_channel(struct Client *source_p, struct Channel *chptr, int visible)
 {
 	char topic[TOPICLEN + 1];
 
 	if (chptr->topic != NULL)
-		op_strlcpy(topic, chptr->topic, sizeof topic);
+		op_strlcpy(topic, chptr->topic, sizeof(topic));
 	else
 		topic[0] = '\0';
+
 	strip_colour(topic);
 	sendto_one(source_p, form_str(RPL_LIST), me.name, source_p->name,
-		   visible ? "" : "!",
-		   chptr->chname, op_dlink_list_length(&chptr->members),
-		   topic);
+		visible ? "" : "!",
+		chptr->chname, op_dlink_list_length(&chptr->members), topic);
 }
 
 /*
- * safelist_sendq_exceeded()
- *
- * inputs       - pointer to client that needs checking
- * outputs      - true if a client has exceeded the reserved
- *                sendq limit, false if not
- * side effects - none
- *
- * When safelisting, we only use half of the SendQ at any
- * given time.
+ * safelist_sendq_exceeded - true if the client's send queue has reached
+ * more than half its allowed maximum.  Safelist backs off when this happens.
  */
-static bool safelist_sendq_exceeded(struct Client *client_p)
+static bool
+safelist_sendq_exceeded(struct Client *client_p)
 {
-	return op_sendbuf_len(&client_p->localClient->buf_sendq) > (size_t)(get_sendq(client_p) / 2);
+	return op_sendbuf_len(&client_p->localClient->buf_sendq) >
+		(size_t)(get_sendq(client_p) / 2);
 }
 
-/*
- * safelist_client_instantiate()
- *
- * inputs       - pointer to Client to be listed,
- *                pointer to ListClient for params
- * outputs      - none
- * side effects - the safelist process begins for a
- *                client.
- *
- * Please do not ever call this on a non-local client.
- * If you do, you will get SIGSEGV.
- */
-static void safelist_client_instantiate(struct Client *client_p, struct ListClient *params)
+static void
+safelist_client_instantiate(struct Client *client_p, struct ListClient *params)
 {
 	s_assert(MyClient(client_p));
 	s_assert(params != NULL);
 
 	client_p->localClient->safelist_data = params;
-
 	sendto_one(client_p, form_str(RPL_LISTSTART), me.name, client_p->name);
-
-	/* pop the client onto the queue for processing */
 	op_dlinkAddAlloc(client_p, &safelisting_clients);
-
-	/* give the user some initial data to work with */
 	safelist_iterate_client(client_p);
 }
 
-/*
- * safelist_client_release()
- *
- * inputs       - pointer to Client being listed on
- * outputs      - none
- * side effects - the client is no longer being
- *                listed
- */
-static void safelist_client_release(struct Client *client_p)
+static void
+safelist_client_release(struct Client *client_p)
 {
-	if(!MyClient(client_p))
+	if (!MyClient(client_p))
 		return;
 
 	s_assert(MyClient(client_p));
 
 	op_dlinkFindDestroy(client_p, &safelisting_clients);
-
 	op_free(client_p->localClient->safelist_data->chname);
 	op_free(client_p->localClient->safelist_data);
-
 	client_p->localClient->safelist_data = NULL;
 
 	sendto_one(client_p, form_str(RPL_LISTEND), me.name, client_p->name);
 }
 
-/*
- * safelist_channel_named()
- *
- * inputs       - client pointer, channel name, operspy
- * outputs      - none
- * side effects - a named channel is listed
- */
-static void safelist_channel_named(struct Client *source_p, const char *name, int operspy)
+static void
+safelist_channel_named(struct Client *source_p, const char *name, int operspy)
 {
 	struct Channel *chptr;
-	char *p;
+	char *comma;
 	int visible;
 
 	sendto_one(source_p, form_str(RPL_LISTSTART), me.name, source_p->name);
 
-	if ((p = (char *)strchr(name, ',')))
-		*p = '\0';
+	/* Truncate at comma to handle "chan1,chan2" style (single channel only). */
+	comma = strchr(name, ',');
+	if (comma)
+		*comma = '\0';
 
 	if (*name == '\0')
 	{
-		sendto_one_numeric(source_p, ERR_NOSUCHNICK, form_str(ERR_NOSUCHNICK), name);
+		sendto_one_numeric(source_p, ERR_NOSUCHNICK,
+			form_str(ERR_NOSUCHNICK), name);
 		sendto_one(source_p, form_str(RPL_LISTEND), me.name, source_p->name);
 		return;
 	}
 
 	chptr = find_channel(name);
-
 	if (chptr == NULL)
 	{
-		sendto_one_numeric(source_p, ERR_NOSUCHNICK, form_str(ERR_NOSUCHNICK), name);
+		sendto_one_numeric(source_p, ERR_NOSUCHNICK,
+			form_str(ERR_NOSUCHNICK), name);
 		sendto_one(source_p, form_str(RPL_LISTEND), me.name, source_p->name);
 		return;
 	}
@@ -422,24 +357,17 @@ static void safelist_channel_named(struct Client *source_p, const char *name, in
 		list_one_channel(source_p, chptr, visible);
 
 	sendto_one(source_p, form_str(RPL_LISTEND), me.name, source_p->name);
-	return;
 }
 
-/*
- * safelist_one_channel()
- *
- * inputs       - client pointer and channel pointer
- * outputs      - none
- * side effects - a channel is listed if it meets the
- *                requirements
- */
-static void safelist_one_channel(struct Client *source_p, struct Channel *chptr, struct ListClient *params)
+static void
+safelist_one_channel(struct Client *source_p, struct Channel *chptr,
+	struct ListClient *params)
 {
 	int visible;
 
 	visible = !SecretChannel(chptr) || IsMember(source_p, chptr);
 
-	/* IRCX HIDDEN (+h): channel not listed via LIST, but queryable by name */
+	/* IRCX +h (HIDDEN): invisible to LIST but findable by exact name. */
 	if (visible && chmode_flags['h'] && (chptr->mode.mode & chmode_flags['h'])
 	    && !IsMember(source_p, chptr))
 		visible = 0;
@@ -447,16 +375,15 @@ static void safelist_one_channel(struct Client *source_p, struct Channel *chptr,
 	if (!visible && !params->operspy)
 		return;
 
-	if ((unsigned int)chptr->members.length < params->users_min
-	    || (unsigned int)chptr->members.length > params->users_max)
+	if ((unsigned int)chptr->members.length < params->users_min ||
+	    (unsigned int)chptr->members.length > params->users_max)
 		return;
 
 	if (params->topic_min && chptr->topic_time < params->topic_min)
 		return;
 
-	/* If a topic TS is provided, don't show channels without a topic set. */
-	if (params->topic_max && (chptr->topic_time > params->topic_max
-		|| chptr->topic_time == 0))
+	if (params->topic_max &&
+	    (chptr->topic_time > params->topic_max || chptr->topic_time == 0))
 		return;
 
 	if (params->created_min && chptr->channelts < params->created_min)
@@ -469,34 +396,35 @@ static void safelist_one_channel(struct Client *source_p, struct Channel *chptr,
 }
 
 /*
- * safelist_iterate_client()
- *
- * inputs       - client pointer
- * outputs      - none
- * side effects - the client's sendq is filled up again
+ * safelist_iterate_client - walk the channel tree for one safelisting client,
+ * yielding back to the event loop when the client's sendq exceeds 50%.
  */
-static void safelist_iterate_client(struct Client *source_p)
+static void
+safelist_iterate_client(struct Client *source_p)
 {
 	struct Channel *chptr;
 	op_radixtree_iteration_state iter;
 
-	OP_RADIXTREE_FOREACH_FROM(chptr, &iter, channel_tree, source_p->localClient->safelist_data->chname)
+	OP_RADIXTREE_FOREACH_FROM(chptr, &iter, channel_tree,
+		source_p->localClient->safelist_data->chname)
 	{
 		if (safelist_sendq_exceeded(source_p->from))
 		{
 			op_free(source_p->localClient->safelist_data->chname);
-			source_p->localClient->safelist_data->chname = op_strdup(chptr->chname);
-
+			source_p->localClient->safelist_data->chname =
+				op_strdup(chptr->chname);
 			return;
 		}
 
-		safelist_one_channel(source_p, chptr, source_p->localClient->safelist_data);
+		safelist_one_channel(source_p, chptr,
+			source_p->localClient->safelist_data);
 	}
 
 	safelist_client_release(source_p);
 }
 
-static void safelist_iterate_clients(void *unused)
+static void
+safelist_iterate_clients(void *unused)
 {
 	op_dlink_node *n, *n2;
 

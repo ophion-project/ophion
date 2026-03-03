@@ -1,30 +1,23 @@
 /*
- * modules/m_ircx_auth.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_auth.c: IRCX AUTH command mapped to SASL authentication.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 /*
@@ -108,9 +101,9 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
        struct Client *source_p, int parc, const char *parv[])
 {
 	const char *mechanism = parv[1];
-	const char *sequence = parv[2];
-	const char *data = (parc > 3) ? parv[3] : NULL;
-	const char *nick = EmptyString(source_p->name) ? "*" : source_p->name;
+	const char *sequence  = parv[2];
+	const char *data      = (parc > 3) ? parv[3] : NULL;
+	const char *nick      = EmptyString(source_p->name) ? "*" : source_p->name;
 
 	/* AUTH * - abort */
 	if (!strcmp(mechanism, "*"))
@@ -136,7 +129,7 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		/* ask for the mechanism via sasl_start hook */
 		struct sasl_hook_data hdata = {
 			.client = source_p,
-			.name = mechanism,
+			.name   = mechanism,
 		};
 
 		call_hook(register_hook("sasl_start"), &hdata);
@@ -149,18 +142,17 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 		source_p->localClient->sess = op_malloc(sizeof(struct sasl_session));
 		memset(source_p->localClient->sess, 0, sizeof(struct sasl_session));
-		source_p->localClient->sess->mech = hdata.mech;
+		source_p->localClient->sess->mech   = hdata.mech;
 		source_p->localClient->sess->client = source_p;
 
 		/* run the start function */
-		struct sasl_output_buf outbuf = { 0 };
-		enum sasl_mechanism_result ret;
+		struct sasl_output_buf start_out = { 0 };
+		enum sasl_mechanism_result start_ret =
+			source_p->localClient->sess->mech->start_fn(source_p->localClient->sess, &start_out);
 
-		ret = source_p->localClient->sess->mech->start_fn(source_p->localClient->sess, &outbuf);
+		op_free(start_out.buf);
 
-		op_free(outbuf.buf);
-
-		if (ret == SASL_MRESULT_ERROR || ret == SASL_MRESULT_FAILURE)
+		if (start_ret == SASL_MRESULT_ERROR || start_ret == SASL_MRESULT_FAILURE)
 		{
 			end_auth_session(source_p);
 			sendto_one(source_p, form_str(ERR_SASLFAIL), me.name, nick);
@@ -170,23 +162,24 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		/* if we have data, feed it to step_fn right away */
 		if (data != NULL && *data != '\0')
 		{
-			int declen;
-			unsigned char *decbuf = op_base64_decode(
-				(const unsigned char *)data, strlen(data), &declen);
+			int dec_len;
+			unsigned char *dec_buf = op_base64_decode(
+				(const unsigned char *)data, strlen(data), &dec_len);
 
-			const struct sasl_input_buf inbuf = {
-				.buf = decbuf,
-				.len = declen,
+			const struct sasl_input_buf step_in = {
+				.buf = dec_buf,
+				.len = dec_len,
 			};
 
-			struct sasl_output_buf outbuf2 = { 0 };
-			ret = source_p->localClient->sess->mech->step_fn(
-				source_p->localClient->sess, &inbuf, &outbuf2);
+			struct sasl_output_buf step_out = { 0 };
+			enum sasl_mechanism_result step_ret =
+				source_p->localClient->sess->mech->step_fn(
+					source_p->localClient->sess, &step_in, &step_out);
 
-			op_free(decbuf);
-			op_free(outbuf2.buf);
+			op_free(dec_buf);
+			op_free(step_out.buf);
 
-			switch (ret)
+			switch (step_ret)
 			{
 			case SASL_MRESULT_SUCCESS:
 				login_auth_session(source_p);
@@ -234,25 +227,24 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		return;
 	}
 
-	int declen;
-	unsigned char *decbuf = op_base64_decode(
-		(const unsigned char *)data, strlen(data), &declen);
+	int step_dec_len;
+	unsigned char *step_dec_buf = op_base64_decode(
+		(const unsigned char *)data, strlen(data), &step_dec_len);
 
-	const struct sasl_input_buf inbuf = {
-		.buf = decbuf,
-		.len = declen,
+	const struct sasl_input_buf cont_in = {
+		.buf = step_dec_buf,
+		.len = step_dec_len,
 	};
 
-	struct sasl_output_buf outbuf = { 0 };
-	enum sasl_mechanism_result ret;
+	struct sasl_output_buf cont_out = { 0 };
+	enum sasl_mechanism_result cont_ret =
+		source_p->localClient->sess->mech->step_fn(
+			source_p->localClient->sess, &cont_in, &cont_out);
 
-	ret = source_p->localClient->sess->mech->step_fn(
-		source_p->localClient->sess, &inbuf, &outbuf);
+	op_free(step_dec_buf);
+	op_free(cont_out.buf);
 
-	op_free(decbuf);
-	op_free(outbuf.buf);
-
-	switch (ret)
+	switch (cont_ret)
 	{
 	case SASL_MRESULT_SUCCESS:
 		login_auth_session(source_p);

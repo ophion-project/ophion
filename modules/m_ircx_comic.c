@@ -1,8 +1,26 @@
 /*
- * modules/m_ircx_comic.c
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_comic.c: Microsoft Comic Chat (IRCX) protocol support.
  *
- * Microsoft Comic Chat (IRCX) protocol support with security hardening.
+ * Copyright (C) 2026 ophion development team
  *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
+ */
+
+/*
  * Microsoft Chat (aka Comic Chat) was a graphical IRC client by Microsoft
  * that rendered conversations as comic strips.  It used IRCX properties
  * and CTCP-like control messages to transmit character metadata between
@@ -81,7 +99,7 @@ static const char *mcc_prop_keys[] = {
 };
 
 /*
- * Comic Chat DATA tags — used only for +Y (NOCOMICDATA) detection.
+ * Comic Chat DATA tags - used only for +Y (NOCOMICDATA) detection.
  * The DATA command itself accepts any application-defined tag per the
  * IRCX spec; this list is not used to gate relay.
  */
@@ -100,9 +118,9 @@ static const char *comic_data_tags[] = {
 static bool
 is_mcc_key(const char *key)
 {
-	for (const char **k = mcc_prop_keys; *k != NULL; k++)
+	for (const char **kp = mcc_prop_keys; *kp != NULL; kp++)
 	{
-		if (!op_strcasecmp(key, *k))
+		if (!op_strcasecmp(key, *kp))
 			return true;
 	}
 	return false;
@@ -112,9 +130,9 @@ is_mcc_key(const char *key)
 static bool
 is_comic_data_tag(const char *tag)
 {
-	for (const char **t = comic_data_tags; *t != NULL; t++)
+	for (const char **tp = comic_data_tags; *tp != NULL; tp++)
 	{
-		if (!op_strcasecmp(tag, *t))
+		if (!op_strcasecmp(tag, *tp))
 			return true;
 	}
 	return false;
@@ -134,8 +152,8 @@ is_safe_data_tag(const char *tag)
 		return false;
 	for (const char *p = tag; *p; p++)
 	{
-		unsigned char c = (unsigned char)*p;
-		if (c < 0x21 || c == ':' || c == 0x7f)
+		unsigned char ch = (unsigned char)*p;
+		if (ch < 0x21 || ch == ':' || ch == 0x7f)
 			return false;
 	}
 	return true;
@@ -163,10 +181,10 @@ is_valid_base64(const char *s)
 }
 
 /*
- * is_hex - return true if c is a valid hex digit
+ * is_hex_digit - return true if c is a valid hexadecimal digit
  */
 static inline bool
-is_hex(char c)
+is_hex_digit(char c)
 {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
@@ -197,19 +215,19 @@ is_valid_guid(const char *s)
 	/* verify each hex segment */
 	/* segment 1: s[1..8] - 8 hex digits */
 	for (int i = 1; i <= 8; i++)
-		if (!is_hex(s[i])) return false;
+		if (!is_hex_digit(s[i])) return false;
 	/* segment 2: s[10..13] - 4 hex digits */
 	for (int i = 10; i <= 13; i++)
-		if (!is_hex(s[i])) return false;
+		if (!is_hex_digit(s[i])) return false;
 	/* segment 3: s[15..18] - 4 hex digits */
 	for (int i = 15; i <= 18; i++)
-		if (!is_hex(s[i])) return false;
+		if (!is_hex_digit(s[i])) return false;
 	/* segment 4: s[20..23] - 4 hex digits */
 	for (int i = 20; i <= 23; i++)
-		if (!is_hex(s[i])) return false;
+		if (!is_hex_digit(s[i])) return false;
 	/* segment 5: s[25..36] - 12 hex digits */
 	for (int i = 25; i <= 36; i++)
-		if (!is_hex(s[i])) return false;
+		if (!is_hex_digit(s[i])) return false;
 
 	return true;
 }
@@ -227,30 +245,29 @@ is_valid_guid(const char *s)
 static bool
 sanitize_data_payload(char *buf, size_t buflen, const char *input)
 {
-	size_t i, o = 0;
-	size_t ilen;
-	int consecutive_controls = 0;
-
 	if (input == NULL)
 		return false;
 
-	ilen = strlen(input);
+	size_t ilen = strlen(input);
 
 	/* hard cap on input length */
 	if (ilen > MAX_DATA_PAYLOAD)
 		return false;
 
-	for (i = 0; i < ilen && o < buflen - 1; i++)
+	size_t out = 0;
+	int consecutive_controls = 0;
+
+	for (size_t idx = 0; idx < ilen && out < buflen - 1; idx++)
 	{
-		unsigned char c = (unsigned char)input[i];
+		unsigned char ch = (unsigned char)input[idx];
 
 		/* drop null bytes entirely */
-		if (c == '\0')
+		if (ch == '\0')
 			return false;
 
 		/* count consecutive control chars - pattern of many controls
 		 * is a known MS Chat buffer overflow technique */
-		if (c < 0x20 && c != '\x01' && c != '\x03')
+		if (ch < 0x20 && ch != '\x01' && ch != '\x03')
 		{
 			consecutive_controls++;
 			if (consecutive_controls > 3)
@@ -262,11 +279,11 @@ sanitize_data_payload(char *buf, size_t buflen, const char *input)
 			consecutive_controls = 0;
 		}
 
-		buf[o++] = (char)c;
+		buf[out++] = (char)ch;
 	}
 
-	buf[o] = '\0';
-	return o > 0;
+	buf[out] = '\0';
+	return out > 0;
 }
 
 /*
@@ -341,11 +358,11 @@ h_comic_privmsg_channel(void *vdata)
 	/* check for Comic Chat CTCP framing: \x01#...\x01 */
 	if (text != NULL && strchr(text, '\x01') != NULL)
 	{
-		const char *p = text;
-		while ((p = strchr(p, '\x01')) != NULL)
+		const char *pos = text;
+		while ((pos = strchr(pos, '\x01')) != NULL)
 		{
-			p++;
-			if (*p == '#')
+			pos++;
+			if (*pos == '#')
 			{
 				/* block this message - Comic Chat data in +Y channel */
 				sendto_one_numeric(data->source_p, ERR_NOCOMICDATA,

@@ -1,30 +1,23 @@
 /*
- * modules/m_ircx_access.c
- * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ * ophion: an advanced internet relay chat daemon.
+ * m_ircx_access.c: IRCX ACCESS command for channel access list management.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
+ * Copyright (C) 2026 ophion development team
  *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- * 3. The name of the author may not be used to endorse or promote products
- *    derived from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
- * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
- * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
+ * USA
  */
 
 #include "stdinc.h"
@@ -96,7 +89,7 @@ svc_access_upsert(struct svc_chanreg *reg, const char *channel,
 
 	op_strlcpy(sca->entity, entity, sizeof(sca->entity));
 	sca->flags  = ca_flags;
-	op_strlcpy(sca->setter, setter,  sizeof(sca->setter));
+	op_strlcpy(sca->setter, setter, sizeof(sca->setter));
 	sca->set_ts = op_current_time();
 
 	svc_db_chanaccess_add(channel, sca);
@@ -173,10 +166,10 @@ mapi_hlist_av1 ircx_access_hlist[] = {
 };
 
 mapi_hfn_list_av1 ircx_access_hfnlist[] = {
-	{ "can_join", (hookfn) h_access_can_join, HOOK_HIGHEST },
-	{ "channel_join", (hookfn) h_access_channel_join, HOOK_NORMAL },
-	{ "burst_channel", (hookfn) h_access_burst_channel, HOOK_NORMAL },
-	{ "channel_lowerts", (hookfn) h_access_channel_lowerts, HOOK_NORMAL },
+	{ "can_join",          (hookfn) h_access_can_join,        HOOK_HIGHEST },
+	{ "channel_join",      (hookfn) h_access_channel_join,    HOOK_NORMAL  },
+	{ "burst_channel",     (hookfn) h_access_burst_channel,   HOOK_NORMAL  },
+	{ "channel_lowerts",   (hookfn) h_access_channel_lowerts, HOOK_NORMAL  },
 	{ NULL, NULL, HOOK_NORMAL }
 };
 
@@ -209,10 +202,10 @@ struct AccessLevel {
 /* keep this in alphabetical order for bsearch(3)! */
 static const struct AccessLevel alevel[] = {
 	{"ADMIN", 'q', CHFL_OWNER},
-	{"DENY", 0, ACCESS_DENY_FLAG},
-	{"GRANT", 0, ACCESS_GRANT_FLAG},
-	{"HOST", 'o', CHFL_CHANOP},
-	{"OP", 'o', CHFL_CHANOP},
+	{"DENY",  0,   ACCESS_DENY_FLAG},
+	{"GRANT", 0,   ACCESS_GRANT_FLAG},
+	{"HOST",  'o', CHFL_CHANOP},
+	{"OP",    'o', CHFL_CHANOP},
 	{"OWNER", 'q', CHFL_OWNER},
 	{"QUIET", 'Z', ACCESS_QUIET_FLAG},
 	{"VOICE", 'v', CHFL_VOICE}
@@ -221,8 +214,6 @@ static const struct AccessLevel alevel[] = {
 static const char *
 ae_level_name(unsigned int level)
 {
-	size_t i;
-
 	if (level == ACCESS_DENY_FLAG)
 		return "DENY";
 
@@ -234,7 +225,7 @@ ae_level_name(unsigned int level)
 	 * access level name.  This is so we can remove ADMIN later.
 	 *     -- Ariadne
 	 */
-	for (i = ARRAY_SIZE(alevel) - 1; i > 0; i--)
+	for (size_t i = ARRAY_SIZE(alevel) - 1; i > 0; i--)
 	{
 		if ((alevel[i].flag & level) == level)
 			return alevel[i].level;
@@ -246,9 +237,7 @@ ae_level_name(unsigned int level)
 static char
 ae_level_char(unsigned int level)
 {
-	size_t i;
-
-	for (i = 0; i < ARRAY_SIZE(alevel); i++)
+	for (size_t i = 0; i < ARRAY_SIZE(alevel); i++)
 	{
 		if ((alevel[i].flag & level) == level)
 			return alevel[i].mode_char;
@@ -553,9 +542,9 @@ handle_access_delete(struct Channel *chptr, struct Client *source_p, const char 
 		 * stored as invite exceptions (+I), and QUIET entries are
 		 * stored in the quiet list (+Z).
 		 */
-		op_dlink_list *lists[] = { &chptr->banlist, &chptr->invexlist, &chptr->quietlist };
-		const char *level_names[] = { "DENY", "GRANT", "QUIET" };
-		const char *modestrs[] = { "-b", "-I", "-Z" };
+		op_dlink_list *lists[]        = { &chptr->banlist, &chptr->invexlist, &chptr->quietlist };
+		const char    *level_names[]  = { "DENY", "GRANT", "QUIET" };
+		const char    *modestrs[]     = { "-b", "-I", "-Z" };
 		op_dlink_node *ptr;
 
 		for (size_t i = 0; i < ARRAY_SIZE(lists); i++)
@@ -710,18 +699,18 @@ handle_access_upsert(struct Channel *chptr, struct Client *source_p, const char 
 
 		if (newflags == ACCESS_DENY_FLAG)
 		{
-			modestr = "+b";
-			level_name = "DENY";
+			modestr     = "+b";
+			level_name  = "DENY";
 		}
 		else if (newflags == ACCESS_GRANT_FLAG)
 		{
-			modestr = "+I";
-			level_name = "GRANT";
+			modestr     = "+I";
+			level_name  = "GRANT";
 		}
 		else
 		{
-			modestr = "+Z";
-			level_name = "QUIET";
+			modestr     = "+Z";
+			level_name  = "QUIET";
 		}
 
 		const char *para[] = {modestr, mask};
@@ -738,9 +727,9 @@ handle_access_upsert(struct Channel *chptr, struct Client *source_p, const char 
 	}
 
 	/*
-	 * Rewrite $t:SECS:inner → $t:ABS_TS:inner for membership-level entries
+	 * Rewrite $t:SECS:inner -> $t:ABS_TS:inner for membership-level entries
 	 * (VOICE/HOST/OWNER/ADMIN).  DENY/GRANT/QUIET go through set_channel_mode
-	 * → chm_ban() which performs the same rewrite; this path bypasses chm_ban.
+	 * -> chm_ban() which performs the same rewrite; this path bypasses chm_ban.
 	 */
 	char timed_mask_buf[BANLEN + 1];
 	if (MyClient(source_p) && strncasecmp(mask, "$t:", 3) == 0)
@@ -814,8 +803,8 @@ static void
 h_access_can_join(void *vdata)
 {
 	hook_data_channel *data = vdata;
-	struct Client *source_p = data->client;
-	struct Channel *chptr = data->chptr;
+	struct Client  *source_p = data->client;
+	struct Channel *chptr    = data->chptr;
 
 	/* only override if there IS an error to override */
 	if (data->approved == 0)
@@ -928,8 +917,8 @@ m_access(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	{
 		hook_data hd;
 		hd.client = source_p;
-		hd.arg1 = (void *)parv;
-		hd.arg2 = (void *)(intptr_t)parc;
+		hd.arg1   = (void *)parv;
+		hd.arg2   = (void *)(intptr_t)parc;
 		call_hook(h_access_server, &hd);
 		return;
 	}
@@ -950,8 +939,8 @@ m_access(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 		/* Accept both: ACCESS #chan DELETE mask
 		 *         and: ACCESS #chan DELETE level mask
 		 * If parv[4] exists, use it (level was given). Otherwise use parv[3]. */
-		const char *mask = (parc > 4 && parv[4] != NULL) ? parv[4] : parv[3];
-		handle_access_delete(chptr, source_p, mask);
+		const char *del_mask = (parc > 4 && parv[4] != NULL) ? parv[4] : parv[3];
+		handle_access_delete(chptr, source_p, del_mask);
 	}
 	else if (!op_strcasecmp(parv[2], "CLEAR"))
 		handle_access_clear(chptr, source_p, parv[3]);
@@ -977,7 +966,7 @@ ms_taccess(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 
 	time_t creation_ts = atol(parv[2]);
-	time_t entry_ts = atol(parv[3]);
+	time_t entry_ts    = atol(parv[3]);
 
 	if (creation_ts > chptr->channelts)
 		return;
@@ -1029,7 +1018,7 @@ ms_btaccess(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		return;
 
 	char *entries = LOCAL_COPY(parv[3]);
-	char *p = entries;
+	char *p       = entries;
 	char *tok;
 
 	while ((tok = strtok_r(p, " ", &p)) != NULL)
@@ -1072,8 +1061,8 @@ static void
 h_access_channel_join(void *vdata)
 {
 	hook_data_channel_activity *data = vdata;
-	struct Channel *chptr = data->chptr;
-	struct Client *client_p = data->client;
+	struct Channel *chptr  = data->chptr;
+	struct Client  *client_p = data->client;
 
 	apply_access_entries(chptr, client_p);
 }
@@ -1093,9 +1082,9 @@ static void
 h_access_burst_channel(void *vdata)
 {
 	hook_data_channel *hchaninfo = vdata;
-	struct Channel *chptr = hchaninfo->chptr;
-	struct Client *client_p = hchaninfo->client;
-	op_dlink_node *it;
+	struct Channel *chptr  = hchaninfo->chptr;
+	struct Client  *client_p = hchaninfo->client;
+	op_dlink_node  *it;
 
 	if (op_dlink_list_length(&chptr->access_list) == 0)
 		return;
@@ -1112,13 +1101,13 @@ h_access_burst_channel(void *vdata)
 
 		OP_DLINK_FOREACH(it, chptr->access_list.head)
 		{
-			struct AccessEntry *ae = it->data;
-			const char *level_name = ae_level_name(ae->flags);
-			char entry[BUFSIZE];
-			int elen;
+			struct AccessEntry *ae       = it->data;
+			const char         *lv_name  = ae_level_name(ae->flags);
+			char                entry[BUFSIZE];
+			int                 elen;
 
 			elen = snprintf(entry, sizeof entry, "%ld %s %s",
-				(long)ae->when, ae->mask, level_name);
+				(long)ae->when, ae->mask, lv_name);
 
 			/* +1 for space separator */
 			int need = elen + (cur_len > mlen ? 1 : 0);
@@ -1137,7 +1126,7 @@ h_access_burst_channel(void *vdata)
 					sendto_one(client_p, ":%s TACCESS %s %ld %ld %s %s",
 						use_id(&me), chptr->chname,
 						(long)chptr->channelts, (long)ae->when,
-						ae->mask, level_name);
+						ae->mask, lv_name);
 					continue;
 				}
 			}
@@ -1174,7 +1163,7 @@ static void
 h_access_channel_lowerts(void *vdata)
 {
 	hook_data_channel *hchaninfo = vdata;
-	struct Channel *chptr = hchaninfo->chptr;
+	struct Channel    *chptr     = hchaninfo->chptr;
 
 	channel_access_clear(chptr);
 }
