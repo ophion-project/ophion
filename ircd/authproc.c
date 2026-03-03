@@ -61,7 +61,8 @@ ptrcmp(const void *a, const void *b)
 #define DNSBL_CACHE_MAX    4096
 #define RDNS_CACHE_TTL     300    /* seconds */
 #define RDNS_CACHE_MAX     4096
-#define DNSBL_WARN_SECS   3600
+#define DNSBL_WARN_SECS          3600
+#define DEFAULT_KLINE_DURATION   3600   /* fallback kline duration for DNSBL/iplist action=kline */
 
 /* IP type flags for DNSBL entries */
 #define IPTYPE_IPV4  1
@@ -113,7 +114,7 @@ typedef struct
 typedef struct
 {
 	char url[BUFSIZE];
-	char name[64];
+	char name[128];
 	char reason[BUFSIZE];
 	uint8_t action;
 	time_t  duration;
@@ -125,7 +126,7 @@ typedef struct
 	op_dlink_list cidrs;       /* loaded iplist_cidr_t entries */
 	time_t        last_fetch;  /* time of last successful download */
 	pid_t         fetch_pid;   /* child pid (0 if idle) */
-	char          fetch_tmp[256]; /* temp file path */
+	char          fetch_tmp[PATH_MAX]; /* temp file path */
 	op_dlink_node node;
 } iplist_entry_t;
 
@@ -195,7 +196,7 @@ struct client_auth_state
 
 	/* iplist */
 	bool iplist_blocked;
-	char iplist_name[64];
+	char iplist_name[128];
 	char iplist_reason[BUFSIZE];
 	uint8_t iplist_action;
 	time_t  iplist_duration;
@@ -221,6 +222,10 @@ static void client_auth_free(struct client_auth_state *state);
 static void expire_auth_timeout(void *unused);
 static void iplist_check_client(struct client_auth_state *state);
 static void iplist_apply_kline(const char *ip, const char *reason, time_t duration);
+static void apply_block_action(struct Client *client_p, uint8_t action,
+                               time_t duration, bool log_hit,
+                               const char *host, const char *data,
+                               const char *reason);
 static void iplist_reap_children(void *unused);
 
 /* =========================================================================
@@ -531,21 +536,11 @@ check_auth_complete(struct client_auth_state *state)
 	struct Client *client_p = state->client_p;
 
 	if(state->dnsbl_blocked)
-	{
-		if(state->dnsbl_action == DNSBL_ACTION_KLINE)
-			iplist_apply_kline(client_p->sockhost, state->dnsbl_reason,
-			                   state->dnsbl_duration > 0 ? state->dnsbl_duration : 3600);
-
-		if(!state->dnsbl_log && client_p->preClient != NULL)
-			client_p->preClient->auth.flags |= AUTHC_F_NOLOG;
-
-		authd_reject_client(client_p, "*", state->resolved_host,
-		                    'B', state->dnsbl_bl_host, state->dnsbl_reason);
-	}
+		apply_block_action(client_p, state->dnsbl_action, state->dnsbl_duration,
+		                   state->dnsbl_log, state->resolved_host,
+		                   state->dnsbl_bl_host, state->dnsbl_reason);
 	else
-	{
 		authd_accept_client(client_p, "*", state->resolved_host);
-	}
 
 	client_auth_free(state);
 }
@@ -669,16 +664,10 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	iplist_check_client(state);
 	if(state->iplist_blocked)
 	{
-		if(state->iplist_action == DNSBL_ACTION_KLINE)
-			iplist_apply_kline(client_p->sockhost, state->iplist_reason,
-			                   state->iplist_duration > 0 ? state->iplist_duration : 3600);
-
-		if(!state->iplist_log && client_p->preClient != NULL)
-			client_p->preClient->auth.flags |= AUTHC_F_NOLOG;
-
-		/* Use the resolved host = raw IP since rDNS hasn't run yet */
-		authd_reject_client(client_p, "*", client_p->sockhost,
-		                    'B', state->iplist_name, state->iplist_reason);
+		/* host = raw IP: rDNS has not run yet */
+		apply_block_action(client_p, state->iplist_action, state->iplist_duration,
+		                   state->iplist_log, client_p->sockhost,
+		                   state->iplist_name, state->iplist_reason);
 		client_auth_free(state);
 		return;
 	}
@@ -849,7 +838,6 @@ add_dnsbl_entry(const char *host, const char *reason,
 	if(bl == NULL)
 	{
 		bl = op_malloc(sizeof(*bl));
-		memset(bl, 0, sizeof(*bl));
 		op_dlinkAddAlloc(bl, &dnsbl_list);
 	}
 	else
@@ -1089,6 +1077,26 @@ iplist_apply_kline(const char *ip, const char *reason, time_t duration)
 }
 
 /*
+ * apply_block_action — apply the blocking response for a DNSBL or iplist match.
+ * Shared by check_auth_complete() (DNSBL path) and authd_initiate_client()
+ * (iplist path) to eliminate the duplicate kline+nolog+reject sequence.
+ */
+static void
+apply_block_action(struct Client *client_p, uint8_t action,
+                   time_t duration, bool log_hit,
+                   const char *host, const char *data, const char *reason)
+{
+	if(action == DNSBL_ACTION_KLINE)
+		iplist_apply_kline(client_p->sockhost, reason,
+		                   duration > 0 ? duration : DEFAULT_KLINE_DURATION);
+
+	if(!log_hit && client_p->preClient != NULL)
+		client_p->preClient->auth.flags |= AUTHC_F_NOLOG;
+
+	authd_reject_client(client_p, "*", host, 'B', data, reason);
+}
+
+/*
  * iplist_cidr_match — test whether a client IP matches any CIDR in the list.
  * Returns the matching entry or NULL.
  */
@@ -1237,8 +1245,14 @@ iplist_fetch(iplist_entry_t *il)
 	if(il->fetch_pid != 0)
 		return;  /* already downloading */
 
-	snprintf(il->fetch_tmp, sizeof(il->fetch_tmp),
-	         "/tmp/ophion-iplist-%p.tmp", (void *)il);
+	op_strlcpy(il->fetch_tmp, "/tmp/ophion-iplist-XXXXXX", sizeof(il->fetch_tmp));
+	int tmpfd = mkstemp(il->fetch_tmp);
+	if(tmpfd < 0)
+	{
+		iwarn("iplist %s: mkstemp() failed: %s", il->name, strerror(errno));
+		return;
+	}
+	close(tmpfd);
 
 	pid_t pid = fork();
 	if(pid < 0)
@@ -1249,11 +1263,9 @@ iplist_fetch(iplist_entry_t *il)
 
 	if(pid == 0)
 	{
-		/* Child: try curl first, then wget */
-		/* Close all fds except stdin/stdout/stderr */
-		int maxfd = (int)sysconf(_SC_OPEN_MAX);
-		for(int fd = 3; fd < maxfd; fd++)
-			close(fd);
+		/* Child: try curl first, then wget.
+		 * All libop sockets use SOCK_CLOEXEC so they auto-close on exec;
+		 * no need to close them manually. */
 
 		/* Try curl */
 		execlp("curl", "curl", "-s", "-m", "30", "-o", il->fetch_tmp,
@@ -1327,7 +1339,6 @@ add_iplist_entry(const char *url, const char *name, const char *reason,
                  bool log_hits, bool enabled)
 {
 	iplist_entry_t *il = op_malloc(sizeof(*il));
-	memset(il, 0, sizeof(*il));
 
 	op_strlcpy(il->url,    url,    sizeof(il->url));
 	op_strlcpy(il->name,   name,   sizeof(il->name));
@@ -1353,8 +1364,8 @@ del_iplist_entry_all(void)
 		/* Reap any running child */
 		if(il->fetch_pid != 0)
 		{
-			kill(il->fetch_pid, SIGTERM);
-			waitpid(il->fetch_pid, NULL, 0);
+			kill(il->fetch_pid, SIGKILL);
+			waitpid(il->fetch_pid, NULL, 0);  /* SIGKILL returns near-instantly */
 			il->fetch_pid = 0;
 			unlink(il->fetch_tmp);
 		}
