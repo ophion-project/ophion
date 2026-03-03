@@ -1,5 +1,5 @@
 /*
- * ircd-ratbox: an advanced Internet Relay Chat Daemon(ircd).
+ * Ophion IRC Daemon
  * monitor.c - Code for server-side notify lists
  *
  * Copyright (C) 2005 Lee Hardy <lee -at- leeh.co.uk>

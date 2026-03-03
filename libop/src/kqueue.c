@@ -1,5 +1,5 @@
 /*
- *  libop: ophion support library.
+ *  Ophion IRC Daemon
  *  kqueue.c: FreeBSD kqueue compatible network routines.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -88,7 +88,6 @@ kq_update_events(op_fde_t *F, short filter, PF * handler)
 	default:
 		/* XXX bad! -- adrian */
 		return;
-		break;
 	}
 
 	if((cur_handler == NULL && handler != NULL) || (cur_handler != NULL && handler == NULL))
@@ -241,8 +240,6 @@ op_select_kqueue(long delay)
 		op_set_time();
 
 		return OP_ERROR;
-
-		/* NOTREACHED */
 	}
 
 	op_set_time();

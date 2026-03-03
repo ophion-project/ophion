@@ -120,31 +120,31 @@ void op_close_pending_fds(void);
 #define OP_SSL_CERTFP_LEN_SHA512	64
 
 int op_set_nb(op_fde_t *);
-int op_set_buffers(op_fde_t *, int);
+int op_set_buffers(const op_fde_t *, int);
 
-int op_get_sockerr(op_fde_t *);
+int op_get_sockerr(const op_fde_t *);
 
 void op_settimeout(op_fde_t *, time_t, PF *, void *);
 void op_checktimeouts(void *);
 void op_connect_tcp(op_fde_t *, struct sockaddr *, struct sockaddr *, CNCB *, void *, int);
 void op_connect_tcp_ssl(op_fde_t *, struct sockaddr *, struct sockaddr *, CNCB *, void *, int);
 void op_connect_sctp(op_fde_t *, struct sockaddr_storage *connect_addrs, size_t connect_len, struct sockaddr_storage *bind_addrs, size_t bind_len, CNCB *, void *, int);
-int op_connect_sockaddr(op_fde_t *, struct sockaddr *addr, int len);
+int op_connect_sockaddr(const op_fde_t *, struct sockaddr *addr, int len);
 
 const char *op_errstr(int status);
 op_fde_t *op_socket(int family, int sock_type, int proto, const char *note);
 int op_socketpair(int family, int sock_type, int proto, op_fde_t **F1, op_fde_t **F2,
 		  const char *note);
 
-int op_bind(op_fde_t *F, struct sockaddr *addr);
-int op_sctp_bindx(op_fde_t *F, struct sockaddr_storage *addrs, size_t len);
-int op_inet_get_proto(op_fde_t *F);
+int op_bind(const op_fde_t *F, const struct sockaddr *addr);
+int op_sctp_bindx(const op_fde_t *F, const struct sockaddr_storage *addrs, size_t len);
+int op_inet_get_proto(const op_fde_t *F);
 
 void op_accept_tcp(op_fde_t *, ACPRE * precb, ACCB * callback, void *data);
-ssize_t op_write(op_fde_t *, const void *buf, int count);
-ssize_t op_writev(op_fde_t *, struct op_iovec *vector, int count);
+ssize_t op_write(const op_fde_t *, const void *buf, int count);
+ssize_t op_writev(const op_fde_t *, struct op_iovec *vector, int count);
 
-ssize_t op_read(op_fde_t *, void *buf, int count);
+ssize_t op_read(const op_fde_t *, void *buf, int count);
 int op_pipe(op_fde_t **, op_fde_t **, const char *desc);
 
 int op_setup_ssl_server(const char *cert, const char *keyfile, const char *dhfile, const char *cipher_list, bool verify);
@@ -154,7 +154,7 @@ int op_listen(op_fde_t *, int backlog, int defer_accept);
 
 const char *op_inet_ntop(int af, const void *src, char *dst, unsigned int size);
 int op_inet_pton(int af, const char *src, void *dst);
-const char *op_inet_ntop_sock(struct sockaddr *src, char *dst, unsigned int size);
+const char *op_inet_ntop_sock(const struct sockaddr *src, char *dst, unsigned int size);
 int op_inet_pton_sock(const char *src, struct sockaddr_storage *dst);
 int op_getmaxconnect(void);
 int op_ignore_errno(int);
@@ -163,8 +163,8 @@ int op_ignore_errno(int);
 void op_setselect(op_fde_t *, unsigned int type, PF * handler, void *client_data);
 void op_init_netio(void);
 int op_select(unsigned long);
-int op_fd_ssl(op_fde_t *F);
-op_platform_fd_t op_get_fd(op_fde_t *F);
+int op_fd_ssl(const op_fde_t *F);
+op_platform_fd_t op_get_fd(const op_fde_t *F);
 const char *op_get_ssl_strerror(op_fde_t *F);
 int op_get_ssl_certfp(op_fde_t *F, uint8_t certfp[OP_SSL_CERTFP_LEN], int method);
 int op_get_ssl_certfp_file(const char *filename, uint8_t certfp[OP_SSL_CERTFP_LEN], int method);
@@ -175,7 +175,7 @@ int op_send_fd_buf(op_fde_t *xF, op_fde_t **F, int count, void *data, size_t dat
 int op_recv_fd_buf(op_fde_t *F, void *data, size_t datasize, op_fde_t **xF, int count);
 
 void op_set_type(op_fde_t *F, uint8_t type);
-uint8_t op_get_type(op_fde_t *F);
+uint8_t op_get_type(const op_fde_t *F);
 
 const char *op_get_iotype(void);
 

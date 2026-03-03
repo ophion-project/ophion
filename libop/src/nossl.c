@@ -1,5 +1,5 @@
 /*
- *  libop: a library used by ircd-ratbox and other things
+ *  Ophion IRC Daemon
  *  nossl.c: SSL/TLS stubs and PRNG bootstrap for no-TLS builds.
  *
  *  Copyright (C) 2007-2008 ircd-ratbox development team

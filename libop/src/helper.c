@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox: A slightly useful ircd
+ *  Ophion IRC Daemon
  *  helper.c: Starts and deals with ircd helpers
  *
  *  Copyright (C) 2006 Aaron Sethman <androsyn@ratbox.org>

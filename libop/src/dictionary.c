@@ -1,5 +1,5 @@
 /*
- * charybdis: an advanced ircd
+ * Ophion IRC Daemon
  * op_dictionary.c: Dictionary-based information storage.
  *
  * Copyright (c) 2007 William Pitcock <nenolod -at- sacredspiral.co.uk>
@@ -145,7 +145,7 @@ op_dictionary_get_linear_index(op_dictionary *dict, const void *key)
 
 	if (!dict->dirty)
 		return elem->position;
-	else
+
 	{
 		op_dictionary_element *delem;
 		int i;
@@ -747,10 +747,10 @@ void *op_dictionary_retrieve(op_dictionary *dtree, const void *key)
 {
 	op_dictionary_element *delem = op_dictionary_find(dtree, key);
 
-	if (delem != NULL)
-		return delem->data;
+	if (delem == NULL)
+		return NULL;
 
-	return NULL;
+	return delem->data;
 }
 
 /*
@@ -776,16 +776,18 @@ unsigned int op_dictionary_size(op_dictionary *dict)
 
 /* returns the sum of the depths of the subtree rooted in delem at depth depth */
 static int
-stats_recurse(op_dictionary_element *delem, int depth, int *pmaxdepth)
+stats_recurse(const op_dictionary_element *delem, int depth, int *pmaxdepth)
 {
 	int result;
 
 	if (depth > *pmaxdepth)
 		*pmaxdepth = depth;
 	result = depth;
-	if (delem && delem->left)
+	if (delem == NULL)
+		return result;
+	if (delem->left)
 		result += stats_recurse(delem->left, depth + 1, pmaxdepth);
-	if (delem && delem->right)
+	if (delem->right)
 		result += stats_recurse(delem->right, depth + 1, pmaxdepth);
 	return result;
 }

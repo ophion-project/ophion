@@ -1,5 +1,5 @@
 /*
- *  ssld.c: The ophion TLS helper daemon
+ *  ssld.c: Ophion IRC Daemon — TLS helper process
  *  Copyright (C) 2007 Aaron Sethman <androsyn@ratbox.org>
  *  Copyright (C) 2007 ircd-ratbox development team
  *
@@ -725,7 +725,7 @@ ssl_process_connect_cb(op_fde_t *F, int status, void *data)
  * ------------------------------------------------------------------------- */
 
 static void
-cleanup_bad_message(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
+cleanup_bad_message(const mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 {
 	fprintf(stderr, "ssld: dropping malformed control message (cmd='%c' nfds=%d buflen=%zu)\n",
 		(char)*ctlb->buf, ctlb->nfds, ctlb->buflen);
@@ -750,8 +750,9 @@ ssl_process_accept(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 }
 
 static void
-ssl_change_certfp_method(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
+ssl_change_certfp_method(const mod_ctl_t *ctl, const mod_ctl_buf_t *ctlb)
 {
+	(void)ctl;
 	certfp_method = unpack_uint32(&ctlb->buf[1]);
 }
 
@@ -772,7 +773,7 @@ ssl_process_connect(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 }
 
 static void
-process_stats(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
+process_stats(mod_ctl_t *ctl, const mod_ctl_buf_t *ctlb)
 {
 	uint32_t id        = unpack_uint32(&ctlb->buf[1]);
 	const uint8_t *key = &ctlb->buf[5];

@@ -1,5 +1,5 @@
 /************************************************************************
- *   IRC - Internet Relay Chat, src/match.c
+ *   Ophion IRC Daemon, src/match.c
  *   Copyright (C) 1990 Jarkko Oikarinen
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -360,10 +360,7 @@ int match_ips(const char *s1, const char *s2)
 		return 0;
 	if (op_inet_pton(aftype, mask, maskptr) <= 0)
 		return 0;
-	if (comp_with_mask(ipptr, maskptr, cidrlen))
-		return 1;
-	else
-		return 0;
+	return comp_with_mask(ipptr, maskptr, cidrlen);
 }
 
 /* match_cidr()
@@ -433,10 +430,7 @@ int match_cidr(const char *s1, const char *s2)
 		return 0;
 	if (op_inet_pton(aftype, ipmask, maskptr) <= 0)
 		return 0;
-	if (comp_with_mask(ipptr, maskptr, cidrlen) && match(mask, address))
-		return 1;
-	else
-		return 0;
+	return comp_with_mask(ipptr, maskptr, cidrlen) && match(mask, address);
 }
 
 /* collapse()

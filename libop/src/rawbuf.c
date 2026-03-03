@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox:  A slight useful ircd
+ *  Ophion IRC Daemon
  *  rawbuf.c: raw buffer (non-line oriented buffering)
  *
  *  Copyright (C) 2007 Aaron Sethman <androsyn@ratbox.org>
@@ -47,13 +47,11 @@ static op_bh *rawbuf_heap;
 static rawbuf_t *
 op_rawbuf_alloc(void)
 {
-	rawbuf_t *t;
-	t = op_bh_alloc(rawbuf_heap);
-	return t;
+	return op_bh_alloc(rawbuf_heap);
 }
 
 static rawbuf_t *
-op_rawbuf_newbuf(rawbuf_head_t * rb)
+op_rawbuf_newbuf(rawbuf_head_t *rb)
 {
 	rawbuf_t *buf;
 	buf = op_rawbuf_alloc();
@@ -62,15 +60,14 @@ op_rawbuf_newbuf(rawbuf_head_t * rb)
 }
 
 static void
-op_rawbuf_done(rawbuf_head_t * rb, rawbuf_t * buf)
+op_rawbuf_done(rawbuf_head_t *rb, rawbuf_t *buf)
 {
-	rawbuf_t *ptr = buf;
 	op_dlinkDelete(&buf->node, &rb->list);
-	op_bh_free(rawbuf_heap, ptr);
+	op_bh_free(rawbuf_heap, buf);
 }
 
 static int
-op_rawbuf_flush_writev(rawbuf_head_t * rb, op_fde_t *F)
+op_rawbuf_flush_writev(rawbuf_head_t *rb, op_fde_t *F)
 {
 	op_dlink_node *ptr, *next;
 	rawbuf_t *buf;
@@ -99,7 +96,6 @@ op_rawbuf_flush_writev(rawbuf_head_t * rb, op_fde_t *F)
 		}
 		vec[x].iov_base = buf->data;
 		vec[x++].iov_len = buf->len;
-
 	}
 
 	if(x == 0)
@@ -140,16 +136,16 @@ op_rawbuf_flush_writev(rawbuf_head_t * rb, op_fde_t *F)
 			rb->len -= xret;
 			break;
 		}
-
 	}
 	return retval;
 }
 
 int
-op_rawbuf_flush(rawbuf_head_t * rb, op_fde_t *F)
+op_rawbuf_flush(rawbuf_head_t *rb, op_fde_t *F)
 {
 	rawbuf_t *buf;
 	int retval;
+
 	if(rb->list.head == NULL)
 	{
 		errno = EAGAIN;
@@ -184,17 +180,17 @@ op_rawbuf_flush(rawbuf_head_t * rb, op_fde_t *F)
 
 
 void
-op_rawbuf_append(rawbuf_head_t * rb, void *data, int len)
+op_rawbuf_append(rawbuf_head_t *rb, void *data, int len)
 {
 	rawbuf_t *buf = NULL;
 	int clen;
 	void *ptr;
+
 	if(rb->list.tail != NULL)
 		buf = rb->list.tail->data;
 
 	if(buf != NULL && buf->len < RAWBUF_SIZE && !buf->flushing)
 	{
-		buf = (rawbuf_t *) rb->list.tail->data;
 		clen = RAWBUF_SIZE - buf->len;
 		ptr = (void *)(buf->data + buf->len);
 		if(len < clen)
@@ -207,7 +203,6 @@ op_rawbuf_append(rawbuf_head_t * rb, void *data, int len)
 		if(len == 0)
 			return;
 		data = (char *)data + clen;
-
 	}
 
 	while(len > 0)
@@ -229,11 +224,12 @@ op_rawbuf_append(rawbuf_head_t * rb, void *data, int len)
 
 
 int
-op_rawbuf_get(rawbuf_head_t * rb, void *data, int len)
+op_rawbuf_get(rawbuf_head_t *rb, void *data, int len)
 {
 	rawbuf_t *buf;
 	int cpylen;
 	void *ptr;
+
 	if(rb->list.head == NULL)
 		return 0;
 
@@ -267,9 +263,9 @@ op_rawbuf_get(rawbuf_head_t * rb, void *data, int len)
 }
 
 int
-op_rawbuf_length(rawbuf_head_t * rb)
+op_rawbuf_length(rawbuf_head_t *rb)
 {
-	if (op_dlink_list_length(&rb->list) == 0 && lop_assert(rb->len == 0))
+	if(op_dlink_list_length(&rb->list) == 0 && lop_assert(rb->len == 0))
 		rb->len = 0;
 	return rb->len;
 }
@@ -278,11 +274,10 @@ rawbuf_head_t *
 op_new_rawbuffer(void)
 {
 	return op_malloc(sizeof(rawbuf_head_t));
-
 }
 
 void
-op_free_rawbuffer(rawbuf_head_t * rb)
+op_free_rawbuffer(rawbuf_head_t *rb)
 {
 	op_dlink_node *ptr, *next;
 	OP_DLINK_FOREACH_SAFE(ptr, next, rb->list.head)

@@ -1,6 +1,6 @@
 /*
- *  libop: ophion support library.
- *  op_lib.c: libircd initialization functions at the like
+ *  Ophion IRC Daemon
+ *  op_lib.c: libop initialization and utility functions
  *
  *  Copyright (C) 2005,2006 ircd-ratbox development team
  *  Copyright (C) 2005,2006 Aaron Sethman <androsyn@ratbox.org>
@@ -209,15 +209,12 @@ op_lib_init(log_cb * ilog, restart_cb * irestart, die_cb * idie, int closeall, i
 	op_init_netio();
 	op_init_dlink_nodes(dh_size);
 	if(op_io_supports_event())
-	{
 		op_io_init_event();
-	}
 }
 
 void
 op_lib_loop(long delay)
 {
-	time_t next;
 	op_set_time();
 
 	if(op_io_supports_event())
@@ -226,9 +223,9 @@ op_lib_loop(long delay)
 			op_select(-1);
 	}
 
-
 	while(1)
 	{
+		time_t next;
 		if(delay == 0)
 		{
 			if((next = op_event_next()) > 0)
@@ -325,9 +322,7 @@ op_base64_encode(const unsigned char *str, int length)
 	unsigned char *result;
 
 	if((length + 2) < 0 || ((length + 2) / 3) >= (1 << (sizeof(int) * 8 - 2)))
-	{
 		return NULL;
-	}
 
 	result = op_malloc(((length + 2) / 3) * 5);
 	p = result;

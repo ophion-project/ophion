@@ -1,5 +1,6 @@
 /*
- * ircd/channel_access.c
+ * Ophion IRC Daemon
+ * channel_access.c - channel access list management
  * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
  *
  * Redistribution and use in source and binary forms, with or without

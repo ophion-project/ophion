@@ -1,5 +1,5 @@
 /*
- *  libop: ophion support library.
+ *  Ophion IRC Daemon
  *  commio.c: Network/file related functions
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -162,7 +162,7 @@ op_close_all(void)
  * gamble anyway.
  */
 int
-op_get_sockerr(op_fde_t *F)
+op_get_sockerr(const op_fde_t *F)
 {
 	int errtmp;
 	int err = 0;
@@ -175,8 +175,7 @@ op_get_sockerr(op_fde_t *F)
 	errtmp = errno;
 
 #ifdef SO_ERROR
-	if(F != NULL
-	   && !getsockopt(op_get_fd(F), SOL_SOCKET, SO_ERROR, (char *)&err, (op_socklen_t *) & len))
+	if(!getsockopt(op_get_fd(F), SOL_SOCKET, SO_ERROR, (char *)&err, (op_socklen_t *) & len))
 	{
 		if(err)
 			errtmp = err;
@@ -204,7 +203,7 @@ op_getmaxconnect(void)
  * side effects -
  */
 int
-op_set_buffers(op_fde_t *F, int size)
+op_set_buffers(const op_fde_t *F, int size)
 {
 	if(F == NULL)
 		return 0;
@@ -330,7 +329,7 @@ op_checktimeouts(void *notused __attribute__((unused)))
 }
 
 static int
-op_setsockopt_reuseaddr(op_fde_t *F)
+op_setsockopt_reuseaddr(const op_fde_t *F)
 {
 	int opt_one = 1;
 	int ret;
@@ -437,7 +436,7 @@ op_setsockopt_sctp(op_fde_t *F)
 #endif
 
 int
-op_bind(op_fde_t *F, struct sockaddr *addr)
+op_bind(const op_fde_t *F, const struct sockaddr *addr)
 {
 	int ret;
 
@@ -454,7 +453,7 @@ op_bind(op_fde_t *F, struct sockaddr *addr)
 
 #ifdef HAVE_LIBSCTP
 static int
-op_sctp_bindx_only(op_fde_t *F, struct sockaddr_storage *addrs, size_t len)
+op_sctp_bindx_only(const op_fde_t *F, const struct sockaddr_storage *addrs, size_t len)
 {
 	int ret;
 
@@ -472,7 +471,7 @@ op_sctp_bindx_only(op_fde_t *F, struct sockaddr_storage *addrs, size_t len)
 #endif
 
 int
-op_sctp_bindx(op_fde_t *F, struct sockaddr_storage *addrs, size_t len)
+op_sctp_bindx(const op_fde_t *F, const struct sockaddr_storage *addrs, size_t len)
 {
 #ifdef HAVE_LIBSCTP
 	int ret;
@@ -495,7 +494,7 @@ op_sctp_bindx(op_fde_t *F, struct sockaddr_storage *addrs, size_t len)
 }
 
 int
-op_inet_get_proto(op_fde_t *F)
+op_inet_get_proto(const op_fde_t *F)
 {
 #ifdef HAVE_LIBSCTP
 	if (F->type & OP_FD_SCTP)
@@ -859,7 +858,7 @@ op_connect_outcome(op_fde_t *F, void *notused __attribute__((unused)))
 
 
 int
-op_connect_sockaddr(op_fde_t *F, struct sockaddr *addr, int len)
+op_connect_sockaddr(const op_fde_t *F, struct sockaddr *addr, int len)
 {
 	if(F == NULL)
 		return 0;
@@ -1347,17 +1346,16 @@ op_set_type(op_fde_t *F, uint8_t type)
 {
 	/* if the caller is calling this, lets assume they have a clue */
 	F->type = type;
-	return;
 }
 
 uint8_t
-op_get_type(op_fde_t *F)
+op_get_type(const op_fde_t *F)
 {
 	return F->type;
 }
 
 int
-op_fd_ssl(op_fde_t *F)
+op_fd_ssl(const op_fde_t *F)
 {
 	if(F == NULL)
 		return 0;
@@ -1367,7 +1365,7 @@ op_fd_ssl(op_fde_t *F)
 }
 
 op_platform_fd_t
-op_get_fd(op_fde_t *F)
+op_get_fd(const op_fde_t *F)
 {
 	if(F == NULL)
 		return -1;
@@ -1464,14 +1462,14 @@ op_fake_writev(op_fde_t *F, const struct op_iovec *vp, size_t vpcount)
 
 #if defined(WIN32) || !defined(HAVE_WRITEV)
 ssize_t
-op_writev(op_fde_t *F, struct op_iovec * vecount, int count)
+op_writev(const op_fde_t *F, struct op_iovec * vecount, int count)
 {
 	return op_fake_writev(F, vecount, count);
 }
 
 #else
 ssize_t
-op_writev(op_fde_t *F, struct op_iovec * vector, int count)
+op_writev(const op_fde_t *F, struct op_iovec * vector, int count)
 {
 	if(F == NULL)
 	{
@@ -1731,15 +1729,15 @@ op_inet_pton_sock(const char *src, struct sockaddr_storage *dst)
 }
 
 const char *
-op_inet_ntop_sock(struct sockaddr *src, char *dst, unsigned int size)
+op_inet_ntop_sock(const struct sockaddr *src, char *dst, unsigned int size)
 {
 	switch (src->sa_family)
 	{
 	case AF_INET:
-		return (op_inet_ntop(AF_INET, &((struct sockaddr_in *)src)->sin_addr, dst, size));
+		return (op_inet_ntop(AF_INET, &((const struct sockaddr_in *)src)->sin_addr, dst, size));
 	case AF_INET6:
 		return (op_inet_ntop
-			(AF_INET6, &((struct sockaddr_in6 *)src)->sin6_addr, dst, size));
+			(AF_INET6, &((const struct sockaddr_in6 *)src)->sin6_addr, dst, size));
 	default:
 		return NULL;
 	}
@@ -1771,7 +1769,6 @@ op_inet_ntop(int af, const void *src, char *dst, unsigned int size)
 	default:
 		return (NULL);
 	}
-	/* NOTREACHED */
 }
 
 /*
@@ -1976,7 +1973,6 @@ op_inet_pton(int af, const char *src, void *dst)
 	default:
 		return (-1);
 	}
-	/* NOTREACHED */
 }
 
 

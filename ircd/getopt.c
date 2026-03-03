@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  Ophion IRC Daemon
  *  getopt.c: Uses getopt to fetch the command line options.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center

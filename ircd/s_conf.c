@@ -1,10 +1,11 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  Ophion IRC Daemon: Configuration file functions.
  *  s_conf.c: Configuration file functions.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  *  Copyright (C) 1996-2002 Hybrid Development Team
  *  Copyright (C) 2002-2005 ircd-ratbox development team
+ *  Copyright (C) 2024-2025 Ophion IRC Server contributors
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -1203,7 +1204,7 @@ valid_wild_card(const char *luser, const char *lhost)
 	return 0;
 }
 
-int
+static int
 cmp_prop_ban(const void *a_, const void *b_)
 {
 	const struct ConfItem *a = a_, *b = b_;
@@ -1248,14 +1249,12 @@ bool lookup_prop_ban(struct ConfItem *aconf)
 void
 deactivate_conf(struct ConfItem *aconf, time_t now)
 {
-	int i;
-
 	switch (aconf->status)
 	{
 		case CONF_KILL:
 			if (aconf->lifetime == 0 &&
 					aconf->flags & CONF_FLAGS_TEMPORARY)
-				for (i = 0; i < LAST_TEMP_TYPE; i++)
+				for (int i = 0; i < LAST_TEMP_TYPE; i++)
 					op_dlinkFindDestroy(aconf, &temp_klines[i]);
 			/* Make sure delete_one_address_conf() does not
 			 * free the aconf.
@@ -1267,7 +1266,7 @@ deactivate_conf(struct ConfItem *aconf, time_t now)
 		case CONF_DLINE:
 			if (aconf->lifetime == 0 &&
 					aconf->flags & CONF_FLAGS_TEMPORARY)
-				for (i = 0; i < LAST_TEMP_TYPE; i++)
+				for (int i = 0; i < LAST_TEMP_TYPE; i++)
 					op_dlinkFindDestroy(aconf, &temp_dlines[i]);
 			aconf->clients++;
 			delete_one_address_conf(aconf->host, aconf);
@@ -1286,16 +1285,15 @@ deactivate_conf(struct ConfItem *aconf, time_t now)
 	if (aconf->lifetime != 0 && now < aconf->lifetime)
 	{
 		aconf->status |= CONF_ILLEGAL;
+		return;
 	}
+
+	if (aconf->lifetime != 0)
+		remove_prop_ban(aconf);
+	if (aconf->clients == 0)
+		free_conf(aconf);
 	else
-	{
-		if (aconf->lifetime != 0)
-			remove_prop_ban(aconf);
-		if (aconf->clients == 0)
-			free_conf(aconf);
-		else
-			aconf->status |= CONF_ILLEGAL;
-	}
+		aconf->status |= CONF_ILLEGAL;
 }
 
 /* Given a new ban ConfItem, look for any matching ban, update the lifetime
@@ -1333,6 +1331,7 @@ expire_prop_bans(void *unused)
 	time_t now;
 	op_dictionary_iter state;
 
+	(void)unused;
 	now = op_current_time();
 	OP_DICTIONARY_FOREACH(aconf, &state, prop_bans_dict)
 	{
@@ -1562,29 +1561,25 @@ read_conf_files(bool cold)
 
 	if((conf_fbfile_in = fopen(filename, "r")) == NULL)
 	{
-		if(cold)
-		{
-			inotice("Failed in reading configuration file %s, aborting", filename);
-			ilog(L_MAIN, "Failed in reading configuration file %s", filename);
-
-			int e = errno;
-			inotice("FATAL: %s %s", strerror(e), filename);
-			ilog(L_MAIN, "FATAL: %s %s", strerror(e), filename);
-
-			exit(-1);
-		}
-		else
+		if(!cold)
 		{
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
 					     "Can't open file '%s' - aborting rehash!", filename);
 			return;
 		}
+
+		inotice("Failed in reading configuration file %s, aborting", filename);
+		ilog(L_MAIN, "Failed in reading configuration file %s", filename);
+
+		int e = errno;
+		inotice("FATAL: %s %s", strerror(e), filename);
+		ilog(L_MAIN, "FATAL: %s %s", strerror(e), filename);
+
+		exit(-1);
 	}
 
 	if(!cold)
-	{
 		clear_out_old_conf();
-	}
 
 	call_hook(h_conf_read_start, NULL);
 	read_conf();
@@ -1601,6 +1596,7 @@ free_alias_cb(op_dictionary_element *ptr, void *unused)
 {
 	struct alias_entry *aptr = ptr->data;
 
+	(void)unused;
 	op_free(aptr->name);
 	op_free(aptr->target);
 	op_free(aptr);

@@ -1,5 +1,5 @@
 /*
- *  libop: ophion support library.
+ *  Ophion IRC Daemon
  *  sigio.c: Linux Realtime SIGIO compatible network routines.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -131,9 +131,11 @@ op_setup_fd_sigio(op_fde_t *F)
 {
 	int flags = 0;
 	int fd = F->fd;
+
 	flags = fcntl(fd, F_GETFL, 0);
 	if(flags == -1)
 		return 0;
+
 	/* if set async, clear it so we can reset it in the kernel :/ */
 	if(flags & O_ASYNC)
 	{
@@ -145,7 +147,6 @@ op_setup_fd_sigio(op_fde_t *F)
 
 	if(fcntl(fd, F_SETFL, flags) == -1)
 		return 0;
-
 	if(fcntl(fd, F_SETSIG, RTSIGIO) == -1)
 		return 0;
 	if(fcntl(fd, F_SETOWN, getpid()) == -1)
@@ -161,7 +162,7 @@ op_setup_fd_sigio(op_fde_t *F)
  * and deregister interest in a pending IO state for a given FD.
  */
 void
-op_setselect_sigio(op_fde_t *F, unsigned int type, PF * handler, void *client_data)
+op_setselect_sigio(op_fde_t *F, unsigned int type, PF *handler, void *client_data)
 {
 	if(F == NULL)
 		return;
@@ -205,7 +206,6 @@ op_setselect_sigio(op_fde_t *F, unsigned int type, PF * handler, void *client_da
 		if(F->fd > pollfd_list.maxindex)
 			pollfd_list.maxindex = F->fd;
 	}
-
 }
 
 
@@ -235,79 +235,68 @@ op_select_sigio(long delay)
 	op_fde_t *F;
 	void *data;
 	siginfo_t si;
-
 	struct timespec timeout;
+
 	if(op_sigio_supports_event() || delay >= 0)
 	{
 		timeout.tv_sec = (delay / 1000);
 		timeout.tv_nsec = (delay % 1000) * 1000000;
 	}
 
-	for(;;)
+	while(!sigio_is_screwed)
 	{
-		if(!sigio_is_screwed)
-		{
-			if(can_do_event || delay < 0)
-			{
-				sig = sigwaitinfo(&our_sigset, &si);
-			}
-			else
-				sig = sigtimedwait(&our_sigset, &si, &timeout);
-
-			if(sig > 0)
-			{
-
-				if(sig == SIGIO)
-				{
-					op_lib_log
-						("Kernel RT Signal queue overflowed.  Is ulimit -i too small(or perhaps /proc/sys/kernel/rtsig-max on old kernels)");
-					sigio_is_screwed = 1;
-					break;
-				}
-#ifdef SIGIO_SCHED_EVENT
-				if(sig == RTSIGTIM && can_do_event)
-				{
-					struct ev_entry *ev = (struct ev_entry *)si.si_ptr;
-					if(ev == NULL)
-						continue;
-					op_run_one_event(ev);
-					continue;
-				}
-#endif
-				fd = si.si_fd;
-				pollfd_list.pollfds[fd].revents |= si.si_band;
-				revents = pollfd_list.pollfds[fd].revents;
-				num++;
-				F = op_find_fd(fd);
-				if(F == NULL)
-					continue;
-
-				if(revents & (POLLRDNORM | POLLIN | POLLHUP | POLLERR))
-				{
-					hdl = F->read_handler;
-					data = F->read_data;
-					F->read_handler = NULL;
-					F->read_data = NULL;
-					if(hdl)
-						hdl(F, data);
-				}
-
-				if(revents & (POLLWRNORM | POLLOUT | POLLHUP | POLLERR))
-				{
-					hdl = F->write_handler;
-					data = F->write_data;
-					F->write_handler = NULL;
-					F->write_data = NULL;
-					if(hdl)
-						hdl(F, data);
-				}
-			}
-			else
-				break;
-
-		}
+		if(can_do_event || delay < 0)
+			sig = sigwaitinfo(&our_sigset, &si);
 		else
+			sig = sigtimedwait(&our_sigset, &si, &timeout);
+
+		if(sig <= 0)
 			break;
+
+		if(sig == SIGIO)
+		{
+			op_lib_log
+				("Kernel RT Signal queue overflowed.  Is ulimit -i too small(or perhaps /proc/sys/kernel/rtsig-max on old kernels)");
+			sigio_is_screwed = 1;
+			break;
+		}
+#ifdef SIGIO_SCHED_EVENT
+		if(sig == RTSIGTIM && can_do_event)
+		{
+			struct ev_entry *ev = (struct ev_entry *)si.si_ptr;
+			if(ev == NULL)
+				continue;
+			op_run_one_event(ev);
+			continue;
+		}
+#endif
+		fd = si.si_fd;
+		pollfd_list.pollfds[fd].revents |= si.si_band;
+		revents = pollfd_list.pollfds[fd].revents;
+		num++;
+		F = op_find_fd(fd);
+		if(F == NULL)
+			continue;
+
+		if(revents & (POLLRDNORM | POLLIN | POLLHUP | POLLERR))
+		{
+			hdl = F->read_handler;
+			data = F->read_data;
+			F->read_handler = NULL;
+			F->read_data = NULL;
+			if(hdl)
+				hdl(F, data);
+		}
+
+		if(revents & (POLLWRNORM | POLLOUT | POLLHUP | POLLERR))
+		{
+			hdl = F->write_handler;
+			data = F->write_data;
+			F->write_handler = NULL;
+			F->write_data = NULL;
+			if(hdl)
+				hdl(F, data);
+		}
 	}
 
 	if(!sigio_is_screwed)	/* We don't need to proceed */
@@ -319,7 +308,6 @@ op_select_sigio(long delay)
 	signal(RTSIGIO, SIG_IGN);
 	signal(RTSIGIO, SIG_DFL);
 	sigio_is_screwed = 0;
-
 
 	num = poll(pollfd_list.pollfds, pollfd_list.maxindex + 1, delay);
 	op_set_time();
@@ -366,7 +354,6 @@ op_select_sigio(long delay)
 			op_setselect_sigio(F, OP_SELECT_READ, NULL, NULL);
 		if(F->write_handler == NULL)
 			op_setselect_sigio(F, OP_SELECT_WRITE, NULL, NULL);
-
 	}
 
 	return 0;
@@ -385,6 +372,7 @@ op_sigio_supports_event(void)
 {
 	timer_t timer;
 	struct sigevent ev;
+
 	if(can_do_event == 1)
 		return 1;
 	if(can_do_event == -1)
@@ -408,6 +396,7 @@ op_sigio_sched_event(struct ev_entry *event, int when)
 	timer_t *id;
 	struct sigevent ev;
 	struct itimerspec ts;
+
 	if(can_do_event <= 0)
 		return 0;
 
@@ -457,7 +446,7 @@ op_init_netio_sigio(void)
 }
 
 void
-op_setselect_sigio(op_fde_t *F, unsigned int type, PF * handler, void *client_data)
+op_setselect_sigio(op_fde_t *F, unsigned int type, PF *handler, void *client_data)
 {
 	errno = ENOSYS;
 	return;

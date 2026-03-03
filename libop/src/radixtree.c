@@ -1,5 +1,5 @@
 /*
- * libop: ophion support library.
+ * Ophion IRC Daemon
  * op_radixtree.c: Dictionary-based information storage.
  *
  * Copyright (c) 2007-2016 William Pitcock <nenolod -at- dereferenced.org>
@@ -609,8 +609,7 @@ op_radixtree_elem_find(op_radixtree *dict, const char *key, int fuzzy)
 	if ((delem != NULL) && !fuzzy && strcmp(delem->leaf.key, ckey))
 		delem = NULL;
 
-	if (ckey_buf != NULL)
-		op_free(ckey_buf);
+	op_free(ckey_buf);
 
 	return &delem->leaf;
 }
@@ -1085,7 +1084,6 @@ op_radixtree_stats(op_radixtree *dict, void (*cb)(const char *line, void *privda
 	}
 
 	cb(str, privdata);
-	return;
 }
 
 void

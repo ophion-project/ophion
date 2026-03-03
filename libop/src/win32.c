@@ -1,12 +1,13 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  win32.c: select() compatible network routines.
+ *  Ophion IRC Daemon
+ *  win32.c: Windows winsock network routines.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
  *  Copyright (C) 1996-2002 Hybrid Development Team
  *  Copyright (C) 2001 Adrian Chadd <adrian@creative.net.au>
  *  Copyright (C) 2005-2006 Aaron Sethman <androsyn@ratbox.org>
  *  Copyright (C) 2002-2006 ircd-ratbox development team
+ *  Copyright (C) 2026 ophion development team
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -372,7 +373,7 @@ op_init_netio_win32(void)
 {
 	/* this muchly sucks, but i'm too lazy to do overlapped i/o, maybe someday... -androsyn */
 	WNDCLASS wc;
-	static const char *classname = "charybdis-class";
+	static const char *classname = "ophion-class";
 
 	wc.style = 0;
 	wc.lpfnWndProc = (WNDPROC) op_process_events;
@@ -399,7 +400,7 @@ op_init_netio_win32(void)
 void
 op_sleep(unsigned int seconds, unsigned int useconds)
 {
-	DWORD msec = seconds * 1000;;
+	DWORD msec = seconds * 1000;
 	Sleep(msec);
 }
 

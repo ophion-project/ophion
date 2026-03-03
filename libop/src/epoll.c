@@ -1,5 +1,5 @@
 /*
- *  libop: ophion support library.
+ *  Ophion IRC Daemon
  *  epoll.c: Linux epoll compatible network routines.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
