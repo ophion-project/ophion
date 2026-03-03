@@ -3,6 +3,7 @@ project('ophion', 'c',
   license : 'GPL-2.0-or-later',
   meson_version : '>=0.60',
   default_options : [
+    'buildtype=release',       # production build by default; use --buildtype=debug for dev builds
     'c_std=gnu11',
     'warning_level=2',
     'b_pie=true',
@@ -43,6 +44,23 @@ _harden_flags = cc.get_supported_arguments(
   '-fcf-protection=full',        # Intel CET: shadow-stack + indirect-branch tracking (x86 only)
 )
 add_project_arguments(_harden_flags, language: 'c')
+
+# ---------------------------------------------------------------------------
+# Pure optimisation flags (no security motivation)
+# ---------------------------------------------------------------------------
+# Filtered via cc.get_supported_arguments() so unknown flags are silently
+# dropped on Clang or older GCC versions.
+_opt_flags = cc.get_supported_arguments(
+  # Within-DSO calls bypass the PLT even without -fno-plt; allows the
+  # compiler to inline and devirtualise across translation units inside
+  # libircd.so.  Safe because ircd symbols are never subject to LD_PRELOAD
+  # interposition in normal operation.
+  '-fno-semantic-interposition',
+  # Merge identical string / floating-point constants across translation
+  # units, reducing binary size and improving i-cache utilisation.
+  '-fmerge-all-constants',
+)
+add_project_arguments(_opt_flags, language: 'c')
 
 # _FORTIFY_SOURCE requires -O1 or higher; meson's 'plain' and 'debug'
 # buildtypes use -O0, so restrict it to optimised builds.
