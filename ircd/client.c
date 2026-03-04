@@ -319,6 +319,11 @@ check_pings_list(op_dlink_list *list)
 			continue;
 		if (client_p->localClient == NULL)
 			continue;
+		/* Service clients (e.g. Discord phantoms) have no real socket and
+		 * can never respond to PING.  Skip them entirely so they do not
+		 * accumulate a ping-timeout and generate spurious QUIT noise. */
+		if ((client_p->flags & FLAGS_SERVICE) && client_p->localClient->F == NULL)
+			continue;
 
 		int ping = get_client_ping(client_p);
 		time_t idle = op_current_time() - client_p->localClient->lasttime;
@@ -1820,7 +1825,15 @@ close_connection(struct Client *client_p)
 	if (client_p->localClient->F != NULL)
 	{
 		if (!IsIOError(client_p))
+		{
+			/* Clear IsFlush so send_queued makes a best-effort attempt
+			 * to deliver the queued ERROR message even if a previous
+			 * write returned EAGAIN and left the flag set.  Without
+			 * this, the client sees a clean EOF with no reason
+			 * ("error 0 (connection closed by peer)"). */
+			ClearFlush(client_p);
 			send_queued(client_p);
+		}
 		op_close(client_p->localClient->F);
 		client_p->localClient->F = NULL;
 	}
