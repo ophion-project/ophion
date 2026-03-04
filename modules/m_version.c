@@ -41,54 +41,15 @@ DECLARE_MODULE_AV2(version, NULL, NULL, version_clist, NULL, NULL, NULL, NULL, v
 
 
 /* ---------------------------------------------------------------------------
- * format_uptime — write "N days, N hours, N minutes, N seconds" into buf
- * --------------------------------------------------------------------------- */
-static void
-format_uptime(char *buf, size_t len)
-{
-	time_t uptime  = op_current_time() - startup_time;
-	long   days    = uptime / 86400;
-	long   hours   = (uptime % 86400) / 3600;
-	long   minutes = (uptime % 3600) / 60;
-	long   seconds = uptime % 60;
-
-	if(days > 0)
-		snprintf(buf, len, "%ld day%s, %ld hour%s, %ld minute%s, %ld second%s",
-			days,    days    == 1 ? "" : "s",
-			hours,   hours   == 1 ? "" : "s",
-			minutes, minutes == 1 ? "" : "s",
-			seconds, seconds == 1 ? "" : "s");
-	else if(hours > 0)
-		snprintf(buf, len, "%ld hour%s, %ld minute%s, %ld second%s",
-			hours,   hours   == 1 ? "" : "s",
-			minutes, minutes == 1 ? "" : "s",
-			seconds, seconds == 1 ? "" : "s");
-	else if(minutes > 0)
-		snprintf(buf, len, "%ld minute%s, %ld second%s",
-			minutes, minutes == 1 ? "" : "s",
-			seconds, seconds == 1 ? "" : "s");
-	else if(seconds > 0)
-		snprintf(buf, len, "%ld second%s",
-			seconds, seconds == 1 ? "" : "s");
-	else
-		snprintf(buf, len, "0 seconds");
-}
-
-
-/* ---------------------------------------------------------------------------
  * send_version_reply — emit the full VERSION response to source_p
  *
  * 351  — standard version line that IRC clients expect
- * 371  — human-readable detail lines (build, uptime, library)
+ * 371  — human-readable detail lines (build date, library)
  * 005  — ISUPPORT tokens
  * --------------------------------------------------------------------------- */
 static void
 send_version_reply(struct Client *source_p)
 {
-	char uptime[80];
-
-	format_uptime(uptime, sizeof(uptime));
-
 	/* RFC / IRCv3-compatible 351 line.
 	 * Format: <version>(<commit>) <server> :<ts-level> <sid>
 	 * Omit the cryptic confopts() letter-soup; all those features are
@@ -109,9 +70,6 @@ send_version_reply(struct Client *source_p)
 	sendto_one(source_p, ":%s %d %s :  %-9s %s (build #%s)",
 		me.name, RPL_INFO, source_p->name,
 		"Built:", creation, generation);
-	sendto_one(source_p, ":%s %d %s :  %-9s %s",
-		me.name, RPL_INFO, source_p->name,
-		"Uptime:", uptime);
 	sendto_one(source_p, ":%s %d %s :  %-9s %s",
 		me.name, RPL_INFO, source_p->name,
 		"Library:", op_lib_version());

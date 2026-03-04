@@ -126,6 +126,11 @@ op_select_uring(long delay)
 		io_uring_wait_cqe(&uring, &cqe);
 	}
 
+	/* Update the cached clock, matching what every other backend does. */
+	int o_errno = errno;
+	op_set_time();
+	errno = o_errno;
+
 	/* Drain all available CQEs. */
 	io_uring_for_each_cqe(&uring, head, cqe)
 	{
