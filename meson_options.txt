@@ -1,3 +1,8 @@
+option('geoip', type: 'feature', value: 'auto',
+       description: 'Enable GeoIP country/city/ASN lookups via libmaxminddb. ' +
+                    'Automatically probes standard mmdb file locations. ' +
+                    'Set to disabled to build without GeoIP support.')
+
 option('io-uring', type: 'feature', value: 'auto',
        description: 'Use io_uring async I/O backend (requires liburing). ' +
                     'Set to disabled to skip even when liburing is installed.')

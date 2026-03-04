@@ -184,6 +184,20 @@ if libzstd_dep.found()
   cdata.set('HAVE_LIBZSTD', 1)
 endif
 
+# libmaxminddb — optional; enables GeoIP country/city/ASN lookups for connecting users.
+# GeoIP is a core feature; when this library is present the server automatically
+# probes well-known paths for MaxMind .mmdb database files and enriches every
+# connecting user with country, region, city, and ASN data.
+# Pass -Dgeoip=disabled to skip even when the library is installed.
+_opt_geoip = get_option('geoip')
+mmdb_dep = dependency('libmaxminddb', required: _opt_geoip)
+if not mmdb_dep.found() and _opt_geoip.allowed()
+  mmdb_dep = cc.find_library('maxminddb', has_headers: ['maxminddb.h'], required: false)
+endif
+if mmdb_dep.found()
+  cdata.set('HAVE_MAXMINDDB', 1)
+endif
+
 # Python 3 — optional; enables Python module support (pymod.c).
 # Pass -Dpython=disabled to skip even when Python 3 dev headers are present.
 python_found = false

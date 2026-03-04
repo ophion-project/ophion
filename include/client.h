@@ -291,6 +291,14 @@ struct LocalUser
 	char    *msgpack_recv_buf;        /* frame reassembly buffer           */
 	size_t   msgpack_recv_len;        /* bytes currently in recv buffer    */
 	size_t   msgpack_recv_cap;        /* allocated capacity of recv buffer */
+
+	/* GeoIP data populated by geoip_lookup_client() at registration time.
+	 * All strings are NUL-terminated; unknown fields are empty / zero.    */
+	char     geoip_country[3];   /* ISO 3166-1 alpha-2, e.g. "US"         */
+	char     geoip_region[64];   /* state / region, e.g. "California"     */
+	char     geoip_city[64];     /* city name, e.g. "Los Angeles"         */
+	uint32_t geoip_asn;          /* Autonomous System Number; 0 = unknown */
+	char     geoip_asorg[64];    /* AS organisation, e.g. "Google LLC"    */
 };
 
 /* Authentication state during connection registration. */

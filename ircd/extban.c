@@ -31,6 +31,7 @@
 #include "s_conf.h"
 #include "s_newconf.h"
 #include "s_user.h"
+#include "geoip.h"
 
 ExtbanFunc extban_table[256] = { NULL };
 
@@ -49,7 +50,7 @@ match_extban(const char *banstr, struct Client *client_p, struct Channel *chptr,
 		invert = 1;
 		p++;
 	}
-	f = extban_table[(unsigned char) irctolower(*p)];
+	f = extban_table[(unsigned char)*p];
 	if (*p != '\0')
 	{
 		p++;
@@ -81,7 +82,7 @@ valid_extban(const char *banstr, struct Client *client_p, struct Channel *chptr,
 	p = banstr + 1;
 	if (*p == '~')
 		p++;
-	f = extban_table[(unsigned char) irctolower(*p)];
+	f = extban_table[(unsigned char)*p];
 	if (*p != '\0')
 	{
 		p++;
@@ -106,7 +107,7 @@ get_extban_string(void)
 
 	j = 0;
 	for (i = 1; i < 256; i++)
-		if (i == irctolower(i) && extban_table[i])
+		if (extban_table[i])
 			e[j++] = i;
 	e[j] = 0;
 	return e;
@@ -120,7 +121,6 @@ get_extban_string(void)
 int
 extban_is_enabled(unsigned char type_char)
 {
-	type_char = (unsigned char)irctolower((int)type_char);
 	if (extban_table[type_char] == NULL)
 		return 0;
 	switch (type_char)
@@ -139,6 +139,9 @@ extban_is_enabled(unsigned char type_char)
 	case '&':
 	case '|': return ConfigFeatures.extban_combi;
 	case 't': return ConfigFeatures.extban_timed;
+	case 'G': /* GeoIP country — always enabled when compiled in */
+	case 'N': /* GeoIP ASN    — always enabled when compiled in */
+		return 1;
 	default:  return 1;
 	}
 }
@@ -600,6 +603,56 @@ eb_timed(const char *data, struct Client *client_p,
 	return client_matches_mask(client_p, inner) ? EXTBAN_MATCH : EXTBAN_NOMATCH;
 }
 
+/* $G:<CC>  -- GeoIP country code match (ISO 3166-1 alpha-2, case-insensitive).
+ *
+ * $G       matches any client with a known country.
+ * $G:US    matches clients whose IP resolves to the United States.
+ * $~G:CN   matches clients NOT in China.
+ *
+ * Only meaningful for locally connected clients; remote clients always
+ * return EXTBAN_NOMATCH (their GeoIP data is not propagated).
+ */
+static int
+eb_country(const char *data, struct Client *client_p,
+           struct Channel *chptr, long mode_type)
+{
+	(void)chptr;
+	(void)mode_type;
+	if (!MyClient(client_p) || client_p->localClient == NULL)
+		return EXTBAN_NOMATCH;
+	if (client_p->localClient->geoip_country[0] == '\0')
+		return EXTBAN_NOMATCH;
+	if (data == NULL)
+		return EXTBAN_MATCH;  /* $G — any client with a known country */
+	return irccmp(data, client_p->localClient->geoip_country) == 0
+	       ? EXTBAN_MATCH : EXTBAN_NOMATCH;
+}
+
+/* $N:<ASN>  -- GeoIP Autonomous System Number match.
+ *
+ * $N        matches any client with a known ASN.
+ * $N:15169  matches clients whose IP belongs to AS15169 (Google).
+ * $~N:7922  matches clients NOT on Comcast (AS7922).
+ *
+ * Only meaningful for locally connected clients.
+ */
+static int
+eb_asn(const char *data, struct Client *client_p,
+       struct Channel *chptr, long mode_type)
+{
+	(void)chptr;
+	(void)mode_type;
+	if (!MyClient(client_p) || client_p->localClient == NULL)
+		return EXTBAN_NOMATCH;
+	if (client_p->localClient->geoip_asn == 0)
+		return EXTBAN_NOMATCH;
+	if (data == NULL)
+		return EXTBAN_MATCH;  /* $N — any client with a known ASN */
+	char asn_str[12];
+	snprintf(asn_str, sizeof asn_str, "%u", client_p->localClient->geoip_asn);
+	return strcmp(data, asn_str) == 0 ? EXTBAN_MATCH : EXTBAN_NOMATCH;
+}
+
 /*
  * extban_init - register all built-in extban type handlers.
  * Must be called once at startup, after chmode_init().
@@ -621,4 +674,6 @@ extban_init(void)
 	extban_table['&'] = eb_and;      /* $& - logical AND combination */
 	extban_table['|'] = eb_or;       /* $| - logical OR combination */
 	extban_table['t'] = eb_timed;    /* $t - timed ban (auto-expiring) */
+	extban_table['G'] = eb_country;  /* $G - GeoIP country code (ISO 3166-1 alpha-2) */
+	extban_table['N'] = eb_asn;      /* $N - GeoIP Autonomous System Number */
 }

@@ -67,6 +67,7 @@
 #include "authproc.h"
 #include "operhash.h"
 #include "discordproc.h"
+#include "geoip.h"
 
 /* -------------------------------------------------------------------------
  * Global state
@@ -76,6 +77,7 @@ struct SetOptions GlobalSetOptions;
 
 struct config_file_entry   ConfigFileEntry;
 struct config_features_entry ConfigFeatures;
+struct config_geoip_entry  ConfigGeoIP;
 struct server_info         ServerInfo;
 struct admin_info          AdminInfo;
 struct sts_info            STSInfo;
@@ -249,6 +251,7 @@ ircd_shutdown(const char *reason)
 	}
 
 	services_shutdown();
+	geoip_destroy();
 	ilog(L_MAIN, "Server Terminating. %s", reason);
 	close_logfiles();
 
@@ -785,6 +788,7 @@ ophion_main(int argc, char * const argv[])
 		fprintf(stderr, "\nBeginning config test\n");
 
 	read_conf_files(true);
+	geoip_init();
 	load_all_modules(1);
 	load_core_modules(1);
 	init_isupport();

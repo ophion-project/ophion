@@ -109,6 +109,7 @@
 #define NUMERIC_STR_333      ":%s 333 %s %s %s %lu"
 #define NUMERIC_STR_338      "%s %s :actually using host"
 #define NUMERIC_STR_341      ":%s 341 %s %s %s"
+#define NUMERIC_STR_344      "%s :%s"
 #define NUMERIC_STR_346      ":%s 346 %s %s %s %s %lu"
 #define NUMERIC_STR_347      ":%s 347 %s %s :End of Channel Invite List"
 #define NUMERIC_STR_348      ":%s 348 %s %s %s %s %lu"

@@ -63,12 +63,13 @@ ircd_lib = shared_library('ircd',
   'tgchange.c',
   'whowas.c',
   'wsproc.c',
+  'geoip.c',                   # GeoIP lookup (always compiled; stubs when HAVE_MAXMINDDB unset)
   'msgpack_link.c',            # msgpack framing is always compiled (no external dependency)
   libzstd_dep.found() ? ['zstd_link.c'] : [],
   python_found    ? ['pymod.c']         : [],
   serno_h,
   ircd_version_c,
-  dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep, libzstd_dep] + python_dep,
+  dependencies: [wolfssl_dep, libdl_dep, sqlite3_dep, libzstd_dep, mmdb_dep] + python_dep,
   include_directories: [libop_inc, base_inc],
   install: true,
   link_with: [libop_lib])
