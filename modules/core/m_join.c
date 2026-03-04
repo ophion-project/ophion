@@ -341,6 +341,8 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		}
 
 		int flags = 0;
+		/* Read channel count before call_hook; GCC retains user != NULL here. */
+		const unsigned long chan_count = op_dlink_list_length(&user->channel);
 		struct Channel *chptr = find_channel(name);
 
 		if(chptr != NULL)
@@ -362,13 +364,6 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			}
 			flags = CHFL_OWNER;
 		}
-
-		/* user != NULL is established before the loop; GCC loses track of
-		 * that fact after the opaque call_hook() call above. */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wnull-dereference"
-		const unsigned long chan_count = op_dlink_list_length(&user->channel);
-#pragma GCC diagnostic pop
 		if(chan_count >= (unsigned long)ConfigChannel.max_chans_per_user &&
 		   (!IsExtendChans(source_p) ||
 		    chan_count >= (unsigned long)ConfigChannel.max_chans_per_user_large))
@@ -962,7 +957,7 @@ do_join_0(struct Client *client_p, struct Client *source_p)
 	              ":%s JOIN 0", use_id(source_p));
 
 	op_dlink_node *ptr;
-	while((ptr = user->channel.head) != NULL)
+	while((ptr = source_p->user->channel.head) != NULL)
 	{
 		if(MyConnect(source_p) &&
 		   !IsOperGeneral(source_p) && !IsExemptSpambot(source_p))
