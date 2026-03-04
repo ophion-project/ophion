@@ -224,6 +224,9 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	/* Only fully-registered users have source_p->user set. */
 	if (!IsPerson(source_p) || source_p->user == NULL)
 		return;
+	/* Cache into a local so GCC does not lose the non-NULL fact after
+	 * opaque calls like call_hook() that may alias source_p. */
+	struct User *const user = source_p->user;
 
 	char jbuf[BUFSIZE];   /* filtered channel list */
 	char kbuf[BUFSIZE];   /* inline key list (parallel to jbuf) */
@@ -331,7 +334,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 		/* JOIN 0 — part all channels. */
 		if(*name == '0' && !atoi(name))
 		{
-			if(source_p->user->channel.head == NULL)
+			if(user->channel.head == NULL)
 				continue;
 			do_join_0(&me, source_p);
 			continue;
@@ -360,7 +363,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			flags = CHFL_OWNER;
 		}
 
-		const unsigned long chan_count = op_dlink_list_length(&source_p->user->channel);
+		const unsigned long chan_count = op_dlink_list_length(&user->channel);
 		if(chan_count >= (unsigned long)ConfigChannel.max_chans_per_user &&
 		   (!IsExtendChans(source_p) ||
 		    chan_count >= (unsigned long)ConfigChannel.max_chans_per_user_large))
@@ -954,7 +957,7 @@ do_join_0(struct Client *client_p, struct Client *source_p)
 	              ":%s JOIN 0", use_id(source_p));
 
 	op_dlink_node *ptr;
-	while((ptr = source_p->user->channel.head) != NULL)
+	while((ptr = user->channel.head) != NULL)
 	{
 		if(MyConnect(source_p) &&
 		   !IsOperGeneral(source_p) && !IsExemptSpambot(source_p))
