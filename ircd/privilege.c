@@ -190,6 +190,8 @@ privilegeset_delete_all_illegal(void)
 	OP_DLINK_FOREACH_SAFE(iter, next, privilegeset_list.head)
 	{
 		struct PrivilegeSet *set = iter->data;
+		if (set == NULL)
+			continue;
 		privilegeset_ref(set);
 		privilegeset_unref(set);
 	}

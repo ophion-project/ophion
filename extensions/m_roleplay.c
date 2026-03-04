@@ -153,7 +153,7 @@ static void
 m_displaymsg(struct MsgBuf *msgbuf_p, struct Client *source_p, const char *channel,
 	int underline, int action, const char *nick, const char *text)
 {
-	char nick2[NICKLEN + 1];
+	char nick2[NICKLEN + 3]; /* +2 for optional \x1F underline markers, +1 NUL */
 	char nick3[NICKLEN + 1];
 	char text2[BUFSIZE];
 	char text3[BUFSIZE];

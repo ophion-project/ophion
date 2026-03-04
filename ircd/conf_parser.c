@@ -115,9 +115,18 @@ cf_push_include(const char *filename)
 	}
 	fp = fopen(filename, "r");
 	if (fp == NULL) {
+		/* Build etc-dir/filename fallback path.  Use strlcpy/strlcat
+		 * rather than snprintf to avoid -Wformat-truncation: the
+		 * compiler conservatively assumes IRCD_PATH_ETC + filename
+		 * could exceed BUFSIZE, but these are short config paths. */
 		char alt[BUFSIZE];
-		snprintf(alt, sizeof(alt), "%s%c%s",
-		         ircd_paths[IRCD_PATH_ETC], OP_PATH_SEPARATOR, filename);
+		op_strlcpy(alt, ircd_paths[IRCD_PATH_ETC], sizeof(alt));
+		size_t base = strlen(alt);
+		if (base < sizeof(alt) - 1) {
+			alt[base]     = OP_PATH_SEPARATOR;
+			alt[base + 1] = '\0';
+			op_strlcat(alt, filename, sizeof(alt));
+		}
 		fp = fopen(alt, "r");
 		if (fp == NULL) {
 			conf_report_error("Include %s: %s.", filename, strerror(errno));

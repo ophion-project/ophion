@@ -448,6 +448,12 @@ op_radixtree_elem_add(op_radixtree *tree, const char *key, void *data)
 	{
 		lop_assert(prev == NULL && tree->count == 0);
 
+		/* Allocate only the leaf variant of the union: all accesses below
+		 * use the leaf member, so no out-of-bounds read/write occurs.
+		 * GCC -Warray-bounds fires because the pointer type is the full
+		 * union; suppress it for these initialisation lines. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
 		op_radixtree_elem *leaf = op_malloc(sizeof(op_radixtree_leaf));
 		lop_assert(leaf != NULL);
 		leaf->nibnum    = -1;
@@ -455,6 +461,7 @@ op_radixtree_elem_add(op_radixtree *tree, const char *key, void *data)
 		leaf->leaf.key  = ckey;
 		leaf->leaf.parent     = NULL;
 		leaf->leaf.parent_val = (char)nibble;
+#pragma GCC diagnostic pop
 
 		tree->root  = leaf;
 		tree->count = 1;
@@ -511,6 +518,9 @@ op_radixtree_elem_add(op_radixtree *tree, const char *key, void *data)
 	slot = &newnode->node.down[lv];
 	lop_assert(*slot == NULL);
 
+	/* Same reasoning as above: leaf-only allocation, leaf-only access. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
 	*slot = op_malloc(sizeof(op_radixtree_leaf));
 	lop_assert(*slot != NULL);
 	(*slot)->nibnum          = -1;
@@ -518,6 +528,7 @@ op_radixtree_elem_add(op_radixtree *tree, const char *key, void *data)
 	(*slot)->leaf.key        = ckey;
 	(*slot)->leaf.parent     = newnode;
 	(*slot)->leaf.parent_val = (char)lv;
+#pragma GCC diagnostic pop
 
 	tree->count++;
 	return &(*slot)->leaf;
