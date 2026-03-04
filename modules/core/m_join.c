@@ -222,7 +222,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 	(void)msgbuf_p;
 
 	/* Only fully-registered users have source_p->user set. */
-	if (!IsPerson(source_p))
+	if (!IsPerson(source_p) || source_p->user == NULL)
 		return;
 
 	char jbuf[BUFSIZE];   /* filtered channel list */
