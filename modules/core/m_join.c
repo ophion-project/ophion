@@ -363,7 +363,12 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			flags = CHFL_OWNER;
 		}
 
+		/* user != NULL is established before the loop; GCC loses track of
+		 * that fact after the opaque call_hook() call above. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnull-dereference"
 		const unsigned long chan_count = op_dlink_list_length(&user->channel);
+#pragma GCC diagnostic pop
 		if(chan_count >= (unsigned long)ConfigChannel.max_chans_per_user &&
 		   (!IsExtendChans(source_p) ||
 		    chan_count >= (unsigned long)ConfigChannel.max_chans_per_user_large))
