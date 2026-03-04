@@ -3,11 +3,11 @@ project('ophion', 'c',
   license : 'GPL-2.0-or-later',
   meson_version : '>=0.60',
   default_options : [
-    'buildtype=release',       # production build by default; use --buildtype=debug for dev builds
+    'buildtype=debugoptimized', # debug symbols + -O2; use --buildtype=release for production
     'c_std=gnu11',
     'warning_level=2',
     'b_pie=true',
-    'b_lto=true',              # link-time optimisation; use -Db_lto=false for faster debug builds
+    'b_lto=false',              # disabled for debug builds; use -Db_lto=true for production
   ])
 
 cc = meson.get_compiler('c')
@@ -62,8 +62,8 @@ _opt_flags = cc.get_supported_arguments(
 )
 add_project_arguments(_opt_flags, language: 'c')
 
-# _FORTIFY_SOURCE requires -O1 or higher; meson's 'plain' and 'debug'
-# buildtypes use -O0, so restrict it to optimised builds.
+# _FORTIFY_SOURCE requires -O1 or higher; meson's 'plain' and 'debug' (not
+# 'debugoptimized') buildtypes use -O0, so restrict it to optimised builds.
 # Prefer level 3 (GCC 12+ / glibc 2.34+) which adds bounds-checked read/printf
 # variants; fall back to level 2 on older toolchains.
 # -Wp,-U_FORTIFY_SOURCE clears any system-set value to avoid redefinition warnings.
