@@ -1,0 +1,48 @@
+{
+    "_comment": "newsd — Ophion IRC News Bot configuration file",
+    "_doc": "Copy to /etc/ophion/newsd.conf and edit. All fields are optional and fall back to defaults.",
+
+    "//": "--- IRC Connection ---",
+
+    "host":     "127.0.0.1",
+    "port":     6667,
+    "ssl":      false,
+
+    "nick":     "NewsBot",
+    "user":     "newsbot",
+    "realname": "Ophion News Service",
+
+    "//2": "--- Authentication ---",
+
+    "password":      "",
+    "nickserv_pass": "",
+    "oper_name":     "",
+    "oper_pass":     "",
+
+    "//3": "--- Service Behaviour ---",
+
+    "autojoin":       ["#news", "#world"],
+    "rejoin_on_kick": true,
+    "rejoin_delay":   3,
+
+    "//4": "--- News Delivery ---",
+
+    "command_prefix":    "!",
+    "max_headlines":     5,
+    "headline_max_len":  120,
+
+    "//5": "--- Auto-posting (optional) ---",
+
+    "auto_post_interval": 3600,
+    "auto_post_channels": ["#news"],
+    "auto_post_topic":    "world",
+
+    "//6": "--- Advanced ---",
+
+    "fetch_timeout":     15,
+    "cache_ttl":         300,
+    "max_items_per_feed": 10,
+
+    "log_level": "INFO",
+    "log_file":  ""
+}

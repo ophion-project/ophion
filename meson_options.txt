@@ -11,6 +11,11 @@ option('python', type: 'feature', value: 'auto',
        description: 'Enable Python 3 module support (requires Python 3 dev headers). ' +
                     'Set to disabled to build without Python support.')
 
+option('newsd', type: 'feature', value: 'auto',
+       description: 'Install the news bot service daemon (newsd). ' +
+                    'Requires Python 3 support (-Dpython=enabled). ' +
+                    'Set to disabled to skip the news bot entirely.')
+
 option('discord', type: 'feature', value: 'auto',
        description: 'Install the Discord Gateway bridge daemon (discordd). ' +
                     'Requires Python 3 support (-Dpython=enabled). ' +
