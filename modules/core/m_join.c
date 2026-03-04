@@ -957,7 +957,7 @@ do_join_0(struct Client *client_p, struct Client *source_p)
 	              ":%s JOIN 0", use_id(source_p));
 
 	op_dlink_node *ptr;
-	while((ptr = user->channel.head) != NULL)
+	while((ptr = source_p->user->channel.head) != NULL)
 	{
 		if(MyConnect(source_p) &&
 		   !IsOperGeneral(source_p) && !IsExemptSpambot(source_p))
