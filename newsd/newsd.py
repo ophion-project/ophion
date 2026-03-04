@@ -5,29 +5,58 @@ newsd is a standalone async IRC client daemon that acts as a protected
 network service, fetching news from dozens of RSS feeds and delivering
 headlines to IRC channels on demand or on a scheduled timer.
 
-Features
---------
-* Connects to the IRC server as a bot / network service
-* Auto-rejoins channels after a kick (service-like behaviour)
-* 35+ news sources spanning the political spectrum (left → right)
-* Topics: world, us/politics, tech, science, business, sports,
-          health, environment/climate, entertainment
-* Political affiliation filtering: left / center / right
-* On-demand commands: !news, !headlines, !sources, !newshelp
-* Timer-based auto-posting of headlines per channel
-* Service mode: registered nick, OPER authentication, mode +Siw
-* Extensive configuration file (JSON)
-
-Requirements
-------------
-    pip3 install feedparser
+Quick start
+-----------
+  1. Install:   pip3 install feedparser          (optional but recommended)
+  2. Copy:      cp doc/newsd.conf.example /etc/ophion/newsd.conf
+  3. Edit:      set host, nick, autojoin, and optionally nickserv_pass / oper
+  4. Run:       newsd /etc/ophion/newsd.conf
 
 Usage
 -----
     newsd [/path/to/newsd.conf]
 
-Config file defaults to /etc/ophion/newsd.conf or ./newsd.conf.
-See doc/newsd.conf.example for a fully commented example.
+Config file is searched in order:
+    /etc/ophion/newsd.conf
+    ~/.config/ophion/newsd.conf
+    ./newsd.conf
+
+See doc/newsd.conf.example for every option with full documentation.
+
+Commands (in channel or PM)
+---------------------------
+    !news [topic] [leaning] [source]
+        Fetch headlines.
+        topic   : world, us, politics, tech, science, business, finance,
+                  sports, health, environment, climate, entertainment
+        leaning : left, center-left, center, center-right, right, libertarian
+        source  : ap, reuters, bbc, npr, cnn, fox, nytimes, wapo, wsj,
+                  bloomberg, guardian, aljazeera, techcrunch, ars, wired,
+                  espn, nature, propublica, intercept, reason, ...
+
+    !sources [topic|leaning]   — list available source keys
+    !newshelp                  — show usage
+    !newsjoin #channel         — make bot join a channel (oper only)
+    !newsleave #channel        — make bot leave a channel (oper only)
+
+Examples
+--------
+    !news                     → 5 world headlines from balanced sources
+    !news tech                → TechCrunch, Ars Technica, Wired, etc.
+    !news politics left       → NPR, Guardian, The Intercept
+    !news us right            → Fox News, NY Post
+    !news bbc                 → BBC only
+    !sources environment      → list environment-topic sources
+
+Features
+--------
+* 35+ RSS sources covering the full political spectrum
+* Auto-rejoins channels after a kick (service-like protection)
+* NickServ IDENTIFY and OPER authentication for service privileges
+* Timer-based auto-posting to configured channels
+* Per-feed caching with configurable TTL
+* feedparser support with stdlib XML fallback when not installed
+* Exponential reconnect backoff (5 s → 300 s)
 """
 
 from __future__ import annotations
