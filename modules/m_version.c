@@ -1,25 +1,15 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
- *  m_version.c: Shows ircd version information.
+ * Ophion IRC Server
+ * modules/m_version.c — VERSION command
  *
- *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
- *  Copyright (C) 1996-2002 Hybrid Development Team
- *  Copyright (C) 2002-2005 ircd-ratbox development team
+ * Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
+ * Copyright (C) 1996-2002 Hybrid Development Team
+ * Copyright (C) 2002-2005 ircd-ratbox development team
  *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
- *  USA
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  */
 
 #include <stdinc.h>
@@ -37,8 +27,6 @@
 static const char version_desc[] =
 	"Provides the VERSION command to display server version information";
 
-static char *confopts(void);
-
 static void m_version(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 static void mo_version(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
@@ -51,94 +39,81 @@ mapi_clist_av1 version_clist[] = { &version_msgtab, NULL };
 
 DECLARE_MODULE_AV2(version, NULL, NULL, version_clist, NULL, NULL, NULL, NULL, version_desc);
 
-/*
- * m_version - VERSION command handler
- *      parv[1] = remote server
- */
+
+/* ---------------------------------------------------------------------------
+ * send_version_reply — emit the full VERSION response to source_p
+ *
+ * 351  — standard version line that IRC clients expect
+ * 371  — human-readable detail lines (build date, library)
+ * 005  — ISUPPORT tokens
+ * --------------------------------------------------------------------------- */
 static void
-m_version(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+send_version_reply(struct Client *source_p)
 {
-	static time_t last_used = 0L;
+	/* RFC / IRCv3-compatible 351 line.
+	 * Format: <version>(<commit>) <server> :<ts-level> <sid>
+	 * Omit the cryptic confopts() letter-soup; all those features are
+	 * always compiled in.  CUSTOM_BRANDING appends the upstream tag. */
+#ifndef CUSTOM_BRANDING
+	sendto_one(source_p, ":%s %d %s %s(%s) %s :TS%d SID:%s",
+		me.name, RPL_VERSION, source_p->name,
+		ircd_version, serno,
+		me.name, TS_CURRENT, ServerInfo.sid);
+#else
+	sendto_one(source_p, ":%s %d %s %s(%s) %s :TS%d SID:%s [" PACKAGE_NAME " " PACKAGE_VERSION "]",
+		me.name, RPL_VERSION, source_p->name,
+		ircd_version, serno,
+		me.name, TS_CURRENT, ServerInfo.sid);
+#endif
+
+	/* Human-readable detail lines. */
+	sendto_one(source_p, ":%s %d %s :  %-9s %s (build #%s)",
+		me.name, RPL_INFO, source_p->name,
+		"Built:", creation, generation);
+	sendto_one(source_p, ":%s %d %s :  %-9s %s",
+		me.name, RPL_INFO, source_p->name,
+		"Library:", op_lib_version());
+
+	show_isupport(source_p);
+}
+
+
+/* ---------------------------------------------------------------------------
+ * m_version — user handler (rate-limited, can target remote server)
+ *      parv[1] = optional remote server name
+ * --------------------------------------------------------------------------- */
+static void
+m_version(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+          int parc, const char *parv[])
+{
+	static time_t last_used = 0;
 
 	if(parc > 1)
 	{
 		if((last_used + ConfigFileEntry.pace_wait) > op_current_time())
 		{
-			/* safe enough to give this on a local connect only */
 			sendto_one(source_p, form_str(RPL_LOAD2HI),
-				   me.name, source_p->name, "VERSION");
+				me.name, source_p->name, "VERSION");
 			return;
 		}
-		else
-			last_used = op_current_time();
+		last_used = op_current_time();
 
 		if(hunt_server(client_p, source_p, ":%s VERSION :%s", 1, parc, parv) != HUNTED_ISME)
 			return;
 	}
 
-	sendto_one_numeric(source_p, RPL_VERSION, form_str(RPL_VERSION),
-			   ircd_version, serno,
-#ifdef CUSTOM_BRANDING
-			   PACKAGE_NAME "-" PACKAGE_VERSION,
-#endif
-			   me.name, confopts(), TS_CURRENT,
-			   ServerInfo.sid);
-
-	show_isupport(source_p);
+	send_version_reply(source_p);
 }
 
-/*
- * mo_version - VERSION command handler
- *      parv[1] = remote server
- */
+
+/* ---------------------------------------------------------------------------
+ * mo_version — oper / server handler (no rate limit)
+ *      parv[1] = optional remote server name
+ * --------------------------------------------------------------------------- */
 static void
-mo_version(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+mo_version(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
+           int parc, const char *parv[])
 {
 	if(hunt_server(client_p, source_p, ":%s VERSION :%s", 1, parc, parv) == HUNTED_ISME)
-	{
-		sendto_one_numeric(source_p, RPL_VERSION, form_str(RPL_VERSION),
-				   ircd_version, serno,
-#ifdef CUSTOM_BRANDING
-				   PACKAGE_NAME "-" PACKAGE_VERSION,
-#endif
-				   me.name, confopts(), TS_CURRENT,
-				   ServerInfo.sid);
-		show_isupport(source_p);
-	}
-}
-
-/* confopts()
- * input  - none
- * output - ircd.conf option string
- * side effects - none
- */
-static char *
-confopts(void)
-{
-	static char result[15];
-	char *p;
-
-	result[0] = '\0';
-	p = result;
-
-	if(ConfigChannel.use_except)
-		*p++ = 'e';
-
-	if(ConfigChannel.use_invex)
-		*p++ = 'I';
-
-	if(ConfigChannel.use_knock)
-		*p++ = 'K';
-
-	*p++ = 'M';
-	*p++ = 'p';
-
-	if(opers_see_all_users || ConfigFileEntry.operspy_dont_care_user_info)
-		*p++ = 'S';
-
-	*p++ = '6';
-
-	*p = '\0';
-
-	return result;
+		send_version_reply(source_p);
 }
