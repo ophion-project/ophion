@@ -317,6 +317,8 @@ start_wsockd(int count)
 		op_close(F2);
 		op_close(P1);
 		ctl = allocate_ws_daemon(F1, P2, pid);
+		if (ctl == NULL)
+			return started;
 		ws_read_ctl(ctl->F, ctl);
 		ws_do_pipe(P2, ctl);
 
