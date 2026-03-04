@@ -388,7 +388,7 @@ ws_read_ctl(op_fde_t * F, void *data)
 	ws_ctl_t *ctl = data;
 	int retlen;
 
-	if(ctl->dead)
+	if(ctl == NULL || ctl->dead)
 		return;
 	do
 	{

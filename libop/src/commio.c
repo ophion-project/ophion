@@ -2632,6 +2632,7 @@ op_send_fd_buf(op_fde_t *xF, op_fde_t **F, int count, void *data, size_t datasiz
 		msg.msg_control = buf;
 		msg.msg_controllen = len;
 		cmsg = CMSG_FIRSTHDR(&msg);
+		if(cmsg == NULL) { errno = EINVAL; return -1; }
 		cmsg->cmsg_level = SOL_SOCKET;
 		cmsg->cmsg_type = SCM_RIGHTS;
 		cmsg->cmsg_len = CMSG_LEN(sizeof(int) * count);

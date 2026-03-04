@@ -393,7 +393,7 @@ entropy_cloak_ip(const char *inbuf, char *outbuf)
 	char buf[HOSTLEN + 1] = {0};
 	int ipv6 = 0;
 
-	strncpy(buf, inbuf, HOSTLEN);
+	op_strlcpy(buf, inbuf, sizeof(buf));
 	char *tptr = strrchr(buf, '.');
 
 	if (tptr == NULL)
@@ -404,7 +404,7 @@ entropy_cloak_ip(const char *inbuf, char *outbuf)
 
 	if (tptr == NULL)
 	{
-		strncpy(outbuf, inbuf, HOSTLEN);
+		op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
 		return;
 	}
 
@@ -422,7 +422,7 @@ entropy_cloak_host(const char *inbuf, char *outbuf)
 	char b26_alphabet[] = "abcdefghijklmnopqrstuvwxyz";
 	unsigned int accum = get_string_weighted_entropy(inbuf);
 
-	strncpy(outbuf, inbuf, HOSTLEN);
+	op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
 
 	for (char *tptr = outbuf; *tptr != '\0'; tptr++)
 	{
