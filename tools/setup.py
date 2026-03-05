@@ -425,7 +425,12 @@ def get_cert_fingerprint(cert_path):
     operator{} or connect{} fingerprint = line, or None on error.
     """
     # Use ophion-mkfingerprint (wolfCrypt-based).
-    mkfp = shutil.which("ophion-mkfingerprint")
+    # Search PATH first, then the bin/ directory adjacent to this script
+    # (covers running directly from a build tree or install prefix).
+    _this_bin = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ophion-mkfingerprint")
+    mkfp = shutil.which("ophion-mkfingerprint") or (
+        _this_bin if os.path.isfile(_this_bin) else None
+    )
     if mkfp:
         r = subprocess.run([mkfp, "spki_sha512", cert_path], capture_output=True, text=True)
         if r.returncode == 0:
@@ -1344,10 +1349,8 @@ class IrcdConf:
         if certfp_only:
             # No password — authenticate by TLS certificate fingerprint alone.
             # flags = certfp_only is required for SASL EXTERNAL to find this block.
-            auth_lines = (
-                f'\tfingerprint = "{certfp}";\n'
-                f'\tflags = certfp_only;\n'
-            )
+            fp_line = f'\tfingerprint = "{certfp}";\n' if certfp else ""
+            auth_lines = fp_line + '\tflags = certfp_only;\n'
         else:
             auth_lines = f'\tpassword = "{password_or_hash}";\n'
             if certfp:
