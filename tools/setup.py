@@ -2262,10 +2262,8 @@ def menu_tls(conf, mode):
         ok(f"TLS configured: cert={cert}  key={key}")
         if ssl_client_cert:
             ok("Client certificate (certfp) authentication enabled")
-        if os.path.exists(dh_path):
-            ok(f"DH params: {dh_path}")
-        else:
-            info("DH params not generated (ophion-mkdhparam not found); DHE cipher suites will be unavailable.")
+        if not os.path.exists(dh_path):
+            info("DH params not generated; DHE cipher suites will be unavailable.")
         info("Use sslport = <port>; in your listen{} blocks to enable TLS on a port.")
 
         if mode in ("intermediate", "advanced"):
@@ -2281,32 +2279,45 @@ def menu_tls(conf, mode):
 
 
 def _gen_dh(tls_dir):
-    """Emit a pre-computed RFC 3526 2048-bit DH parameter file via ophion-mkdhparam.
+    """Write a 2048-bit DH parameter file to tls_dir/dhparams.pem.
 
     DH params are only needed for TLS 1.2 DHE cipher suites; TLS 1.3 uses
     ECDHE exclusively and does not need them.
 
-    By default the pre-computed RFC 3526 Group 14 is used (instant, equally
-    secure).  To generate a fresh prime instead (max 3072-bit):
-        ophion-mkdhparam -generate -bits 2048 -out <file>
+    Tries, in order:
+      1. ophion-mkdhparam  — instant (uses pre-computed RFC 3526 Group 14)
+      2. openssl dhparam   — generates a fresh prime (~5-30 seconds)
     """
-    mkdhparam = shutil.which("ophion-mkdhparam")
-    if not mkdhparam:
-        return
     dh_path = os.path.join(tls_dir, "dhparams.pem")
     if os.path.exists(dh_path):
         return
     os.makedirs(tls_dir, exist_ok=True)
-    info("Writing DH parameters (2048-bit RFC 3526 FFDHE group)…")
-    r = subprocess.run([mkdhparam, "-bits", "2048", "-out", dh_path],
-                       capture_output=True)
-    if r.returncode == 0:
-        ok(f"DH params: {dh_path}")
-        info("Tip: to generate a fresh prime instead of the pre-computed group, run:")
-        info(f"  ophion-mkdhparam -generate -bits 2048 -out {dh_path}")
-        info("(-generate supports up to 3072-bit; requires wolfSSL DH prime generation)")
-    else:
-        warn(f"DH parameter generation failed: {r.stderr.decode(errors='replace').strip()}")
+
+    # --- Method 1: ophion-mkdhparam (built-in, instant) ---
+    mkdhparam = shutil.which("ophion-mkdhparam")
+    if mkdhparam:
+        info("Writing DH parameters via ophion-mkdhparam (RFC 3526 Group 14, instant)…")
+        r = subprocess.run([mkdhparam, "-bits", "2048", "-out", dh_path],
+                           capture_output=True)
+        if r.returncode == 0:
+            ok(f"DH params: {dh_path}")
+            return
+        warn(f"ophion-mkdhparam failed: {r.stderr.decode(errors='replace').strip()}")
+
+    # --- Method 2: openssl dhparam (widely available fallback) ---
+    openssl = shutil.which("openssl")
+    if openssl:
+        info("Generating DH parameters via openssl dhparam 2048 (this may take a moment)…")
+        r = subprocess.run([openssl, "dhparam", "-out", dh_path, "2048"],
+                           capture_output=True)
+        if r.returncode == 0:
+            ok(f"DH params: {dh_path}")
+            return
+        warn(f"openssl dhparam failed: {r.stderr.decode(errors='replace').strip()}")
+
+    warn("Could not generate DH parameters (ophion-mkdhparam and openssl both unavailable).")
+    warn("DHE cipher suites will be disabled.  To generate manually:")
+    warn(f"  openssl dhparam -out {dh_path} 2048")
 
 
 # ---------------------------------------------------------------------------
