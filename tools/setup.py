@@ -2442,7 +2442,17 @@ def _gen_dh(tls_dir):
     """
     dh_path = os.path.join(tls_dir, "dhparams.pem")
     if os.path.exists(dh_path):
-        return
+        # Validate the file — a truncated or empty file from a previous failed
+        # run must be regenerated, not silently reused.
+        try:
+            with open(dh_path) as _f:
+                _contents = _f.read()
+            if ("-----BEGIN DH PARAMETERS-----" in _contents and
+                    "-----END DH PARAMETERS-----" in _contents):
+                return                           # file looks valid, nothing to do
+            warn(f"DH parameters file is malformed: {dh_path} — regenerating")
+        except OSError:
+            pass                                 # fall through to regenerate
     os.makedirs(tls_dir, exist_ok=True)
 
     # --- Method 1: ophion-mkdhparam already built/installed ---
@@ -3425,9 +3435,9 @@ def menu_newsd(conf):
     info("Ophion has two news-bot options:")
     print()
     info("  1) m_news.py  — in-process Python module (recommended)")
-    info("       Runs inside the ircd; no external process or SASL setup needed.")
-    info("       Load with /modload m_news.py.  Responds to !news, !sources,")
-    info("       !newshelp in any channel; supports auto-post timer.")
+    info("       Runs inside the ircd as a pseudo-client (umode +S).")
+    info("       Auto-voiced +v on join; kick- and devoice-protected.")
+    info("       No daemon, no SASL config, no external process needed.")
     info("       Config is at the top of python_modules/m_news.py.")
     print()
     info("  2) newsd      — external Python daemon")
@@ -3435,7 +3445,7 @@ def menu_newsd(conf):
     info("       Runs in its own process; survives ircd restarts.")
     info("       Requires its own newsd.conf and an operator{} block.")
     print()
-    info("Both offer the same 35+ RSS sources, topic/leaning filters, and commands.")
+    info("m_news.py has 6 built-in sources; newsd supports many more.")
     print()
 
     choice = prompt(
@@ -3471,12 +3481,15 @@ def _menu_news_module(conf):
 
     print()
     info("Configuration is at the top of python_modules/m_news.py:")
-    info('  CONF["service_nick"]       — bot nick shown in channel (default: NewsBot)')
-    info('  CONF["command_prefix"]     — trigger char (default: !)')
-    info('  CONF["max_headlines"]      — max per request (default: 5)')
-    info('  CONF["auto_post_interval"] — seconds between auto-posts (0 = off)')
-    info('  CONF["auto_post_channels"] — channels to auto-post to')
+    info('  CONF["service_nick"]       — bot nick shown in channel  (default: NewsBot)')
+    info('  CONF["service_channels"]   — channels to join at load   (default: [])')
+    info('  CONF["command_prefix"]     — trigger character           (default: !)')
+    info('  CONF["max_headlines"]      — headlines returned per query (default: 5)')
+    info('  CONF["auto_post_interval"] — seconds between auto-posts  (0 = off)')
+    info('  CONF["auto_post_channels"] — channels to auto-post to    (default: [])')
+    info('  CONF["auto_post_topic"]    — topic used for auto-posts   (default: world)')
     info('  CONF["cache_ttl"]          — feed cache lifetime in seconds (default: 300)')
+    info('  CONF["fetch_timeout"]      — curl timeout in seconds     (default: 15)')
     print()
     info("After adding to ircd.conf, load it live with:")
     info("  /modload m_news.py")
@@ -3487,6 +3500,7 @@ def _menu_news_module(conf):
     info("  !news [topic] [leaning] [source]   — fetch headlines")
     info("  !sources [filter]                  — list source keys")
     info("  !newshelp                           — usage summary")
+    info("  !newsjoin #chan / !newspart #chan   — join or leave a channel (oper only)")
     print()
 
 
@@ -3577,7 +3591,7 @@ def _show_newsd_command_reference():
         ("!sources center",                 "List centrist sources"),
         ("!newshelp",                       "Show command usage in channel"),
         ("!newsjoin #channel",              "Make bot join #channel (oper nicks only)"),
-        ("!newsleave #channel",             "Make bot leave #channel (oper nicks only)"),
+        ("!newspart #channel",              "Make bot leave #channel (oper nicks only)"),
     ]
     for cmd, desc in rows:
         print(f"  {cmd:<40} {desc}")
@@ -3675,6 +3689,8 @@ def _menu_newsd_conf(conf, found_conf):
         "auto_post_interval": interval,
         "auto_post_channels": auto_channels,
         "auto_post_topic":    auto_topic,
+        "cache_ttl":          existing_cfg.get("cache_ttl", 300),
+        "fetch_timeout":      existing_cfg.get("fetch_timeout", 15),
     })
     # Remove comment-only keys from the example config
     for k in list(new_cfg.keys()):
