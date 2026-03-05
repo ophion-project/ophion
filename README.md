@@ -109,10 +109,10 @@ meson setup build --prefix=$HOME/ircd && ninja -C build install
 | `nicklen` | `32` | Max nickname length (9–64) |
 | `topiclen` | `390` | Max topic length (80–1024) |
 | `whowas-history-length` | `15000` | WHOWAS ring size |
-| `b_lto` | `false` | Link-time optimisation (enable for production) |
+| `b_lto` | `true` | Link-time optimisation |
 
 ```sh
-meson setup build --prefix=/opt/ophion -Db_ndebug=true -Db_lto=true
+meson setup build --prefix=/opt/ophion -Db_ndebug=true
 ```
 
 ### Installed Layout

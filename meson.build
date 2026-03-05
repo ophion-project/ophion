@@ -7,7 +7,7 @@ project('ophion', 'c',
     'c_std=gnu11',
     'warning_level=2',
     'b_pie=true',
-    'b_lto=false',              # disabled for debug builds; use -Db_lto=true for production
+    'b_lto=true',
   ])
 
 cc = meson.get_compiler('c')
