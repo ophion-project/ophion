@@ -38,11 +38,9 @@ from __future__ import annotations
 
 import html
 import re
-import sys
+import subprocess
 import threading
 import time
-import urllib.error
-import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Tuple
 
@@ -71,29 +69,17 @@ CONF: dict = {
 }
 
 # ---------------------------------------------------------------------------
-# News sources — import from newsd if available, else use a compact subset
+# News sources
 # ---------------------------------------------------------------------------
 
-try:
-    # Re-use the full source table from the newsd package when present
-    sys.path.insert(0, "newsd")
-    from newsd import SOURCES as _NEWSD_SOURCES  # type: ignore
-    SOURCES = _NEWSD_SOURCES
-except Exception:
-    SOURCES: Dict[str, Tuple[str, str, str, List[str]]] = {
-        "ap":        ("AP News",     "https://feeds.apnews.com/rss/apf-topnews",
-                      "center",      ["world", "us", "politics"]),
-        "reuters":   ("Reuters",     "https://feeds.reuters.com/reuters/topNews",
-                      "center",      ["world", "business"]),
-        "bbc":       ("BBC World",   "https://feeds.bbci.co.uk/news/rss.xml",
-                      "center",      ["world", "uk"]),
-        "ars":       ("Ars Technica","https://feeds.arstechnica.com/arstechnica/index",
-                      "center",      ["tech", "science"]),
-        "npr":       ("NPR",         "https://feeds.npr.org/1001/rss.xml",
-                      "center-left", ["us", "world"]),
-        "espn":      ("ESPN",        "https://www.espn.com/espn/rss/news",
-                      "center",      ["sports"]),
-    }
+SOURCES: Dict[str, Tuple[str, str, str, List[str]]] = {
+    "ap":      ("AP News",      "https://feeds.apnews.com/rss/apf-topnews",           "center",      ["world", "us", "politics"]),
+    "reuters": ("Reuters",      "https://feeds.reuters.com/reuters/topNews",           "center",      ["world", "business"]),
+    "bbc":     ("BBC World",    "https://feeds.bbci.co.uk/news/rss.xml",               "center",      ["world", "uk"]),
+    "ars":     ("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index",     "center",      ["tech", "science"]),
+    "npr":     ("NPR",          "https://feeds.npr.org/1001/rss.xml",                  "center-left", ["us", "world"]),
+    "espn":    ("ESPN",         "https://www.espn.com/espn/rss/news",                  "center",      ["sports"]),
+}
 
 # ---------------------------------------------------------------------------
 # Internal state
@@ -142,13 +128,29 @@ def _parse_feed(xml_bytes: bytes) -> List[str]:
 
 
 def _fetch_source(key: str) -> List[str]:
-    """Fetch and parse one source, returning headline list (may be empty)."""
+    """Fetch and parse one source, returning headline list (may be empty).
+
+    Uses curl via subprocess to avoid SSL library conflicts between the ircd
+    binary (wolfSSL) and Python's ssl module (OpenSSL).
+    """
     name, url, _leaning, _topics = SOURCES[key]
+    timeout = CONF["fetch_timeout"]
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Ophion-NewsBot/1.0"})
-        with urllib.request.urlopen(req, timeout=CONF["fetch_timeout"]) as resp:
-            data = resp.read(512 * 1024)     # cap at 512 KB
-        return _parse_feed(data)
+        result = subprocess.run(
+            [
+                "curl", "-fsSL",
+                "--max-time", str(timeout),
+                "-A", "Ophion-NewsBot/1.0",
+                "--max-filesize", "524288",   # 512 KB cap
+                url,
+            ],
+            capture_output=True,
+            timeout=timeout + 5,
+        )
+        if result.returncode != 0:
+            stderr = result.stderr.decode(errors="replace").strip()[:200]
+            raise RuntimeError(f"curl exit {result.returncode}: {stderr}")
+        return _parse_feed(result.stdout)
     except Exception as exc:
         ophion.log(f"m_news: fetch {key} ({url}): {exc}")
         return []
@@ -267,6 +269,12 @@ HELP_LINES = [
     "Leanings: left center-left center center-right right",
 ]
 
+OPER_HELP_LINES = [
+    "NewsBot oper commands (send as PM to {nick}):",
+    "  {p}newsjoin <#channel>   — join a channel",
+    "  {p}newspart <#channel>   — leave a channel",
+]
+
 
 def _handle_news_command(reply_to: str, args: List[str]) -> None:
     topic = leaning = source = None
@@ -341,6 +349,30 @@ def on_privmsg_channel(data):
         p = prefix
         for line in HELP_LINES:
             _send_to(reply_to, line.format(prefix=p, p=p))
+    elif cmd == "newsjoin":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if not args or not args[0].startswith(("#", "&")):
+            _send_to(reply_to, f"Usage: {prefix}newsjoin <#channel>")
+            return
+        if _bot is None:
+            _send_to(reply_to, "No pseudo-client available (spoofed-prefix mode).")
+            return
+        ch = args[0]
+        _send_to(reply_to, f"Joined {ch}." if _bot.join(ch) else f"Could not join {ch}.")
+    elif cmd == "newspart":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if not args or not args[0].startswith(("#", "&")):
+            _send_to(reply_to, f"Usage: {prefix}newspart <#channel>")
+            return
+        if _bot is None:
+            _send_to(reply_to, "No pseudo-client available (spoofed-prefix mode).")
+            return
+        ch = args[0]
+        _send_to(reply_to, f"Left {ch}." if _bot.part(ch, "Leaving") else f"Not in {ch}.")
 
 
 # ---------------------------------------------------------------------------
@@ -381,6 +413,44 @@ def on_privmsg_user(data):
         p = prefix
         for line in HELP_LINES:
             _send_to(reply_to, line.format(prefix=p, p=p))
+    elif cmd == "newsjoin":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if not args or not args[0].startswith(("#", "&")):
+            _send_to(reply_to, f"Usage: {prefix}newsjoin <#channel>")
+            return
+        ch = args[0]
+        if _bot is None:
+            _send_to(reply_to, "No pseudo-client available (spoofed-prefix mode).")
+            return
+        if _bot.join(ch):
+            _send_to(reply_to, f"Joined {ch}.")
+        else:
+            _send_to(reply_to, f"Could not join {ch}.")
+    elif cmd == "newspart":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if not args or not args[0].startswith(("#", "&")):
+            _send_to(reply_to, f"Usage: {prefix}newspart <#channel>")
+            return
+        ch = args[0]
+        if _bot is None:
+            _send_to(reply_to, "No pseudo-client available (spoofed-prefix mode).")
+            return
+        if _bot.part(ch, "Leaving"):
+            _send_to(reply_to, f"Left {ch}.")
+        else:
+            _send_to(reply_to, f"Not in {ch}.")
+    elif cmd == "newsoper":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        p = prefix
+        nick = CONF["service_nick"]
+        for line in OPER_HELP_LINES:
+            _send_to(reply_to, line.format(prefix=p, p=p, nick=nick))
 
 
 # ---------------------------------------------------------------------------

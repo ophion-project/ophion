@@ -39,7 +39,10 @@
 
 /* Python.h must be included before any standard headers it might conflict
  * with.  We suppress the "declared after use" pedantic warnings that some
- * versions of Python.h trigger. */
+ * versions of Python.h trigger.
+ * Python 3.14 on modern glibc redefines _POSIX_C_SOURCE to an older value;
+ * undefine it first to silence the redefinition warning. */
+#undef _POSIX_C_SOURCE
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
@@ -1234,7 +1237,11 @@ static struct PyModuleDef ircd_module_def = {
 	"_ophion_ircd",
 	"Ophion IRC server internal API",
 	-1,
-	ircd_methods
+	ircd_methods,
+	NULL,   /* m_slots  — NULL = single-phase initialisation */
+	NULL,   /* m_traverse */
+	NULL,   /* m_clear */
+	NULL,   /* m_free */
 };
 
 static PyObject *
