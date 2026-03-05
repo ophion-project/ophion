@@ -29,6 +29,10 @@
 #include "certfp.h"
 #include "defaults.h"
 
+#ifdef HAVE_LIBZSTD
+# include <zstd.h>
+#endif
+
 #include "ircd_defs.h"
 #include "channel.h"
 #include "dns.h"
@@ -267,8 +271,8 @@ struct LocalUser
 #ifdef HAVE_LIBZSTD
 	/* zstd link compression (server-to-server only).
 	 * Streams are NULL until STARTCOMPRESS negotiation completes. */
-	struct ZSTD_CStream_s *zstd_cstream;   /* send-side compressor   */
-	struct ZSTD_DStream_s *zstd_dstream;   /* recv-side decompressor */
+	ZSTD_CStream          *zstd_cstream;   /* send-side compressor   */
+	ZSTD_DStream          *zstd_dstream;   /* recv-side decompressor */
 	void                  *zstd_obuf;      /* compressed output buf  */
 	size_t                 zstd_obuf_sz;   /* size of zstd_obuf      */
 	size_t                 zstd_pending;   /* bytes in zstd_obuf[0..zstd_pending)
