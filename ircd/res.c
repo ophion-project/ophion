@@ -431,7 +431,25 @@ static dot_state_t                dot_state         = DOT_DISCONNECTED;
 static op_fde_t                  *dot_fd            = NULL;
 static struct op_sockaddr_storage dot_sa;
 static char                       dot_addr_str[HOSTIPLEN + 1];
+static char                       dot_sni_str[256];
 static uint16_t                   dot_port_num;
+
+/* Well-known DoT resolver IP → SNI hostname mapping (RFC 7858 requires SNI). */
+static const struct { const char *ip; const char *sni; } dot_sni_table[] = {
+	{ "1.1.1.1",         "cloudflare-dns.com" },
+	{ "1.0.0.1",         "cloudflare-dns.com" },
+	{ "2606:4700:4700::1111", "cloudflare-dns.com" },
+	{ "2606:4700:4700::1001", "cloudflare-dns.com" },
+	{ "8.8.8.8",         "dns.google"         },
+	{ "8.8.4.4",         "dns.google"         },
+	{ "2001:4860:4860::8888", "dns.google"    },
+	{ "2001:4860:4860::8844", "dns.google"    },
+	{ "9.9.9.9",         "dns.quad9.net"      },
+	{ "149.112.112.112", "dns.quad9.net"      },
+	{ "208.67.222.222",  "doh.opendns.com"    },
+	{ "208.67.220.220",  "doh.opendns.com"    },
+	{ NULL, NULL }
+};
 
 /* Write buffer: framed DoT messages pending TLS flush */
 #define DOT_WBUF_MAX  65536
@@ -1248,16 +1266,19 @@ dot_connect(void *unused)
 	dot_state = DOT_CONNECTING;
 
 	/*
-	 * op_connect_tcp_ssl: (fde, dest, local_bind, callback, data, timeout)
+	 * op_connect_tcp_ssl: (fde, dest, local_bind, callback, data, timeout, sni)
 	 * local_bind = NULL → OS chooses source address.
 	 * The callback (dot_connect_cb) is invoked with OP_OK on success.
+	 * dot_sni_str is passed so wolfSSL can present the correct SNI extension,
+	 * which is required by RFC 7858 §3.2 and enforced by public DoT resolvers.
 	 */
 	op_connect_tcp_ssl(dot_fd,
 	                   (struct sockaddr *)&dot_sa,
 	                   NULL,
 	                   dot_connect_cb,
 	                   NULL,
-	                   DOT_CONNECT_TIMEOUT);
+	                   DOT_CONNECT_TIMEOUT,
+	                   dot_sni_str);
 }
 
 /*
@@ -1353,8 +1374,33 @@ res_enable_dot(const struct op_sockaddr_storage *sa,
 	else
 		((struct sockaddr_in *)&dot_sa)->sin_port = htons(port);
 
-	ilog(L_MAIN, "DoT: enabled — %s:%u (RFC 7858 TCP+TLS)",
-	     addr_str, (unsigned)port);
+	/* Derive TLS SNI hostname (RFC 7858 §3.2 / RFC 6066 §3).
+	 * If addr_str is a hostname (contains a letter) use it directly.
+	 * Otherwise look it up in the well-known resolver table. */
+	dot_sni_str[0] = '\0';
+	{
+		bool is_hostname = false;
+		for (const char *p = addr_str; *p; p++) {
+			if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')) {
+				is_hostname = true;
+				break;
+			}
+		}
+		if (is_hostname) {
+			op_strlcpy(dot_sni_str, addr_str, sizeof dot_sni_str);
+		} else {
+			for (int i = 0; dot_sni_table[i].ip; i++) {
+				if (strcmp(addr_str, dot_sni_table[i].ip) == 0) {
+					op_strlcpy(dot_sni_str, dot_sni_table[i].sni,
+					           sizeof dot_sni_str);
+					break;
+				}
+			}
+		}
+	}
+
+	ilog(L_MAIN, "DoT: enabled — %s:%u (RFC 7858 TCP+TLS, SNI: %s)",
+	     addr_str, (unsigned)port, *dot_sni_str ? dot_sni_str : "(none)");
 
 	dot_connect(NULL);
 }
