@@ -1286,9 +1286,10 @@ iplist_fetch(iplist_entry_t *il)
 	/* Windows: fork()/exec() not available; IP list downloading is not
 	 * supported on this platform.  Use a pre-populated static ban list
 	 * or a third-party solution that writes the file directly. */
+	snprintf(il->fetch_tmp, sizeof(il->fetch_tmp), "%s\\ophion-iplist-%s.txt",
+	         getenv("TEMP") ? getenv("TEMP") : "C:\\Temp", il->name);
 	iwarn("iplist %s: automatic downloading is not supported on Windows; "
 	      "update %s manually", il->name, il->fetch_tmp);
-	(void) il;
 #endif /* !_WIN32 */
 }
 

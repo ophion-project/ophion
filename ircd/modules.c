@@ -252,7 +252,6 @@ void
 load_all_modules(bool warn)
 {
 	char module_fq_name[PATH_MAX + 1];
-	size_t module_ext_len = strlen(LT_MODULE_EXT);
 
 #ifdef _WIN32
 	/* Native Windows: use FindFirstFile / FindNextFile. */
@@ -307,6 +306,7 @@ load_all_modules(bool warn)
 	{
 		DIR *system_module_dir = NULL;
 		struct dirent *ldirent = NULL;
+		size_t module_ext_len = strlen(LT_MODULE_EXT);
 
 		system_module_dir = opendir(ircd_paths[IRCD_PATH_AUTOLOAD_MODULES]);
 

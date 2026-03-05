@@ -111,12 +111,15 @@ server_reboot(void)
 		/* Delete the PID file before restarting. */
 		DeleteFileA(pidFileName);
 
+		BOOL launched = FALSE;
+
 		if (CreateProcessA(ircd_paths[IRCD_PATH_IRCD_EXEC],
 		                   cmdline, NULL, NULL, FALSE,
 		                   0, NULL, NULL, &si, &pi))
 		{
 			CloseHandle(pi.hProcess);
 			CloseHandle(pi.hThread);
+			launched = TRUE;
 		}
 		else
 		{
@@ -129,9 +132,10 @@ server_reboot(void)
 			{
 				CloseHandle(pi.hProcess);
 				CloseHandle(pi.hThread);
+				launched = TRUE;
 			}
 		}
-		ExitProcess(0);
+		ExitProcess(launched ? 0 : 1);
 	}
 #endif /* !_WIN32 */
 }

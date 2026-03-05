@@ -184,7 +184,10 @@ check_loop_lag(void *unused)
 	ULONGLONG now_ms = GetTickCount64();
 	if(loop_lag_last_ms != 0)
 	{
-		long elapsed_ms = (long)(now_ms - loop_lag_last_ms);
+		ULONGLONG diff = now_ms - loop_lag_last_ms;
+		/* Clamp to LONG_MAX so the cast is always safe; any diff >~24 days
+		 * is lag by definition and will be capped by loop_lag_max_ms. */
+		long elapsed_ms = (diff > (ULONGLONG)LONG_MAX) ? LONG_MAX : (long)diff;
 		long lag_ms = elapsed_ms - 1000L;
 		if(lag_ms > 0)
 		{

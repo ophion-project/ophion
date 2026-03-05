@@ -227,7 +227,8 @@ load_help(void)
 				snprintf(filename, sizeof(filename), "%s\\%s",
 				         ircd_paths[IRCD_PATH_OPERHELP], fd.cFileName);
 				cacheptr = cache_file(filename, fd.cFileName, HELP_OPER);
-				op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
+				if(cacheptr != NULL)
+					op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
 			}
 			while(FindNextFileA(hFind, &fd));
 			FindClose(hFind);
@@ -245,7 +246,8 @@ load_help(void)
 				snprintf(filename, sizeof(filename), "%s\\%s",
 				         ircd_paths[IRCD_PATH_USERHELP], fd.cFileName);
 				cacheptr = cache_file(filename, fd.cFileName, HELP_USER);
-				op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
+				if(cacheptr != NULL)
+					op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
 			}
 			while(FindNextFileA(hFind, &fd));
 			FindClose(hFind);
@@ -264,7 +266,8 @@ load_help(void)
 		snprintf(filename, sizeof(filename), "%s%c%s",
 			 ircd_paths[IRCD_PATH_OPERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
 		cacheptr = cache_file(filename, ldirent->d_name, HELP_OPER);
-		op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
+		if(cacheptr != NULL)
+			op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
 	}
 	closedir(helpfile_dir);
 
@@ -295,7 +298,8 @@ load_help(void)
 # endif
 
 		cacheptr = cache_file(filename, ldirent->d_name, HELP_USER);
-		op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
+		if(cacheptr != NULL)
+			op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
 	}
 	closedir(helpfile_dir);
 #endif /* _WIN32 */
