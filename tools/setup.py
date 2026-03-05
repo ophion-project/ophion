@@ -424,15 +424,33 @@ def get_cert_fingerprint(cert_path):
     Returns a string like "spki_sha512:<hexdigest>" ready for use in an
     operator{} or connect{} fingerprint = line, or None on error.
     """
-    # Use ophion-mkfingerprint (wolfCrypt-based).
-    mkfp = shutil.which("ophion-mkfingerprint")
+    # Search for ophion-mkfingerprint in several locations in priority order:
+    #   1. $PATH (standard install)
+    #   2. bin/ next to where setup.py lives (build tree: tools/../bin/)
+    #   3. bin/ in the current working directory (running from install root)
+    #   4. Same directory as this script (unusual but possible)
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    prefix_dir = os.path.dirname(script_dir)   # parent of tools/ == install root
+    candidates = [
+        shutil.which("ophion-mkfingerprint"),
+        os.path.join(prefix_dir, "bin", "ophion-mkfingerprint"),
+        os.path.join(os.getcwd(), "bin", "ophion-mkfingerprint"),
+        os.path.join(script_dir, "ophion-mkfingerprint"),
+    ]
+    mkfp = next((p for p in candidates if p and os.path.isfile(p)), None)
     if mkfp:
-        r = subprocess.run([mkfp, "spki_sha512", cert_path], capture_output=True, text=True)
+        r = subprocess.run([mkfp, "spki_sha512", cert_path],
+                           capture_output=True, text=True)
         if r.returncode == 0:
-            return r.stdout.strip()   # already "spki_sha512:<hexdigest>"
-        warn(f"ophion-mkfingerprint failed: {r.stderr.strip()}")
+            fp = r.stdout.strip()
+            if fp:
+                return fp   # "spki_sha512:<hexdigest>"
+            warn("ophion-mkfingerprint produced empty output.")
+            return None
+        warn(f"ophion-mkfingerprint failed (exit {r.returncode}): {r.stderr.strip()}")
         return None
-    warn("ophion-mkfingerprint not found; cannot compute fingerprint automatically.")
+    checked = [p for p in candidates if p]
+    warn("ophion-mkfingerprint not found.  Checked: " + ", ".join(checked))
     return None
 
 
@@ -1344,10 +1362,8 @@ class IrcdConf:
         if certfp_only:
             # No password — authenticate by TLS certificate fingerprint alone.
             # flags = certfp_only is required for SASL EXTERNAL to find this block.
-            auth_lines = (
-                f'\tfingerprint = "{certfp}";\n'
-                f'\tflags = certfp_only;\n'
-            )
+            fp_line = f'\tfingerprint = "{certfp}";\n' if certfp else ""
+            auth_lines = fp_line + '\tflags = certfp_only;\n'
         else:
             auth_lines = f'\tpassword = "{password_or_hash}";\n'
             if certfp:

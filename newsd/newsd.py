@@ -8,16 +8,16 @@ headlines to IRC channels on demand or on a scheduled timer.
 Quick start
 -----------
   1. Install:   pip3 install feedparser          (optional but recommended)
-  2. Copy:      cp doc/newsd.conf.example /etc/ophion/newsd.conf
-  3. Edit:      set host, nick, autojoin, and optionally sasl_account / sasl_pass
-  4. Run:       newsd /etc/ophion/newsd.conf
+  2. Edit:      <prefix>/etc/newsd.conf  (installed automatically)
+  3. Run:       newsd
 
 Usage
 -----
     newsd [/path/to/newsd.conf]
 
 Config file is searched in order:
-    /etc/ophion/newsd.conf
+    <prefix>/etc/newsd.conf   (next to the bin/ directory where newsd lives)
+    /etc/ophion/newsd.conf    (legacy / system-wide fallback)
     ~/.config/ophion/newsd.conf
     ./newsd.conf
 
@@ -846,7 +846,12 @@ def main():
     if len(sys.argv) > 1:
         conf_path = sys.argv[1]
     else:
+        # Prefer <prefix>/etc/newsd.conf (next to the bin/ that holds this script).
+        # This works for any install prefix: /usr/local, /home/user/ophion, etc.
+        _bin_dir   = os.path.dirname(os.path.abspath(__file__))
+        _prefix_cf = os.path.normpath(os.path.join(_bin_dir, "..", "etc", "newsd.conf"))
         candidates = [
+            _prefix_cf,
             "/etc/ophion/newsd.conf",
             os.path.expanduser("~/.config/ophion/newsd.conf"),
             "./newsd.conf",

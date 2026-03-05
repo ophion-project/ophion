@@ -40,8 +40,8 @@ install_data(
 
 install_data(
   '../doc/newsd.conf.example',
-  install_dir: get_option('sysconfdir') / 'ophion',
-  rename:      'newsd.conf.example',
+  install_dir: etc_dir,
+  rename:      'newsd.conf',
 )
 
 test(
