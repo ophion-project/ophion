@@ -18,7 +18,7 @@ EVENT TYPES:
   SERVER   - Server connections, disconnections, and end-of-burst.
   OPERSPY  - Logs when operators use operspy commands (! prefix on WHO/WHOIS/
              MODE etc).  Requires oper:spy privilege to subscribe.
-  OPERWALL - Operator broadcast messages.  Requires oper:operwall privilege.
+  OPERWALL - Operator broadcast messages.  Requires oper:notice privilege.
 
 SUBCOMMANDS:
   EVENT ADD <type> [mask]  - Subscribe to events of the given type.

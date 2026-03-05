@@ -281,37 +281,35 @@ auth {
  */
 /* Privilege reference:
  *
- *  oper:general       — base oper (stats access, etc.)
- *  oper:info          — informational commands: PRIVS, TESTLINE  (was oper:privs + oper:testline)
- *  oper:kill          — kill users on this server               (was oper:kill_local)
+ *  oper:info          — stats access, PRIVS, TESTLINE
+ *                       (was separate oper:general + oper:info)
+ *  oper:kill          — kill users on this server
  *  oper:kill_global   — kill users on any server
  *  oper:ban           — local ban management: K/D/X-lines, RESVs, removals
- *                       (was oper:ban_host + oper:ban_name + oper:resv + oper:ban_remove)
  *  oper:ban_global    — set/remove bans across the network
  *  oper:routing       — server routing / remote services
- *  oper:cmodes        — privileged channel modes
- *  oper:operwall      — send OPERWALL
- *  oper:mass_notice   — send notices to all users
+ *  oper:cmodes        — privileged channel modes (+L, +P)
+ *  oper:notice        — OPERWALL, WALLOPS, and masked notices
+ *                       (was separate oper:operwall + oper:mass_notice)
  *  oper:spy           — operspy / hidden channel visibility
- *  oper:admin         — admin privileges; also sets umode +a
- *  oper:server        — server management: REHASH and DIE     (was oper:die + oper:rehash)
- *  oper:grant         — grant oper status dynamically
+ *  oper:admin         — admin privileges (modules, CHGHOST, GRANT); sets umode +a
+ *  oper:server        — server management: REHASH and DIE
  *  mode:servnotice    — allow umode +s (server notices)
  *  snomask:nick_changes — receive SNO_NCHANGE notices
- *  auspex:oper        — see hidden opers in WHOIS / lists
- *  auspex:info        — see spoofed hostnames, hidden umodes/cmodes, full WHOIS
- *                       (was auspex:hostname + auspex:umodes + auspex:cmodes + auspex:whois)
+ *  auspex             — all visibility: see hidden opers, real hostnames,
+ *                       hidden modes, full WHOIS
+ *                       (was separate auspex:oper + auspex:info)
  *
  * Hiding oper/admin status is a runtime toggle, not a privilege:
  *   /mode <nick> +H   — hide oper and admin status (umode +H, UMODE_HIDEOPER)
- *   /mode <nick> -h   — reveal oper/admin status again
+ *   /mode <nick> -H   — reveal oper/admin status again
  *   /mode <nick> -a   — hide only admin (+a) without fully hiding oper status
  */
 
 privset "local_op" {
-	privs = oper:general, oper:info, oper:kill,
-		oper:operwall, mode:servnotice,
-		auspex:oper, auspex:info;
+	privs = oper:info, oper:kill,
+		oper:notice, mode:servnotice,
+		auspex;
 };
 
 privset "server_bot" {
@@ -322,12 +320,12 @@ privset "server_bot" {
 privset "global_op" {
 	extends = "local_op";
 	privs = oper:kill_global, oper:routing, oper:ban, oper:cmodes,
-		oper:mass_notice, oper:ban_global;
+		oper:ban_global;
 };
 
 privset "admin" {
 	extends = "global_op";
-	privs = oper:admin, oper:server, oper:spy, oper:grant;
+	privs = oper:admin, oper:server, oper:spy;
 };
 
 /* operator {}: IRC operator blocks.

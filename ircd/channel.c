@@ -1455,7 +1455,7 @@ end_of_names:
  * NOTE: returns a pointer to an internal static buffer — valid only until the
  * next call to this function.  Callers must not store the pointer.
  *
- * Hidden modes (chm_hidden) are omitted unless the client has auspex:info.
+ * Hidden modes (chm_hidden) are omitted unless the client has auspex.
  * Parameter values (+k, +l, +j, +y) are shown only to members and servers.
  */
 const char *
@@ -1477,7 +1477,7 @@ channel_modes(struct Channel *chptr, struct Client *client_p)
 
 	for(int i = 0; i < 256; i++) {
 		if(chmode_table[i].set_func == chm_hidden &&
-		   (!HasPrivilege(client_p, "auspex:info") || !IsClient(client_p)))
+		   (!HasPrivilege(client_p, "auspex") || !IsClient(client_p)))
 			continue;
 		if(chptr->mode.mode & chmode_flags[i])
 			*mp++ = (char)i;

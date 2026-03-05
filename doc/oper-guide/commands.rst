@@ -715,7 +715,7 @@ Z
     1-second heartbeat event fired late, reported as max and average across
     all samples since startup) and the sendq EAGAIN count (how many times
     the kernel TCP send buffer was full when flushing a client's queue).
-    Requires ``oper:general``.
+    Requires ``oper:info``.
 
 ?
     Show connected servers and link information about them

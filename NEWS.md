@@ -942,10 +942,9 @@ as BOPM if open proxy detection is needed.
 
 #### Oper privilege consolidation and `umode +H` hide-oper (2026)
 
-The oper privilege system has been consolidated from ~25 discrete strings down
-to ~14 clearly-named tokens grouped by capability area.  Backward-compatible
-macro aliases are preserved throughout the C source so existing modules compile
-without changes.
+The oper privilege system has been significantly condensed from ~25 discrete
+strings down to a smaller, clearly-named set.  Backward-compatible macro aliases
+are preserved throughout the C source so existing modules compile without changes.
 
 **Renamed/merged privileges:**
 
@@ -956,20 +955,24 @@ without changes.
 | `oper:kill`, `oper:local_kill` | `oper:kill` / `oper:kill_global` | Kill local vs network-wide |
 | `oper:die`, `oper:rehash` | `oper:server` | Server-management commands |
 | `oper:remoteban` | merged into `oper:ban_global` | |
-| `auspex:umodes` | `auspex:info` | See other users' modes, IPs, full WHOIS |
+| `oper:general` | merged into `oper:info` | Stats access no longer a separate privilege |
+| `oper:operwall`, `oper:mass_notice` | `oper:notice` | All broadcast messaging under one token |
+| `oper:grant` | merged into `oper:admin` | Granting oper status is an admin operation |
+| `auspex:oper`, `auspex:info`, `auspex:umodes`, `auspex:hostname`, `auspex:cmodes`, `auspex:whois` | `auspex` | All visibility in one privilege |
+| `mode:operpeace` | merged into `mode:god` | +M immunity is a god-tier ability |
 | `mode:admin` | removed | `oper:admin` always sets `umode +a` automatically |
 | `mode:hidden` | removed | Replaced by runtime `umode +H` (see below) |
 
 **`umode +H` — hide oper/admin status**
 
 Any IRC operator may now set `umode +H` to hide their oper and admin status
-from users who do not have `auspex:oper`:
+from users who do not have `auspex`:
 
 - Hidden opers do not appear in `/stats p` for non-auspex users.
 - `/WHOIS` does not show the operator or admin line to non-auspex users.
 - Both `+o` (oper) and `+a` (admin) badges are concealed simultaneously.
 - `+H` is cleared automatically when the oper de-opers (`-o`).
-- Opers with `auspex:oper` always see through `+H`.
+- Opers with `auspex` always see through `+H`.
 
 Setting `+H` does not require a privilege flag — it is a self-applicable mode
 available to all opers.  Hiding admin status only (leaving oper visible) is

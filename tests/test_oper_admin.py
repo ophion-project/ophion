@@ -400,7 +400,7 @@ def test_oper_umode_flags():
 
 
 # ---------------------------------------------------------------------------
-# Test 4: Non-oper STATS restricted (stats r requires oper:general → 481)
+# Test 4: Non-oper STATS restricted (stats r requires oper:info → 481)
 # ---------------------------------------------------------------------------
 def test_stats_nonoper_restricted():
     c = make_client(unique_nick("sn"))
@@ -435,7 +435,7 @@ def test_stats_oper_works():
 
 
 # ---------------------------------------------------------------------------
-# Test 6: WALLOPS — oper (with oper:mass_notice) can send, non-oper cannot
+# Test 6: WALLOPS — oper (with oper:notice) can send, non-oper cannot
 # ---------------------------------------------------------------------------
 def test_wallops_oper_can_send():
     c = make_oper_client(unique_nick("wo"))
