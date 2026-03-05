@@ -1129,6 +1129,19 @@ dot_read_cb(op_fde_t *F, void *data)
 				process_answer(req, msg, msglen);
 		}
 		off += 2 + (size_t)msglen;
+
+		/*
+		 * process_answer() can call start_fcrdns_check() →
+		 * send_dns_query() → dot_flush_wbuf(), and a write error
+		 * inside dot_flush_wbuf() calls dot_disconnect() which
+		 * zeroes dot_rbuf_len.  If we continued the loop with
+		 * off > dot_rbuf_len the unsigned subtraction
+		 * (dot_rbuf_len - off) would wrap to a huge value,
+		 * bypassing the loop guard and reading garbage.
+		 * Break out as soon as we detect the connection is gone.
+		 */
+		if (dot_fd == NULL)
+			return;
 	}
 
 	/* Compact the read buffer */
