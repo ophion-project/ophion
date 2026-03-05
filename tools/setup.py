@@ -3444,6 +3444,14 @@ def _mnews_prefix(conf_path=None):
     return _detect_install_root()
 
 
+def _mnews_conf_path(conf_path=None):
+    """Return the path to <prefix>/etc/news.conf (JSON config for the news bot)."""
+    prefix = _mnews_prefix(conf_path)
+    if prefix:
+        return os.path.join(prefix, "etc", "news.conf")
+    return None
+
+
 # Defaults mirroring the CONF dict in m_news.py — used when no config file exists yet.
 _MNEWS_DEFAULTS = {
     "service_nick":       "NewsBot",
