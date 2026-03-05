@@ -21,7 +21,8 @@ fs = import('fs')
 _warn_flags = cc.get_supported_arguments(
   '-Wmissing-prototypes',
   '-Wstrict-prototypes',
-  '-Wformat-security',
+  '-Wformat-security',          # warn on unsafe printf-family usage
+  '-Wformat-truncation',        # warn when snprintf output is known to be truncated
   '-Wold-style-definition',
   '-Wno-unused-parameter',      # nossl.c / stub files are intentionally empty
   '-Wvla',                      # variable-length arrays can silently overflow the stack
@@ -29,8 +30,19 @@ _warn_flags = cc.get_supported_arguments(
   '-Wnull-dereference',         # catch obvious null-pointer dereference patterns (GCC)
   '-Wduplicated-cond',          # catch identical conditions in if/else chains (GCC)
   '-Wshadow',                   # catch local variables silently shadowing outer-scope names
+  # Implicit function declarations are not allowed in C99+ and mask missing headers;
+  # int<->pointer conversions without a cast are always bugs.
+  '-Werror=implicit-function-declaration',
+  '-Werror=int-conversion',
 )
 add_project_arguments(_warn_flags, language: 'c')
+
+# -Dwerror=true promotes all remaining warnings to errors.
+# Recommended for CI; leave disabled by default to avoid breaking builds on
+# new compilers that add new warnings.
+if get_option('werror')
+  add_project_arguments('-Werror', language: 'c')
+endif
 
 _harden_flags = cc.get_supported_arguments(
   # Stack / memory safety
@@ -173,8 +185,22 @@ pcre2_dep = dependency('libpcre2-8', required: _opt_filter)
 if not pcre2_dep.found() and _opt_filter.allowed()
   pcre2_dep = cc.find_library('pcre2-8', has_headers: ['pcre2.h'], required: false)
 endif
+_pcre2_jit = false
 if pcre2_dep.found()
   cdata.set('HAVE_PCRE2', 1)
+  # Probe for JIT support at configure time by querying PCRE2_CONFIG_JIT.
+  # JIT is available on x86/x86-64/ARM and silently skipped on others.
+  _pcre2_jit = cc.links('''
+    #define PCRE2_CODE_UNIT_WIDTH 8
+    #include <pcre2.h>
+    int main(void) {
+      uint32_t n = 0;
+      return pcre2_config(PCRE2_CONFIG_JIT, &n) == 0 && n ? 0 : 1;
+    }
+  ''', dependencies: pcre2_dep, name: 'PCRE2 JIT support')
+  if _pcre2_jit
+    cdata.set('HAVE_PCRE2_JIT', 1)
+  endif
 endif
 
 # zstd — optional; enables CAP_ZSTD server-link compression.
@@ -396,7 +422,9 @@ summary({
   'io_uring':               liburing_dep.found(),
   'sqlite3':                sqlite3_dep.found(),
   'pcre2 (filter ext)':     pcre2_dep.found(),
+  'pcre2 JIT':              _pcre2_jit,
   'zstd compression':       libzstd_dep.found(),
+  'GeoIP (libmaxminddb)':   mmdb_dep.found(),
   'Python 3 modules':       python_found,
 }, section: 'Dependencies', bool_yn: true)
 
