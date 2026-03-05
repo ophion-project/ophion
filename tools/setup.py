@@ -3020,65 +3020,77 @@ def menu_geoip(conf):
 # ---------------------------------------------------------------------------
 
 def menu_newsd(conf):
-    section("News Bot (newsd)")
-    info("newsd is a standalone Python daemon that connects to Ophion as a")
-    info("network service and delivers news headlines from 35+ RSS sources.")
-    info("")
-    info("Features:")
-    info("  • 35+ sources spanning left → libertarian → right spectrum")
-    info("  • Topics: world, us, politics, tech, science, business, finance,")
-    info("            sports, health, environment, climate, entertainment")
-    info("  • Political filter: left, center-left, center, center-right, right")
-    info("  • Commands: !news [topic] [leaning] [source]  !sources  !newshelp")
-    info("  • Auto-posts headlines to channels on a configurable timer")
-    info("  • Service protection: auto-rejoin on kick, NickServ IDENTIFY, OPER")
-    info("")
-    info("Requirements:   pip3 install feedparser   (optional but recommended)")
-    info("")
-    info("Installation:")
-    info("  meson setup builddir -Dnewsd=enabled && ninja -C builddir install")
-    info("  — or run directly:  python3 newsd/newsd.py /etc/ophion/newsd.conf")
-    info("")
-    info("The news bot has its own configuration file separate from ircd.conf.")
-    info("See doc/newsd.conf.example for a fully documented configuration.")
+    section("News Bot")
+    info("Ophion has two news-bot options:")
     print()
-
-    # Show current newsd.conf path if recorded
-    existing = conf.get_newsd()
-    conf_candidates = [
-        "/etc/ophion/newsd.conf",
-        os.path.expanduser("~/ircd/etc/newsd.conf"),
-        os.path.expanduser("~/newsd.conf"),
-        "./newsd.conf",
-    ]
-    found_conf = next((p for p in conf_candidates if os.path.exists(p)), None)
-
-    if existing and existing.get('conf_path'):
-        info(f"Recorded newsd.conf path: {existing['conf_path']}")
-    if found_conf:
-        info(f"Found newsd.conf at: {found_conf}")
+    info("  1) m_news.py  — in-process Python module (recommended)")
+    info("       Runs inside the ircd; no external process or SASL setup needed.")
+    info("       Load with /modload m_news.py.  Responds to !news, !sources,")
+    info("       !newshelp in any channel; supports auto-post timer.")
+    info("       Config is at the top of python_modules/m_news.py.")
+    print()
+    info("  2) newsd      — external Python daemon")
+    info("       Connects to Ophion as a separate IRC client via SASL PLAIN.")
+    info("       Runs in its own process; survives ircd restarts.")
+    info("       Requires its own newsd.conf and an operator{} block.")
+    print()
+    info("Both offer the same 35+ RSS sources, topic/leaning filters, and commands.")
     print()
 
     choice = prompt(
-        "What would you like to do",
-        choices=["1", "2", "3", "0"],
-        default="1",
-        hint="1=create/edit newsd.conf  2=show command reference  3=setup oper block  0=cancel",
+        "Which news bot do you want to set up",
+        choices=["in-process module", "external daemon", "cancel"],
+        default="in-process module",
     )
 
-    if choice == "0":
+    if choice == "cancel":
         return
 
-    if choice == "2":
-        _show_newsd_command_reference()
-        return
+    if choice == "in-process module":
+        _menu_news_module(conf)
+    else:
+        _menu_newsd_daemon(conf)
 
-    if choice == "3":
-        _menu_newsd_oper(conf)
-        return
 
-    # choice == "1": create / edit newsd.conf
-    _menu_newsd_conf(conf, found_conf)
+def _menu_news_module(conf):
+    """Set up the in-process m_news.py module."""
+    section("m_news.py — In-Process News Module")
+    info("m_news.py is a Python module loaded directly into the ircd.")
+    info("No daemon, no SASL config, no external process required.")
+    print()
+
+    # Add loadmodule to ircd.conf if not already present
+    already_loaded = "m_news.py" in conf.list_python_modules()
+    if already_loaded:
+        ok("m_news.py is already in your ircd.conf loadmodule list.")
+    else:
+        if prompt_yn("Add  loadmodule \"m_news.py\";  to ircd.conf?", default="yes"):
+            conf.ensure_loadmodule("m_news.py")
+            ok("m_news.py added to ircd.conf.")
+
+    print()
+    info("Configuration is at the top of python_modules/m_news.py:")
+    info('  CONF["service_nick"]       — bot nick shown in channel (default: NewsBot)')
+    info('  CONF["command_prefix"]     — trigger char (default: !)')
+    info('  CONF["max_headlines"]      — max per request (default: 5)')
+    info('  CONF["auto_post_interval"] — seconds between auto-posts (0 = off)')
+    info('  CONF["auto_post_channels"] — channels to auto-post to')
+    info('  CONF["cache_ttl"]          — feed cache lifetime in seconds (default: 300)')
+    print()
+    info("After adding to ircd.conf, load it live with:")
+    info("  /modload m_news.py")
+    info("Or reload after editing:")
+    info("  /modunload m_news.py  &&  /modload m_news.py")
+    print()
+    info("Commands (in any channel the bot monitors):")
+    info("  !news [topic] [leaning] [source]   — fetch headlines")
+    info("  !sources [filter]                  — list source keys")
+    info("  !newshelp                           — usage summary")
+    print()
+
+
+def _menu_newsd_daemon(conf):
+    """Set up the external newsd daemon."""
 
 
 def _show_newsd_command_reference():
