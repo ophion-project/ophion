@@ -2470,8 +2470,8 @@ def _gen_dh(tls_dir, force=False):
             warn("Could not compile ophion-mkdhparam (wolfssl or cc missing).")
 
     if mkdhparam:
-        info("Writing DH parameters via ophion-mkdhparam (RFC 3526 Group 14, instant)…")
-        r = subprocess.run([mkdhparam, "-bits", "2048", "-out", dh_path],
+        info("Generating DH parameters via ophion-mkdhparam…")
+        r = subprocess.run([mkdhparam, "-bits", "2048", "-generate", "-out", dh_path],
                            capture_output=True)
         if r.returncode == 0:
             ok(f"DH params: {dh_path}")
@@ -2479,7 +2479,7 @@ def _gen_dh(tls_dir, force=False):
         warn(f"ophion-mkdhparam failed: {r.stderr.decode(errors='replace').strip()}")
 
     warn("Could not generate DH parameters.  DHE cipher suites will be disabled.")
-    warn(f"To generate manually:  ophion-mkdhparam -bits 2048 -out {dh_path}")
+    warn(f"To generate manually:  ophion-mkdhparam -bits 2048 -generate -out {dh_path}")
 
 
 # ---------------------------------------------------------------------------
