@@ -41,6 +41,8 @@ Configuration — edit CONF below
 from __future__ import annotations
 
 import html
+import json
+import os
 import re
 import subprocess
 import threading
@@ -49,6 +51,29 @@ import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Tuple
 
 import ophion
+
+# ---------------------------------------------------------------------------
+# External config file
+#
+# When installed, this module lives at:
+#   <prefix>/modules/python/m_news.py
+# and the config file is expected at:
+#   <prefix>/etc/news.conf   (JSON, created by setup.py)
+#
+# The path is derived from __file__ at import time so it works regardless
+# of the installation prefix.  If the file doesn't exist the built-in
+# CONF defaults below are used as-is.
+# ---------------------------------------------------------------------------
+_CONF_FILE: str = os.path.join(
+    os.path.dirname(                        # <prefix>
+        os.path.dirname(                    # <prefix>/modules
+            os.path.dirname(               # <prefix>/modules/python
+                os.path.abspath(__file__)
+            )
+        )
+    ),
+    "etc", "news.conf"
+)
 
 description = "In-process news bot — delivers RSS/Atom headlines to channels"
 version     = "1.3"
@@ -653,7 +678,23 @@ def _introduce_bot() -> None:
         ophion.log("m_news: ophion.make_pseudo_client not available — using spoofed prefix")
 
 
+def _load_conf_file():
+    """Load news.conf from etc/ and update CONF with any values found."""
+    if not os.path.isfile(_CONF_FILE):
+        return
+    try:
+        with open(_CONF_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        for key, value in data.items():
+            if key in CONF:
+                CONF[key] = value
+        ophion.log(f"m_news: loaded config from {_CONF_FILE}")
+    except Exception as exc:
+        ophion.log(f"m_news: warning — could not read {_CONF_FILE}: {exc}")
+
+
 def modinit():
+    _load_conf_file()
     ophion.log("m_news: loaded — starting background feed prefetch")
 
     # Introduce the NewsBot pseudo-client.
