@@ -5822,10 +5822,11 @@ def wizard_new(conf, mode):
     src_root = _detect_source_root()
     if src_root:
         build_dir = os.path.join(src_root, "build")
-        already_built = os.path.isfile(
-            os.path.join(build_dir, "tools", "ophion-mkfingerprint")
-        ) or os.path.isfile(
-            os.path.join(build_dir, "tools", "ophion-mkdhparam")
+        install_prefix = os.path.dirname(os.path.dirname(os.path.abspath(conf.path)))
+        already_built = (
+            os.path.isfile(os.path.join(build_dir, "tools", "ophion-mkfingerprint"))
+            or os.path.isfile(os.path.join(build_dir, "tools", "ophion-mkdhparam"))
+            or os.path.isfile(os.path.join(install_prefix, "bin", "ophion"))
         )
         if not already_built:
             print()
@@ -5833,9 +5834,7 @@ def wizard_new(conf, mode):
             info("Some setup steps (TLS fingerprints, DH params) require compiled tools.")
             info("It is recommended to build Ophion before configuring it.")
             if prompt_yn("Build Ophion now before configuring?", default="yes", back=True):
-                # Derive prefix from conf path so build doesn't ask again
-                _prefix = os.path.dirname(os.path.dirname(os.path.abspath(conf.path)))
-                menu_build_install(prefix=_prefix)
+                menu_build_install(prefix=install_prefix)
     # ------------------------------------------------------------------------
 
     # Build the list of wizard steps dynamically based on mode
