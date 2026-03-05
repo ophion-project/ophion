@@ -1112,6 +1112,14 @@ _ircd_pseudo_client_join(PyObject *self, PyObject *args)
 	add_user_to_channel(chptr, c, 0);
 	send_channel_join(chptr, c);
 
+	/* Fire the channel_join hook so Python modules (e.g. m_news auto-voice)
+	 * behave the same as for regular IRC client joins. */
+	hook_data_channel_activity hook_info;
+	hook_info.client = c;
+	hook_info.chptr  = chptr;
+	hook_info.key    = NULL;
+	call_hook(register_hook("channel_join"), &hook_info);
+
 	/* Propagate JOIN to linked servers. */
 	sendto_server(c, chptr, CAP_TS6, NOCAPS,
 	              ":%s JOIN %ld %s +",
@@ -1147,6 +1155,30 @@ _ircd_pseudo_client_part(PyObject *self, PyObject *args)
 	              ":%s PART %s :%s", c->id, chname, reason);
 	remove_user_from_channel(find_channel_membership(chptr, c));
 	Py_RETURN_TRUE;
+}
+
+/*
+ * _ircd_pseudo_client_is_member(client_cap, channel_name)
+ *
+ * Returns True if the client is currently a member of the named channel,
+ * False otherwise (not in channel, channel doesn't exist, bad cap).
+ */
+static PyObject *
+_ircd_pseudo_client_is_member(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	const char *chname;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &chname)) return NULL;
+
+	struct Client *c = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
+	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
+
+	struct Channel *chptr = find_channel(chname);
+	if (!chptr) Py_RETURN_FALSE;
+
+	if (find_channel_membership(chptr, c)) Py_RETURN_TRUE;
+	Py_RETURN_FALSE;
 }
 
 /*
@@ -1271,6 +1303,7 @@ static PyMethodDef ircd_methods[] = {
 	{ "pseudo_client_join",           _ircd_pseudo_client_join,           METH_VARARGS, NULL },
 	{ "pseudo_client_part",           _ircd_pseudo_client_part,           METH_VARARGS, NULL },
 	{ "pseudo_client_privmsg",        _ircd_pseudo_client_privmsg,        METH_VARARGS, NULL },
+	{ "pseudo_client_is_member",      _ircd_pseudo_client_is_member,      METH_VARARGS, NULL },
 	{ "channel_set_voice",            _ircd_channel_set_voice,            METH_VARARGS, NULL },
 	{ NULL, NULL, 0, NULL }
 };

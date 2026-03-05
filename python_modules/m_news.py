@@ -213,7 +213,16 @@ def _refresh_key(key: str) -> None:
     def _worker():
         items = _fetch_source(key)
         with _cache_lock:
-            _cache[key] = {"items": items, "fetched_at": time.monotonic()}
+            if items:
+                _cache[key] = {"items": items, "fetched_at": time.monotonic()}
+            elif key in _cache:
+                # Fetch failed — keep existing headlines, bump timestamp to
+                # avoid a rapid retry storm while the feed is temporarily down.
+                _cache[key]["fetched_at"] = time.monotonic()
+            else:
+                # First-ever fetch failed; store empty so callers get the
+                # "try again" message rather than triggering a new refresh.
+                _cache[key] = {"items": [], "fetched_at": time.monotonic()}
     t = threading.Thread(target=_worker, name=f"news-fetch-{key}", daemon=True)
     t.start()
 
@@ -301,6 +310,16 @@ def _handle_news_command(reply_to: str, args: List[str]) -> None:
             source = a_low
         else:
             topic = a_low
+
+    # Warn when the requested source doesn't cover the requested topic so the
+    # user knows the topic filter was ignored rather than silently dropping it.
+    if source and topic:
+        src_topics = SOURCES[source][3]
+        if topic not in src_topics:
+            _send_to(reply_to,
+                     f"\x02Note:\x02 {SOURCES[source][0]} covers "
+                     f"{', '.join(src_topics)}, not \x02{topic}\x02 "
+                     f"— showing all {SOURCES[source][0]} headlines.")
 
     keys  = _resolve_keys(topic, leaning, source)
     limit = CONF["max_headlines"]
@@ -419,6 +438,10 @@ def on_privmsg_channel(data):
     chptr    = data.chptr
     source_p = data.source_p
     if chptr is None or source_p is None:
+        return
+
+    # Only respond in channels the bot has actually joined.
+    if _bot is None or not _bot.is_in_channel(chptr.name):
         return
 
     body  = text[len(p):]
