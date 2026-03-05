@@ -49,7 +49,7 @@ from typing import Dict, List, Optional, Tuple
 import ophion
 
 description = "In-process news bot — delivers RSS/Atom headlines to channels"
-version     = "1.0"
+version     = "1.1"
 
 # ---------------------------------------------------------------------------
 # Configuration — edit these values or override at runtime via CONF
@@ -58,6 +58,9 @@ version     = "1.0"
 CONF: dict = {
     "service_nick":       "NewsBot",        # sender shown in channel
     "service_user":       "newsbot",        # IRC username part
+    "service_host":       "services.local", # hostname shown in /whois
+    "service_realname":   "Ophion News Service",
+    "service_channels":   [],               # channels the bot auto-joins on load
     "command_prefix":     "!",
     "max_headlines":      5,
     "auto_post_interval": 0,                # 0 = disabled; seconds
@@ -93,10 +96,11 @@ except Exception:
     }
 
 # ---------------------------------------------------------------------------
-# Internal cache: source_key → {"headlines": [...], "fetched_at": float}
+# Internal state
 # ---------------------------------------------------------------------------
 
-_cache: Dict[str, dict] = {}
+_cache: Dict[str, dict] = {}    # source_key → {"headlines": [...], "fetched_at": float}
+_bot = None                     # ophion.PseudoClient (set in modinit)
 _cache_lock = threading.Lock()
 
 # ---------------------------------------------------------------------------
@@ -233,21 +237,21 @@ def _resolve_keys(topic: Optional[str], leaning: Optional[str],
 # Sending helpers
 # ---------------------------------------------------------------------------
 
-def _service_prefix() -> str:
-    """Return the IRC prefix string for the bot's messages."""
-    return f"{CONF['service_nick']}!{CONF['service_user']}@{ophion.me.name}"
-
-
 def _send_to(target_name: str, text: str) -> None:
-    """Send a PRIVMSG to a channel or user by name."""
+    """Send a PRIVMSG from the NewsBot pseudo-client to a channel or user."""
+    global _bot
+    if _bot is not None:
+        _bot.privmsg(target_name, text)
+        return
+    # Fallback: spoof the prefix directly (used if pseudo-client creation failed)
+    prefix = f"{CONF['service_nick']}!{CONF['service_user']}@{ophion.me.name}"
     ch = ophion.find_channel(target_name)
     if ch:
-        ch.send(f":{_service_prefix()} PRIVMSG {target_name} :{text}")
+        ch.send(f":{prefix} PRIVMSG {target_name} :{text}")
     else:
-        # Direct to a user
         client = ophion.find_named_client(target_name)
         if client:
-            client.send(f":{_service_prefix()} PRIVMSG {target_name} :{text}")
+            client.send(f":{prefix} PRIVMSG {target_name} :{text}")
 
 
 # ---------------------------------------------------------------------------
@@ -354,8 +358,11 @@ def on_privmsg_user(data):
     source_p = data.source_p
     if target_p is None or source_p is None:
         return
-    # Only respond if message was sent to the bot nick
+    # Only respond if message was sent to our pseudo-client nick
     if target_p.name.lower() != CONF["service_nick"].lower():
+        return
+    # Ignore messages from the pseudo-client itself to avoid loops
+    if _bot is not None and target_p.name.lower() == source_p.name.lower():
         return
 
     reply_to = source_p.name
@@ -401,7 +408,29 @@ def _auto_post():
 # ---------------------------------------------------------------------------
 
 def modinit():
+    global _bot
     ophion.log("m_news: loaded — starting background feed prefetch")
+
+    # Introduce the NewsBot pseudo-client (umode +S, no real socket).
+    # Falls back gracefully if the API isn't available (older ircd build).
+    try:
+        _bot = ophion.make_pseudo_client(
+            nick     = CONF["service_nick"],
+            user     = CONF["service_user"],
+            host     = CONF["service_host"],
+            realname = CONF["service_realname"],
+        )
+        if _bot:
+            ophion.log(f"m_news: introduced pseudo-client {_bot.name} (+Si, service-protected)")
+            for ch in CONF.get("service_channels", []):
+                _bot.join(ch)
+        else:
+            ophion.log(f"m_news: warning — nick {CONF['service_nick']!r} already in use, "
+                       "using spoofed prefix instead")
+    except AttributeError:
+        _bot = None
+        ophion.log("m_news: ophion.make_pseudo_client not available — using spoofed prefix")
+
     # Kick off initial background fetch so first !news is fast
     _refresh_all()
 
@@ -417,6 +446,10 @@ def modinit():
 
 
 def moddeinit():
+    global _bot
     ophion.cancel_timer("news_autopost")
     ophion.cancel_timer("news_refresh")
+    if _bot is not None:
+        _bot.exit("News module unloaded")
+        _bot = None
     ophion.log("m_news: unloaded")

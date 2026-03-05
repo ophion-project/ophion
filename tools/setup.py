@@ -3091,6 +3091,50 @@ def _menu_news_module(conf):
 
 def _menu_newsd_daemon(conf):
     """Set up the external newsd daemon."""
+    section("newsd — External News Daemon")
+    info("newsd is a standalone Python daemon that connects to Ophion via SASL PLAIN")
+    info("and delivers news headlines from 35+ RSS sources.")
+    print()
+    info("Note: for a service-protected in-process news bot (recommended), use the")
+    info("m_news.py module instead — it runs inside the ircd and introduces a proper")
+    info("pseudo-client with umode +S (service protection).")
+    print()
+    info("Requirements:   pip3 install feedparser   (optional but recommended)")
+    print()
+
+    # Show current newsd.conf path if recorded
+    existing = conf.get_newsd()
+    conf_candidates = [
+        "/etc/ophion/newsd.conf",
+        os.path.expanduser("~/ircd/etc/newsd.conf"),
+        os.path.expanduser("~/newsd.conf"),
+        "./newsd.conf",
+    ]
+    found_conf = next((p for p in conf_candidates if os.path.exists(p)), None)
+
+    if existing and existing.get("conf_path"):
+        info(f"Recorded newsd.conf path: {existing['conf_path']}")
+    if found_conf:
+        info(f"Found newsd.conf at: {found_conf}")
+    print()
+
+    choice = prompt(
+        "What would you like to do",
+        choices=["1", "2", "3", "0"],
+        default="1",
+        hint="1=create/edit newsd.conf  2=setup oper block  3=command reference  0=cancel",
+    )
+
+    if choice == "0":
+        return
+    if choice == "3":
+        _show_newsd_command_reference()
+        return
+    if choice == "2":
+        _menu_newsd_oper(conf)
+        return
+    # choice == "1"
+    _menu_newsd_conf(conf, found_conf)
 
 
 def _show_newsd_command_reference():
@@ -3171,7 +3215,7 @@ def _menu_newsd_conf(conf, found_conf):
     info("Ophion uses SASL PLAIN for authentication.  The bot logs in with an")
     info("operator block name and password during connection — this identifies")
     info("the nick with services and opers it up automatically in one step.")
-    info("Set up an operator{} block for the bot first (see option 3 in this menu),")
+    info("Set up an operator{} block for the bot first (see option 2 in this menu),")
     info("then optionally link it to a services account with /ACCOUNTOPER.")
     sasl_account = prompt("Operator block name (blank to skip)",
                           default=existing_cfg.get("sasl_account", ""))
@@ -4685,6 +4729,73 @@ def menu_nuke_rebuild(build_type=None):
 # Python Modules menu
 # ---------------------------------------------------------------------------
 
+# Known pip dependencies for Python modules.
+# Each entry: module_basename → list of (import_name, pip_package, required, description)
+#   required=True  → module cannot run without this package
+#   required=False → optional; a stdlib fallback exists
+_PYMOD_DEPS: dict = {
+    "m_news.py": [
+        ("feedparser", "feedparser", False,
+         "faster/more reliable RSS parsing (stdlib XML fallback available)"),
+    ],
+    "newsd.py": [
+        ("feedparser", "feedparser", False,
+         "faster/more reliable RSS parsing (stdlib XML fallback available)"),
+    ],
+    "discordd.py": [
+        ("websockets",  "websockets>=12.0", True,  "Discord WebSocket gateway"),
+        ("aiohttp",     "aiohttp>=3.9",     True,  "Discord REST API / HTTP client"),
+    ],
+}
+
+
+def _check_and_offer_pip_deps(module_name: str) -> None:
+    """Check Python dependencies for *module_name* and offer pip install."""
+    import importlib.util as _ilu
+    dep_list = _PYMOD_DEPS.get(module_name)
+    if not dep_list:
+        return
+
+    missing_req  = []   # (import_name, pip_pkg, desc)
+    missing_opt  = []
+
+    for import_name, pip_pkg, required, desc in dep_list:
+        spec = _ilu.find_spec(import_name.split(".")[0])
+        if spec is None:
+            (missing_req if required else missing_opt).append(
+                (import_name, pip_pkg, desc)
+            )
+
+    if not missing_req and not missing_opt:
+        return
+
+    print()
+    if missing_req:
+        warn(f"Required dependencies for {module_name} are not installed:")
+        for _, pkg, desc in missing_req:
+            info(f"  {pkg}  — {desc}")
+    if missing_opt:
+        info(f"Optional dependencies for {module_name} (stdlib fallback available):")
+        for _, pkg, desc in missing_opt:
+            info(f"  {pkg}  — {desc}")
+    print()
+
+    to_install = []
+    if missing_req:
+        if prompt_yn(f"Install required packages via pip3?", default="yes"):
+            to_install.extend(pkg for _, pkg, _ in missing_req)
+    if missing_opt:
+        if prompt_yn(f"Install optional packages via pip3?", default="yes"):
+            to_install.extend(pkg for _, pkg, _ in missing_opt)
+
+    for pkg in to_install:
+        rc = os.system(f"pip3 install '{pkg}'")
+        if rc == 0:
+            ok(f"  {pkg} installed.")
+        else:
+            warn(f"  pip3 install '{pkg}' failed (exit code {rc}). Install manually.")
+
+
 def _detect_available_python_modules():
     """
     Return a list of (basename, description) for Python modules that can be
@@ -4795,6 +4906,7 @@ def menu_python_modules(conf):
                 name += ".py"
             conf.ensure_loadmodule(name)
             ok(f"{name} added to config")
+            _check_and_offer_pip_deps(os.path.basename(name))
         elif choice == "2":
             loaded = conf.list_python_modules()
             if not loaded:

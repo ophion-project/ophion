@@ -58,6 +58,7 @@
 #include "s_assert.h"
 #include "snomask.h"
 #include "s_user.h"
+#include "ircd_defs.h"
 
 /* =========================================================================
  * Internal state
@@ -966,6 +967,199 @@ _ircd_sendto_channel_local(PyObject *self, PyObject *args)
 	Py_RETURN_NONE;
 }
 
+/* =========================================================================
+ * Pseudo-client API — create / destroy / message phantom local clients
+ * =========================================================================
+ *
+ * These functions let Python modules introduce a phantom local client that
+ * is owned by this server (servptr = &me), has no real socket, and is
+ * automatically marked as a network service (FLAGS_SERVICE | UMODE_SERVICE).
+ * The phantom client:
+ *   • cannot be kicked (ERR_ISCHANSERVICE)
+ *   • bypasses channel flood/ban/moderation checks
+ *   • is excluded from ping-timeout checks
+ *   • does not consume target change slots
+ */
+
+/*
+ * _ircd_make_pseudo_client(nick, user, host, realname)
+ *
+ * Create a phantom local client attached to this server.  Returns a client
+ * capsule on success, or None if the nick is already in use.
+ */
+static PyObject *
+_ircd_make_pseudo_client(PyObject *self, PyObject *args)
+{
+	(void)self;
+	const char *nick, *user, *host, *realname;
+	if (!PyArg_ParseTuple(args, "ssss", &nick, &user, &host, &realname))
+		return NULL;
+
+	/* Reject if a client with this nick already exists. */
+	if (find_named_client(nick)) {
+		Py_RETURN_NONE;
+	}
+
+	struct Client *client_p = make_client(NULL);
+
+	op_strlcpy(client_p->name,     nick,     sizeof(client_p->name));
+	op_strlcpy(client_p->username, user,     USERLEN + 1);
+	op_strlcpy(client_p->host,     host,     HOSTLEN + 1);
+	op_strlcpy(client_p->orighost, host,     HOSTLEN + 1);
+	op_strlcpy(client_p->info,     realname, REALLEN + 1);
+
+	client_p->tsinfo   = op_current_time();
+	client_p->hopcount = 0;
+
+	struct User *u = make_user(client_p);
+	(void)u;
+
+	/* Assign a unique UID. */
+	op_strlcpy(client_p->id, generate_uid(), sizeof(client_p->id));
+	add_to_id_hash(client_p->id, client_p);
+	add_to_client_hash(nick, client_p);
+	add_to_hostname_hash(host, client_p);
+
+	/* Move from unknown_list → lclient_list and mark as full client. */
+	op_dlinkMoveNode(&client_p->localClient->tnode, &unknown_list, &lclient_list);
+	SetClient(client_p);
+
+	/* Attach to this server. */
+	client_p->servptr = &me;
+	op_dlinkAdd(client_p, &client_p->lnode, &me.serv->users);
+
+	if (++Count.total > Count.max_tot)
+		Count.max_tot = Count.total;
+	Count.totalrestartcount++;
+
+	/* Mark as a network service: FLAGS_SERVICE skips ping-timeout, and
+	 * UMODE_SERVICE triggers IsService() for all protection checks. */
+	client_p->flags  |= FLAGS_SERVICE;
+	client_p->umodes |= UMODE_SERVICE | UMODE_INVISIBLE;
+
+	/* Announce to the local network. */
+	introduce_client(&me, client_p, client_p->user, nick, 1);
+
+	ilog(L_MAIN, "pymod: introduced pseudo-client %s (%s)", nick, client_p->id);
+	return client_to_capsule(client_p);
+}
+
+/*
+ * _ircd_exit_pseudo_client(client_cap)
+ *
+ * Remove a previously introduced pseudo-client.
+ */
+static PyObject *
+_ircd_exit_pseudo_client(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	struct Client *c = PyCapsule_GetPointer(cap, "ophion.client*");
+	if (!c) {
+		PyErr_Clear();
+		Py_RETURN_FALSE;
+	}
+	exit_client(c, &me, &me, "Service unloaded");
+	Py_RETURN_TRUE;
+}
+
+/*
+ * _ircd_pseudo_client_join(client_cap, channel_name)
+ *
+ * Make a pseudo-client join a channel.  Creates the channel if needed.
+ * Returns True on success, False if the client or channel lookup fails.
+ */
+static PyObject *
+_ircd_pseudo_client_join(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	const char *chname;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &chname)) return NULL;
+
+	struct Client *c = PyCapsule_GetPointer(cap, "ophion.client*");
+	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
+
+	int isnew;
+	struct Channel *chptr = get_or_create_channel(c, chname, &isnew);
+	if (!chptr) Py_RETURN_FALSE;
+
+	if (find_channel_membership(chptr, c)) Py_RETURN_TRUE;   /* already in */
+
+	add_user_to_channel(chptr, c, 0);
+	send_channel_join(chptr, c);
+
+	/* Propagate JOIN to linked servers. */
+	sendto_server(c, chptr, CAP_TS6, NOCAPS,
+	              ":%s JOIN %ld %s +",
+	              c->id, (long)chptr->channelts, chptr->chname);
+	Py_RETURN_TRUE;
+}
+
+/*
+ * _ircd_pseudo_client_part(client_cap, channel_name, reason)
+ *
+ * Make a pseudo-client leave a channel.
+ */
+static PyObject *
+_ircd_pseudo_client_part(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	const char *chname, *reason;
+	if (!PyArg_ParseTuple(args, "Oss", &cap, &chname, &reason)) return NULL;
+
+	struct Client *c = PyCapsule_GetPointer(cap, "ophion.client*");
+	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
+
+	struct Channel *chptr = find_channel(chname);
+	if (!chptr) Py_RETURN_FALSE;
+
+	if (!find_channel_membership(chptr, c)) Py_RETURN_TRUE;  /* not in channel */
+
+	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
+	                     ":%s!%s@%s PART %s :%s",
+	                     c->name, c->username, c->host, chname, reason);
+	sendto_server(c, chptr, CAP_TS6, NOCAPS,
+	              ":%s PART %s :%s", c->id, chname, reason);
+	remove_user_from_channel(find_channel_membership(chptr, c));
+	Py_RETURN_TRUE;
+}
+
+/*
+ * _ircd_pseudo_client_privmsg(client_cap, target_name, text)
+ *
+ * Send a PRIVMSG from the pseudo-client to a channel or user.
+ * target_name may be a channel name (e.g. "#news") or a nick.
+ */
+static PyObject *
+_ircd_pseudo_client_privmsg(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	const char *target, *text;
+	if (!PyArg_ParseTuple(args, "Oss", &cap, &target, &text)) return NULL;
+
+	struct Client *src = PyCapsule_GetPointer(cap, "ophion.client*");
+	if (!src) { PyErr_Clear(); Py_RETURN_FALSE; }
+
+	if (*target == '#' || *target == '&') {
+		struct Channel *chptr = find_channel(target);
+		if (!chptr) Py_RETURN_FALSE;
+		sendto_channel_local(src, ALL_MEMBERS, chptr,
+		                     ":%s!%s@%s PRIVMSG %s :%s",
+		                     src->name, src->username, src->host, target, text);
+	} else {
+		struct Client *dst = find_named_client(target);
+		if (!dst || !MyClient(dst)) Py_RETURN_FALSE;
+		sendto_one(dst, ":%s!%s@%s PRIVMSG %s :%s",
+		           src->name, src->username, src->host, target, text);
+	}
+	Py_RETURN_TRUE;
+}
+
 static PyMethodDef ircd_methods[] = {
 	{ "sendto_one",                   _ircd_sendto_one,                   METH_VARARGS, NULL },
 	{ "sendto_channel_local",         _ircd_sendto_channel_local,         METH_VARARGS, NULL },
@@ -1008,6 +1202,12 @@ static PyMethodDef ircd_methods[] = {
 	{ "client_disconnect",            _ircd_client_disconnect,            METH_VARARGS, NULL },
 	/* Mutable channel API */
 	{ "channel_set_topic",            _ircd_channel_set_topic,            METH_VARARGS, NULL },
+	/* Pseudo-client API */
+	{ "make_pseudo_client",           _ircd_make_pseudo_client,           METH_VARARGS, NULL },
+	{ "exit_pseudo_client",           _ircd_exit_pseudo_client,           METH_VARARGS, NULL },
+	{ "pseudo_client_join",           _ircd_pseudo_client_join,           METH_VARARGS, NULL },
+	{ "pseudo_client_part",           _ircd_pseudo_client_part,           METH_VARARGS, NULL },
+	{ "pseudo_client_privmsg",        _ircd_pseudo_client_privmsg,        METH_VARARGS, NULL },
 	{ NULL, NULL, 0, NULL }
 };
 

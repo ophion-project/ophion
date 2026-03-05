@@ -801,6 +801,12 @@ class IRCBot:
                     await asyncio.sleep(0.5)
 
 
+# (LinkBot removed — use the m_news.py in-process module for a service-protected
+#  news bot that runs inside the ircd and introduces a proper pseudo-client
+#  with umode +S.  newsd.py remains a standalone IRC-client daemon for cases
+#  where an external process is preferred.)
+
+
 # ---------------------------------------------------------------------------
 # Main / reconnect loop
 # ---------------------------------------------------------------------------
