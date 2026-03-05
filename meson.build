@@ -37,12 +37,6 @@ _warn_flags = cc.get_supported_arguments(
 )
 add_project_arguments(_warn_flags, language: 'c')
 
-# -Dwerror=true promotes all remaining warnings to errors.
-# Recommended for CI; leave disabled by default to avoid breaking builds on
-# new compilers that add new warnings.
-if get_option('werror')
-  add_project_arguments('-Werror', language: 'c')
-endif
 
 _harden_flags = cc.get_supported_arguments(
   # Stack / memory safety
