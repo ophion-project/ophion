@@ -91,6 +91,12 @@ do_mkpasswd(struct Client *source_p, int parc, const char *parv[], bool rate_lim
 		return;
 	}
 
+	if (salt == NULL)
+	{
+		sendto_one_notice(source_p, ":MKPASSWD: internal salt generation error");
+		return;
+	}
+
 	const char *crypted = op_crypt(parv[1], salt);
 	sendto_one_notice(source_p, ":Hash [%s] for %s: %s",
 		hashtype, parv[1], crypted ? crypted : "???");
@@ -123,10 +129,7 @@ make_md5_salt(int length)
 {
 	static char salt[21];
 	if (length > 16)
-	{
-		printf("MD5 salt length too long\n");
-		exit(0);
-	}
+		return NULL;
 	salt[0] = '$';
 	salt[1] = '1';
 	salt[2] = '$';
@@ -141,10 +144,7 @@ make_sha256_salt(int length)
 {
 	static char salt[21];
 	if (length > 16)
-	{
-		printf("SHA256 salt length too long\n");
-		exit(0);
-	}
+		return NULL;
 	salt[0] = '$';
 	salt[1] = '5';
 	salt[2] = '$';
@@ -159,10 +159,7 @@ make_sha512_salt(int length)
 {
 	static char salt[21];
 	if (length > 16)
-	{
-		printf("SHA512 salt length too long\n");
-		exit(0);
-	}
+		return NULL;
 	salt[0] = '$';
 	salt[1] = '6';
 	salt[2] = '$';
