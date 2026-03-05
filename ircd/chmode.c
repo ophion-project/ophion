@@ -1723,7 +1723,7 @@ set_channel_mode(struct Client *client_p, struct Client *source_p,
 		if (flags == ONLY_OPERS)
 		{
 			send_flags = ALL_MEMBERS;
-			priv = "auspex:info";
+			priv = "auspex";
 		}
 		cur_len = mlen;
 		mbuf = modebuf + mlen;

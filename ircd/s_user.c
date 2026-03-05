@@ -936,7 +936,7 @@ report_and_set_user_flags(struct Client *source_p, const struct ConfItem *aconf)
 /*
  * show_other_user_mode — send the mode string of another user to an oper.
  *
- * Only reachable when the requesting client holds "auspex:info" privilege.
+ * Only reachable when the requesting client holds "auspex" privilege.
  */
 static void __attribute__((cold))
 show_other_user_mode(struct Client *source_p, const struct Client *target_p)
@@ -997,7 +997,7 @@ user_mode(struct Client *client_p, struct Client *source_p,
 
 	if (source_p != target_p)
 	{
-		if (HasPrivilege(source_p, "auspex:info") && parc < 3)
+		if (HasPrivilege(source_p, "auspex") && parc < 3)
 			show_other_user_mode(source_p, target_p);
 		else
 			sendto_one(source_p, form_str(ERR_USERSDONTMATCH),

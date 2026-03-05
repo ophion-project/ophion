@@ -14,7 +14,7 @@ User modes: (* designates that the umode is oper only)
          +o     - Designates this client is an IRC Operator.
                   Use the /oper command to attain this.
        * +H     - Hide oper/admin status (set by oper to conceal +o/+a from
-                  users without auspex:oper; cleared on deoper).
+                  users without auspex; cleared on deoper).
        * +a     - Is marked as a server admin in whois.
        * +l     - Can see oper locops (local wallops).
        * +s     - Can see server notices (see /quote help snomask).

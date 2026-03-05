@@ -148,11 +148,15 @@ extern void cluster_generic(struct Client *, const char *, int cltype,
 #define IsOperDie(x)            (HasPrivilege((x), "oper:server"))
 #define IsOperRehash(x)         (HasPrivilege((x), "oper:server"))
 #define IsOperAdmin(x)          (HasPrivilege((x), "oper:admin"))
-#define IsOperOperwall(x)       (HasPrivilege((x), "oper:operwall"))
+/* oper:notice — all broadcast messaging: OPERWALL, WALLOPS, masked notices
+ * (was separate oper:operwall + oper:mass_notice) */
+#define IsOperOperwall(x)       (HasPrivilege((x), "oper:notice"))
+#define IsOperMassNotice(x)     (HasPrivilege((x), "oper:notice"))
 #define IsOperSpy(x)            (HasPrivilege((x), "oper:spy"))
 #define IsOperRemoteBan(x)      (HasPrivilege((x), "oper:ban_global"))
-#define IsOperMassNotice(x)     (HasPrivilege((x), "oper:mass_notice"))
-#define IsOperGeneral(x)        (MayHavePrivilege((x), "oper:general"))
+/* oper:info — stats access, PRIVS, TESTLINE
+ * (was separate oper:general + oper:info) */
+#define IsOperGeneral(x)        (MayHavePrivilege((x), "oper:info"))
 
 /* SeesOper: true if (target) is visible as an oper to (source).
  * Opers with +H set (UMODE_HIDEOPER) are invisible to non-auspex viewers,
@@ -160,7 +164,7 @@ extern void cluster_generic(struct Client *, const char *, int cltype,
 #define SeesOper(target, source) \
 	(IsOper((target)) && \
 	 ((!ConfigFileEntry.hide_opers && !IsHideOper((target))) || \
-	  HasPrivilege((source), "auspex:oper")))
+	  HasPrivilege((source), "auspex")))
 
 extern struct oper_conf *make_oper_conf(void);
 extern void free_oper_conf(struct oper_conf *);

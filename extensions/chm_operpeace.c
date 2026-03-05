@@ -74,7 +74,7 @@ hdl_can_kick(hook_data_channel_approval *data)
 	if (IsOper(source_p))
 		return;
 
-	if ((chptr->mode.mode & mymode) && HasPrivilege(who, "mode:operpeace"))
+	if ((chptr->mode.mode & mymode) && HasPrivilege(who, "mode:god"))
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
 			"%s attempted to kick %s from %s (which is +M)",

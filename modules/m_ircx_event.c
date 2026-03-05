@@ -34,7 +34,7 @@
  *   SERVER   - server connect/disconnect
  *   OPERSPY  - oper command usage (admin, info, links, motd, stats, trace,
  *              whois-on-oper, and operspy commands)
- *   OPERWALL - operwall messages broadcast by opers with oper:operwall
+ *   OPERWALL - operwall messages broadcast by opers with oper:notice
  *
  * Only IRC operators may subscribe to events.  The subscription mask is
  * matched against a per-event subject (nick!user@host, channel name, or
@@ -787,11 +787,11 @@ m_event(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 			return;
 		}
 
-		/* OPERWALL events require the oper:operwall privilege */
-		if ((flag & EVENT_OPERWALL) && !HasPrivilege(source_p, "oper:operwall"))
+		/* OPERWALL events require the oper:notice privilege */
+		if ((flag & EVENT_OPERWALL) && !HasPrivilege(source_p, "oper:notice"))
 		{
 			sendto_one(source_p, form_str(ERR_NOPRIVS),
-				me.name, source_p->name, "oper:operwall");
+				me.name, source_p->name, "oper:notice");
 			return;
 		}
 

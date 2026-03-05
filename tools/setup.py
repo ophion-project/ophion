@@ -72,24 +72,23 @@ DEFAULT_TLS_DIR = "@ETC_DIR@/tls"
 PRIVSET_PRESETS = {
     # full: every privilege — suitable for a server owner/head admin.
     "full": (
-        "oper:general, oper:kill_global, oper:kill, oper:ban, oper:ban_global,\n"
-        "\t\toper:server, oper:admin, oper:spy, oper:operwall,\n"
-        "\t\toper:info, oper:mass_notice, oper:grant,\n"
+        "oper:info, oper:kill_global, oper:kill, oper:ban, oper:ban_global,\n"
+        "\t\toper:server, oper:admin, oper:spy, oper:notice,\n"
         "\t\toper:routing, oper:cmodes, oper:dehelper, oper:extendchans,\n"
-        "\t\tauspex:oper, auspex:info,\n"
+        "\t\tauspex,\n"
         "\t\tmode:god, mode:auto_op, mode:auto_admin,\n"
-        "\t\tmode:override, mode:anonkill, mode:operpeace,\n"
+        "\t\tmode:override, mode:anonkill,\n"
         "\t\tmode:servnotice, mode:helpops, snomask:nick_changes"
     ),
     # standard: global operator — kill, ban, server mgmt, routing, remote bans.
     "standard": (
-        "oper:general, oper:kill_global, oper:kill, oper:ban, oper:ban_global,\n"
-        "\t\toper:server, oper:operwall, oper:info,\n"
-        "\t\tauspex:oper, auspex:info, mode:servnotice"
+        "oper:info, oper:kill_global, oper:kill, oper:ban, oper:ban_global,\n"
+        "\t\toper:server, oper:notice,\n"
+        "\t\tauspex, mode:servnotice"
     ),
     # helpop: minimal — local kill and visibility only.
     "helpop": (
-        "oper:general, oper:kill, auspex:oper, auspex:info,\n"
+        "oper:info, oper:kill, auspex,\n"
         "\t\tmode:servnotice"
     ),
 }
@@ -2398,11 +2397,10 @@ def menu_privsets(conf):
             name = prompt("Privset name")
             print()
             print("  Available privileges (see doc/oper-guide/oprivs.rst for full list):")
-            print("  oper:general    oper:kill_global  oper:kill      oper:ban")
+            print("  oper:info       oper:kill_global  oper:kill      oper:ban")
             print("  oper:ban_global oper:server       oper:admin     oper:spy")
-            print("  oper:operwall   oper:info         oper:cmodes    oper:mass_notice")
-            print("  oper:routing    oper:grant        oper:dehelper")
-            print("  auspex:oper     auspex:info")
+            print("  oper:notice     oper:cmodes       oper:routing   oper:dehelper")
+            print("  auspex")
             print("  mode:god        mode:servnotice   mode:override  mode:helpops")
             print("  mode:auto_op    mode:auto_admin   snomask:nick_changes")
             print("  (use /mode nick +H to hide oper/admin status — not a privset flag)")
@@ -2891,7 +2889,7 @@ def menu_geoip(conf):
     info("databases.  It is a built-in core feature — no extra module needed.")
     info("")
     info("GeoIP data appears in:")
-    info("  • WHOIS (numeric 344): visible to opers and users with auspex:info")
+    info("  • WHOIS (numeric 344): visible to opers and users with auspex")
     info("  • SNO_CCONN connection notices (+c snomask)")
     info("  • Extbans: $G:US (country code), $N:15169 (ASN number)")
     info("")
