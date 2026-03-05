@@ -1678,19 +1678,17 @@ class IrcdConf:
             result[key] = m.group(1) if m else ''
         return result
 
-    # ---- newsd (news bot) -------------------------------------------------
+    # ---- news bot (m_news.py) ---------------------------------------------
 
     def upsert_newsd(self, **kwargs):
-        """Write or update the newsd{} comment block in the config.
+        """Write or update the m_news.py comment marker in ircd.conf.
 
-        Since newsd is a standalone daemon (not a built-in ircd config block),
-        this method writes a commented reference to newsd.conf so operators
-        know where to find it.  It also records the path to the newsd config
-        as a commented note in ircd.conf for easy discoverability.
+        The in-process news bot has no separate config file; its CONF dict
+        lives at the top of python_modules/m_news.py.  This method stores a
+        commented note in ircd.conf purely for discoverability.
 
-        Supported kwargs: conf_path (path to newsd.conf)
+        Supported kwargs: conf_path (informational path, not used at runtime)
         """
-        # For the news bot we just store a comment marker; the bot has its own config.
         marker = "# newsd config:"
         conf_path = kwargs.get("conf_path", "")
         line = f"{marker} {conf_path}" if conf_path else marker
@@ -3418,7 +3416,7 @@ def menu_geoip(conf):
 
 
 # ---------------------------------------------------------------------------
-# News bot (newsd) menu
+# News bot menu
 # ---------------------------------------------------------------------------
 
 def menu_newsd(conf):
@@ -3486,45 +3484,6 @@ def _menu_newsd_daemon(conf):
     _menu_news_module(conf)
 
 
-def _menu_newsd_daemon_legacy(conf):
-    """Legacy external-daemon setup — kept for reference only, not reachable from menus."""
-    section("newsd — External News Daemon (Legacy)")
-    info("This code path is no longer used.  The news bot is now m_news.py (in-process).")
-    print()
-
-    # Show current newsd.conf path if recorded
-    existing = conf.get_newsd()
-    conf_candidates = [
-        "/etc/ophion/newsd.conf",
-        os.path.expanduser("~/ircd/etc/newsd.conf"),
-        os.path.expanduser("~/newsd.conf"),
-        "./newsd.conf",
-    ]
-    found_conf = next((p for p in conf_candidates if os.path.exists(p)), None)
-
-    if existing and existing.get("conf_path"):
-        info(f"Recorded newsd.conf path: {existing['conf_path']}")
-    if found_conf:
-        info(f"Found newsd.conf at: {found_conf}")
-    print()
-
-    choice = prompt(
-        "What would you like to do",
-        choices=["1", "2", "3", "0"],
-        default="1",
-        hint="1=create/edit newsd.conf  2=setup oper block  3=command reference  0=cancel",
-    )
-
-    if choice == "0":
-        return
-    if choice == "3":
-        _show_newsd_command_reference()
-        return
-    if choice == "2":
-        _menu_newsd_oper(conf)
-        return
-    # choice == "1"
-    _menu_newsd_conf(conf, found_conf)
 
 
 def _show_newsd_command_reference():
@@ -4627,13 +4586,12 @@ def menu_run_tests(conf=None):
 
     Options
     -------
-    1) Smoke test (smoketest.sh) — builds from source tarball, runs ircd in
-       temp dir, checks basic IRC operations.  Requires a tarball argument.
-    2) Unit tests  (meson test) — runs all registered unit and integration
+    1) Unit tests  (meson test) — runs all registered unit and integration
        tests in the existing build directory; no live server required.
+    2) Smoke test (smoketest.sh) — builds from source tarball, runs ircd in
+       temp dir, checks basic IRC operations.  Requires a tarball argument.
     3) Stress test (test_stress.py) — comprehensive 155-section live stress
        test against a running ircd on 127.0.0.1:16667.  Server must be running.
-    4) newsd unit tests — runs the news bot's own unit tests in newsd/tests/.
     """
     import subprocess
 
@@ -4646,11 +4604,10 @@ def menu_run_tests(conf=None):
     print("  1) Unit tests          (meson test — no live server needed)")
     print("  2) Smoke test          (smoketest.sh — builds from tarball)")
     print("  3) Stress test         (test_stress.py — requires live ircd on :16667)")
-    print("  4) newsd unit tests    (newsd/tests/test_newsd.py)")
     print("  0) Back")
     print()
 
-    choice = prompt("Test type", default="1", choices=["1", "2", "3", "4", "0"])
+    choice = prompt("Test type", default="1", choices=["1", "2", "3", "0"])
     if choice == "0":
         return
 
@@ -4728,28 +4685,6 @@ def menu_run_tests(conf=None):
             warn("Stress test FAILED — see output above.")
         return
 
-    # ---- 4. newsd unit tests -----------------------------------------------
-    if choice == "4":
-        if not src_root:
-            err("Source root not found.")
-            return
-        newsd_test = os.path.join(src_root, "newsd", "tests", "test_newsd.py")
-        if not os.path.isfile(newsd_test):
-            err(f"test_newsd.py not found at: {newsd_test}")
-            return
-        python3 = shutil.which("python3") or shutil.which("python")
-        if not python3:
-            err("python3 not found.")
-            return
-        info(f"Running: {python3} -m unittest discover -s newsd/tests -v")
-        r = subprocess.run(
-            [python3, "-m", "unittest", "discover", "-s", "newsd/tests", "-v"],
-            cwd=src_root,
-        )
-        if r.returncode == 0:
-            ok("newsd tests passed.")
-        else:
-            warn("newsd tests failed — see output above.")
 
 
 def menu_rebuild():
@@ -5067,10 +5002,6 @@ _PYMOD_DEPS: dict = {
         ("feedparser", "feedparser", False,
          "faster/more reliable RSS parsing (stdlib XML fallback available)"),
     ],
-    "newsd.py": [
-        ("feedparser", "feedparser", False,
-         "faster/more reliable RSS parsing (stdlib XML fallback available)"),
-    ],
     "discordd.py": [
         ("websockets",  "websockets>=12.0", True,  "Discord WebSocket gateway"),
         ("aiohttp",     "aiohttp>=3.9",     True,  "Discord REST API / HTTP client"),
@@ -5140,9 +5071,8 @@ def _detect_available_python_modules():
     # Brief descriptions for well-known modules
     _KNOWN = {
         "m_example.py":  "example Python module (demonstrates the API)",
-        "m_news.py":     "in-process news bot (RSS/Atom headlines, no daemon needed)",
+        "m_news.py":     "in-process news bot (RSS/Atom headlines, pseudo-client, no daemon)",
         "discordd.py":   "Discord gateway bridge (relay IRC ↔ Discord, external daemon)",
-        "newsd.py":      "news-bot external daemon (connects via IRC, SASL auth)",
     }
 
     def _scan_dir(path):
@@ -5159,7 +5089,7 @@ def _detect_available_python_modules():
     if src_root:
         _scan_dir(os.path.join(src_root, "python_modules"))
         # Also expose the standalone daemons — they can be referenced by path
-        for subdir in ("discordd", "newsd"):
+        for subdir in ("discordd",):
             d = os.path.join(src_root, subdir)
             _scan_dir(d)
 
@@ -5293,15 +5223,8 @@ def menu_main(conf):
         else:
             geoip_status = " [no databases found]"
 
-        # newsd status
-        newsd_candidates = [
-            "/etc/ophion/newsd.conf",
-            os.path.expanduser("~/ircd/etc/newsd.conf"),
-            os.path.expanduser("~/newsd.conf"),
-            "./newsd.conf",
-        ]
-        newsd_found = next((p for p in newsd_candidates if os.path.exists(p)), None)
-        newsd_status = f" [{newsd_found}]" if newsd_found else " [not configured]"
+        # m_news.py status
+        mnews_status = " [loaded]" if "m_news.py" in conf.list_python_modules() else " [not loaded]"
 
         print("  ── Configuration ──────────────────────────────────────")
         print("   1) Server info         (name, description, network)")
@@ -5328,9 +5251,9 @@ def menu_main(conf):
             cf_tag += "]"
         print(f"  20) Connection filtering (DNSBL zones + IP blocklists){cf_tag}")
         print(f"  21) GeoIP               (country/city/ASN lookups + extbans){geoip_status}")
-        print(f"  22) News Bot (newsd)    (IRC headline service, 35+ sources){newsd_status}")
+        print(f"  22) News Bot            (m_news.py, 19 RSS sources){mnews_status}")
         print("  17) Keep-alive crontab  (auto-restart if server stops)")
-        print("  23) Run tests           (unit, smoke, stress, newsd)")
+        print("  23) Run tests           (unit, smoke, stress)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
         print("  11) Other setups")
