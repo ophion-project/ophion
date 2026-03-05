@@ -4,7 +4,7 @@ project('ophion', 'c',
   meson_version : '>=0.60',
   default_options : [
     'buildtype=debugoptimized', # debug symbols + -O2; use --buildtype=release for production
-    'c_std=gnu11',
+    'c_std=gnu11,c11',  # gnu11 for GCC/Clang; c11 fallback for MSVC
     'warning_level=2',
     'b_pie=true',
     'b_lto=true',
@@ -84,10 +84,13 @@ cdata = configuration_data()
 # libdl (Unix only; Windows uses LoadLibrary)
 libdl_dep = cc.find_library('dl', has_headers: ['dlfcn.h'], required: false)
 
-# Windows socket library
+# Windows socket libraries (Winsock2 + Mswsock for WSARecv/WSASend IOCP ops)
 win32_socket_dep = []
 if host_machine.system() == 'windows'
-  win32_socket_dep = cc.find_library('ws2_32', required: true)
+  win32_socket_dep = [
+    cc.find_library('ws2_32',  required: true),
+    cc.find_library('mswsock', required: true),
+  ]
 endif
 
 # liburing (io_uring backend)

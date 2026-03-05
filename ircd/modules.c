@@ -251,51 +251,114 @@ findmodule_byname(const char *name)
 void
 load_all_modules(bool warn)
 {
-	DIR *system_module_dir = NULL;
-	struct dirent *ldirent = NULL;
 	char module_fq_name[PATH_MAX + 1];
 	size_t module_ext_len = strlen(LT_MODULE_EXT);
 
-	system_module_dir = opendir(ircd_paths[IRCD_PATH_AUTOLOAD_MODULES]);
-
-	if(system_module_dir == NULL)
+#ifdef _WIN32
+	/* Native Windows: use FindFirstFile / FindNextFile. */
 	{
-		ilog(L_MAIN, "Could not load modules from %s: %s", ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], strerror(errno));
-		return;
-	}
+		WIN32_FIND_DATAA fd;
+		HANDLE hFind;
+		char pattern[PATH_MAX + 1];
 
-	while ((ldirent = readdir(system_module_dir)) != NULL)
-	{
-		size_t len = strlen(ldirent->d_name);
+		/* Build wildcard pattern: "<autoload_path>\*.dll" */
+		snprintf(pattern, sizeof(pattern), "%s\\*%s",
+		         ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], LT_MODULE_EXT);
 
-		if(len > module_ext_len &&
-			op_strncasecmp(ldirent->d_name + (len - module_ext_len), LT_MODULE_EXT, module_ext_len) == 0)
+		hFind = FindFirstFileA(pattern, &fd);
+		if(hFind == INVALID_HANDLE_VALUE)
 		{
-			(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
-					ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], OP_PATH_SEPARATOR, ldirent->d_name);
-			(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
+			ilog(L_MAIN, "Could not load modules from %s: error %lu",
+			     ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], (unsigned long)GetLastError());
+		}
+		else
+		{
+			do
+			{
+				size_t len = strlen(fd.cFileName);
+				if(len > module_ext_len &&
+				   op_strncasecmp(fd.cFileName + (len - module_ext_len),
+				                  LT_MODULE_EXT, module_ext_len) == 0)
+				{
+					snprintf(module_fq_name, sizeof(module_fq_name), "%s\\%s",
+					         ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], fd.cFileName);
+					(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
+				}
+			}
+			while(FindNextFileA(hFind, &fd));
+			FindClose(hFind);
 		}
 
+		/* Python modules: "<python_modules_path>\*.py" */
+		snprintf(pattern, sizeof(pattern), "%s\\*.py",
+		         ircd_paths[IRCD_PATH_PYTHON_MODULES]);
+		hFind = FindFirstFileA(pattern, &fd);
+		if(hFind != INVALID_HANDLE_VALUE)
+		{
+			do
+			{
+				size_t len = strlen(fd.cFileName);
+				if(len > 3 && strcmp(fd.cFileName + (len - 3), ".py") == 0)
+				{
+					snprintf(module_fq_name, sizeof(module_fq_name), "%s\\%s",
+					         ircd_paths[IRCD_PATH_PYTHON_MODULES], fd.cFileName);
+					(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_PYTHON, false);
+				}
+			}
+			while(FindNextFileA(hFind, &fd));
+			FindClose(hFind);
+		}
 	}
-	(void) closedir(system_module_dir);
-
-	/* Also load Python modules from the python_modules/ directory. */
-	DIR *pymod_dir = opendir(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
-	if (pymod_dir != NULL)
+#else
+	/* POSIX: opendir / readdir / closedir */
 	{
-		while ((ldirent = readdir(pymod_dir)) != NULL)
+		DIR *system_module_dir = NULL;
+		struct dirent *ldirent = NULL;
+
+		system_module_dir = opendir(ircd_paths[IRCD_PATH_AUTOLOAD_MODULES]);
+
+		if(system_module_dir == NULL)
+		{
+			ilog(L_MAIN, "Could not load modules from %s: %s",
+			     ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], strerror(errno));
+			return;
+		}
+
+		while ((ldirent = readdir(system_module_dir)) != NULL)
 		{
 			size_t len = strlen(ldirent->d_name);
-			if (len > 3 && strcmp(ldirent->d_name + (len - 3), ".py") == 0)
+
+			if(len > module_ext_len &&
+			   op_strncasecmp(ldirent->d_name + (len - module_ext_len),
+			                  LT_MODULE_EXT, module_ext_len) == 0)
 			{
 				(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
-				                ircd_paths[IRCD_PATH_PYTHON_MODULES],
+				                ircd_paths[IRCD_PATH_AUTOLOAD_MODULES],
 				                OP_PATH_SEPARATOR, ldirent->d_name);
-				(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_PYTHON, false);
+				(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
 			}
 		}
-		(void) closedir(pymod_dir);
+		(void) closedir(system_module_dir);
+
+		/* Also load Python modules from the python_modules/ directory. */
+		DIR *pymod_dir = opendir(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
+		if(pymod_dir != NULL)
+		{
+			while ((ldirent = readdir(pymod_dir)) != NULL)
+			{
+				size_t len = strlen(ldirent->d_name);
+				if(len > 3 && strcmp(ldirent->d_name + (len - 3), ".py") == 0)
+				{
+					(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
+					                ircd_paths[IRCD_PATH_PYTHON_MODULES],
+					                OP_PATH_SEPARATOR, ldirent->d_name);
+					(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_PYTHON, false);
+				}
+			}
+			(void) closedir(pymod_dir);
+		}
 	}
+#endif /* _WIN32 */
 }
 
 /* load_core_modules()

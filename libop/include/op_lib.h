@@ -57,8 +57,13 @@
  * ---------------------------------------------------------------------- */
 
 #ifdef _WIN32
-# include <process.h>
 # include <winsock2.h>
+# include <ws2tcpip.h>
+# include <windows.h>
+# include <process.h>
+# include <BaseTsd.h>    /* SSIZE_T */
+# include <direct.h>     /* _chdir, _getcwd */
+# include <io.h>         /* _access, _open, _close */
 
 # define op_get_errno()  do { errno = WSAGetLastError(); WSASetLastError(errno); } while (0)
 
@@ -68,7 +73,36 @@ typedef int    op_socklen_t;
 # define OP_PATH_SEPARATOR '\\'
 
 # ifndef PATH_MAX
-#  define PATH_MAX 128
+#  define PATH_MAX 260   /* MAX_PATH on Windows */
+# endif
+
+/* MSVC does not provide these POSIX types. */
+# ifndef _SSIZE_T_DEFINED
+typedef SSIZE_T ssize_t;
+#  define _SSIZE_T_DEFINED
+# endif
+# ifndef _MODE_T_DEFINED
+typedef unsigned int mode_t;
+#  define _MODE_T_DEFINED
+# endif
+# ifndef _PID_T_DEFINED
+typedef int pid_t;
+#  define _PID_T_DEFINED
+# endif
+# ifndef _UID_T_DEFINED
+typedef int uid_t;
+#  define _UID_T_DEFINED
+# endif
+# ifndef _GID_T_DEFINED
+typedef int gid_t;
+#  define _GID_T_DEFINED
+# endif
+
+/* Suppress GCC/Clang-specific attributes on MSVC. */
+# if defined(_MSC_VER) && !defined(__clang__)
+#  define __attribute__(x)
+#  define __builtin_expect(e, v) (e)
+#  define __extension__
 # endif
 
 /* Map BSD socket errno names to Winsock equivalents. */
