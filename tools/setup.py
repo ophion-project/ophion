@@ -3431,20 +3431,33 @@ def menu_newsd(conf):
     _menu_news_module(conf)
 
 
-def _find_mnews_path():
+def _mnews_prefix(conf_path=None):
+    """Return the installation prefix, trying conf_path first, then _detect_install_root().
+
+    conf_path is e.g. /home/kain/ircd/etc/ircd.conf  →  prefix = /home/kain/ircd
+    """
+    if conf_path:
+        # <prefix>/etc/ircd.conf  →  two levels up gives prefix
+        prefix = os.path.dirname(os.path.dirname(os.path.abspath(conf_path)))
+        if os.path.isdir(os.path.join(prefix, "etc")):
+            return prefix
+    return _detect_install_root()
+
+
+def _find_mnews_path(conf_path=None):
     """Return the path to m_news.py for editing.
 
     Preference order:
-      1. <prefix>/etc/m_news.py          — operator's editable copy (preferred)
+      1. <prefix>/etc/m_news.py            — operator's editable copy (preferred)
       2. <prefix>/modules/python/m_news.py — deployed copy
-      3. <src>/python_modules/m_news.py   — source tree fallback
+      3. <src>/python_modules/m_news.py    — source tree fallback
     """
-    install_root = _detect_install_root()
-    if install_root:
-        p = os.path.join(install_root, "etc", "m_news.py")
+    prefix = _mnews_prefix(conf_path)
+    if prefix:
+        p = os.path.join(prefix, "etc", "m_news.py")
         if os.path.isfile(p):
             return p
-        p = os.path.join(install_root, "modules", "python", "m_news.py")
+        p = os.path.join(prefix, "modules", "python", "m_news.py")
         if os.path.isfile(p):
             return p
     src_root = _detect_source_root()
@@ -3455,19 +3468,19 @@ def _find_mnews_path():
     return None
 
 
-def _mnews_etc_path():
+def _mnews_etc_path(conf_path=None):
     """Return the expected etc/m_news.py path, or None if we can't determine prefix."""
-    install_root = _detect_install_root()
-    if install_root:
-        return os.path.join(install_root, "etc", "m_news.py")
+    prefix = _mnews_prefix(conf_path)
+    if prefix:
+        return os.path.join(prefix, "etc", "m_news.py")
     return None
 
 
-def _mnews_modules_path():
+def _mnews_modules_path(conf_path=None):
     """Return the expected modules/python/m_news.py path."""
-    install_root = _detect_install_root()
-    if install_root:
-        return os.path.join(install_root, "modules", "python", "m_news.py")
+    prefix = _mnews_prefix(conf_path)
+    if prefix:
+        return os.path.join(prefix, "modules", "python", "m_news.py")
     return None
 
 
@@ -3528,22 +3541,22 @@ def _write_mnews_conf_key(path, key, value):
             fh.write(new_text)
 
 
-def _mnews_bootstrap_etc():
+def _mnews_bootstrap_etc(conf_path=None):
     """Copy m_news.py to etc/ if the etc/ copy doesn't exist yet.
 
     Returns the etc/ path on success, None if not possible.
     """
-    etc_path = _mnews_etc_path()
+    etc_path = _mnews_etc_path(conf_path)
     if etc_path is None:
         return None
     if os.path.isfile(etc_path):
         return etc_path          # already there
 
     # Find a source to copy from: modules/python/ or source tree
-    install_root = _detect_install_root()
+    prefix = _mnews_prefix(conf_path)
     src = None
-    if install_root:
-        p = os.path.join(install_root, "modules", "python", "m_news.py")
+    if prefix:
+        p = os.path.join(prefix, "modules", "python", "m_news.py")
         if os.path.isfile(p):
             src = p
     if src is None:
@@ -3564,9 +3577,9 @@ def _mnews_bootstrap_etc():
         return None
 
 
-def _mnews_deploy_to_modules(etc_path):
+def _mnews_deploy_to_modules(etc_path, conf_path=None):
     """Copy etc/m_news.py → modules/python/m_news.py."""
-    modules_path = _mnews_modules_path()
+    modules_path = _mnews_modules_path(conf_path)
     if modules_path is None:
         return False
     try:
@@ -3581,7 +3594,7 @@ def _mnews_deploy_to_modules(etc_path):
 def _menu_news_module(conf):
     """Interactive setup and configuration for m_news.py."""
     # Ensure etc/m_news.py exists as the operator's editable copy
-    _mnews_bootstrap_etc()
+    _mnews_bootstrap_etc(conf.path)
 
     while True:
         section("m_news.py — In-Process News Module")
@@ -3594,8 +3607,8 @@ def _menu_news_module(conf):
             warn("m_news.py is NOT in ircd.conf loadmodule list.")
 
         # ── locate config file ───────────────────────────────────────────────
-        mnews_path = _find_mnews_path()
-        etc_path   = _mnews_etc_path()
+        mnews_path = _find_mnews_path(conf.path)
+        etc_path   = _mnews_etc_path(conf.path)
         editing_etc = mnews_path is not None and mnews_path == etc_path
         if mnews_path:
             info(f"Config file: {mnews_path}")
@@ -3621,7 +3634,7 @@ def _menu_news_module(conf):
         print(f"  {'8)':<4} Cache TTL              {_cv('cache_ttl')} sec")
         print(f"  {'9)':<4} Fetch timeout          {_cv('fetch_timeout')} sec")
         if editing_etc:
-            modules_path = _mnews_modules_path()
+            modules_path = _mnews_modules_path(conf.path)
             if modules_path:
                 print(f"  {'D)':<4} Deploy etc/m_news.py → modules/python/")
         if not already_loaded:
@@ -3635,8 +3648,8 @@ def _menu_news_module(conf):
             break
 
         if choice == "d" and editing_etc:
-            if _mnews_deploy_to_modules(mnews_path):
-                ok(f"Deployed {mnews_path} → {_mnews_modules_path()}")
+            if _mnews_deploy_to_modules(mnews_path, conf.path):
+                ok(f"Deployed {mnews_path} → {_mnews_modules_path(conf.path)}")
                 info("Reload the module in IRC to apply:  /modunload m_news.py && /modload m_news.py")
             prompt("Press Enter to continue", default="")
             continue
@@ -4251,17 +4264,23 @@ def _build_warn_missing_features(build_dir):
     python_val = opts.get("python", {}).get("value", "auto")
     geoip_val  = opts.get("geoip",  {}).get("value", "auto")
 
-    # Read the generated config.h to see what was actually enabled
-    config_h = os.path.join(build_dir, "config.h")
+    # Read the generated setup.h to see what was actually enabled.
+    # Meson writes it to <build_dir>/include/setup.h (from include/setup.h.meson).
     have_python = False
     have_geoip  = False
-    if os.path.isfile(config_h):
-        try:
-            cfg_text = open(config_h).read()
-            have_python = "HAVE_PYTHON3" in cfg_text
-            have_geoip  = "HAVE_MAXMINDDB" in cfg_text
-        except Exception:
-            pass
+    for candidate in (
+        os.path.join(build_dir, "include", "setup.h"),
+        os.path.join(build_dir, "setup.h"),
+        os.path.join(build_dir, "config.h"),
+    ):
+        if os.path.isfile(candidate):
+            try:
+                cfg_text = open(candidate).read()
+                have_python = "HAVE_PYTHON3"   in cfg_text
+                have_geoip  = "HAVE_MAXMINDDB" in cfg_text
+            except Exception:
+                pass
+            break
 
     if not have_python:
         print()
