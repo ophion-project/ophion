@@ -404,15 +404,21 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 		geoip_format_location(target_p, geo_loc, sizeof geo_loc);
 		if (target_p->localClient->geoip_asn != 0)
 		{
-			snprintf(geo_buf, sizeof geo_buf, "%s | AS%u%s%s",
-			         geo_loc,
-			         target_p->localClient->geoip_asn,
-			         target_p->localClient->geoip_asorg[0] ? " " : "",
-			         target_p->localClient->geoip_asorg);
+			if (target_p->localClient->geoip_asorg[0])
+				snprintf(geo_buf, sizeof geo_buf,
+				         "Connecting from %s \xe2\x80\x94 %s (AS%u)",
+				         geo_loc,
+				         target_p->localClient->geoip_asorg,
+				         target_p->localClient->geoip_asn);
+			else
+				snprintf(geo_buf, sizeof geo_buf,
+				         "Connecting from %s \xe2\x80\x94 AS%u",
+				         geo_loc,
+				         target_p->localClient->geoip_asn);
 		}
 		else
 		{
-			op_strlcpy(geo_buf, geo_loc, sizeof geo_buf);
+			snprintf(geo_buf, sizeof geo_buf, "Connecting from %s", geo_loc);
 		}
 		sendto_one_numeric(source_p, RPL_WHOISCOUNTRY,
 		                   form_str(RPL_WHOISCOUNTRY),

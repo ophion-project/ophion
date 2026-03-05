@@ -4993,14 +4993,19 @@ def menu_nuke_rebuild(build_type=None):
     print()
 
     # ---- Copy all Python modules from source tree --------------------------
-    # meson install_data only covers modules listed in python_modules/meson.build.
-    # Any extra .py files the user has added to python_modules/ must be copied
-    # manually so they are available after a nuke.
+    # meson install_data only covers modules explicitly listed in
+    # python_modules/meson.build.  Ensure the full set of .py files is
+    # deployed — including m_news.py and m_example.py — and create the
+    # destination directory if meson did not (e.g. when HAVE_PYTHON is off).
     py_src = os.path.join(src_root, "python_modules")
     py_dst = os.path.join(prefix, "modules", "python")
-    if os.path.isdir(py_src) and os.path.isdir(py_dst):
+    if os.path.isdir(py_src):
+        try:
+            os.makedirs(py_dst, exist_ok=True)
+        except Exception as e:
+            warn(f"Could not create {py_dst}: {e}")
         copied = []
-        for fname in os.listdir(py_src):
+        for fname in sorted(os.listdir(py_src)):
             if not fname.endswith(".py"):
                 continue
             src_file = os.path.join(py_src, fname)
@@ -5011,7 +5016,9 @@ def menu_nuke_rebuild(build_type=None):
             except Exception as e:
                 warn(f"Could not copy {fname}: {e}")
         if copied:
-            ok(f"Python modules installed: {', '.join(copied)}")
+            ok(f"Python modules deployed to {py_dst}: {', '.join(copied)}")
+        else:
+            warn(f"No .py files found in {py_src} to deploy.")
     print()
 
     # Regenerate dhparams.pem using the freshly built ophion-mkdhparam so the file

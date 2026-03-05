@@ -599,13 +599,16 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 		geoip_format_location(source_p, geo_loc, sizeof geo_loc);
 		if (source_p->localClient->geoip_asn != 0)
 		{
-			snprintf(asn_buf, sizeof asn_buf, " | AS%u%s%s",
-			         source_p->localClient->geoip_asn,
-			         source_p->localClient->geoip_asorg[0] ? " " : "",
-			         source_p->localClient->geoip_asorg);
+			if (source_p->localClient->geoip_asorg[0])
+				snprintf(asn_buf, sizeof asn_buf, " \xe2\x80\x94 %s (AS%u)",
+				         source_p->localClient->geoip_asorg,
+				         source_p->localClient->geoip_asn);
+			else
+				snprintf(asn_buf, sizeof asn_buf, " \xe2\x80\x94 AS%u",
+				         source_p->localClient->geoip_asn);
 		}
 		sendto_realops_snomask(SNO_CCONN, L_ALL,
-		    "GeoIP: %s (%s@%s) | %s%s",
+		    "GeoIP: %s (%s@%s) connecting from %s%s",
 		    source_p->name, source_p->username, source_p->orighost,
 		    geo_loc, asn_buf);
 	}
