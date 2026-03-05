@@ -25,4 +25,4 @@ XLINE [time] <gecos> ON <server> :<reason>
 Will attempt to set the XLINE on <server> if <server> accepts
 remote xlines.
 
-- Requires Oper Priv: oper:xline
+- Requires Oper Priv: oper:ban

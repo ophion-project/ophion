@@ -105,6 +105,7 @@ meson setup build --prefix=$HOME/ircd && ninja -C build install
 | `python` | `auto` | Python 3 module bridge |
 | `geoip` | `auto` | GeoIP lookups via libmaxminddb |
 | `discord` | `auto` | Discord bridge daemon |
+| `newsd` | `auto` | News bot daemon (requires Python) |
 | `nicklen` | `32` | Max nickname length (9–64) |
 | `topiclen` | `390` | Max topic length (80–1024) |
 | `whowas-history-length` | `15000` | WHOWAS ring size |
@@ -124,8 +125,10 @@ bin/
   ophion-mkfingerprint  — SPKI certificate fingerprint tool
   mkpasswd              — SHA-512 password hash helper
   discordd              — Discord bridge daemon
+  newsd                 — News bot daemon (optional)
 etc/
   ircd.conf             — server configuration
+  newsd.conf.example    — news bot configuration template
   ban.db                — persistent bans (K/D/X-lines, RESVs, GAGs)
   services.db           — services database
   tls/                  — TLS certificates
@@ -390,6 +393,86 @@ Runtime pause (survives REHASH; requires `oper:info`):
 SVCPAUSE [GLOBAL]    — suspend enforcement
 SVCRESUME [GLOBAL]   — resume enforcement
 ```
+
+---
+
+## News Bot (newsd)
+
+`newsd` is a standalone async IRC bot that delivers news headlines from 35+ RSS sources to channels on demand or on a timer.  It connects as a regular IRC client and can optionally oper-up for flood immunity and kick protection.
+
+### Quick start
+
+```sh
+# Install (built automatically when Python is available)
+meson setup build -Dnewsd=enabled && ninja -C build install
+
+# Or run directly from the source tree
+python3 newsd/newsd.py /etc/ophion/newsd.conf
+
+# Optional: install feedparser for more reliable RSS parsing
+pip3 install feedparser
+```
+
+Copy `doc/newsd.conf.example` to `/etc/ophion/newsd.conf` and set at minimum `host`, `nick`, and `autojoin`.
+
+### Commands (in channel or PM)
+
+| Command | Description |
+|---------|-------------|
+| `!news [topic] [leaning] [source]` | Fetch headlines; all arguments optional |
+| `!sources [topic\|leaning]` | List available source keys |
+| `!newshelp` | Show command usage |
+| `!newsjoin #channel` | Make bot join a channel (oper nicks only) |
+| `!newsleave #channel` | Make bot leave a channel (oper nicks only) |
+
+**Topics:** `world` (default), `us`, `politics`, `tech`, `science`, `business`, `finance`, `sports`, `health`, `environment`, `climate`, `entertainment`, `uk`, `europe`
+
+**Leanings:** `left`, `center-left`, `center`, `center-right`, `right`, `libertarian`, `liberal`, `conservative`, `neutral`
+
+**Examples:**
+
+```
+!news                     → 5 world headlines (default)
+!news tech                → TechCrunch, Ars Technica, Wired, …
+!news politics left       → NPR, Guardian, The Intercept
+!news us right            → Fox News, NY Post
+!news bbc                 → BBC only
+!sources environment      → list environment-topic sources
+```
+
+### Oper integration (recommended)
+
+Create a minimal privset and operator block in `ircd.conf`:
+
+```
+privset "service" {
+    privs = oper:info;
+};
+
+operator "newsbot" {
+    user     = "newsbot@127.0.0.1";
+    password = "secret-oper-password";
+    privset  = "service";
+};
+```
+
+Then set `oper_name` and `oper_pass` in `newsd.conf`.  Oper status grants flood-limit immunity and prevents the bot from being kicked permanently.
+
+### Key configuration options
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `host` | `127.0.0.1` | IRC server address |
+| `port` | `6667` | IRC server port |
+| `ssl` | `false` | Use TLS |
+| `nick` | `NewsBot` | Bot nickname |
+| `autojoin` | `["#news"]` | Channels to join on startup |
+| `max_headlines` | `5` | Headlines per `!news` command |
+| `auto_post_interval` | `0` | Seconds between auto-posts (0 = disabled) |
+| `cache_ttl` | `300` | Feed cache lifetime in seconds |
+| `command_prefix` | `!` | Command trigger character |
+
+See `doc/newsd.conf.example` for the full option reference.
 
 ---
 
