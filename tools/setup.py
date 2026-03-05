@@ -4661,6 +4661,50 @@ def menu_nuke_rebuild(build_type=None):
 # Python Modules menu
 # ---------------------------------------------------------------------------
 
+def _detect_available_python_modules():
+    """
+    Return a list of (basename, description) for Python modules that can be
+    loaded via loadmodule in ircd.conf.
+
+    Detection order:
+      1. python_modules/ in the source tree (e.g. m_example.py)
+      2. <install_root>/modules/ — installed .py modules
+    Deduplicates by basename so source-tree entries take precedence.
+    """
+    found = {}   # basename → description
+
+    # Brief descriptions for well-known modules
+    _KNOWN = {
+        "m_example.py":  "example Python module (demonstrates the API)",
+        "discordd.py":   "Discord gateway bridge (relay IRC ↔ Discord)",
+        "newsd.py":      "newsd news-bot bridge (relay RSS/Atom feeds to channels)",
+    }
+
+    def _scan_dir(path):
+        try:
+            for entry in sorted(os.scandir(path), key=lambda e: e.name):
+                if entry.is_file() and entry.name.endswith(".py") and not entry.name.startswith("_"):
+                    name = entry.name
+                    if name not in found:
+                        found[name] = _KNOWN.get(name, "")
+        except (PermissionError, FileNotFoundError):
+            pass
+
+    src_root = _detect_source_root()
+    if src_root:
+        _scan_dir(os.path.join(src_root, "python_modules"))
+        # Also expose the standalone daemons — they can be referenced by path
+        for subdir in ("discordd", "newsd"):
+            d = os.path.join(src_root, subdir)
+            _scan_dir(d)
+
+    install_root = _detect_install_root()
+    if install_root:
+        _scan_dir(os.path.join(install_root, "modules"))
+
+    return list(found.items())   # [(basename, description), …]
+
+
 def menu_python_modules(conf):
     """Manage Python (.py) modules loaded in ircd.conf."""
     section("Python Modules")
@@ -4688,7 +4732,38 @@ def menu_python_modules(conf):
         if choice == "0":
             break
         elif choice == "1":
-            name = prompt("Module filename (e.g. m_example.py)").strip()
+            available = _detect_available_python_modules()
+            already   = set(conf.list_python_modules())
+            # Filter to modules not yet loaded (show all, mark loaded ones)
+            if available:
+                print()
+                info("Available Python modules (detected in source/install tree):")
+                for i, (bname, desc) in enumerate(available, 1):
+                    tag = " [loaded]" if bname in already else ""
+                    desc_str = f" — {desc}" if desc else ""
+                    print(f"    {i}) {bname}{desc_str}{tag}")
+                print(f"    {len(available)+1}) Enter custom filename")
+                print()
+                pick = prompt(
+                    f"Select module (1-{len(available)+1}, 0 to cancel)",
+                    default="0"
+                ).strip()
+                if pick == "0":
+                    continue
+                try:
+                    idx = int(pick) - 1
+                    if idx == len(available):
+                        name = prompt("Module filename (e.g. m_example.py)").strip()
+                    elif 0 <= idx < len(available):
+                        name = available[idx][0]
+                    else:
+                        warn("Invalid selection.")
+                        continue
+                except ValueError:
+                    warn("Invalid input.")
+                    continue
+            else:
+                name = prompt("Module filename (e.g. m_example.py)").strip()
             if not name:
                 continue
             if not name.endswith(".py"):
