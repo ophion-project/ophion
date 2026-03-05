@@ -29,97 +29,222 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 
 ## Building
 
-### Prerequisites
+Ophion uses [Meson](https://mesonbuild.com/) + [Ninja](https://ninja-build.org/) as its sole build system. There is no `./configure` script. Meson 0.60 or later and Ninja 1.8 or later are required on all platforms.
 
-**Required:**
+### Dependencies
+
+**Required on all platforms:**
 
 | Dependency | Min version | Purpose |
 |------------|-------------|---------|
 | Meson | 0.60 | Build system |
 | Ninja | 1.8 | Build executor |
-| GCC or Clang | GCC 9 / Clang 10 | C11 compiler |
-| flex | — | Config file lexer |
-| bison | — | Config file parser |
-| wolfSSL | 5.x | TLS + SASL crypto — see note below |
+| GCC or Clang | GCC 9 / Clang 10 | C11 compiler (MSVC 2019+ on Windows) |
+| wolfSSL | 5.x | TLS + SASL crypto — **must be built with `--enable-opensslall`** |
 | SQLite3 | 3.35 | Services and ban databases |
+
+> `flex` and `bison` are **not required**. The configuration-file parser is pre-generated; the generators are probed only for future use and will not block the build if absent.
 
 **Optional:**
 
-| Dependency | Build flag | Enables |
-|------------|------------|---------|
-| Python 3.8+ | `-Dpython=enabled` | Python module bridge; setup wizard |
-| PCRE2 (`libpcre2-8`) | `-Dfilter=enabled` | PCRE2 regex spam filter (`extensions/filter.so`) |
-| libzstd | auto | zstd server-link compression (`STARTCOMPRESS`) |
-| libmaxminddb | `-Dgeoip=enabled` | GeoIP country/city/ASN lookups |
-| liburing | `-Dio-uring=enabled` | io_uring async I/O backend |
+| Dependency | Build flag | Available on | Enables |
+|------------|------------|--------------|---------|
+| Python 3.8+ | `-Dpython=enabled` | All | Python module bridge; setup wizard; newsd; discordd |
+| PCRE2 (`libpcre2-8`) | `-Dfilter=enabled` | All | PCRE2 regex spam filter (`extensions/filter.so`) |
+| libzstd | auto | All | zstd server-link compression (`STARTCOMPRESS`) |
+| libmaxminddb | `-Dgeoip=enabled` | Linux / macOS / FreeBSD | GeoIP country/city/ASN lookups |
+| liburing | `-Dio-uring=enabled` | **Linux only** | io_uring async I/O backend |
 
-> **wolfSSL build note:** wolfSSL must be built with `--enable-opensslall` (or at minimum `--enable-opensslextra`). Since wolfSSL 5.8.0, `--enable-opensslall` and `--enable-opensslcoexist` are mutually exclusive — distro packages that use coexist-only mode (e.g. Arch `wolfssl ≥ 5.8.4`) will not work. Rebuild from source if needed:
+> **wolfSSL compatibility:** wolfSSL must be built with `--enable-opensslall` (or `--enable-opensslextra`). Since wolfSSL 5.8.0, `--enable-opensslall` and `--enable-opensslcoexist` are mutually exclusive. Distro packages that switched to coexist-only mode (e.g. Arch `wolfssl ≥ 5.8.4`) will fail the build. Build from source when in doubt:
 > ```sh
+> git clone https://github.com/wolfSSL/wolfssl && cd wolfssl
+> ./autogen.sh
 > ./configure --enable-opensslall --enable-keygen --prefix=/usr
 > make && sudo make install
 > ```
 
+---
+
+### Linux
+
+#### Debian / Ubuntu
+
 ```sh
-# Debian/Ubuntu
-apt-get install build-essential meson ninja-build flex bison \
-    libwolfssl-dev libsqlite3-dev python3 \
+apt-get install build-essential meson ninja-build \
+    libwolfssl-dev libsqlite3-dev \
+    python3 python3-dev \
     libpcre2-dev libzstd-dev libmaxminddb-dev liburing-dev
-
-# Fedora/RHEL
-dnf install gcc meson ninja-build flex bison \
-    wolfssl-devel sqlite-devel python3 \
-    pcre2-devel libzstd-devel libmaxminddb-devel liburing-devel
-
-# Arch Linux
-pacman -S base-devel meson ninja flex bison wolfssl sqlite python \
-    pcre2 zstd libmaxminddb liburing
-
-# Alpine Linux
-apk add build-base meson ninja flex bison wolfssl-dev sqlite-dev python3 \
-    pcre2-dev zstd-dev libmaxminddb-dev liburing-dev
-
-# macOS (Homebrew)
-brew install meson ninja flex bison wolfssl sqlite python3 zstd libmaxminddb
 ```
+
+> If `libwolfssl-dev` is not available in your release (it was added to Debian bookworm / Ubuntu 23.04), build wolfSSL from source as shown above and pass `--prefix=/usr/local`.
+
+#### Fedora / RHEL / Rocky Linux
+
+wolfSSL is not in the Fedora/RHEL package repositories; build it from source first (see the wolfSSL note above), then install the remaining dependencies:
+
+```sh
+dnf install gcc meson ninja-build \
+    sqlite-devel \
+    python3 python3-devel \
+    pcre2-devel libzstd-devel libmaxminddb-devel liburing-devel
+```
+
+#### Arch Linux
+
+The official `wolfssl` package (≥ 5.8.4) uses `--enable-opensslcoexist` and **will not work**. Install [`wolfssl-git`](https://aur.archlinux.org/packages/wolfssl-git) from the AUR (which builds with `--enable-opensslall`), or build from source. Then install the rest:
+
+```sh
+pacman -S base-devel meson ninja sqlite python pcre2 zstd libmaxminddb liburing
+```
+
+#### Alpine Linux
+
+```sh
+apk add build-base meson ninja-build wolfssl-dev sqlite-dev \
+    python3 python3-dev \
+    pcre2-dev zstd-dev libmaxminddb-dev liburing-dev
+```
+
+---
+
+### macOS (Homebrew)
+
+`liburing` (io_uring) is **Linux-only** and is not available on macOS. All other optional dependencies are available via Homebrew:
+
+```sh
+brew install meson ninja wolfssl sqlite python3 pcre2 zstd libmaxminddb
+```
+
+Configure with io_uring explicitly disabled:
+
+```sh
+meson setup build --prefix="$HOME/ircd" -Dio-uring=disabled
+ninja -C build && ninja -C build install
+```
+
+> If Homebrew wolfSSL fails the build with a `wolfSSL OPENSSL_EXTRA` error, reinstall it with `brew reinstall wolfssl` or build from source (see above). Make sure Homebrew's prefix is on `PKG_CONFIG_PATH` if you see "wolfssl not found":
+> ```sh
+> export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$PKG_CONFIG_PATH"
+> ```
+
+---
+
+### FreeBSD
+
+```sh
+pkg install meson ninja wolfssl sqlite3 python3 pcre2 zstd libmaxminddb
+```
+
+`liburing` is Linux-specific; pass `-Dio-uring=disabled` (it is auto-disabled when absent, but being explicit avoids ambiguity). PCRE2 JIT is available on amd64 / arm64.
+
+```sh
+meson setup build --prefix="$HOME/ircd" -Dio-uring=disabled
+ninja -C build && ninja -C build install
+```
+
+---
+
+### Windows (MSVC)
+
+Ophion builds natively on Windows using the **MSVC** toolchain. `io_uring` is not available on Windows.
+
+**1. Install Visual Studio 2019 or later** with the **Desktop development with C++** workload. The free [Community edition](https://visualstudio.microsoft.com/downloads/) is sufficient.
+
+**2. Install Python 3.8+** from <https://python.org>. Check "Add Python to PATH" during setup.
+
+**3. In a Developer Command Prompt for VS**, install Meson and Ninja:
+
+```cmd
+pip install meson ninja
+```
+
+**4. Install [vcpkg](https://vcpkg.io/)** and use it to get the library dependencies:
+
+```cmd
+git clone https://github.com/microsoft/vcpkg
+cd vcpkg && bootstrap-vcpkg.bat && vcpkg integrate install
+vcpkg install sqlite3:x64-windows pcre2:x64-windows zstd:x64-windows
+cd ..
+```
+
+**5. Build wolfSSL from source** (vcpkg's wolfSSL is not built with `--enable-opensslall`):
+
+```cmd
+git clone https://github.com/wolfSSL/wolfssl && cd wolfssl
+cmake -S . -B build_msvc -G "Visual Studio 17 2022" -A x64 ^
+      -DWOLFSSL_OPENSSLALL=yes -DWOLFSSL_KEYGEN=yes ^
+      -DCMAKE_INSTALL_PREFIX=C:\wolfssl
+cmake --build build_msvc --config Release
+cmake --install build_msvc --config Release
+cd ..
+```
+
+**6. Configure and build Ophion** from the source directory in a Developer Command Prompt:
+
+```cmd
+set PKG_CONFIG_PATH=C:\wolfssl\lib\pkgconfig;%PKG_CONFIG_PATH%
+set CMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
+meson setup build --prefix="%USERPROFILE%\ophion" ^
+      -Dio-uring=disabled -Dgeoip=disabled
+ninja -C build
+ninja -C build install
+```
+
+> **Modules on Windows** are installed as `.dll` files (e.g. `m_ban.dll`) under `modules\` and `extensions\`.
+>
+> **GeoIP (`libmaxminddb`)** is not available via vcpkg. Pass `-Dgeoip=disabled` or build libmaxminddb from source.
+
+---
 
 ### Build and Install
 
 ```sh
+# Default — debug-optimised build, installed to /usr/local
 meson setup build
 ninja -C build
-ninja -C build install          # default prefix: /usr/local
+sudo ninja -C build install
 
 # Home directory (no root needed)
-meson setup build --prefix=$HOME/ircd && ninja -C build install
+meson setup build --prefix="$HOME/ircd"
+ninja -C build && ninja -C build install
 
-# Run without installing
+# Production / release build (full optimisation, no debug symbols)
+meson setup build --buildtype=release --prefix=/opt/ophion
+ninja -C build && sudo ninja -C build install
+
+# Run from the build tree without installing (development)
 ./build/ircd/ophion -configfile ircd/ircd.conf.example
 ```
+
+After `meson setup` completes, Meson prints a dependency summary. Confirm that wolfSSL, sqlite3, and any features you need show `YES` before building.
 
 ### Build Options
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `filter` | `auto` | PCRE2 regex spam filter extension (requires libpcre2-8) |
-| `io-uring` | `auto` | io_uring async I/O (requires liburing) |
-| `python` | `auto` | Python 3 module bridge |
+| `io-uring` | `auto` | io_uring async I/O — Linux only (requires liburing) |
+| `python` | `auto` | Python 3 module bridge and setup wizard |
 | `geoip` | `auto` | GeoIP lookups via libmaxminddb |
-| `discord` | `auto` | Discord bridge daemon |
+| `discord` | `auto` | Discord bridge daemon (requires Python) |
 | `newsd` | `auto` | News bot daemon (requires Python) |
 | `nicklen` | `32` | Max nickname length (9–64) |
 | `topiclen` | `390` | Max topic length (80–1024) |
 | `whowas-history-length` | `15000` | WHOWAS ring size |
 | `b_lto` | `true` | Link-time optimisation |
+| `b_pie` | `true` | Position-independent executable |
 
 ```sh
-meson setup build --prefix=/opt/ophion -Db_ndebug=true
+# Example: production install to /opt/ophion with all optional features forced on
+meson setup build --prefix=/opt/ophion --buildtype=release \
+    -Dfilter=enabled -Dgeoip=enabled -Dpython=enabled
 ```
 
 ### Installed Layout
 
 ```
 bin/
-  ophion                — ircd binary
+  ophion                — ircd binary  (ophion.exe on Windows)
   ophion-setup          — interactive configuration tool
   ophion-mkdhparam      — DH parameter generator (RFC 3526 FFDHE groups)
   ophion-mkfingerprint  — SPKI certificate fingerprint tool
@@ -132,10 +257,26 @@ etc/
   ban.db                — persistent bans (K/D/X-lines, RESVs, GAGs)
   services.db           — services database
   tls/                  — TLS certificates
-lib/ophion/modules/     — loadable modules (.so)
-lib/ophion/extensions/  — optional extensions (.so)
+lib/ophion/modules/     — loadable modules (.so / .dll)
+lib/ophion/extensions/  — optional extensions (.so / .dll)
 logs/                   — log directory
 ```
+
+### Troubleshooting
+
+**`wolfSSL OPENSSL_EXTRA` configure error** — Your wolfSSL installation was built without `--enable-opensslall`. Rebuild from source as described in the wolfSSL note above.
+
+**`wolfssl not found`** — If wolfSSL was installed to a non-standard prefix (e.g. `/usr/local`), set `PKG_CONFIG_PATH`:
+```sh
+export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:$PKG_CONFIG_PATH"
+```
+or pass the path explicitly: `meson setup build -Dpkg_config_path=/usr/local/lib/pkgconfig`.
+
+**`sqlite3 not found`** — Install `libsqlite3-dev` (apt), `sqlite-devel` (dnf), `sqlite` (pacman), or `sqlite-dev` (apk). On some distros the pkg-config file is missing; Meson falls back to a direct library probe automatically.
+
+**Build fails on macOS with linker warnings about `-z` flags** — These GNU ld flags are silently dropped on Apple ld via `get_supported_link_arguments()`; the warnings are harmless and the build will succeed.
+
+**Python not found despite being installed** — Meson looks for `python3`. Ensure `python3` is in `PATH` and `python3-dev` (or `python3-devel`) is installed. On Windows, install Python from <https://python.org> and ensure it is on `PATH`.
 
 ---
 
