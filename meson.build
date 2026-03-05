@@ -1,5 +1,5 @@
 project('ophion', 'c',
-  version : '0.12',
+  version : '0.13',
   license : 'GPL-2.0-or-later',
   meson_version : '>=0.60',
   default_options : [

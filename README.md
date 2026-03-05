@@ -1544,9 +1544,9 @@ tests/            Test suites
   test_services.py  Services layer integration tests
   test_s2s_link.py  Server-to-server link tests
   test_ircx.py      IRCX protocol tests
-  test_stress.py    Comprehensive 154-section stress test covering
-                    all major subsystems including §24 PROXY v2 and
-                    §25 SVCPAUSE/SVCRESUME
+  test_stress.py    Comprehensive 155-section stress test covering
+                    all major subsystems including §24 PROXY v2,
+                    §25 SVCPAUSE/SVCRESUME, and §28 GeoIP subsystem
   … (other integration and unit tests)
 tools/            Developer and admin tools
   setup.py          Interactive setup and configuration wizard (ophion-setup)

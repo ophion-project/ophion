@@ -4230,6 +4230,137 @@ def _read_build_prefix(build_dir):
     return None
 
 
+def menu_run_tests(conf=None):
+    """
+    Run the Ophion test suite against a live server or as a dry unit test run.
+
+    Options
+    -------
+    1) Smoke test (smoketest.sh) — builds from source tarball, runs ircd in
+       temp dir, checks basic IRC operations.  Requires a tarball argument.
+    2) Unit tests  (meson test) — runs all registered unit and integration
+       tests in the existing build directory; no live server required.
+    3) Stress test (test_stress.py) — comprehensive 155-section live stress
+       test against a running ircd on 127.0.0.1:16667.  Server must be running.
+    4) newsd unit tests — runs the news bot's own unit tests in newsd/tests/.
+    """
+    import subprocess
+
+    section("Run Test Suite")
+
+    src_root = _detect_source_root()
+    build_dir = os.path.join(src_root or ".", "build") if src_root else None
+
+    print("  Select a test type:")
+    print("  1) Unit tests          (meson test — no live server needed)")
+    print("  2) Smoke test          (smoketest.sh — builds from tarball)")
+    print("  3) Stress test         (test_stress.py — requires live ircd on :16667)")
+    print("  4) newsd unit tests    (newsd/tests/test_newsd.py)")
+    print("  0) Back")
+    print()
+
+    choice = prompt("Test type", default="1", choices=["1", "2", "3", "4", "0"])
+    if choice == "0":
+        return
+
+    # ---- 1. Unit tests via meson test -------------------------------------
+    if choice == "1":
+        if not build_dir or not os.path.exists(os.path.join(build_dir, "build.ninja")):
+            err("No build directory found.  Build first with option 12.")
+            return
+        info(f"Running: meson test -C {build_dir}")
+        meson = shutil.which("meson")
+        if not meson:
+            err("meson not found.")
+            return
+        r = subprocess.run([meson, "test", "-C", build_dir, "--print-errorlogs"])
+        if r.returncode == 0:
+            ok("All unit tests passed.")
+        else:
+            warn("Some tests failed — check the output above.")
+        return
+
+    # ---- 2. Smoke test ----------------------------------------------------
+    if choice == "2":
+        if not src_root:
+            err("Source root not found.")
+            return
+        smoke = os.path.join(src_root, "tools", "smoketest.sh")
+        if not os.path.isfile(smoke):
+            err(f"smoketest.sh not found at: {smoke}")
+            return
+        tarball = prompt(
+            "Path to source tarball (ophion-x.y.tar.gz)",
+            default="",
+        )
+        if not tarball or not os.path.isfile(tarball):
+            err(f"Tarball not found: {tarball}")
+            return
+        info(f"Running: sh {smoke} {tarball}")
+        r = subprocess.run(["sh", smoke, tarball])
+        if r.returncode == 0:
+            ok("Smoke test PASSED.")
+        else:
+            warn("Smoke test FAILED — see output above.")
+        return
+
+    # ---- 3. Stress test ---------------------------------------------------
+    if choice == "3":
+        if not src_root:
+            err("Source root not found.")
+            return
+        stress = os.path.join(src_root, "tests", "test_stress.py")
+        if not os.path.isfile(stress):
+            err(f"test_stress.py not found at: {stress}")
+            return
+
+        info("The stress test requires a running Ophion server on 127.0.0.1:16667")
+        info("with an oper account: testoper / testpass123")
+        info("")
+        warn("The test sends thousands of IRC messages and will trigger flood limits.")
+        warn("Do NOT run against a production server with real users.")
+        print()
+
+        if not prompt_yn("Continue with stress test?", default="no"):
+            return
+
+        python3 = shutil.which("python3") or shutil.which("python")
+        if not python3:
+            err("python3 not found.")
+            return
+        info(f"Running: {python3} {stress}")
+        print()
+        r = subprocess.run([python3, stress], cwd=src_root)
+        if r.returncode == 0:
+            ok("Stress test PASSED — all checks passed.")
+        else:
+            warn("Stress test FAILED — see output above.")
+        return
+
+    # ---- 4. newsd unit tests -----------------------------------------------
+    if choice == "4":
+        if not src_root:
+            err("Source root not found.")
+            return
+        newsd_test = os.path.join(src_root, "newsd", "tests", "test_newsd.py")
+        if not os.path.isfile(newsd_test):
+            err(f"test_newsd.py not found at: {newsd_test}")
+            return
+        python3 = shutil.which("python3") or shutil.which("python")
+        if not python3:
+            err("python3 not found.")
+            return
+        info(f"Running: {python3} -m unittest discover -s newsd/tests -v")
+        r = subprocess.run(
+            [python3, "-m", "unittest", "discover", "-s", "newsd/tests", "-v"],
+            cwd=src_root,
+        )
+        if r.returncode == 0:
+            ok("newsd tests passed.")
+        else:
+            warn("newsd tests failed — see output above.")
+
+
 def menu_rebuild():
     """
     Quick rebuild using the existing meson build directory.
@@ -4656,6 +4787,7 @@ def menu_main(conf):
         print(f"  21) GeoIP               (country/city/ASN lookups + extbans){geoip_status}")
         print(f"  22) News Bot (newsd)    (IRC headline service, 35+ sources){newsd_status}")
         print("  17) Keep-alive crontab  (auto-restart if server stops)")
+        print("  23) Run tests           (unit, smoke, stress, newsd)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
         print("  11) Other setups")
@@ -4679,7 +4811,7 @@ def menu_main(conf):
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18","19","20","21","22"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18","19","20","21","22","23"]
         if not from_install:
             valid.append("12")
             if has_build:
@@ -4705,6 +4837,7 @@ def menu_main(conf):
         elif choice == "20": menu_dnsbl_iplist(conf)
         elif choice == "21": menu_geoip(conf)
         elif choice == "22": menu_newsd(conf)
+        elif choice == "23": menu_run_tests(conf)
         elif choice == "12" and not from_install: menu_build_install()
         elif choice == "15" and not from_install: menu_rebuild()
         elif choice == "14": menu_check_config(conf)
@@ -5285,6 +5418,8 @@ def main():
                         choices=["release", "debugoptimized", "debug"],
                         default=None,
                         help="Meson build type: release (default), debugoptimized, or debug")
+    parser.add_argument("--test", action="store_true",
+                        help="Open the test runner menu (unit / smoke / stress / newsd tests)")
     parser.add_argument("--check-deps", action="store_true",
                         help="Check build dependencies and exit")
     parser.add_argument("--checkconf", action="store_true",
@@ -5333,6 +5468,11 @@ def main():
     # ---- Nuke-debug shorthand ----------------------------------------------
     if args.nuke_debug:
         menu_nuke_rebuild(build_type="debug")
+        return
+
+    # ---- Test runner mode --------------------------------------------------
+    if args.test:
+        menu_run_tests()
         return
 
     # ---- Auto-detect config path -------------------------------------------

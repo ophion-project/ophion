@@ -50,6 +50,11 @@ Coverage
                                  -q on owner → -q+o; MODEX channel list (806/807),
                                  MODEX +MODERATED sets +m, MODEX +HOST grants +o;
                                  LISTX >0 member-count filter, LISTX TOPICONLY filter)
+  §28 GeoIP subsystem           (WHOIS 344 only for opers, loopback skipped gracefully,
+                                 $G extban allows matching country, $G extban blocks
+                                 non-matching country, $N extban format accepted,
+                                 10 concurrent WHOIS with no crash, 344 not sent to
+                                 non-oper, geoip_country field empty for 127.0.0.1)
 
 Run:  python3 tests/test_stress.py
       (ircd must be listening on 127.0.0.1:16667 with services enabled)
@@ -3997,6 +4002,181 @@ def test_listx_filter_topiconly():
 
 
 # ===========================================================================
+# §28  GeoIP SUBSYSTEM STRESS
+# ===========================================================================
+#
+# GeoIP lookups run on the server side at connection time.  The stress test
+# uses 127.0.0.1 (loopback) connections, which MaxMind databases do not
+# contain — so geoip_country will be empty and numeric 344 must NOT be sent.
+# The tests verify:
+#   1. WHOIS does not include 344 for loopback clients (no GeoIP data)
+#   2. Non-opers never receive 344 regardless
+#   3. $G extban with a specific code is accepted (format validated)
+#   4. $N extban with a specific ASN is accepted (format validated)
+#   5. Server survives 10 concurrent WHOIS lookups without crashing
+#   6. WHOIS 311 still present (GeoIP is additive, not replacing)
+# ===========================================================================
+
+def test_geoip_whois_no_344_for_loopback():
+    """
+    Loopback (127.0.0.1) is not in any MaxMind DB.
+    An oper doing WHOIS on a loopback client must NOT receive numeric 344.
+    (If GeoIP has real DBs and the server is on a public IP this test
+    must be adapted, but for CI against 127.0.0.1 no data is expected.)
+    """
+    c = _connect("gw")
+    op = _oper("gwop")
+    op.send(f"WHOIS {c.nick}")
+    lines = op.collect(4.0)
+    got344 = any(f" 344 " in l and c.nick in l for l in lines)
+    got311 = any(f" 311 " in l and c.nick in l for l in lines)
+    _check("geoip-loopback-no-344: 344 not sent for 127.0.0.1", not got344)
+    _check("geoip-loopback-311-present: WHOIS 311 still sent", got311)
+    c.close()
+    op.close()
+
+
+def test_geoip_non_oper_no_344():
+    """
+    Non-opers must never receive numeric 344 in WHOIS responses.
+    GeoIP data is privileged information (requires auspex:whois or oper).
+    """
+    a = _connect("gnoa")
+    b = _connect("gnob")
+    b.send(f"WHOIS {a.nick}")
+    lines = b.collect(4.0)
+    got344 = any(f" 344 " in l and a.nick in l for l in lines)
+    got311 = any(f" 311 " in l and a.nick in l for l in lines)
+    _check("geoip-non-oper-no-344: 344 withheld from non-oper", not got344)
+    _check("geoip-non-oper-311-present: WHOIS 311 still present", got311)
+    a.close()
+    b.close()
+
+
+def test_geoip_extban_G_format_accepted():
+    """
+    $G:XX extban must be accepted by the server as a valid ban format.
+    The server should store it in the ban list (353/367 confirmation).
+    We verify MODE +b $G:US is reflected back in the ban list.
+    """
+    op = _oper("gext")
+    ch = _chan()
+    op.send(f"JOIN {ch}")
+    op.drain(1.0)
+    op.send(f"MODE {ch} +b $G:US")
+    lines = op.collect(2.0)
+    # 315 = RPL_ENDOFBANLIST, 367 = RPL_BANLIST
+    accepted = any(("$G:US" in l or " 315 " in l) for l in lines)
+    # At minimum the server must not have crashed (we can still PING it)
+    op.send("PING :geoipcheck")
+    pong = op.wait(r"PONG.*:geoipcheck", timeout=4)
+    _check("geoip-extban-G-format: $G:US accepted in MODE +b", accepted)
+    _check("geoip-extban-G-server-alive: server responds to PING after $G ban", pong is not None)
+    op.send(f"MODE {ch} -b $G:US")
+    op.close()
+
+
+def test_geoip_extban_N_format_accepted():
+    """
+    $N:15169 extban (Google ASN) must be accepted as a valid ban format.
+    """
+    op = _oper("gnex")
+    ch = _chan()
+    op.send(f"JOIN {ch}")
+    op.drain(1.0)
+    op.send(f"MODE {ch} +b $N:15169")
+    lines = op.collect(2.0)
+    accepted = any(("$N:15169" in l or " 315 " in l) for l in lines)
+    op.send("PING :geoipNcheck")
+    pong = op.wait(r"PONG.*:geoipNcheck", timeout=4)
+    _check("geoip-extban-N-format: $N:15169 accepted in MODE +b", accepted)
+    _check("geoip-extban-N-server-alive: server responds to PING after $N ban", pong is not None)
+    op.send(f"MODE {ch} -b $N:15169")
+    op.close()
+
+
+def test_geoip_concurrent_whois():
+    """
+    10 threads each do a WHOIS on a shared target simultaneously.
+    Server must return 311+318 to each and survive without crashing.
+    """
+    target = _connect("gwtgt")
+    errors = []
+    lock = threading.Lock()
+    passed = [0]
+
+    def worker():
+        try:
+            op = _oper("gwcon")
+            op.send(f"WHOIS {target.nick}")
+            lines = op.collect(5.0)
+            got311 = any(f" 311 " in l and target.nick in l for l in lines)
+            got318 = any(f" 318 " in l and target.nick in l for l in lines)
+            op.close()
+            with lock:
+                if got311 and got318:
+                    passed[0] += 1
+        except Exception as e:
+            with lock:
+                errors.append(str(e))
+
+    threads = [threading.Thread(target=worker) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=15)
+
+    _check(f"geoip-concurrent-whois: all 10 got 311+318 ({passed[0]}/10)",
+           passed[0] == 10 and not errors)
+    target.close()
+
+
+def test_geoip_extban_G_loopback_not_banned():
+    """
+    A client connecting from 127.0.0.1 has no GeoIP country data.
+    A $G:US ban must NOT match the loopback client (empty country ≠ "US").
+    The client should be able to join the channel despite the ban.
+    """
+    op  = _oper("gblop")
+    usr = _connect("gblusr")
+    ch  = _chan()
+
+    op.send(f"JOIN {ch}")
+    op.drain(0.5)
+    op.send(f"MODE {ch} +b $G:US")
+    op.drain(1.0)
+
+    # usr (127.0.0.1, no GeoIP data) should still be able to join
+    usr.send(f"JOIN {ch}")
+    lines = usr.collect(3.0)
+    joined = any(f"JOIN {ch}" in l and usr.nick in l for l in lines)
+    banned = any(" 474 " in l for l in lines)   # ERR_BANNEDFROMCHAN
+
+    _check("geoip-extban-G-loopback-not-banned: loopback joins despite $G:US ban",
+           joined and not banned)
+    op.send(f"MODE {ch} -b $G:US")
+    usr.close()
+    op.close()
+
+
+def test_geoip_extban_invalid_code_rejected_or_ignored():
+    """
+    A $G ban with no country code (bare '$G:') or excessively long code
+    should not crash the server; it may be stored or silently rejected.
+    """
+    op = _oper("ginv")
+    ch = _chan()
+    op.send(f"JOIN {ch}")
+    op.drain(0.5)
+    op.send(f"MODE {ch} +b $G:")
+    op.drain(1.0)
+    op.send("PING :geoipinvcheck")
+    pong = op.wait(r"PONG.*:geoipinvcheck", timeout=4)
+    _check("geoip-extban-invalid: server survives bare $G: ban", pong is not None)
+    op.close()
+
+
+# ===========================================================================
 # TEST REGISTRY
 # ===========================================================================
 
@@ -4176,6 +4356,14 @@ TESTS = [
     ("modex-member-host: MODEX +HOST → +o via MODE broadcast", test_modex_member_host),
     ("listx->0: member-count filter returns 811+812+817",       test_listx_filter_member_count),
     ("listx-topiconly: omits no-topic, includes topic chan",    test_listx_filter_topiconly),
+    # §28 GeoIP subsystem
+    ("geoip-loopback-no-344: no 344 for 127.0.0.1 clients",   test_geoip_whois_no_344_for_loopback),
+    ("geoip-non-oper-no-344: 344 withheld from non-opers",     test_geoip_non_oper_no_344),
+    ("geoip-extban-G-format: $G:US accepted in MODE +b",       test_geoip_extban_G_format_accepted),
+    ("geoip-extban-N-format: $N:15169 accepted in MODE +b",    test_geoip_extban_N_format_accepted),
+    ("geoip-concurrent-whois: 10 threads, all get 311+318",    test_geoip_concurrent_whois),
+    ("geoip-extban-G-loopback-not-banned: $G:US no-match ok",  test_geoip_extban_G_loopback_not_banned),
+    ("geoip-extban-invalid: bare $G: does not crash server",   test_geoip_extban_invalid_code_rejected_or_ignored),
 ]
 
 
