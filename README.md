@@ -31,30 +31,55 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 
 ### Prerequisites
 
+**Required:**
+
 | Dependency | Min version | Purpose |
 |------------|-------------|---------|
 | Meson | 0.60 | Build system |
 | Ninja | 1.8 | Build executor |
 | GCC or Clang | GCC 9 / Clang 10 | C11 compiler |
-| wolfSSL | 5.x | TLS + SASL crypto |
+| flex | — | Config file lexer |
+| bison | — | Config file parser |
+| wolfSSL | 5.x | TLS + SASL crypto — see note below |
 | SQLite3 | 3.35 | Services and ban databases |
-| Python 3.8+ | — | Setup wizard (optional: module bridge) |
+
+**Optional:**
+
+| Dependency | Build flag | Enables |
+|------------|------------|---------|
+| Python 3.8+ | `-Dpython=enabled` | Python module bridge; setup wizard |
+| Hyperscan (`libhs`) | auto | Compiled-pattern spam filter (`extensions/filter.c`) |
+| libzstd | auto | zstd server-link compression (`STARTCOMPRESS`) |
+| libmaxminddb | `-Dgeoip=enabled` | GeoIP country/city/ASN lookups |
+| liburing | `-Dio-uring=enabled` | io_uring async I/O backend |
+
+> **wolfSSL build note:** wolfSSL must be built with `--enable-opensslall` (or at minimum `--enable-opensslextra`). Since wolfSSL 5.8.0, `--enable-opensslall` and `--enable-opensslcoexist` are mutually exclusive — distro packages that use coexist-only mode (e.g. Arch `wolfssl ≥ 5.8.4`) will not work. Rebuild from source if needed:
+> ```sh
+> ./configure --enable-opensslall --enable-keygen --prefix=/usr
+> make && sudo make install
+> ```
 
 ```sh
 # Debian/Ubuntu
-apt-get install build-essential meson ninja-build libwolfssl-dev libsqlite3-dev python3
+apt-get install build-essential meson ninja-build flex bison \
+    libwolfssl-dev libsqlite3-dev python3 \
+    libhyperscan-dev libzstd-dev libmaxminddb-dev liburing-dev
 
 # Fedora/RHEL
-dnf install gcc meson ninja-build wolfssl-devel sqlite-devel python3
+dnf install gcc meson ninja-build flex bison \
+    wolfssl-devel sqlite-devel python3 \
+    hyperscan-devel libzstd-devel libmaxminddb-devel liburing-devel
 
 # Arch Linux
-pacman -S base-devel meson ninja wolfssl sqlite python
+pacman -S base-devel meson ninja flex bison wolfssl sqlite python \
+    hyperscan zstd libmaxminddb liburing
 
 # Alpine Linux
-apk add build-base meson ninja wolfssl-dev sqlite-dev python3
+apk add build-base meson ninja flex bison wolfssl-dev sqlite-dev python3 \
+    zstd-dev libmaxminddb-dev liburing-dev
 
 # macOS (Homebrew)
-brew install meson ninja wolfssl sqlite python3
+brew install meson ninja flex bison wolfssl sqlite python3 zstd libmaxminddb
 ```
 
 ### Build and Install
