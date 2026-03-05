@@ -3336,11 +3336,11 @@ def menu_geoip(conf):
         return
 
     if choice == "3":
-        # Download databases from a remote source
-        dest_dir = prompt(
-            "Download destination directory",
-            default="/usr/share/GeoIP",
-        )
+        # Download databases alongside ircd.conf in the etc/ directory
+        etc_dir = os.path.dirname(os.path.abspath(conf.path))
+        dest_dir = etc_dir
+        info(f"Databases will be downloaded to: {dest_dir}")
+
         want = {}
         for field, label in (('country_db', 'Country'), ('asn_db', 'ASN'), ('city_db', 'City')):
             want[field] = prompt_yn(f"Download {label} database?",
@@ -5918,13 +5918,19 @@ def wizard_new(conf, mode):
                 menu_geoip(conf)
         else:
             warn("No GeoIP databases found in default paths.")
-            warn("Install GeoLite2 databases so the server can populate geo/ASN data.")
-            info("  Arch:          sudo pacman -S libmaxminddb  (then download .mmdb files)")
-            info("  Debian/Ubuntu: sudo apt install geoipupdate && geoipupdate")
-            info("  Red Hat:       sudo dnf install geoipupdate && geoipupdate")
-            info("  Download from: https://www.maxmind.com/en/geolite2/signup")
-            if prompt_yn("Configure GeoIP database paths now?", default="no", back=True):
-                menu_geoip(conf)
+            etc_dir = os.path.dirname(os.path.abspath(conf.path))
+            info(f"Databases will be downloaded to: {etc_dir}")
+            if prompt_yn("Download GeoIP databases now (country + ASN)?", default="yes", back=True):
+                downloaded = _geoip_download_databases(etc_dir,
+                                                       fields=('country_db', 'asn_db'))
+                if downloaded:
+                    conf.upsert_geoip(**downloaded)
+                    ok("geoip{} block updated in ircd.conf.")
+                else:
+                    warn("Download failed.  Install manually:")
+                    info("  Arch:          sudo pacman -S libmaxminddb  (then download .mmdb files)")
+                    info("  Debian/Ubuntu: sudo apt install geoipupdate && geoipupdate")
+                    info("  Red Hat:       sudo dnf install geoipupdate && geoipupdate")
 
     def _step_newsd():
         section("News Bot (newsd)")

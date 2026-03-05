@@ -55,6 +55,7 @@
 #include "numeric.h"
 #include "s_assert.h"
 #include "s_conf.h"
+#include "s_newconf.h"
 #include "s_serv.h"
 #include "send.h"
 #include "supported.h"
@@ -127,7 +128,7 @@ static const char *geoip_prop_keys[] = {
 
 /* Returns true if source_p may see geo data for target_p */
 static bool
-can_see_geoip(struct Client *source_p, struct Client *target_p)
+can_see_geoip(const struct Client *source_p, const struct Client *target_p)
 {
 	return IsOper(source_p) || HasPrivilege(source_p, "auspex") || source_p == target_p;
 }
