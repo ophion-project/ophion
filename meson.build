@@ -109,17 +109,24 @@ endif
 # librt
 librt_dep = cc.find_library('rt', has_headers: ['signal.h', 'time.h'], required: false)
 
-# flex / bison
-flex = find_program('flex', required: true)
-bison = find_program('bison', required: true)
+# flex / bison — the conf parser is hand-written (conf_parser.c) and no
+# .l/.y grammar files exist in the tree.  These generators are kept for
+# future use but must not block the build on platforms where flex/bison
+# are unavailable (e.g. Windows MSVC toolchain without MSYS2/Cygwin).
+flex = find_program('flex', required: false)
+bison = find_program('bison', required: false)
 
-flex_gen = generator(flex,
-  output: '@PLAINNAME@.y.c',
-  arguments: ['-o', '@OUTPUT@', '@INPUT@'])
+if flex.found()
+  flex_gen = generator(flex,
+    output: '@PLAINNAME@.y.c',
+    arguments: ['-o', '@OUTPUT@', '@INPUT@'])
+endif
 
-bison_gen = generator(bison,
-  output: ['@BASENAME@.c', '@BASENAME@.h'],
-  arguments: ['@INPUT@', '--defines=@OUTPUT1@', '--output=@OUTPUT0@'])
+if bison.found()
+  bison_gen = generator(bison,
+    output: ['@BASENAME@.c', '@BASENAME@.h'],
+    arguments: ['@INPUT@', '--defines=@OUTPUT1@', '--output=@OUTPUT0@'])
+endif
 
 # TLS: wolfSSL is the sole TLS provider, used via its native API.
 #

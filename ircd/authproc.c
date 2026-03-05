@@ -1245,6 +1245,7 @@ iplist_fetch(iplist_entry_t *il)
 	if(il->fetch_pid != 0)
 		return;  /* already downloading */
 
+#ifndef _WIN32
 	op_strlcpy(il->fetch_tmp, "/tmp/ophion-iplist-XXXXXX", sizeof(il->fetch_tmp));
 	int tmpfd = mkstemp(il->fetch_tmp);
 	if(tmpfd < 0)
@@ -1281,6 +1282,14 @@ iplist_fetch(iplist_entry_t *il)
 
 	/* Parent: record child pid */
 	il->fetch_pid = pid;
+#else
+	/* Windows: fork()/exec() not available; IP list downloading is not
+	 * supported on this platform.  Use a pre-populated static ban list
+	 * or a third-party solution that writes the file directly. */
+	iwarn("iplist %s: automatic downloading is not supported on Windows; "
+	      "update %s manually", il->name, il->fetch_tmp);
+	(void) il;
+#endif /* !_WIN32 */
 }
 
 /*
@@ -1309,6 +1318,7 @@ iplist_reap_children(void *unused)
 			continue;
 		}
 
+#ifndef _WIN32
 		int status;
 		pid_t rc = waitpid(il->fetch_pid, &status, WNOHANG);
 		if(rc == 0)
@@ -1328,6 +1338,10 @@ iplist_reap_children(void *unused)
 		iplist_parse_file(il, il->fetch_tmp);
 		unlink(il->fetch_tmp);
 		il->last_fetch = op_current_time();
+#else
+		/* Downloading is not supported on Windows; fetch_pid stays 0. */
+		(void) il;
+#endif /* !_WIN32 */
 	}
 }
 
@@ -1386,6 +1400,7 @@ del_iplist_entry_all(void)
 void
 iplist_fetch_all(void)
 {
+#ifndef _WIN32
 	op_dlink_node *ptr;
 
 	OP_DLINK_FOREACH(ptr, iplist_list.head)
@@ -1394,6 +1409,7 @@ iplist_fetch_all(void)
 		if(il->enabled)
 			iplist_fetch(il);
 	}
+#endif /* !_WIN32 — downloading not supported on Windows */
 }
 
 /* =========================================================================
