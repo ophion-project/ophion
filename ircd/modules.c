@@ -275,15 +275,11 @@ load_all_modules(bool warn)
 		{
 			do
 			{
-				size_t len = strlen(fd.cFileName);
-				if(len > module_ext_len &&
-				   op_strncasecmp(fd.cFileName + (len - module_ext_len),
-				                  LT_MODULE_EXT, module_ext_len) == 0)
-				{
-					snprintf(module_fq_name, sizeof(module_fq_name), "%s\\%s",
-					         ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], fd.cFileName);
-					(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
-				}
+				/* FindFirstFile already filtered by *LT_MODULE_EXT; no need
+				 * to recheck the extension here. */
+				snprintf(module_fq_name, sizeof(module_fq_name), "%s\\%s",
+				         ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], fd.cFileName);
+				(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
 			}
 			while(FindNextFileA(hFind, &fd));
 			FindClose(hFind);
@@ -297,13 +293,10 @@ load_all_modules(bool warn)
 		{
 			do
 			{
-				size_t len = strlen(fd.cFileName);
-				if(len > 3 && strcmp(fd.cFileName + (len - 3), ".py") == 0)
-				{
-					snprintf(module_fq_name, sizeof(module_fq_name), "%s\\%s",
-					         ircd_paths[IRCD_PATH_PYTHON_MODULES], fd.cFileName);
-					(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_PYTHON, false);
-				}
+				/* FindFirstFile already filtered by *.py; no extension recheck needed. */
+				snprintf(module_fq_name, sizeof(module_fq_name), "%s\\%s",
+				         ircd_paths[IRCD_PATH_PYTHON_MODULES], fd.cFileName);
+				(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_PYTHON, false);
 			}
 			while(FindNextFileA(hFind, &fd));
 			FindClose(hFind);

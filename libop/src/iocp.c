@@ -84,12 +84,18 @@ op_setup_fd_iocp(op_fde_t *F)
  * Zero-byte overlapped arming helpers
  * ---------------------------------------------------------------------- */
 
+/*
+ * Post a zero-byte overlapped read or write to arm a readiness notification.
+ * The completion fires when the socket becomes readable/writable; no data
+ * is transferred.  On error (socket already dead) we silently discard the
+ * pending struct — the actual I/O handler will get the error on the next
+ * real recv()/send() call.
+ */
 static void
-iocp_post_recv(op_fde_t *F)
+iocp_post_io(op_fde_t *F, iocp_op_t op)
 {
 	iocp_pending_t *pend;
-	WSABUF buf;
-	DWORD  flags = 0;
+	WSABUF buf = { 0, NULL };   /* zero-byte buffer */
 	int    rc;
 
 	pend = op_malloc(sizeof(*pend));
@@ -98,45 +104,22 @@ iocp_post_recv(op_fde_t *F)
 
 	memset(&pend->ov, 0, sizeof(pend->ov));
 	pend->F  = F;
-	pend->op = IOCP_OP_READ;
+	pend->op = op;
 
-	buf.len = 0;
-	buf.buf = NULL;
-
-	rc = WSARecv((SOCKET)(ULONG_PTR)F->fd, &buf, 1, NULL, &flags,
-	             &pend->ov, NULL);
-	if(rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
+	if(op == IOCP_OP_READ)
 	{
-		op_free(pend);
-		/* Socket is in an error state; the read handler will discover this
-		 * on the next actual recv() call — no action needed here. */
+		DWORD flags = 0;
+		rc = WSARecv((SOCKET)(ULONG_PTR)F->fd, &buf, 1, NULL, &flags,
+		             &pend->ov, NULL);
 	}
-}
-
-static void
-iocp_post_send(op_fde_t *F)
-{
-	iocp_pending_t *pend;
-	WSABUF buf;
-	int    rc;
-
-	pend = op_malloc(sizeof(*pend));
-	if(pend == NULL)
-		return;
-
-	memset(&pend->ov, 0, sizeof(pend->ov));
-	pend->F  = F;
-	pend->op = IOCP_OP_WRITE;
-
-	buf.len = 0;
-	buf.buf = NULL;
-
-	rc = WSASend((SOCKET)(ULONG_PTR)F->fd, &buf, 1, NULL, 0,
-	             &pend->ov, NULL);
-	if(rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
+	else
 	{
-		op_free(pend);
+		rc = WSASend((SOCKET)(ULONG_PTR)F->fd, &buf, 1, NULL, 0,
+		             &pend->ov, NULL);
 	}
+
+	if(rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
+		op_free(pend);
 }
 
 /* -------------------------------------------------------------------------
@@ -153,14 +136,14 @@ op_setselect_iocp(op_fde_t *F, unsigned int type, PF *handler, void *client_data
 		F->read_handler = handler;
 		F->read_data    = client_data;
 		if(handler)
-			iocp_post_recv(F);
+			iocp_post_io(F, IOCP_OP_READ);
 	}
 	if(type & OP_SELECT_WRITE)
 	{
 		F->write_handler = handler;
 		F->write_data    = client_data;
 		if(handler)
-			iocp_post_send(F);
+			iocp_post_io(F, IOCP_OP_WRITE);
 	}
 }
 

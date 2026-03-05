@@ -94,19 +94,15 @@ server_reboot(void)
 		int  arg;
 
 		/* Build quoted command line: "arg0" "arg1" ... */
-		for (arg = 0; myargv[arg] != NULL && off < (int)sizeof(cmdline) - 4; arg++)
+		for (arg = 0; myargv[arg] != NULL; arg++)
 		{
-			if (arg > 0)
-				cmdline[off++] = ' ';
-			cmdline[off++] = '"';
-			strncpy(cmdline + off, myargv[arg],
-			        sizeof(cmdline) - off - 2);
-			off += (int)strlen(myargv[arg]);
-			if (off >= (int)sizeof(cmdline) - 2)
-				off = (int)sizeof(cmdline) - 2;
-			cmdline[off++] = '"';
+			int n = snprintf(cmdline + off, sizeof(cmdline) - off,
+			                 arg == 0 ? "\"%s\"" : " \"%s\"",
+			                 myargv[arg]);
+			if (n < 0 || (size_t)n >= sizeof(cmdline) - off)
+				break;
+			off += n;
 		}
-		cmdline[off] = '\0';
 
 		memset(&si, 0, sizeof(si));
 		si.cb = sizeof(si);
