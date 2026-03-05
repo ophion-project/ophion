@@ -3444,158 +3444,53 @@ def _mnews_prefix(conf_path=None):
     return _detect_install_root()
 
 
-def _find_mnews_path(conf_path=None):
-    """Return the path to m_news.py for editing.
-
-    Preference order:
-      1. <prefix>/etc/m_news.py            — operator's editable copy (preferred)
-      2. <prefix>/modules/python/m_news.py — deployed copy
-      3. <src>/python_modules/m_news.py    — source tree fallback
-    """
-    prefix = _mnews_prefix(conf_path)
-    if prefix:
-        p = os.path.join(prefix, "etc", "m_news.py")
-        if os.path.isfile(p):
-            return p
-        p = os.path.join(prefix, "modules", "python", "m_news.py")
-        if os.path.isfile(p):
-            return p
-    src_root = _detect_source_root()
-    if src_root:
-        p = os.path.join(src_root, "python_modules", "m_news.py")
-        if os.path.isfile(p):
-            return p
-    return None
+# Defaults mirroring the CONF dict in m_news.py — used when no config file exists yet.
+_MNEWS_DEFAULTS = {
+    "service_nick":       "NewsBot",
+    "service_channels":   [],
+    "command_prefix":     "!",
+    "max_headlines":      5,
+    "auto_post_interval": 0,
+    "auto_post_channels": [],
+    "auto_post_topic":    "world",
+    "cache_ttl":          300,
+    "fetch_timeout":      15,
+}
 
 
-def _mnews_etc_path(conf_path=None):
-    """Return the expected etc/m_news.py path, or None if we can't determine prefix."""
-    prefix = _mnews_prefix(conf_path)
-    if prefix:
-        return os.path.join(prefix, "etc", "m_news.py")
-    return None
+def _read_mnews_json(conf_path=None):
+    """Read etc/news.conf and return its contents merged over defaults."""
+    cfg = dict(_MNEWS_DEFAULTS)
+    path = _mnews_conf_path(conf_path)
+    if path and os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            cfg.update({k: v for k, v in data.items() if k in _MNEWS_DEFAULTS})
+        except Exception as e:
+            warn(f"Could not read {path}: {e}")
+    return cfg
 
 
-def _mnews_modules_path(conf_path=None):
-    """Return the expected modules/python/m_news.py path."""
-    prefix = _mnews_prefix(conf_path)
-    if prefix:
-        return os.path.join(prefix, "modules", "python", "m_news.py")
-    return None
-
-
-def _read_mnews_conf(path):
-    """Read CONF values from m_news.py.  Returns a dict of {key: value}."""
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    result = {}
-    # string values:  "key":  "value",
-    for key in ("service_nick", "service_user", "service_host",
-                "service_realname", "command_prefix", "auto_post_topic"):
-        m = re.search(
-            rf'"({re.escape(key)})"\s*:\s*"([^"]*)"',
-            text)
-        if m:
-            result[m.group(1)] = m.group(2)
-    # int values:  "key":  123,
-    for key in ("max_headlines", "auto_post_interval", "cache_ttl", "fetch_timeout"):
-        m = re.search(
-            rf'"({re.escape(key)})"\s*:\s*(\d+)',
-            text)
-        if m:
-            result[m.group(1)] = int(m.group(2))
-    # list values:  "key":  [...],
-    for key in ("service_channels", "auto_post_channels"):
-        m = re.search(
-            rf'"({re.escape(key)})"\s*:\s*(\[[^\]]*\])',
-            text)
-        if m:
-            try:
-                result[m.group(1)] = json.loads(m.group(2))
-            except Exception:
-                result[m.group(1)] = []
-    return result
-
-
-def _write_mnews_conf_key(path, key, value):
-    """Update a single CONF key in m_news.py in-place."""
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-
-    if isinstance(value, str):
-        replacement = f'"{key}":       "{value}"'
-        pattern = rf'"{re.escape(key)}"\s*:\s*"[^"]*"'
-    elif isinstance(value, int):
-        replacement = f'"{key}":       {value}'
-        pattern = rf'"{re.escape(key)}"\s*:\s*\d+'
-    elif isinstance(value, list):
-        encoded = json.dumps(value)
-        replacement = f'"{key}":       {encoded}'
-        pattern = rf'"{re.escape(key)}"\s*:\s*\[[^\]]*\]'
-    else:
-        return
-
-    new_text, count = re.subn(pattern, replacement, text)
-    if count:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(new_text)
-
-
-def _mnews_bootstrap_etc(conf_path=None):
-    """Copy m_news.py to etc/ if the etc/ copy doesn't exist yet.
-
-    Returns the etc/ path on success, None if not possible.
-    """
-    etc_path = _mnews_etc_path(conf_path)
-    if etc_path is None:
-        return None
-    if os.path.isfile(etc_path):
-        return etc_path          # already there
-
-    # Find a source to copy from: modules/python/ or source tree
-    prefix = _mnews_prefix(conf_path)
-    src = None
-    if prefix:
-        p = os.path.join(prefix, "modules", "python", "m_news.py")
-        if os.path.isfile(p):
-            src = p
-    if src is None:
-        src_root = _detect_source_root()
-        if src_root:
-            p = os.path.join(src_root, "python_modules", "m_news.py")
-            if os.path.isfile(p):
-                src = p
-    if src is None:
-        return None
-
-    try:
-        os.makedirs(os.path.dirname(etc_path), exist_ok=True)
-        shutil.copy2(src, etc_path)
-        return etc_path
-    except Exception as e:
-        warn(f"Could not copy m_news.py to etc/: {e}")
-        return None
-
-
-def _mnews_deploy_to_modules(etc_path, conf_path=None):
-    """Copy etc/m_news.py → modules/python/m_news.py."""
-    modules_path = _mnews_modules_path(conf_path)
-    if modules_path is None:
+def _write_mnews_json(cfg, conf_path=None):
+    """Write cfg dict to etc/news.conf as pretty-printed JSON."""
+    path = _mnews_conf_path(conf_path)
+    if path is None:
+        warn("Cannot determine etc/ path — config not saved.")
         return False
     try:
-        os.makedirs(os.path.dirname(modules_path), exist_ok=True)
-        shutil.copy2(etc_path, modules_path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, indent=2)
+            fh.write("\n")
         return True
     except Exception as e:
-        warn(f"Could not deploy m_news.py to modules/python/: {e}")
+        warn(f"Could not write {path}: {e}")
         return False
 
 
 def _menu_news_module(conf):
     """Interactive setup and configuration for m_news.py."""
-    # Ensure etc/m_news.py exists as the operator's editable copy
-    _mnews_bootstrap_etc(conf.path)
-
     while True:
         section("m_news.py — In-Process News Module")
 
@@ -3606,19 +3501,18 @@ def _menu_news_module(conf):
         else:
             warn("m_news.py is NOT in ircd.conf loadmodule list.")
 
-        # ── locate config file ───────────────────────────────────────────────
-        mnews_path = _find_mnews_path(conf.path)
-        etc_path   = _mnews_etc_path(conf.path)
-        editing_etc = mnews_path is not None and mnews_path == etc_path
-        if mnews_path:
-            info(f"Config file: {mnews_path}")
-            cfg = _read_mnews_conf(mnews_path)
+        # ── locate / read config file ─────────────────────────────────────────
+        conf_file = _mnews_conf_path(conf.path)
+        cfg = _read_mnews_json(conf.path)
+        if conf_file and os.path.isfile(conf_file):
+            info(f"Config: {conf_file}")
+        elif conf_file:
+            info(f"Config: {conf_file}  (will be created on first save)")
         else:
-            cfg = {}
-            warn("m_news.py not found — install or build first.")
+            warn("Cannot determine config path — check installation prefix.")
 
-        def _cv(key, fallback="(not set)"):
-            v = cfg.get(key, fallback)
+        def _cv(key):
+            v = cfg.get(key, _MNEWS_DEFAULTS.get(key, ""))
             if isinstance(v, list):
                 return ", ".join(v) if v else "(none)"
             return str(v)
@@ -3633,10 +3527,6 @@ def _menu_news_module(conf):
         print(f"  {'7)':<4} Auto-post topic        {_cv('auto_post_topic')}")
         print(f"  {'8)':<4} Cache TTL              {_cv('cache_ttl')} sec")
         print(f"  {'9)':<4} Fetch timeout          {_cv('fetch_timeout')} sec")
-        if editing_etc:
-            modules_path = _mnews_modules_path(conf.path)
-            if modules_path:
-                print(f"  {'D)':<4} Deploy etc/m_news.py → modules/python/")
         if not already_loaded:
             print(f"  {'L)':<4} Add loadmodule to ircd.conf")
         print(f"  {'0)':<4} Done")
@@ -3647,79 +3537,46 @@ def _menu_news_module(conf):
         if choice in ("0", ""):
             break
 
-        if choice == "d" and editing_etc:
-            if _mnews_deploy_to_modules(mnews_path, conf.path):
-                ok(f"Deployed {mnews_path} → {_mnews_modules_path(conf.path)}")
-                info("Reload the module in IRC to apply:  /modunload m_news.py && /modload m_news.py")
-            prompt("Press Enter to continue", default="")
-            continue
-
         if choice == "l" and not already_loaded:
             conf.ensure_loadmodule("m_news.py")
             ok("m_news.py added to ircd.conf.")
             prompt("Press Enter to continue", default="")
             continue
 
-        if not mnews_path:
-            warn("Cannot edit — m_news.py not found on disk.")
+        if choice == "1":
+            cfg["service_nick"] = prompt("Bot nick", default=cfg["service_nick"])
+        elif choice == "2":
+            raw = prompt("Channels (comma-separated, e.g. #news,#lobby)",
+                         default=", ".join(cfg["service_channels"]) or "")
+            cfg["service_channels"] = [c.strip() for c in raw.split(",") if c.strip()]
+        elif choice == "3":
+            cfg["command_prefix"] = prompt("Command prefix", default=cfg["command_prefix"])
+        elif choice == "4":
+            cfg["max_headlines"] = prompt_int("Max headlines per query",
+                                              default=cfg["max_headlines"], min_val=1, max_val=15)
+        elif choice == "5":
+            cfg["auto_post_interval"] = prompt_int("Auto-post interval in seconds (0 = off)",
+                                                   default=cfg["auto_post_interval"], min_val=0)
+        elif choice == "6":
+            raw = prompt("Auto-post channels (comma-separated)",
+                         default=", ".join(cfg["auto_post_channels"]) or "")
+            cfg["auto_post_channels"] = [c.strip() for c in raw.split(",") if c.strip()]
+        elif choice == "7":
+            cfg["auto_post_topic"] = prompt("Auto-post topic", default=cfg["auto_post_topic"])
+        elif choice == "8":
+            cfg["cache_ttl"] = prompt_int("Cache TTL in seconds",
+                                          default=cfg["cache_ttl"], min_val=30)
+        elif choice == "9":
+            cfg["fetch_timeout"] = prompt_int("Fetch timeout in seconds",
+                                              default=cfg["fetch_timeout"], min_val=1, max_val=120)
+        else:
+            warn("Invalid choice.")
             prompt("Press Enter to continue", default="")
             continue
 
-        if choice == "1":
-            val = prompt("Bot nick", default=cfg.get("service_nick", "NewsBot"))
-            _write_mnews_conf_key(mnews_path, "service_nick", val)
-            ok(f"service_nick → {val}")
-
-        elif choice == "2":
-            current = ", ".join(cfg.get("service_channels", []))
-            raw = prompt("Channels (comma-separated, e.g. #news,#lobby)", default=current or "")
-            chans = [c.strip() for c in raw.split(",") if c.strip()]
-            _write_mnews_conf_key(mnews_path, "service_channels", chans)
-            ok(f"service_channels → {chans}")
-
-        elif choice == "3":
-            val = prompt("Command prefix", default=cfg.get("command_prefix", "!"))
-            _write_mnews_conf_key(mnews_path, "command_prefix", val)
-            ok(f"command_prefix → {val}")
-
-        elif choice == "4":
-            val = prompt_int("Max headlines per query", default=cfg.get("max_headlines", 5),
-                             min_val=1, max_val=15)
-            _write_mnews_conf_key(mnews_path, "max_headlines", val)
-            ok(f"max_headlines → {val}")
-
-        elif choice == "5":
-            val = prompt_int("Auto-post interval in seconds (0 = off)",
-                             default=cfg.get("auto_post_interval", 0), min_val=0)
-            _write_mnews_conf_key(mnews_path, "auto_post_interval", val)
-            ok(f"auto_post_interval → {val}")
-
-        elif choice == "6":
-            current = ", ".join(cfg.get("auto_post_channels", []))
-            raw = prompt("Auto-post channels (comma-separated)", default=current or "")
-            chans = [c.strip() for c in raw.split(",") if c.strip()]
-            _write_mnews_conf_key(mnews_path, "auto_post_channels", chans)
-            ok(f"auto_post_channels → {chans}")
-
-        elif choice == "7":
-            val = prompt("Auto-post topic", default=cfg.get("auto_post_topic", "world"))
-            _write_mnews_conf_key(mnews_path, "auto_post_topic", val)
-            ok(f"auto_post_topic → {val}")
-
-        elif choice == "8":
-            val = prompt_int("Cache TTL in seconds", default=cfg.get("cache_ttl", 300), min_val=30)
-            _write_mnews_conf_key(mnews_path, "cache_ttl", val)
-            ok(f"cache_ttl → {val}")
-
-        elif choice == "9":
-            val = prompt_int("Fetch timeout in seconds", default=cfg.get("fetch_timeout", 15),
-                             min_val=1, max_val=120)
-            _write_mnews_conf_key(mnews_path, "fetch_timeout", val)
-            ok(f"fetch_timeout → {val}")
-
-        else:
-            warn("Invalid choice.")
-
+        if _write_mnews_json(cfg, conf.path):
+            ok(f"Saved to {conf_file}")
+            info("Reload in IRC to apply:  /modunload m_news.py && /modload m_news.py")
         prompt("Press Enter to continue", default="")
 
 
@@ -5273,17 +5130,30 @@ def menu_nuke_rebuild(build_type=None):
         else:
             warn(f"No .py files found in {py_src} to deploy.")
 
-        # Copy m_news.py to etc/ as the operator-editable config, but only if
-        # it doesn't already exist there (preserve any existing customisations).
-        mnews_src = os.path.join(py_src, "m_news.py")
-        mnews_etc = os.path.join(etc_dir, "m_news.py")
-        if os.path.isfile(mnews_src) and not os.path.isfile(mnews_etc):
+        # Write a default etc/news.conf if one doesn't already exist, so the
+        # operator has a ready-to-edit config file from the first boot.
+        # Never overwrite an existing file — preserve operator customisations.
+        news_conf = os.path.join(etc_dir, "news.conf")
+        if not os.path.isfile(news_conf):
             try:
                 os.makedirs(etc_dir, exist_ok=True)
-                shutil.copy2(mnews_src, mnews_etc)
-                ok(f"m_news.py example config placed at {mnews_etc}")
+                with open(news_conf, "w", encoding="utf-8") as fh:
+                    json.dump(_MNEWS_DEFAULTS, fh, indent=2)
+                    fh.write("\n")
+                ok(f"Default news.conf written to {news_conf}")
+                info("Edit it with:  setup.py → News Bot menu, or open it directly.")
             except Exception as e:
-                warn(f"Could not copy m_news.py to etc/: {e}")
+                warn(f"Could not write news.conf to etc/: {e}")
+
+        # Remove the stale etc/m_news.py that older setup.py versions incorrectly
+        # placed there.  It is not a loadable module from etc/ and serves no purpose.
+        stale_py = os.path.join(etc_dir, "m_news.py")
+        if os.path.isfile(stale_py):
+            try:
+                os.remove(stale_py)
+                ok(f"Removed stale etc/m_news.py (replaced by news.conf).")
+            except Exception as e:
+                warn(f"Could not remove stale etc/m_news.py: {e}")
     print()
 
     # Regenerate dhparams.pem using the freshly built ophion-mkdhparam so the file
