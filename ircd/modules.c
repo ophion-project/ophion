@@ -86,20 +86,20 @@ op_dlink_list module_list;
 op_dlink_list mod_paths;
 
 static const char *core_module_table[] = {
-	"m_ban.so",
-	"m_die.so",
-	"m_error.so",
-	"m_join.so",
-	"m_kick.so",
-	"m_kill.so",
-	"m_message.so",
-	"m_mode.so",
-	"m_modules.so",
-	"m_nick.so",
-	"m_part.so",
-	"m_quit.so",
-	"m_server.so",
-	"m_squit.so",
+	"m_ban"     LT_MODULE_EXT,
+	"m_die"     LT_MODULE_EXT,
+	"m_error"   LT_MODULE_EXT,
+	"m_join"    LT_MODULE_EXT,
+	"m_kick"    LT_MODULE_EXT,
+	"m_kill"    LT_MODULE_EXT,
+	"m_message" LT_MODULE_EXT,
+	"m_mode"    LT_MODULE_EXT,
+	"m_modules" LT_MODULE_EXT,
+	"m_nick"    LT_MODULE_EXT,
+	"m_part"    LT_MODULE_EXT,
+	"m_quit"    LT_MODULE_EXT,
+	"m_server"  LT_MODULE_EXT,
+	"m_squit"   LT_MODULE_EXT,
 	NULL
 };
 
