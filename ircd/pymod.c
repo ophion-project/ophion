@@ -1003,6 +1003,14 @@ _ircd_make_pseudo_client(PyObject *self, PyObject *args)
 	if (!PyArg_ParseTuple(args, "ssss", &nick, &user, &host, &realname))
 		return NULL;
 
+	/* Guard: me.serv is NULL until server identity setup completes.
+	 * load_all_modules() runs before make_server(&me) in ircd.c, so
+	 * modinit() calls that reach here during startup would dereference
+	 * a NULL me.serv pointer.  Return None so the caller falls back
+	 * gracefully (same as the "nick already in use" path). */
+	if (me.serv == NULL)
+		Py_RETURN_NONE;
+
 	/* Reject if a client with this nick already exists. */
 	if (find_named_client(nick)) {
 		Py_RETURN_NONE;
@@ -1064,7 +1072,7 @@ _ircd_exit_pseudo_client(PyObject *self, PyObject *args)
 	PyObject *cap;
 	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
 
-	struct Client *c = PyCapsule_GetPointer(cap, "ophion.client*");
+	struct Client *c = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
 	if (!c) {
 		PyErr_Clear();
 		Py_RETURN_FALSE;
@@ -1087,7 +1095,7 @@ _ircd_pseudo_client_join(PyObject *self, PyObject *args)
 	const char *chname;
 	if (!PyArg_ParseTuple(args, "Os", &cap, &chname)) return NULL;
 
-	struct Client *c = PyCapsule_GetPointer(cap, "ophion.client*");
+	struct Client *c = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
 	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
 
 	bool isnew;
@@ -1119,7 +1127,7 @@ _ircd_pseudo_client_part(PyObject *self, PyObject *args)
 	const char *chname, *reason;
 	if (!PyArg_ParseTuple(args, "Oss", &cap, &chname, &reason)) return NULL;
 
-	struct Client *c = PyCapsule_GetPointer(cap, "ophion.client*");
+	struct Client *c = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
 	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
 
 	struct Channel *chptr = find_channel(chname);
@@ -1150,7 +1158,7 @@ _ircd_pseudo_client_privmsg(PyObject *self, PyObject *args)
 	const char *target, *text;
 	if (!PyArg_ParseTuple(args, "Oss", &cap, &target, &text)) return NULL;
 
-	struct Client *src = PyCapsule_GetPointer(cap, "ophion.client*");
+	struct Client *src = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
 	if (!src) { PyErr_Clear(); Py_RETURN_FALSE; }
 
 	if (*target == '#' || *target == '&') {
