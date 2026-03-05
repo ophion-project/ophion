@@ -335,11 +335,11 @@ geoip_format_location(struct Client *client_p, char *buf, size_t len)
 	const char *reg  = client_p->localClient->geoip_region;
 
 	if (*city != '\0' && *reg != '\0')
-		snprintf(buf, len, "%s / %s / %s", cc, reg, city);
+		snprintf(buf, len, "%s, %s, %s", city, reg, cc);
 	else if (*city != '\0')
-		snprintf(buf, len, "%s / %s", cc, city);
+		snprintf(buf, len, "%s, %s", city, cc);
 	else if (*reg != '\0')
-		snprintf(buf, len, "%s / %s", cc, reg);
+		snprintf(buf, len, "%s, %s", reg, cc);
 	else
 		op_strlcpy(buf, cc, len);
 
