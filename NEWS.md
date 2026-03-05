@@ -608,6 +608,53 @@ and the per-listener MOTD against a live server instance.
   be explicitly cleared with `SVCRESUME`.  An `SNO_GENERAL L_NETWIDE` wallops
   is broadcast on both pause and resume so all opers are aware.
 
+#### News bot daemon — newsd (2026)
+
+`newsd` is a standalone async IRC client daemon that connects to Ophion as a
+network service and delivers news headlines from 35+ RSS feeds to channels on
+demand or on a configurable timer.
+
+**Features:**
+
+- 35+ RSS sources covering the full political spectrum (AP, Reuters, BBC, NPR,
+  Fox, CNN, NYT, WaPo, WSJ, Bloomberg, Guardian, Al Jazeera, TechCrunch, Ars
+  Technica, Wired, ESPN, Nature, ProPublica, The Intercept, Reason, and more)
+- Topic filters: `world`, `us`, `politics`, `tech`, `science`, `business`,
+  `finance`, `sports`, `health`, `environment`, `climate`, `entertainment`,
+  `uk`, `europe`
+- Political-leaning filters: `left`, `center-left`, `center`, `center-right`,
+  `right`, `libertarian`, `liberal`, `conservative`, `neutral`
+- Per-feed caching with configurable TTL (default 5 minutes)
+- `feedparser` support with stdlib XML fallback when `feedparser` is not
+  installed
+- NickServ `IDENTIFY` and `OPER` authentication for service privileges
+- Auto-rejoin after kick (service-like channel protection)
+- Timer-based auto-posting to configured channels
+- Exponential reconnect backoff (5 s → 300 s)
+
+**Commands (channel or PM):**
+
+| Command | Description |
+|---------|-------------|
+| `!news [topic] [leaning] [source]` | Fetch and display headlines |
+| `!sources [topic\|leaning]` | List available source keys |
+| `!newshelp` | Show usage in channel |
+| `!newsjoin #channel` | Make bot join a channel (oper nicks only) |
+| `!newsleave #channel` | Make bot leave a channel (oper nicks only) |
+
+**Installation:**
+
+```sh
+meson setup build -Dnewsd=enabled && ninja -C build install
+# optional: pip3 install feedparser
+cp doc/newsd.conf.example /etc/ophion/newsd.conf
+newsd /etc/ophion/newsd.conf
+```
+
+Configuration is JSON (see `doc/newsd.conf.example` for the full reference).
+Build option: `-Dnewsd=auto` (default — installed when Python is available),
+`-Dnewsd=enabled`, or `-Dnewsd=disabled`.
+
 #### authd / auth
 - **`disable_auth` bypass now honoured** (`ircd/authproc.c`): the
   `disable_auth = yes` general{} directive was previously parsed and stored

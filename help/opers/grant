@@ -6,4 +6,4 @@ GRANT <target> <privset>
 
 Opers <target> with the privset <privset>.
 
-- Requires Oper Priv: grant
+- Requires Oper Priv: oper:admin

@@ -9,3 +9,5 @@ Channel resvs only use exact string comparisons.
 RESV [time] <channel|nick> ON <server> :<reason>
 
 Will attempt to set the RESV on <server> if <server> accepts remote RESVs.
+
+- Requires Oper Priv: oper:ban
