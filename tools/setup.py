@@ -58,6 +58,9 @@ import hashlib
 import hmac
 import struct
 import base64
+import gzip as _gzip
+import tempfile
+import urllib.request
 
 # ---------------------------------------------------------------------------
 # Default config path — overridden by meson configure_file at install time.
@@ -2927,6 +2930,175 @@ def _geoip_find_default(field):
     return ''
 
 
+# ---------------------------------------------------------------------------
+# GeoIP download sources
+#
+# Each entry has:
+#   name        — display name shown to user
+#   license     — brief license note
+#   urls        — dict mapping field → (url_or_callable, dest_filename, is_gzip)
+#
+# Sources are tried in order by _geoip_download_databases().
+# ---------------------------------------------------------------------------
+def _dbip_url(kind):
+    """Return the current-month DB-IP Lite download URL for 'country', 'asn', or 'city'."""
+    ym = datetime.datetime.now().strftime("%Y-%m")
+    return f"https://download.db-ip.com/free/dbip-{kind}-lite-{ym}.mmdb.gz"
+
+
+_GEOIP_SOURCES = [
+    {
+        'name':    'P3TERX GeoLite2 mirror (GitHub)',
+        'license': 'GeoLite2 — free, no account required via this mirror',
+        'urls': {
+            'country_db': ('https://github.com/P3TERX/GeoLite.mmdb/releases/latest/download/GeoLite2-Country.mmdb',
+                           'GeoLite2-Country.mmdb', False),
+            'asn_db':     ('https://github.com/P3TERX/GeoLite.mmdb/releases/latest/download/GeoLite2-ASN.mmdb',
+                           'GeoLite2-ASN.mmdb', False),
+            'city_db':    ('https://github.com/P3TERX/GeoLite.mmdb/releases/latest/download/GeoLite2-City.mmdb',
+                           'GeoLite2-City.mmdb', False),
+        },
+    },
+    {
+        'name':    'DB-IP Lite (db-ip.com)',
+        'license': 'Creative Commons Attribution 4.0 — attribution required',
+        'urls': {
+            'country_db': (lambda: _dbip_url('country'), 'GeoLite2-Country.mmdb', True),
+            'asn_db':     (lambda: _dbip_url('asn'),     'GeoLite2-ASN.mmdb',     True),
+            'city_db':    (lambda: _dbip_url('city'),    'GeoLite2-City.mmdb',    True),
+        },
+    },
+    {
+        'name':    'wp-statistics GeoLite2 mirror (GitHub)',
+        'license': 'GeoLite2 — free, no account required via this mirror',
+        'urls': {
+            'country_db': ('https://github.com/wp-statistics/GeoLite2/releases/latest/download/GeoLite2-Country.mmdb',
+                           'GeoLite2-Country.mmdb', False),
+            'asn_db':     ('https://github.com/wp-statistics/GeoLite2/releases/latest/download/GeoLite2-ASN.mmdb',
+                           'GeoLite2-ASN.mmdb', False),
+            'city_db':    ('https://github.com/wp-statistics/GeoLite2/releases/latest/download/GeoLite2-City.mmdb',
+                           'GeoLite2-City.mmdb', False),
+        },
+    },
+    {
+        'name':    'alecthw mmdb_china_ip_list mirror (GitHub)',
+        'license': 'GeoLite2 — free, no account required via this mirror',
+        'urls': {
+            'country_db': ('https://github.com/alecthw/mmdb_china_ip_list/releases/latest/download/Country.mmdb',
+                           'GeoLite2-Country.mmdb', False),
+            'asn_db':     ('https://github.com/alecthw/mmdb_china_ip_list/releases/latest/download/ASN.mmdb',
+                           'GeoLite2-ASN.mmdb', False),
+        },
+    },
+    {
+        'name':    'ipinfo.io free MMDB',
+        'license': 'ipinfo.io — free tier, no account for basic files',
+        'urls': {
+            'country_db': ('https://ipinfo.io/data/free/country.mmdb',
+                           'GeoLite2-Country.mmdb', False),
+            'asn_db':     ('https://ipinfo.io/data/free/asn.mmdb',
+                           'GeoLite2-ASN.mmdb', False),
+        },
+    },
+]
+
+
+def _geoip_fetch(url, dest_path, gz):
+    """Download url to dest_path, decompressing gzip if gz=True.
+    Prints progress dots.  Returns (True, '') or (False, error_str)."""
+    if callable(url):
+        url = url()
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={'User-Agent': 'ophion-setup/1.0 (GeoIP database downloader)'}
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            raw = b''
+            total = int(resp.headers.get('Content-Length', 0))
+            chunk_size = 65536
+            downloaded = 0
+            sys.stdout.write('    downloading ')
+            sys.stdout.flush()
+            while True:
+                chunk = resp.read(chunk_size)
+                if not chunk:
+                    break
+                raw += chunk
+                downloaded += len(chunk)
+                sys.stdout.write('.')
+                sys.stdout.flush()
+            print()
+        if gz:
+            raw = _gzip.decompress(raw)
+        os.makedirs(os.path.dirname(dest_path) or '.', exist_ok=True)
+        with open(dest_path, 'wb') as f:
+            f.write(raw)
+        return True, ''
+    except Exception as exc:
+        print()
+        return False, str(exc)
+
+
+def _geoip_download_databases(dest_dir, fields=('country_db', 'asn_db', 'city_db')):
+    """Interactive downloader: let user pick source(s) and download selected DBs.
+    Returns dict of {field: dest_path} for successfully downloaded files."""
+    os.makedirs(dest_dir, exist_ok=True)
+
+    section("Download GeoIP Databases")
+    info(f"Destination directory: {dest_dir}")
+    print()
+    info("Available sources:")
+    for i, src in enumerate(_GEOIP_SOURCES, 1):
+        avail = ', '.join(f.replace('_db', '').upper() for f in fields if f in src['urls'])
+        info(f"  {i}. {src['name']}")
+        info(f"     {src['license']}")
+        info(f"     Provides: {avail}")
+        print()
+
+    choice = prompt(
+        "Select source (or 'a' to try all in order until success)",
+        choices=[str(i) for i in range(1, len(_GEOIP_SOURCES) + 1)] + ['a', '0'],
+        default='a',
+        hint=f"1-{len(_GEOIP_SOURCES)}=specific source  a=auto (try all)  0=cancel",
+    )
+
+    if choice == '0':
+        return {}
+
+    if choice == 'a':
+        sources_to_try = _GEOIP_SOURCES
+    else:
+        sources_to_try = [_GEOIP_SOURCES[int(choice) - 1]]
+
+    field_labels = {'country_db': 'Country', 'asn_db': 'ASN', 'city_db': 'City'}
+    results = {}
+
+    for field in fields:
+        label = field_labels.get(field, field)
+        info(f"Fetching {label} database…")
+        success = False
+        for src in sources_to_try:
+            if field not in src['urls']:
+                continue
+            url, dest_name, gz = src['urls'][field]
+            dest_path = os.path.join(dest_dir, dest_name)
+            info(f"  Trying {src['name']}…")
+            ok_dl, err = _geoip_fetch(url, dest_path, gz)
+            if ok_dl:
+                ok(f"  {label} → {dest_path}")
+                results[field] = dest_path
+                success = True
+                break
+            else:
+                warn(f"  Failed: {err}")
+        if not success:
+            warn(f"  All sources failed for {label} database.")
+        print()
+
+    return results
+
+
 def menu_geoip(conf):
     section("GeoIP Configuration")
     info("GeoIP enriches connecting users with country, state, city, and")
@@ -2999,10 +3171,10 @@ def menu_geoip(conf):
     print()
 
     choice = prompt(
-        "Configure GeoIP database paths",
-        choices=["1", "2", "0"],
-        default="1",
-        hint="1=configure paths  2=auto-detect (remove explicit paths)  0=cancel",
+        "Configure GeoIP databases",
+        choices=["1", "2", "3", "0"],
+        default="3",
+        hint="1=enter paths manually  2=auto-detect (remove explicit paths)  3=download now  0=cancel",
     )
 
     if choice == "0":
@@ -3017,7 +3189,33 @@ def menu_geoip(conf):
         ok("geoip{} block removed — server will auto-detect databases.")
         return
 
-    # choice == "1": configure paths
+    if choice == "3":
+        # Download databases from a remote source
+        dest_dir = prompt(
+            "Download destination directory",
+            default="/usr/share/GeoIP",
+        )
+        want = {}
+        for field, label in (('country_db', 'Country'), ('asn_db', 'ASN'), ('city_db', 'City')):
+            want[field] = prompt_yn(f"Download {label} database?",
+                                    default="yes" if field != 'city_db' else "no")
+        fields_to_dl = [f for f, v in want.items() if v]
+        if not fields_to_dl:
+            warn("Nothing selected.")
+            return
+
+        downloaded = _geoip_download_databases(dest_dir, fields=fields_to_dl)
+
+        if not downloaded:
+            warn("No databases were downloaded.")
+            return
+
+        conf.upsert_geoip(**downloaded)
+        ok("geoip{} block updated in ircd.conf.")
+        info("Run REHASH or restart the server to load the new databases.")
+        return
+
+    # choice == "1": enter paths manually
     print()
     info("Enter the full path to each database file, or leave blank to")
     info("use auto-detection for that database.")
