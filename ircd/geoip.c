@@ -180,9 +180,29 @@ geoip_init(void)
 	mmdb_close_and_free(&asn_db);
 	mmdb_close_and_free(&city_db);
 
-	country_db = mmdb_open_list(ConfigGeoIP.country_db, default_country_paths);
-	asn_db     = mmdb_open_list(ConfigGeoIP.asn_db,     default_asn_paths);
-	city_db    = mmdb_open_list(ConfigGeoIP.city_db,    default_city_paths);
+	/* Build runtime-prefix paths (e.g. /home/kain/ircd/etc/GeoLite2-*.mmdb)
+	 * and try them before the hardcoded system paths. */
+	char rt_country[PATH_MAX], rt_asn[PATH_MAX], rt_city[PATH_MAX];
+	snprintf(rt_country, sizeof rt_country, "%s/GeoLite2-Country.mmdb", ircd_paths[IRCD_PATH_ETC]);
+	snprintf(rt_asn,     sizeof rt_asn,     "%s/GeoLite2-ASN.mmdb",     ircd_paths[IRCD_PATH_ETC]);
+	snprintf(rt_city,    sizeof rt_city,    "%s/GeoLite2-City.mmdb",     ircd_paths[IRCD_PATH_ETC]);
+
+	const char *country_probe[] = { rt_country, NULL };
+	const char *asn_probe[]     = { rt_asn,     NULL };
+	const char *city_probe[]    = { rt_city,    NULL };
+
+	/* Try prefix/etc first, then fall through to system defaults. */
+	country_db = mmdb_open_list(ConfigGeoIP.country_db, country_probe);
+	if (country_db == NULL)
+		country_db = mmdb_open_list(NULL, default_country_paths);
+
+	asn_db = mmdb_open_list(ConfigGeoIP.asn_db, asn_probe);
+	if (asn_db == NULL)
+		asn_db = mmdb_open_list(NULL, default_asn_paths);
+
+	city_db = mmdb_open_list(ConfigGeoIP.city_db, city_probe);
+	if (city_db == NULL)
+		city_db = mmdb_open_list(NULL, default_city_paths);
 
 	if (country_db != NULL)
 		ilog(L_MAIN, "GeoIP: country database loaded");
