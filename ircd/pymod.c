@@ -1158,6 +1158,30 @@ _ircd_pseudo_client_part(PyObject *self, PyObject *args)
 }
 
 /*
+ * _ircd_pseudo_client_is_member(client_cap, channel_name)
+ *
+ * Returns True if the client is currently a member of the named channel,
+ * False otherwise (not in channel, channel doesn't exist, bad cap).
+ */
+static PyObject *
+_ircd_pseudo_client_is_member(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	const char *chname;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &chname)) return NULL;
+
+	struct Client *c = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
+	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
+
+	struct Channel *chptr = find_channel(chname);
+	if (!chptr) Py_RETURN_FALSE;
+
+	if (find_channel_membership(chptr, c)) Py_RETURN_TRUE;
+	Py_RETURN_FALSE;
+}
+
+/*
  * _ircd_channel_set_voice(client_cap, channel_name)
  *
  * Give a pseudo-client +v in the named channel.  Sets the membership flag,
@@ -1279,6 +1303,7 @@ static PyMethodDef ircd_methods[] = {
 	{ "pseudo_client_join",           _ircd_pseudo_client_join,           METH_VARARGS, NULL },
 	{ "pseudo_client_part",           _ircd_pseudo_client_part,           METH_VARARGS, NULL },
 	{ "pseudo_client_privmsg",        _ircd_pseudo_client_privmsg,        METH_VARARGS, NULL },
+	{ "pseudo_client_is_member",      _ircd_pseudo_client_is_member,      METH_VARARGS, NULL },
 	{ "channel_set_voice",            _ircd_channel_set_voice,            METH_VARARGS, NULL },
 	{ NULL, NULL, 0, NULL }
 };

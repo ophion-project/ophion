@@ -440,6 +440,10 @@ def on_privmsg_channel(data):
     if chptr is None or source_p is None:
         return
 
+    # Only respond in channels the bot has actually joined.
+    if _bot is None or not _bot.is_in_channel(chptr.name):
+        return
+
     body  = text[len(p):]
     parts = body.split(None, 3)
     if not parts:

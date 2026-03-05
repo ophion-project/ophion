@@ -788,6 +788,12 @@ class PseudoClient:
             return False
         return bool(_ircd.pseudo_client_privmsg(self._cap, target, text))
 
+    def is_in_channel(self, channel: str) -> bool:
+        """Return True if this pseudo-client is currently a member of *channel*."""
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.pseudo_client_is_member(self._cap, channel))
+
     def voice_in(self, channel: str) -> bool:
         """Give this pseudo-client +v in *channel*.
 
