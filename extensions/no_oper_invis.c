@@ -20,7 +20,7 @@
  * USA
  */
 
-/* Deny opers setting themselves +i unless they have +h (hide oper) set. */
+/* Deny opers setting themselves +i unless they have +H (hide oper) set. */
 
 #include "stdinc.h"
 #include "modules.h"

@@ -722,6 +722,12 @@ _OPHION_DEPS = {
         "Python 3 interpreter",
         lambda: bool(shutil.which("python3") or shutil.which("python")),
     ),
+    "pcre2": (
+        "libpcre2-dev", "pcre2-devel", "pcre2", "pcre2-dev",
+        "pcre2", "pcre2", "pcre2",
+        "PCRE2 regex library (optional — required for the filter extension)",
+        lambda: _pkg_config_ok("libpcre2-8"),
+    ),
 }
 
 _DEP_IDX = {"apt": 0, "dnf": 1, "yum": 1, "pacman": 2, "apk": 3,
