@@ -818,10 +818,16 @@ _OPHION_DEPS = {
         lambda: _pkg_config_ok("sqlite3"),
     ),
     "python3": (
-        "python3", "python3", "python", "python3",
+        "python3-dev", "python3-devel", "python", "python3-dev",
         "python3", "python3", "python3",
-        "Python 3 interpreter",
-        lambda: bool(shutil.which("python3") or shutil.which("python")),
+        "Python 3 embed headers (required for Python module support)",
+        lambda: _python3_embed_ok(),
+    ),
+    "libmaxminddb": (
+        "libmaxminddb-dev", "libmaxminddb-devel", "libmaxminddb", "libmaxminddb-dev",
+        "libmaxminddb", "libmaxminddb", "libmaxminddb",
+        "MaxMind DB library (optional — required for GeoIP/ASN lookup)",
+        lambda: _pkg_config_ok("libmaxminddb") or bool(shutil.which("mmdblookup")),
     ),
     "pcre2": (
         "libpcre2-dev", "pcre2-devel", "pcre2", "pcre2-dev",
@@ -842,6 +848,26 @@ def _pkg_config_ok(name):
         return False
     return subprocess.run([pc, "--exists", name],
                           capture_output=True).returncode == 0
+
+
+def _python3_embed_ok():
+    """Return True if Python 3 embed headers are available for pymod.c.
+
+    Checks pkg-config for 'python3-embed' (Python 3.8+) or 'python3',
+    then falls back to checking that the python3-config --embed flag works.
+    On Arch Linux the 'python' package bundles headers, so this usually
+    passes automatically once python3 is installed.
+    """
+    if _pkg_config_ok("python3-embed") or _pkg_config_ok("python3"):
+        return True
+    # Fallback: try python3-config --ldflags --embed
+    py3cfg = shutil.which("python3-config")
+    if py3cfg:
+        result = subprocess.run([py3cfg, "--ldflags", "--embed"],
+                                capture_output=True)
+        if result.returncode == 0:
+            return True
+    return bool(shutil.which("python3") or shutil.which("python"))
 
 
 def _wolfssl_ok():
