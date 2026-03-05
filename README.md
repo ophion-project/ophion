@@ -48,7 +48,7 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 | Dependency | Build flag | Enables |
 |------------|------------|---------|
 | Python 3.8+ | `-Dpython=enabled` | Python module bridge; setup wizard |
-| Hyperscan (`libhs`) | auto | Compiled-pattern spam filter (`extensions/filter.c`) |
+| PCRE2 (`libpcre2-8`) | `-Dfilter=enabled` | PCRE2 regex spam filter (`extensions/filter.so`) |
 | libzstd | auto | zstd server-link compression (`STARTCOMPRESS`) |
 | libmaxminddb | `-Dgeoip=enabled` | GeoIP country/city/ASN lookups |
 | liburing | `-Dio-uring=enabled` | io_uring async I/O backend |
@@ -63,20 +63,20 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 # Debian/Ubuntu
 apt-get install build-essential meson ninja-build flex bison \
     libwolfssl-dev libsqlite3-dev python3 \
-    libhyperscan-dev libzstd-dev libmaxminddb-dev liburing-dev
+    libpcre2-dev libzstd-dev libmaxminddb-dev liburing-dev
 
 # Fedora/RHEL
 dnf install gcc meson ninja-build flex bison \
     wolfssl-devel sqlite-devel python3 \
-    hyperscan-devel libzstd-devel libmaxminddb-devel liburing-devel
+    pcre2-devel libzstd-devel libmaxminddb-devel liburing-devel
 
 # Arch Linux
 pacman -S base-devel meson ninja flex bison wolfssl sqlite python \
-    hyperscan zstd libmaxminddb liburing
+    pcre2 zstd libmaxminddb liburing
 
 # Alpine Linux
 apk add build-base meson ninja flex bison wolfssl-dev sqlite-dev python3 \
-    zstd-dev libmaxminddb-dev liburing-dev
+    pcre2-dev zstd-dev libmaxminddb-dev liburing-dev
 
 # macOS (Homebrew)
 brew install meson ninja flex bison wolfssl sqlite python3 zstd libmaxminddb
@@ -100,6 +100,7 @@ meson setup build --prefix=$HOME/ircd && ninja -C build install
 
 | Option | Default | Description |
 |--------|---------|-------------|
+| `filter` | `auto` | PCRE2 regex spam filter extension (requires libpcre2-8) |
 | `io-uring` | `auto` | io_uring async I/O (requires liburing) |
 | `python` | `auto` | Python 3 module bridge |
 | `geoip` | `auto` | GeoIP lookups via libmaxminddb |
