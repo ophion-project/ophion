@@ -27,11 +27,6 @@
 #include "ircd_defs.h"
 #include "s_conf.h"
 
-#ifdef HAVE_WOLFSSL
-#  include <wolfssl/options.h>
-#  include <wolfssl/ssl.h>
-#endif
-
 /* ---- internal query state ---------------------------------------------- */
 
 struct ircd_dnsreq
@@ -246,57 +241,45 @@ reload_nameservers(void)
 }
 
 /* =========================================================================
- * DNS over TLS (DoT, RFC 7858) — configure_dot()
+ * DNS over TLS (RFC 7858) — configure_dot()
  *
- * When secure_dns = yes in general{}, the resolver nameserver list is
- * overridden to point at the configured DoT server so DNS queries are
- * directed to that host.
+ * Activated by  secure_dns = yes;  in general{}.  Supported public DoT
+ * resolvers (all validate DNSSEC):
  *
- * Current implementation: irc_nsaddr_list[0] is set to the DoT server
- * address and port, rerouting UDP wire-format queries to that server.
- * Full TCP+TLS wrapping (RFC 7858) is not yet implemented in res.c.
+ *   "1.1.1.1"          — Cloudflare (default, privacy-focused)
+ *   "9.9.9.9"          — Quad9 (blocks malicious domains)
+ *   "8.8.8.8"          — Google
+ *   "208.67.222.222"   — OpenDNS
  *
- * Supported defaults (good public DoT resolvers):
- *   "1.1.1.1"  — Cloudflare (fast, privacy-focused, DNSSEC-validating)
- *   "9.9.9.9"  — Quad9 (blocks malicious domains, DNSSEC-validating)
- *   "8.8.8.8"  — Google
- *   "208.67.222.222" — OpenDNS
+ * When enabled, res_enable_dot() opens a persistent TLS-over-TCP connection
+ * on port 853 and all DNS queries are framed with the 2-byte length prefix
+ * required by RFC 7858.  The regular UDP nameservers are left untouched and
+ * resume service if DoT is later disabled.
  * ======================================================================= */
 
-/*
- * configure_dot — enable or disable RFC 7858 DNS over TLS.
- *
- * When enabled: resolves the server address and hands it to res_enable_dot(),
- * which opens a persistent TLS-over-TCP connection on port 853.  All DNS
- * queries are then sent over that channel with a 2-byte length prefix per
- * RFC 7858.  The regular UDP nameservers are left untouched (they act as
- * fallback once DoT is disabled).
- *
- * When disabled: calls res_disable_dot(), which closes the TLS connection
- * and reverts send_dns_query() to the UDP path.
- */
 void
 configure_dot(bool enabled, const char *server, uint16_t port)
 {
-	if (!enabled) {
+	if(!enabled)
+	{
 		res_disable_dot();
 		return;
 	}
 
 	const char *addr = (server && *server) ? server : "1.1.1.1";
-	if (port == 0)
+	if(port == 0)
 		port = 853;
 
 	struct op_sockaddr_storage sa;
 	memset(&sa, 0, sizeof sa);
 
-	if (!op_inet_pton_sock(addr, &sa)) {
-		iwarn("DoT: could not parse dns_server address '%s' — DoT disabled", addr);
+	if(!op_inet_pton_sock(addr, &sa))
+	{
+		iwarn("DoT: cannot parse dns_server address '%s' — DoT disabled", addr);
 		res_disable_dot();
 		return;
 	}
 
-	/* Port is stamped inside res_enable_dot() from the separate port arg */
 	res_enable_dot(&sa, addr, port);
 	rebuild_nameservers();
 }
