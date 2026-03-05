@@ -2339,7 +2339,7 @@ def menu_tls(conf, mode):
 
     if choice in ("1","2","3") and cert and key:
         _gen_dh(tls_dir)
-        dh_path = os.path.join(tls_dir, "dh.pem")
+        dh_path = os.path.join(tls_dir, "dhparams.pem")
 
         info("")
         info("Client certificate (certfp) authentication lets users identify to")
@@ -2430,7 +2430,7 @@ def _compile_mkdhparam():
 
 
 def _gen_dh(tls_dir, force=False):
-    """Write a 2048-bit DH parameter file to tls_dir/dh.pem via ophion-mkdhparam.
+    """Write a 2048-bit DH parameter file to tls_dir/dhparams.pem via ophion-mkdhparam.
 
     DH params are only needed for TLS 1.2 DHE cipher suites; TLS 1.3 uses
     ECDHE exclusively and does not need them.
@@ -2438,13 +2438,13 @@ def _gen_dh(tls_dir, force=False):
     If force=True the existing file is removed before regenerating (used by
     --nuke / --nuke-debug so the newly compiled ophion-mkdhparam is always used).
     """
-    dh_path = os.path.join(tls_dir, "dh.pem")
+    dh_path = os.path.join(tls_dir, "dhparams.pem")
 
     if force and os.path.exists(dh_path):
         try:
             os.remove(dh_path)
         except OSError as e:
-            warn(f"Could not remove stale dh.pem: {e}")
+            warn(f"Could not remove stale dhparams.pem: {e}")
 
     if os.path.exists(dh_path):
         # Validate the file — a truncated or empty file from a previous failed
@@ -5177,7 +5177,7 @@ def menu_nuke_rebuild(build_type=None):
     ok(f"  Modules : {prefix}/modules/")
     print()
 
-    # Regenerate dh.pem using the freshly built ophion-mkdhparam so the file
+    # Regenerate dhparams.pem using the freshly built ophion-mkdhparam so the file
     # is always in sync with the binary that produced it.
     _gen_dh(os.path.join(prefix, "etc", "tls"), force=True)
     print()
