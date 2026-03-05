@@ -407,12 +407,12 @@ def _auto_post():
 # Module lifecycle
 # ---------------------------------------------------------------------------
 
-def modinit():
+def _introduce_bot() -> None:
+    """Introduce the NewsBot pseudo-client.  Called from modinit() and, if the
+    server is not yet fully initialised at load time, from a one-shot timer."""
     global _bot
-    ophion.log("m_news: loaded — starting background feed prefetch")
-
-    # Introduce the NewsBot pseudo-client (umode +S, no real socket).
-    # Falls back gracefully if the API isn't available (older ircd build).
+    if _bot is not None:
+        return  # already introduced
     try:
         _bot = ophion.make_pseudo_client(
             nick     = CONF["service_nick"],
@@ -431,6 +431,19 @@ def modinit():
         _bot = None
         ophion.log("m_news: ophion.make_pseudo_client not available — using spoofed prefix")
 
+
+def modinit():
+    global _bot
+    ophion.log("m_news: loaded — starting background feed prefetch")
+
+    # Introduce the NewsBot pseudo-client (umode +S, no real socket).
+    # load_all_modules() runs before make_server(&me) in ircd.c, so
+    # make_pseudo_client() returns None on initial load.  If that happens,
+    # schedule a one-shot timer to retry once the server is ready.
+    _introduce_bot()
+    if _bot is None:
+        ophion.schedule_once("news_introduce_bot", _introduce_bot, 3)
+
     # Kick off initial background fetch so first !news is fast
     _refresh_all()
 
@@ -447,6 +460,7 @@ def modinit():
 
 def moddeinit():
     global _bot
+    ophion.cancel_timer("news_introduce_bot")
     ophion.cancel_timer("news_autopost")
     ophion.cancel_timer("news_refresh")
     if _bot is not None:
