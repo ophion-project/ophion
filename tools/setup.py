@@ -2262,10 +2262,8 @@ def menu_tls(conf, mode):
         ok(f"TLS configured: cert={cert}  key={key}")
         if ssl_client_cert:
             ok("Client certificate (certfp) authentication enabled")
-        if os.path.exists(dh_path):
-            ok(f"DH params: {dh_path}")
-        else:
-            info("DH params not generated (ophion-mkdhparam not found); DHE cipher suites will be unavailable.")
+        if not os.path.exists(dh_path):
+            info("DH params not generated; DHE cipher suites will be unavailable.")
         info("Use sslport = <port>; in your listen{} blocks to enable TLS on a port.")
 
         if mode in ("intermediate", "advanced"):
@@ -2280,33 +2278,115 @@ def menu_tls(conf, mode):
                 ok(f"SSL log: {ssl_log.strip()}")
 
 
+def _find_mkdhparam():
+    """Return path to ophion-mkdhparam binary, or None if not found.
+
+    Search order:
+      1. $PATH (installed system binary)
+      2. meson build tree  (build/tools/, builddir/tools/)
+      3. install prefix bin/ next to this script
+    """
+    script_dir  = os.path.dirname(os.path.abspath(__file__))
+    src_root    = os.path.dirname(script_dir)   # parent of tools/
+    prefix_dir  = src_root                       # may also be install root
+
+    candidates = [
+        shutil.which("ophion-mkdhparam"),
+        # meson build output (ninja builds here)
+        os.path.join(src_root, "build",    "tools", "ophion-mkdhparam"),
+        os.path.join(src_root, "builddir", "tools", "ophion-mkdhparam"),
+        # installed alongside setup.py
+        os.path.join(prefix_dir, "bin", "ophion-mkdhparam"),
+    ]
+    return next((p for p in candidates if p and os.path.isfile(p)), None)
+
+
+def _compile_mkdhparam():
+    """Compile tools/mkdhparam.c in a temp dir and return the binary path.
+
+    Uses pkg-config to discover wolfssl flags.  Returns None on failure.
+    """
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    src        = os.path.join(script_dir, "mkdhparam.c")
+    if not os.path.isfile(src):
+        return None
+
+    cc_bin = os.environ.get("CC", shutil.which("cc") or shutil.which("gcc") or shutil.which("clang"))
+    if not cc_bin:
+        return None
+
+    # Discover wolfssl compile/link flags via pkg-config
+    cflags, ldflags = [], []
+    pkgconfig = shutil.which("pkg-config")
+    if pkgconfig:
+        for flag_type, args in (("cflags", ["--cflags"]), ("libs", ["--libs"])):
+            r = subprocess.run([pkgconfig] + args + ["wolfssl"],
+                               capture_output=True, text=True)
+            if r.returncode == 0:
+                (cflags if flag_type == "cflags" else ldflags).extend(r.stdout.split())
+
+    tmpdir = tempfile.mkdtemp(prefix="ophion-mkdhparam-")
+    out    = os.path.join(tmpdir, "ophion-mkdhparam")
+    cmd    = [cc_bin] + cflags + [src, "-o", out] + ldflags
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode == 0 and os.path.isfile(out):
+        return out
+
+    # Clean up on failure
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    return None
+
+
 def _gen_dh(tls_dir):
-    """Emit a pre-computed RFC 3526 2048-bit DH parameter file via ophion-mkdhparam.
+    """Write a 2048-bit DH parameter file to tls_dir/dhparams.pem.
 
     DH params are only needed for TLS 1.2 DHE cipher suites; TLS 1.3 uses
     ECDHE exclusively and does not need them.
 
-    By default the pre-computed RFC 3526 Group 14 is used (instant, equally
-    secure).  To generate a fresh prime instead (max 3072-bit):
-        ophion-mkdhparam -generate -bits 2048 -out <file>
+    Tries, in order:
+      1. ophion-mkdhparam found in PATH or meson build tree  (instant)
+      2. Compile ophion-mkdhparam from tools/mkdhparam.c     (instant after compile)
+      3. openssl dhparam 2048                                 (slow, ~5-30s)
     """
-    mkdhparam = shutil.which("ophion-mkdhparam")
-    if not mkdhparam:
-        return
     dh_path = os.path.join(tls_dir, "dhparams.pem")
     if os.path.exists(dh_path):
         return
     os.makedirs(tls_dir, exist_ok=True)
-    info("Writing DH parameters (2048-bit RFC 3526 FFDHE group)…")
-    r = subprocess.run([mkdhparam, "-bits", "2048", "-out", dh_path],
-                       capture_output=True)
-    if r.returncode == 0:
-        ok(f"DH params: {dh_path}")
-        info("Tip: to generate a fresh prime instead of the pre-computed group, run:")
-        info(f"  ophion-mkdhparam -generate -bits 2048 -out {dh_path}")
-        info("(-generate supports up to 3072-bit; requires wolfSSL DH prime generation)")
-    else:
-        warn(f"DH parameter generation failed: {r.stderr.decode(errors='replace').strip()}")
+
+    # --- Method 1: ophion-mkdhparam already built/installed ---
+    mkdhparam = _find_mkdhparam()
+
+    # --- Method 2: compile from source ---
+    if not mkdhparam:
+        info("ophion-mkdhparam not found — compiling from source…")
+        mkdhparam = _compile_mkdhparam()
+        if mkdhparam:
+            ok("Compiled ophion-mkdhparam successfully.")
+        else:
+            warn("Could not compile ophion-mkdhparam (wolfssl or cc missing).")
+
+    if mkdhparam:
+        info("Writing DH parameters via ophion-mkdhparam (RFC 3526 Group 14, instant)…")
+        r = subprocess.run([mkdhparam, "-bits", "2048", "-out", dh_path],
+                           capture_output=True)
+        if r.returncode == 0:
+            ok(f"DH params: {dh_path}")
+            return
+        warn(f"ophion-mkdhparam failed: {r.stderr.decode(errors='replace').strip()}")
+
+    # --- Method 3: openssl dhparam fallback ---
+    openssl = shutil.which("openssl")
+    if openssl:
+        info("Generating DH parameters via openssl dhparam 2048 (may take a moment)…")
+        r = subprocess.run([openssl, "dhparam", "-out", dh_path, "2048"],
+                           capture_output=True)
+        if r.returncode == 0:
+            ok(f"DH params: {dh_path}")
+            return
+        warn(f"openssl dhparam failed: {r.stderr.decode(errors='replace').strip()}")
+
+    warn("Could not generate DH parameters.  DHE cipher suites will be disabled.")
+    warn(f"To generate manually:  openssl dhparam -out {dh_path} 2048")
 
 
 # ---------------------------------------------------------------------------
