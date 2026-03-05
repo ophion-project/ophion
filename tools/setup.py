@@ -417,6 +417,68 @@ def get_password(label="Password", allow_plain=True):
 # Certificate fingerprint helper
 # ---------------------------------------------------------------------------
 
+def _find_mkfingerprint():
+    """Return path to ophion-mkfingerprint binary, or None if not found.
+
+    Search order:
+      1. $PATH (installed system binary)
+      2. meson build tree  (build/tools/, builddir/tools/)
+      3. install prefix bin/ next to this script
+    """
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    src_root   = os.path.dirname(script_dir)   # parent of tools/
+
+    candidates = [
+        shutil.which("ophion-mkfingerprint"),
+        # meson build output
+        os.path.join(src_root, "build",    "tools", "ophion-mkfingerprint"),
+        os.path.join(src_root, "builddir", "tools", "ophion-mkfingerprint"),
+        # installed alongside setup.py
+        os.path.join(src_root, "bin", "ophion-mkfingerprint"),
+    ]
+    return next((p for p in candidates if p and os.path.isfile(p)), None)
+
+
+def _ensure_mkfingerprint():
+    """Try to build ophion-mkfingerprint via ninja if a build tree exists.
+
+    mkfingerprint.c depends on internal library headers so it cannot be
+    compiled standalone — it needs the full meson build tree.  If a build
+    directory with a build.ninja file exists, run ninja on just that target.
+    Returns the binary path on success, None otherwise.
+    """
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    src_root   = os.path.dirname(script_dir)
+
+    for build_subdir in ("build", "builddir"):
+        build_dir = os.path.join(src_root, build_subdir)
+        if not os.path.isfile(os.path.join(build_dir, "build.ninja")):
+            continue
+
+        ninja = shutil.which("ninja") or shutil.which("ninja-build")
+        if not ninja:
+            continue
+
+        info("Building ophion-mkfingerprint from source tree…")
+        r = subprocess.run(
+            [ninja, "-C", build_dir, "tools/ophion-mkfingerprint"],
+            capture_output=True,
+        )
+        if r.returncode != 0:
+            # Try without the subdirectory prefix (some meson versions differ)
+            r = subprocess.run(
+                [ninja, "-C", build_dir, "ophion-mkfingerprint"],
+                capture_output=True,
+            )
+
+        bin_path = os.path.join(build_dir, "tools", "ophion-mkfingerprint")
+        if os.path.isfile(bin_path):
+            ok("Built ophion-mkfingerprint successfully.")
+            return bin_path
+
+    return None
+
+
 def get_cert_fingerprint(cert_path):
     """Return SPKI-SHA512 fingerprint of a PEM certificate file.
 
@@ -427,33 +489,37 @@ def get_cert_fingerprint(cert_path):
     Returns a string like "spki_sha512:<hexdigest>" ready for use in an
     operator{} or connect{} fingerprint = line, or None on error.
     """
-    # Search for ophion-mkfingerprint in several locations in priority order:
-    #   1. $PATH (standard install)
-    #   2. bin/ next to where setup.py lives (build tree: tools/../bin/)
-    #   3. bin/ in the current working directory (running from install root)
-    #   4. Same directory as this script (unusual but possible)
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    prefix_dir = os.path.dirname(script_dir)   # parent of tools/ == install root
-    candidates = [
-        shutil.which("ophion-mkfingerprint"),
-        os.path.join(prefix_dir, "bin", "ophion-mkfingerprint"),
-        os.path.join(os.getcwd(), "bin", "ophion-mkfingerprint"),
-        os.path.join(script_dir, "ophion-mkfingerprint"),
-    ]
-    mkfp = next((p for p in candidates if p and os.path.isfile(p)), None)
-    if mkfp:
-        r = subprocess.run([mkfp, "spki_sha512", cert_path],
-                           capture_output=True, text=True)
-        if r.returncode == 0:
-            fp = r.stdout.strip()
-            if fp:
-                return fp   # "spki_sha512:<hexdigest>"
-            warn("ophion-mkfingerprint produced empty output.")
-            return None
-        warn(f"ophion-mkfingerprint failed (exit {r.returncode}): {r.stderr.strip()}")
+    mkfp = _find_mkfingerprint()
+
+    # Not found — try building it from the meson build tree
+    if not mkfp:
+        info("ophion-mkfingerprint not found — attempting to build from source…")
+        mkfp = _ensure_mkfingerprint()
+
+    if not mkfp:
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        src_root   = os.path.dirname(script_dir)
+        checked = [
+            p for p in [
+                shutil.which("ophion-mkfingerprint"),
+                os.path.join(src_root, "build",    "tools", "ophion-mkfingerprint"),
+                os.path.join(src_root, "builddir", "tools", "ophion-mkfingerprint"),
+                os.path.join(src_root, "bin", "ophion-mkfingerprint"),
+            ] if p
+        ]
+        warn("ophion-mkfingerprint not found.  Checked: " + ", ".join(checked))
+        warn("Run 'meson compile -C build' first or use 'python3 setup.py --rebuild'.")
         return None
-    checked = [p for p in candidates if p]
-    warn("ophion-mkfingerprint not found.  Checked: " + ", ".join(checked))
+
+    r = subprocess.run([mkfp, "spki_sha512", cert_path],
+                       capture_output=True, text=True)
+    if r.returncode == 0:
+        fp = r.stdout.strip()
+        if fp:
+            return fp   # "spki_sha512:<hexdigest>"
+        warn("ophion-mkfingerprint produced empty output.")
+        return None
+    warn(f"ophion-mkfingerprint failed (exit {r.returncode}): {r.stderr.strip()}")
     return None
 
 
@@ -5751,6 +5817,24 @@ def wizard_new(conf, mode):
     info("At any prompt you may type  b  to go back to the previous section.")
     print()
     ok(f"Config will be saved to: {conf.path}")
+
+    # ---- Offer to build first if the source tree is present ----------------
+    src_root = _detect_source_root()
+    if src_root:
+        build_dir = os.path.join(src_root, "build")
+        already_built = os.path.isfile(
+            os.path.join(build_dir, "tools", "ophion-mkfingerprint")
+        ) or os.path.isfile(
+            os.path.join(build_dir, "tools", "ophion-mkdhparam")
+        )
+        if not already_built:
+            print()
+            section("Build Ophion First?")
+            info("Some setup steps (TLS fingerprints, DH params) require compiled tools.")
+            info("It is recommended to build Ophion before configuring it.")
+            if prompt_yn("Build Ophion now before configuring?", default="yes", back=True):
+                menu_build_install()
+    # ------------------------------------------------------------------------
 
     # Build the list of wizard steps dynamically based on mode
     # Each step is (section_title_or_None, prompt_question_or_None, action_fn, action_args)
