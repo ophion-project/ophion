@@ -1317,6 +1317,22 @@ chm_voice(struct Client *source_p, struct Channel *chptr,
 	else
 	{
 		/*
+		 * Service protection: network services (umode +S) cannot be
+		 * de-voiced by anyone except an operator with god mode (+G).
+		 * user_modes['G'] is 0 when the god mode module is not loaded,
+		 * making the second condition false and the block unconditional
+		 * in that case.
+		 */
+		if(MyClient(source_p) && IsService(targ_p) &&
+		   !(user_modes['G'] && (source_p->umodes & user_modes['G'])))
+		{
+			sendto_one_numeric(source_p, ERR_ISCHANSERVICE,
+				"%s %s :Network services cannot be de-voiced.",
+				targ_p->name, chptr->chname);
+			return;
+		}
+
+		/*
 		 * Oper mode protection: non-operators cannot devoice an IRC
 		 * operator or admin.  Mirrors the -o protection above.
 		 */

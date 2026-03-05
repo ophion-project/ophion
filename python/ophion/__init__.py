@@ -788,6 +788,17 @@ class PseudoClient:
             return False
         return bool(_ircd.pseudo_client_privmsg(self._cap, target, text))
 
+    def voice_in(self, channel: str) -> bool:
+        """Give this pseudo-client +v in *channel*.
+
+        Sets the voice flag, updates the channel's hot-member table, and
+        broadcasts MODE +v to all local members and linked servers.
+        Returns True on success, False if the client or channel is not found.
+        """
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.channel_set_voice(self._cap, channel))
+
     def exit(self, reason: str = "Service unloaded") -> None:
         """Remove this pseudo-client from the network."""
         if _ircd is None or self._cap is None:

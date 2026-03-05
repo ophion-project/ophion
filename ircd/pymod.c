@@ -1150,6 +1150,48 @@ _ircd_pseudo_client_part(PyObject *self, PyObject *args)
 }
 
 /*
+ * _ircd_channel_set_voice(client_cap, channel_name)
+ *
+ * Give a pseudo-client +v in the named channel.  Sets the membership flag,
+ * recomputes the hot-member table, and broadcasts MODE +v to all local
+ * members and linked servers.
+ *
+ * Returns True on success, False if the client/channel lookup fails or the
+ * client is not a member of the channel.
+ */
+static PyObject *
+_ircd_channel_set_voice(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	const char *chname;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &chname)) return NULL;
+
+	struct Client *c = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
+	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
+
+	struct Channel *chptr = find_channel(chname);
+	if (!chptr) Py_RETURN_FALSE;
+
+	struct membership *msptr = find_channel_membership(chptr, c);
+	if (!msptr) Py_RETURN_FALSE;
+
+	if (msptr->flags & CHFL_VOICE) Py_RETURN_TRUE;   /* already voiced */
+
+	msptr->flags |= CHFL_VOICE;
+	channel_recompute_membership(msptr);
+
+	/* Broadcast MODE +v to local channel members and linked servers. */
+	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
+	                     ":%s MODE %s +v %s",
+	                     me.name, chptr->chname, c->name);
+	sendto_server(NULL, chptr, CAP_TS6, NOCAPS,
+	              ":%s MODE %s +v %s",
+	              me.id, chptr->chname, c->id);
+	Py_RETURN_TRUE;
+}
+
+/*
  * _ircd_pseudo_client_privmsg(client_cap, target_name, text)
  *
  * Send a PRIVMSG from the pseudo-client to a channel or user.
@@ -1229,6 +1271,7 @@ static PyMethodDef ircd_methods[] = {
 	{ "pseudo_client_join",           _ircd_pseudo_client_join,           METH_VARARGS, NULL },
 	{ "pseudo_client_part",           _ircd_pseudo_client_part,           METH_VARARGS, NULL },
 	{ "pseudo_client_privmsg",        _ircd_pseudo_client_privmsg,        METH_VARARGS, NULL },
+	{ "channel_set_voice",            _ircd_channel_set_voice,            METH_VARARGS, NULL },
 	{ NULL, NULL, 0, NULL }
 };
 
