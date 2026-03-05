@@ -115,6 +115,11 @@ def _green(t):  return f"\033[32m{t}\033[0m"
 def _yellow(t): return f"\033[33m{t}\033[0m"
 def _red(t):    return f"\033[31m{t}\033[0m"
 def _cyan(t):   return f"\033[36m{t}\033[0m"
+def _dim(t):    return f"\033[2m{t}\033[0m"
+
+
+class GoBack(Exception):
+    """Raised from prompt() when the user types 'b' or 'back' to navigate backwards."""
 
 def section(title):
     print()
@@ -131,7 +136,18 @@ def ok(msg):    print(f"  {_green('✓')}  {msg}")
 def warn(msg):  print(f"  {_yellow('⚠')}  {msg}")
 def err(msg):   print(f"  {_red('✗')}  {msg}")
 
-def prompt(question, default=None, choices=None):
+def prompt(question, default=None, choices=None, hint=None, back=False):
+    """
+    Prompt the user for input.
+
+    Parameters
+    ----------
+    question  : str   — question text shown in bold
+    default   : str   — value returned when the user presses Enter without input
+    choices   : list  — restrict input to this set of values
+    hint      : str   — extra hint text appended after the choice list (numeric menus)
+    back      : bool  — if True, typing "b" or "back" raises GoBack
+    """
     # Detect whether choices are already-numeric menu items (digits only).
     # If so, keep the original inline-hint behaviour.
     # Otherwise show a numbered list so users never have to type words.
@@ -140,12 +156,16 @@ def prompt(question, default=None, choices=None):
         not all(c.lstrip('-').isdigit() for c in choices)
     )
 
+    back_hint = _dim("  (b=back)") if back else ""
+
     if named_choices:
         # Build a numbered-list display
-        print(f"  {_bold(question)}")
+        print(f"  {_bold(question)}{back_hint}")
         for i, c in enumerate(choices, 1):
-            dflt_marker = "  (default)" if (default and c.lower() == default.lower()) else ""
+            dflt_marker = _dim("  ← default") if (default and c.lower() == default.lower()) else ""
             print(f"    {i}) {c.capitalize()}{dflt_marker}")
+        if hint:
+            print(f"  {_dim(hint)}")
         num_map  = {str(i): choices[i - 1].lower() for i in range(1, len(choices) + 1)}
         word_map = {c.lower(): c.lower() for c in choices}
         while True:
@@ -155,6 +175,8 @@ def prompt(question, default=None, choices=None):
                 print(); sys.exit(0)
             if val.lower() in ("exit", "-1"):
                 print(); sys.exit(0)
+            if back and val.lower() in ("b", "back"):
+                raise GoBack()
             if not val and default is not None:
                 return default.lower()
             if val in num_map:
@@ -163,18 +185,24 @@ def prompt(question, default=None, choices=None):
                 return word_map[val.lower()]
             print(f"  {_red(f'Please enter a number 1–{len(choices)}.')}")
     else:
-        hint = ""
-        if choices:
-            hint = f" [{'/'.join(choices)}]"
+        inline_hint = ""
+        if hint:
+            inline_hint = f" {_dim(hint)}"
+        elif choices:
+            inline_hint = f" [{'/'.join(choices)}]"
         elif default is not None:
-            hint = f" [{default}]"
+            inline_hint = f" [{default}]"
+        if back:
+            inline_hint += back_hint
         while True:
             try:
-                val = input(f"  {_bold(question)}{hint}: ").strip()
+                val = input(f"  {_bold(question)}{inline_hint}: ").strip()
             except (EOFError, KeyboardInterrupt):
                 print(); sys.exit(0)
             if val.lower() in ("exit", "-1"):
                 print(); sys.exit(0)
+            if back and val.lower() in ("b", "back"):
+                raise GoBack()
             if not val and default is not None:
                 return default
             if choices:
@@ -186,8 +214,8 @@ def prompt(question, default=None, choices=None):
                 return val
             print(f"  {_red('This field is required.')}")
 
-def prompt_yn(question, default="yes"):
-    ans = prompt(question, default=default, choices=["yes", "no"])
+def prompt_yn(question, default="yes", back=False):
+    ans = prompt(question, default=default, choices=["yes", "no"], back=back)
     return ans.lower() in ("yes", "y")
 
 def prompt_int(question, default=None, min_val=None, max_val=None):
@@ -1484,6 +1512,73 @@ class IrcdConf:
             r'channel_map\s*=\s*"([^"]+)"\s*;', block, re.IGNORECASE)
         return result
 
+    # ---- geoip ------------------------------------------------------------
+
+    def upsert_geoip(self, country_db=None, asn_db=None, city_db=None):
+        """Write or update the geoip{} block.
+
+        Pass None to leave a field unchanged; pass an empty string '' to
+        remove a previously configured path (falling back to auto-detection).
+        """
+        block = self._get_block("geoip")
+        if not block:
+            block = 'geoip {\n}'
+            self.text += '\n' + block + ';\n'
+        new = block
+        for field, val in (
+            ('country_db', country_db),
+            ('asn_db',     asn_db),
+            ('city_db',    city_db),
+        ):
+            if val is None:
+                continue
+            if val == '':
+                # Remove the line entirely (fall back to auto-detection)
+                new = re.sub(rf'\s*{field}\s*=[^;]*;\n?', '', new)
+            else:
+                new = self._upsert_key_in_block(new, field, f'"{val}"')
+        self.text = self.text.replace(block, new, 1)
+
+    def get_geoip(self):
+        """Return a dict of current geoip{} settings, or None if no block."""
+        block = self._get_block("geoip")
+        if not block:
+            return None
+        result = {}
+        for key in ('country_db', 'asn_db', 'city_db'):
+            m = re.search(rf'{key}\s*=\s*"([^"]+)"\s*;', block, re.IGNORECASE)
+            result[key] = m.group(1) if m else ''
+        return result
+
+    # ---- newsd (news bot) -------------------------------------------------
+
+    def upsert_newsd(self, **kwargs):
+        """Write or update the newsd{} comment block in the config.
+
+        Since newsd is a standalone daemon (not a built-in ircd config block),
+        this method writes a commented reference to newsd.conf so operators
+        know where to find it.  It also records the path to the newsd config
+        as a commented note in ircd.conf for easy discoverability.
+
+        Supported kwargs: conf_path (path to newsd.conf)
+        """
+        # For the news bot we just store a comment marker; the bot has its own config.
+        marker = "# newsd config:"
+        conf_path = kwargs.get("conf_path", "")
+        line = f"{marker} {conf_path}" if conf_path else marker
+        # Replace any existing marker
+        if re.search(r'# newsd config:', self.text):
+            self.text = re.sub(r'# newsd config:[^\n]*', line, self.text)
+        else:
+            self.text += f'\n{line}\n'
+
+    def get_newsd(self):
+        """Return dict with 'conf_path' if a newsd comment marker is present."""
+        m = re.search(r'# newsd config:\s*(.*)', self.text)
+        if not m:
+            return None
+        return {'conf_path': m.group(1).strip()}
+
     # ---- spamfilter -------------------------------------------------------
 
     def list_spamfilter_rules(self):
@@ -2758,6 +2853,418 @@ def menu_ircx_modules(conf):
 
 
 # ---------------------------------------------------------------------------
+# GeoIP menu
+# ---------------------------------------------------------------------------
+
+# Well-known system paths where MaxMind .mmdb files are commonly installed
+_GEOIP_DEFAULT_PATHS = [
+    "/usr/share/GeoIP",
+    "/var/lib/GeoIP",
+    "/usr/local/share/GeoIP",
+]
+
+_GEOIP_DB_NAMES = {
+    'country_db': ("GeoLite2-Country.mmdb", "GeoIP2-Country.mmdb"),
+    'asn_db':     ("GeoLite2-ASN.mmdb",),
+    'city_db':    ("GeoLite2-City.mmdb",    "GeoIP2-City.mmdb"),
+}
+
+
+def _geoip_find_default(field):
+    """Return the first existing default path for a GeoIP database field, or ''."""
+    for directory in _GEOIP_DEFAULT_PATHS:
+        for name in _GEOIP_DB_NAMES.get(field, ()):
+            candidate = os.path.join(directory, name)
+            if os.path.exists(candidate):
+                return candidate
+    return ''
+
+
+def menu_geoip(conf):
+    section("GeoIP Configuration")
+    info("GeoIP enriches connecting users with country, state, city, and")
+    info("ASN (network operator) data using MaxMind GeoLite2 or GeoIP2")
+    info("databases.  It is a built-in core feature — no extra module needed.")
+    info("")
+    info("GeoIP data appears in:")
+    info("  • WHOIS (numeric 344): visible to opers and users with auspex:whois")
+    info("  • SNO_CCONN connection notices (+c snomask)")
+    info("  • Extbans: $G:US (country code), $N:15169 (ASN number)")
+    info("")
+    info("Database files (free registration required at maxmind.com):")
+    info("  GeoLite2-Country.mmdb — country code")
+    info("  GeoLite2-ASN.mmdb     — AS number + organisation")
+    info("  GeoLite2-City.mmdb    — city + state/region (optional)")
+    info("")
+    info("Install packages:")
+    info("  Debian/Ubuntu:   apt install geoipupdate")
+    info("  Red Hat/Fedora:  dnf install geoipupdate")
+    info("  Alpine:          apk add geoipupdate")
+    info("  Or download from: https://www.maxmind.com/en/geolite2/signup")
+    info("")
+    info("Without any geoip{} block the server auto-probes:")
+    for d in _GEOIP_DEFAULT_PATHS:
+        info(f"  {d}/GeoLite2-*.mmdb")
+    print()
+
+    existing = conf.get_geoip()
+    auto_found = {}
+    for field in ('country_db', 'asn_db', 'city_db'):
+        auto_found[field] = _geoip_find_default(field)
+
+    # Show current / auto-detected status
+    if existing:
+        info("Current geoip{} block in ircd.conf:")
+        for field, label in (
+            ('country_db', 'Country DB'),
+            ('asn_db',     'ASN DB    '),
+            ('city_db',    'City DB   '),
+        ):
+            val = existing.get(field, '')
+            if val:
+                exists_mark = " ✓" if os.path.exists(val) else " ✗ (FILE NOT FOUND)"
+                info(f"  {label}: {val}{exists_mark}")
+            else:
+                auto = auto_found.get(field, '')
+                if auto:
+                    info(f"  {label}: (auto-detected: {auto})")
+                else:
+                    info(f"  {label}: (not configured — database not found in default paths)")
+    else:
+        info("No geoip{} block in ircd.conf — using auto-detection.")
+        any_found = any(v for v in auto_found.values())
+        if any_found:
+            info("Auto-detected databases:")
+            for field, label in (
+                ('country_db', 'Country DB'),
+                ('asn_db',     'ASN DB    '),
+                ('city_db',    'City DB   '),
+            ):
+                auto = auto_found.get(field, '')
+                if auto:
+                    info(f"  {label}: {auto}")
+                else:
+                    info(f"  {label}: not found")
+        else:
+            warn("No GeoIP databases found in default paths.")
+            warn("GeoIP lookups will be skipped until databases are installed.")
+    print()
+
+    choice = prompt(
+        "Configure GeoIP database paths",
+        choices=["1", "2", "0"],
+        default="1",
+        hint="1=configure paths  2=use auto-detection (no block)  0=cancel",
+    )
+
+    if choice == "0":
+        return
+
+    if choice == "2":
+        # Remove geoip block entirely
+        block = conf._get_block("geoip")
+        if block:
+            conf.text = conf.text.replace(block, '', 1)
+            conf.text = re.sub(r'\ngeoip\s*;\n', '\n', conf.text)
+        ok("geoip{} block removed — server will auto-detect databases.")
+        return
+
+    # choice == "1": configure paths
+    print()
+    info("Enter the full path to each database file, or leave blank to")
+    info("use auto-detection for that database.")
+    print()
+
+    paths = {}
+    for field, label, desc in (
+        ('country_db', 'Country DB', 'Required for $G extban and WHOIS country display.'),
+        ('asn_db',     'ASN DB',     'Required for $N extban and WHOIS AS number display.'),
+        ('city_db',    'City DB',    'Optional; adds city/state to WHOIS and snotices.'),
+    ):
+        info(f"  {desc}")
+        auto = auto_found.get(field, '')
+        existing_val = (existing or {}).get(field, '')
+        default = existing_val or auto or ''
+        hint = f" [auto: {auto}]" if (auto and not existing_val) else ""
+        val = prompt(f"{label} path{hint}", default=default)
+        if val and not os.path.exists(val):
+            warn(f"File not found: {val}")
+            warn("Path will be saved; make sure the file exists before starting the server.")
+        paths[field] = val
+        print()
+
+    conf.upsert_geoip(**paths)
+    ok("geoip{} block updated in ircd.conf.")
+    info("Run REHASH or restart the server to load the new databases.")
+
+
+# ---------------------------------------------------------------------------
+# News bot (newsd) menu
+# ---------------------------------------------------------------------------
+
+def menu_newsd(conf):
+    section("News Bot (newsd)")
+    info("newsd is a standalone Python daemon that connects to Ophion as a")
+    info("network service and delivers news headlines from 35+ RSS sources.")
+    info("")
+    info("Features:")
+    info("  • 35+ sources spanning left → libertarian → right spectrum")
+    info("  • Topics: world, us, politics, tech, science, business, finance,")
+    info("            sports, health, environment, climate, entertainment")
+    info("  • Political filter: left, center-left, center, center-right, right")
+    info("  • Commands: !news [topic] [leaning] [source]  !sources  !newshelp")
+    info("  • Auto-posts headlines to channels on a configurable timer")
+    info("  • Service protection: auto-rejoin on kick, NickServ IDENTIFY, OPER")
+    info("")
+    info("Requirements:   pip3 install feedparser   (optional but recommended)")
+    info("")
+    info("Installation:")
+    info("  meson setup builddir -Dnewsd=enabled && ninja -C builddir install")
+    info("  — or run directly:  python3 newsd/newsd.py /etc/ophion/newsd.conf")
+    info("")
+    info("The news bot has its own configuration file separate from ircd.conf.")
+    info("See doc/newsd.conf.example for a fully documented configuration.")
+    print()
+
+    # Show current newsd.conf path if recorded
+    existing = conf.get_newsd()
+    conf_candidates = [
+        "/etc/ophion/newsd.conf",
+        os.path.expanduser("~/ircd/etc/newsd.conf"),
+        os.path.expanduser("~/newsd.conf"),
+        "./newsd.conf",
+    ]
+    found_conf = next((p for p in conf_candidates if os.path.exists(p)), None)
+
+    if existing and existing.get('conf_path'):
+        info(f"Recorded newsd.conf path: {existing['conf_path']}")
+    if found_conf:
+        info(f"Found newsd.conf at: {found_conf}")
+    print()
+
+    choice = prompt(
+        "What would you like to do",
+        choices=["1", "2", "3", "0"],
+        default="1",
+        hint="1=create/edit newsd.conf  2=show command reference  3=setup oper block  0=cancel",
+    )
+
+    if choice == "0":
+        return
+
+    if choice == "2":
+        _show_newsd_command_reference()
+        return
+
+    if choice == "3":
+        _menu_newsd_oper(conf)
+        return
+
+    # choice == "1": create / edit newsd.conf
+    _menu_newsd_conf(conf, found_conf)
+
+
+def _show_newsd_command_reference():
+    print()
+    section("newsd Command Reference")
+    info("Commands (type in any channel the bot is in, or in a PM to NewsBot):")
+    print()
+    rows = [
+        ("!news",                           "5 world headlines from balanced sources"),
+        ("!news world",                     "World news from all sources"),
+        ("!news us",                        "US / American news"),
+        ("!news politics",                  "Politics coverage"),
+        ("!news tech",                      "Technology: TechCrunch, Ars, Wired, etc."),
+        ("!news science",                   "Science: Nature, New Scientist, ScienceDaily"),
+        ("!news business",                  "Business & markets"),
+        ("!news finance",                   "Financial: Bloomberg, WSJ, FT, Economist"),
+        ("!news sports",                    "Sports: ESPN"),
+        ("!news health",                    "Health & medicine"),
+        ("!news environment",               "Environment & climate"),
+        ("!news <topic> left",              "Left-leaning sources: Guardian, NPR, Intercept"),
+        ("!news <topic> center",            "Centrist sources: AP, Reuters, BBC, Al Jazeera"),
+        ("!news <topic> right",             "Right-leaning sources: Fox News, NY Post"),
+        ("!news <topic> libertarian",       "Libertarian: Reason magazine"),
+        ("!news <topic> center-left",       "Centre-left: CNN, NBC, ABC, Washington Post"),
+        ("!news <topic> center-right",      "Centre-right: WSJ, Bloomberg, Economist, FT"),
+        ("!news bbc",                       "BBC only"),
+        ("!news reuters",                   "Reuters only"),
+        ("!news ap",                        "AP News only"),
+        ("!news fox",                       "Fox News only"),
+        ("!news nytimes",                   "New York Times only"),
+        ("!news wapo",                      "Washington Post only"),
+        ("!news wsj",                       "Wall Street Journal only"),
+        ("!news bloomberg",                 "Bloomberg only"),
+        ("!news guardian",                  "The Guardian (World edition)"),
+        ("!news aljazeera",                 "Al Jazeera only"),
+        ("!sources",                        "List all 35+ source keys"),
+        ("!sources tech",                   "List tech-topic sources"),
+        ("!sources left",                   "List left-leaning sources"),
+        ("!sources center",                 "List centrist sources"),
+        ("!newshelp",                       "Show command usage in channel"),
+        ("!newsjoin #channel",              "Make bot join #channel (oper nicks only)"),
+        ("!newsleave #channel",             "Make bot leave #channel (oper nicks only)"),
+    ]
+    for cmd, desc in rows:
+        print(f"  {cmd:<40} {desc}")
+    print()
+    prompt("Press Enter to continue", default="")
+
+
+def _menu_newsd_conf(conf, found_conf):
+    print()
+    section("newsd.conf Setup")
+
+    default_path = found_conf or "/etc/ophion/newsd.conf"
+    conf_path = prompt("Path to newsd.conf", default=default_path)
+
+    # Load existing conf if present
+    existing_cfg = {}
+    if os.path.exists(conf_path):
+        try:
+            import json as _json
+            with open(conf_path) as f:
+                existing_cfg = _json.load(f)
+            info(f"Loaded existing config from {conf_path}")
+        except Exception as exc:
+            warn(f"Could not read {conf_path}: {exc}")
+
+    print()
+    subsection("IRC Connection")
+    host = prompt("IRC server host", default=existing_cfg.get("host", "127.0.0.1"))
+    port = int(prompt("IRC server port", default=str(existing_cfg.get("port", 6667))))
+    use_ssl = prompt_yn("Use SSL/TLS?", default="yes" if existing_cfg.get("ssl") else "no")
+    nick = prompt("Bot nickname", default=existing_cfg.get("nick", "NewsBot"))
+    realname = prompt("Bot real name", default=existing_cfg.get("realname", "Ophion News Service"))
+    print()
+
+    subsection("Authentication")
+    info("NickServ password — the bot will send IDENTIFY on connect.")
+    info("Register the bot's nick first: /msg NickServ register <pass> <email>")
+    nickserv_pass = prompt("NickServ password (blank to skip)",
+                           default=existing_cfg.get("nickserv_pass", ""),
+                           secret=True)
+
+    info("")
+    info("IRC Operator credentials — gives the bot network-service privileges.")
+    info("Add an operator block to ircd.conf for the bot (see option 3 in this menu).")
+    oper_name = prompt("Oper name (blank to skip)", default=existing_cfg.get("oper_name", ""))
+    oper_pass = ""
+    if oper_name:
+        oper_pass = prompt("Oper password", default=existing_cfg.get("oper_pass", ""), secret=True)
+    print()
+
+    subsection("Channels")
+    info("Channels the bot joins at startup (comma-separated, e.g. #news,#world)")
+    existing_joins = existing_cfg.get("autojoin", ["#news"])
+    existing_joins_str = ",".join(existing_joins) if existing_joins else "#news"
+    joins_str = prompt("Auto-join channels", default=existing_joins_str)
+    autojoin = [c.strip() for c in joins_str.split(",") if c.strip()]
+    print()
+
+    subsection("News Delivery")
+    prefix = prompt("Command prefix", default=existing_cfg.get("command_prefix", "!"))
+    max_h = int(prompt("Max headlines per command (1–15)",
+                        default=str(existing_cfg.get("max_headlines", 5))))
+    print()
+
+    subsection("Auto-posting (optional)")
+    info("Set interval > 0 to have the bot automatically post headlines on a timer.")
+    interval = int(prompt("Auto-post interval in seconds (0 = off)",
+                          default=str(existing_cfg.get("auto_post_interval", 0))))
+    auto_channels = []
+    auto_topic = "world"
+    if interval > 0:
+        auto_ch_str = prompt("Auto-post to channels (comma-separated)",
+                             default=",".join(existing_cfg.get("auto_post_channels", ["#news"])))
+        auto_channels = [c.strip() for c in auto_ch_str.split(",") if c.strip()]
+        auto_topic = prompt(
+            "Auto-post topic",
+            default=existing_cfg.get("auto_post_topic", "world"),
+            choices=["world","us","politics","tech","science","business","sports","health","environment","entertainment"],
+        )
+    print()
+
+    # Build config dict
+    import json as _json
+    new_cfg = dict(existing_cfg)
+    new_cfg.update({
+        "host":               host,
+        "port":               port,
+        "ssl":                use_ssl,
+        "nick":               nick,
+        "user":               nick.lower()[:10],
+        "realname":           realname,
+        "nickserv_pass":      nickserv_pass,
+        "oper_name":          oper_name,
+        "oper_pass":          oper_pass,
+        "autojoin":           autojoin,
+        "command_prefix":     prefix,
+        "max_headlines":      max(1, min(15, max_h)),
+        "auto_post_interval": interval,
+        "auto_post_channels": auto_channels,
+        "auto_post_topic":    auto_topic,
+    })
+    # Remove comment-only keys from the example config
+    for k in list(new_cfg.keys()):
+        if k.startswith("//") or k.startswith("_"):
+            del new_cfg[k]
+
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(conf_path)), exist_ok=True)
+        with open(conf_path, "w") as f:
+            _json.dump(new_cfg, f, indent=4)
+            f.write("\n")
+        ok(f"newsd.conf written to: {conf_path}")
+    except Exception as exc:
+        error(f"Could not write {conf_path}: {exc}")
+        return
+
+    # Record path in ircd.conf comment
+    conf.upsert_newsd(conf_path=conf_path)
+
+    print()
+    info("To start the news bot:")
+    info(f"  newsd {conf_path}")
+    info("Or run from source:")
+    info(f"  python3 newsd/newsd.py {conf_path}")
+
+
+def _menu_newsd_oper(conf):
+    print()
+    section("Add IRC Operator Block for NewsBot")
+    info("An operator block lets the news bot authenticate as an IRC operator,")
+    info("giving it immunity to flood limits and stronger service protection.")
+    print()
+    info("This will add/update an operator{} block in ircd.conf.")
+    print()
+
+    oper_name = prompt("Oper name (shown in /whois)", default="newsbot")
+    oper_pass = prompt("Oper password (choose a strong random password)", secret=True)
+    if not oper_pass:
+        warn("No password entered — skipping oper block creation.")
+        return
+    host = prompt("User@host mask for the oper block", default=f"{oper_name}@127.0.0.1")
+
+    # Use the conf's existing operator upsert machinery
+    try:
+        conf.upsert_operator(oper_name, user=host, password=oper_pass,
+                             privset="service")
+        ok(f"Operator block '{oper_name}' added/updated in ircd.conf.")
+        info(f"Set oper_name={oper_name!r} and oper_pass=<password> in newsd.conf.")
+    except Exception as exc:
+        error(f"Could not add operator block: {exc}")
+        info("Add the following to ircd.conf manually:")
+        print(f"""
+  operator "{oper_name}" {{
+      user     = "{host}";
+      password = "{oper_pass}";
+      privset  = "service";
+  }};
+""")
+
+
+# ---------------------------------------------------------------------------
 # Discord bridge menu
 # ---------------------------------------------------------------------------
 
@@ -3193,7 +3700,20 @@ def menu_keepalive(conf):
 # Build & install wizard
 # ---------------------------------------------------------------------------
 
-def menu_build_install(prefix=None):
+def _prompt_build_type(default="release"):
+    """Ask the user which Meson buildtype to use.  Returns the buildtype string."""
+    print()
+    subsection("Build Type")
+    print("  Select the Meson build type:")
+    print("  1) release          — fully optimised, no debug symbols (recommended for production)")
+    print("  2) debugoptimized   — optimised + debug symbols, good for profiling")
+    print("  3) debug            — no optimisation, full debug info (for development)")
+    print()
+    choice = prompt("Build type", default="1", choices=["1", "2", "3"])
+    return {"1": "release", "2": "debugoptimized", "3": "debug"}[choice]
+
+
+def menu_build_install(prefix=None, build_type=None):
     """
     Compile Ophion from source and install it.
 
@@ -3203,6 +3723,7 @@ def menu_build_install(prefix=None):
         (or print the install command and exit so the user can run it
         manually)
       • Install location: home directory (~/ircd) or system-wide
+      • Build type: release / debugoptimized / debug
       • meson setup → meson compile → meson install
     """
     section("Build & Install Ophion")
@@ -3257,6 +3778,11 @@ def menu_build_install(prefix=None):
             prefix = prompt("Prefix path", default="/opt/ophion")
     ok(f"Prefix: {prefix}")
 
+    # ---- Build type --------------------------------------------------------
+    if build_type is None:
+        build_type = _prompt_build_type(default="release")
+    ok(f"Build type: {build_type}")
+
     # ---- meson setup -------------------------------------------------------
     build_dir = os.path.join(src_root, "build")
     meson = shutil.which("meson")
@@ -3266,7 +3792,7 @@ def menu_build_install(prefix=None):
 
     print()
     info("Configuring with Meson…")
-    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}", "--buildtype=release"]
+    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}", f"--buildtype={build_type}"]
     if os.path.exists(build_dir):
         meson_cmd.append("--wipe")
     info("Running: " + " ".join(meson_cmd))
@@ -3704,6 +4230,137 @@ def _read_build_prefix(build_dir):
     return None
 
 
+def menu_run_tests(conf=None):
+    """
+    Run the Ophion test suite against a live server or as a dry unit test run.
+
+    Options
+    -------
+    1) Smoke test (smoketest.sh) — builds from source tarball, runs ircd in
+       temp dir, checks basic IRC operations.  Requires a tarball argument.
+    2) Unit tests  (meson test) — runs all registered unit and integration
+       tests in the existing build directory; no live server required.
+    3) Stress test (test_stress.py) — comprehensive 155-section live stress
+       test against a running ircd on 127.0.0.1:16667.  Server must be running.
+    4) newsd unit tests — runs the news bot's own unit tests in newsd/tests/.
+    """
+    import subprocess
+
+    section("Run Test Suite")
+
+    src_root = _detect_source_root()
+    build_dir = os.path.join(src_root or ".", "build") if src_root else None
+
+    print("  Select a test type:")
+    print("  1) Unit tests          (meson test — no live server needed)")
+    print("  2) Smoke test          (smoketest.sh — builds from tarball)")
+    print("  3) Stress test         (test_stress.py — requires live ircd on :16667)")
+    print("  4) newsd unit tests    (newsd/tests/test_newsd.py)")
+    print("  0) Back")
+    print()
+
+    choice = prompt("Test type", default="1", choices=["1", "2", "3", "4", "0"])
+    if choice == "0":
+        return
+
+    # ---- 1. Unit tests via meson test -------------------------------------
+    if choice == "1":
+        if not build_dir or not os.path.exists(os.path.join(build_dir, "build.ninja")):
+            err("No build directory found.  Build first with option 12.")
+            return
+        info(f"Running: meson test -C {build_dir}")
+        meson = shutil.which("meson")
+        if not meson:
+            err("meson not found.")
+            return
+        r = subprocess.run([meson, "test", "-C", build_dir, "--print-errorlogs"])
+        if r.returncode == 0:
+            ok("All unit tests passed.")
+        else:
+            warn("Some tests failed — check the output above.")
+        return
+
+    # ---- 2. Smoke test ----------------------------------------------------
+    if choice == "2":
+        if not src_root:
+            err("Source root not found.")
+            return
+        smoke = os.path.join(src_root, "tools", "smoketest.sh")
+        if not os.path.isfile(smoke):
+            err(f"smoketest.sh not found at: {smoke}")
+            return
+        tarball = prompt(
+            "Path to source tarball (ophion-x.y.tar.gz)",
+            default="",
+        )
+        if not tarball or not os.path.isfile(tarball):
+            err(f"Tarball not found: {tarball}")
+            return
+        info(f"Running: sh {smoke} {tarball}")
+        r = subprocess.run(["sh", smoke, tarball])
+        if r.returncode == 0:
+            ok("Smoke test PASSED.")
+        else:
+            warn("Smoke test FAILED — see output above.")
+        return
+
+    # ---- 3. Stress test ---------------------------------------------------
+    if choice == "3":
+        if not src_root:
+            err("Source root not found.")
+            return
+        stress = os.path.join(src_root, "tests", "test_stress.py")
+        if not os.path.isfile(stress):
+            err(f"test_stress.py not found at: {stress}")
+            return
+
+        info("The stress test requires a running Ophion server on 127.0.0.1:16667")
+        info("with an oper account: testoper / testpass123")
+        info("")
+        warn("The test sends thousands of IRC messages and will trigger flood limits.")
+        warn("Do NOT run against a production server with real users.")
+        print()
+
+        if not prompt_yn("Continue with stress test?", default="no"):
+            return
+
+        python3 = shutil.which("python3") or shutil.which("python")
+        if not python3:
+            err("python3 not found.")
+            return
+        info(f"Running: {python3} {stress}")
+        print()
+        r = subprocess.run([python3, stress], cwd=src_root)
+        if r.returncode == 0:
+            ok("Stress test PASSED — all checks passed.")
+        else:
+            warn("Stress test FAILED — see output above.")
+        return
+
+    # ---- 4. newsd unit tests -----------------------------------------------
+    if choice == "4":
+        if not src_root:
+            err("Source root not found.")
+            return
+        newsd_test = os.path.join(src_root, "newsd", "tests", "test_newsd.py")
+        if not os.path.isfile(newsd_test):
+            err(f"test_newsd.py not found at: {newsd_test}")
+            return
+        python3 = shutil.which("python3") or shutil.which("python")
+        if not python3:
+            err("python3 not found.")
+            return
+        info(f"Running: {python3} -m unittest discover -s newsd/tests -v")
+        r = subprocess.run(
+            [python3, "-m", "unittest", "discover", "-s", "newsd/tests", "-v"],
+            cwd=src_root,
+        )
+        if r.returncode == 0:
+            ok("newsd tests passed.")
+        else:
+            warn("newsd tests failed — see output above.")
+
+
 def menu_rebuild():
     """
     Quick rebuild using the existing meson build directory.
@@ -3803,7 +4460,7 @@ def menu_rebuild():
 # Nuke-and-rebuild (clean slate)
 # ---------------------------------------------------------------------------
 
-def menu_nuke_rebuild():
+def menu_nuke_rebuild(build_type=None):
     """
     Wipe the build tree and installed binaries/modules/logs, then do a full
     clean meson setup + compile + install.
@@ -3941,8 +4598,14 @@ def menu_nuke_rebuild():
         err("meson not found — cannot configure.")
         return
 
+    # ---- Build type --------------------------------------------------------
+    if build_type is None:
+        build_type = _prompt_build_type(default="release")
+    ok(f"Build type: {build_type}")
+    print()
+
     info("Running meson setup …")
-    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}", "--buildtype=release"]
+    meson_cmd = [meson, "setup", build_dir, f"--prefix={prefix}", f"--buildtype={build_type}"]
     info("  " + " ".join(meson_cmd))
     r = subprocess.run(meson_cmd, cwd=src_root)
     if r.returncode != 0:
@@ -4073,6 +4736,30 @@ def menu_main(conf):
                 " [enabled]" if discord_cfg.get("enabled") == "yes"
                 else " [disabled]"
             )
+
+        # GeoIP status
+        geoip_cfg = conf.get_geoip()
+        geoip_auto = {f: _geoip_find_default(f) for f in ('country_db', 'asn_db', 'city_db')}
+        geoip_any = any(geoip_auto.values())
+        if geoip_cfg:
+            configured = sum(1 for f in ('country_db', 'asn_db', 'city_db') if geoip_cfg.get(f))
+            geoip_status = f" [{configured} db(s) configured]"
+        elif geoip_any:
+            found = sum(1 for v in geoip_auto.values() if v)
+            geoip_status = f" [{found} db(s) auto-detected]"
+        else:
+            geoip_status = " [no databases found]"
+
+        # newsd status
+        newsd_candidates = [
+            "/etc/ophion/newsd.conf",
+            os.path.expanduser("~/ircd/etc/newsd.conf"),
+            os.path.expanduser("~/newsd.conf"),
+            "./newsd.conf",
+        ]
+        newsd_found = next((p for p in newsd_candidates if os.path.exists(p)), None)
+        newsd_status = f" [{newsd_found}]" if newsd_found else " [not configured]"
+
         print("  ── Configuration ──────────────────────────────────────")
         print("   1) Server info         (name, description, network)")
         print("   2) Listen ports        (add/remove/edit ports, TLS, PROXY, SNI)")
@@ -4097,7 +4784,10 @@ def menu_main(conf):
                 cf_tag += f", {iplist_count} iplist"
             cf_tag += "]"
         print(f"  20) Connection filtering (DNSBL zones + IP blocklists){cf_tag}")
+        print(f"  21) GeoIP               (country/city/ASN lookups + extbans){geoip_status}")
+        print(f"  22) News Bot (newsd)    (IRC headline service, 35+ sources){newsd_status}")
         print("  17) Keep-alive crontab  (auto-restart if server stops)")
+        print("  23) Run tests           (unit, smoke, stress, newsd)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
         print("  11) Other setups")
@@ -4121,7 +4811,7 @@ def menu_main(conf):
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18","19","20"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18","19","20","21","22","23"]
         if not from_install:
             valid.append("12")
             if has_build:
@@ -4145,6 +4835,9 @@ def menu_main(conf):
         elif choice == "18": menu_discord(conf)
         elif choice == "19": menu_spamfilters(conf)
         elif choice == "20": menu_dnsbl_iplist(conf)
+        elif choice == "21": menu_geoip(conf)
+        elif choice == "22": menu_newsd(conf)
+        elif choice == "23": menu_run_tests(conf)
         elif choice == "12" and not from_install: menu_build_install()
         elif choice == "15" and not from_install: menu_rebuild()
         elif choice == "14": menu_check_config(conf)
@@ -4413,7 +5106,31 @@ def menu_check_config(conf):
     else:
         ok("  No missing semicolons found")
 
-    # ---- 13. Save if anything changed --------------------------------
+    # ---- 13. GeoIP database presence check ---------------------------
+    subsection("GeoIP databases")
+    geoip_cfg = conf.get_geoip()
+    geoip_issues = 0
+    for field, label in (('country_db', 'Country DB'), ('asn_db', 'ASN DB'), ('city_db', 'City DB')):
+        configured_path = (geoip_cfg or {}).get(field, '')
+        auto_path = _geoip_find_default(field)
+        if configured_path:
+            if os.path.exists(configured_path):
+                ok(f"  {label}: {configured_path}")
+            else:
+                warn(f"  {label}: configured path not found: {configured_path}")
+                geoip_issues += 1
+        elif auto_path:
+            ok(f"  {label}: auto-detected at {auto_path}")
+        else:
+            if field == 'city_db':
+                info(f"  {label}: not found (optional)")
+            else:
+                warn(f"  {label}: not found in default paths — GeoIP lookups will be skipped")
+                geoip_issues += 1
+    if geoip_issues == 0:
+        ok("  GeoIP database check passed")
+
+    # ---- 14. Save if anything changed --------------------------------
     print()
     if changed:
         conf.save()
@@ -4490,99 +5207,158 @@ def menu_repair_paths(conf):
 # First-time wizard
 # ---------------------------------------------------------------------------
 
+def _run_wizard_step(step_fn, *args, **kwargs):
+    """Run a single wizard step, suppressing GoBack (already at beginning)."""
+    try:
+        step_fn(*args, **kwargs)
+    except GoBack:
+        pass
+
+
 def wizard_new(conf, mode):
     print()
     print(_bold("═" * 62))
     print(_bold("  Ophion IRC Server — First-Time Setup Wizard"))
     print(_bold(f"  Mode: {mode.upper()}"))
     print(_bold("═" * 62))
-
+    print()
+    info("At any prompt you may type  b  to go back to the previous section.")
+    print()
     ok(f"Config will be saved to: {conf.path}")
 
-    menu_serverinfo(conf, mode)
-    menu_listen(conf, mode)
-    menu_classes_auth(conf, mode)
-    menu_general(conf, mode)
+    # Build the list of wizard steps dynamically based on mode
+    # Each step is (section_title_or_None, prompt_question_or_None, action_fn, action_args)
+    # Where action_fn is called if the user confirms (or no prompt).
+    def _step_serverinfo():   menu_serverinfo(conf, mode)
+    def _step_listen():       menu_listen(conf, mode)
+    def _step_classes():      menu_classes_auth(conf, mode)
+    def _step_general():      menu_general(conf, mode)
 
-    if mode != "simple":
+    def _step_channels():
         section("Channel Limits & PROP / ACCESS")
-        if prompt_yn(
-            "Configure channel limits and IRCX PROP/ACCESS (nick+prop integration)?",
-            default="yes"
-        ):
+        if prompt_yn("Configure channel limits and IRCX PROP/ACCESS?", default="yes", back=True):
             menu_channel_prop(conf, mode)
 
-    section("Services")
-    if prompt_yn("Configure services (nick/channel registration, memos, vhosts)?",
-                 default="yes"):
-        menu_services(conf, mode)
+    def _step_services():
+        section("Services")
+        if prompt_yn("Configure services (nick/channel registration, memos, vhosts)?",
+                     default="yes", back=True):
+            menu_services(conf, mode)
 
-    if mode != "simple":
+    def _step_tls():
         section("SSL / TLS")
-        if prompt_yn("Set up TLS/SSL now?", default="no"):
+        if prompt_yn("Set up TLS/SSL now?", default="no", back=True):
             menu_tls(conf, mode)
 
-    section("IRC Operator Account")
-    if prompt_yn("Add an IRC operator account now?", default="yes"):
-        menu_operators(conf)
+    def _step_operators():
+        section("IRC Operator Account")
+        if prompt_yn("Add an IRC operator account now?", default="yes", back=True):
+            menu_operators(conf)
 
-    if mode != "simple":
+    def _step_servers():
         section("Server Links")
-        if prompt_yn("Add a server link (connect block)?", default="no"):
+        if prompt_yn("Add a server link (connect block)?", default="no", back=True):
             menu_servers(conf)
 
-    section("IRCX Modules")
-    if mode == "simple":
-        info("Loading all recommended IRCX modules for a fully-featured server.")
-        for mod in [
-            "m_ircx_base", "m_ircx_modes", "m_ircx_auditorium", "m_ircx_whisper",
-            "m_ircx_auth", "m_ircx_create", "m_ircx_listx", "m_ircx_modex",
-            "m_ircx_oper", "m_ircx_oper_godmode", "m_ircx_prop",
-            "m_ircx_prop_channel_builtins", "m_ircx_prop_user_profile",
-            "m_ircx_prop_entity_account", "m_ircx_prop_entity_channel",
-            "m_ircx_prop_entity_user", "m_ircx_prop_ownerkey", "m_ircx_prop_opkey",
-            "m_ircx_prop_onjoin", "m_ircx_prop_onpart", "m_ircx_prop_member_of",
-            "m_ircx_access", "m_ircx_event",
-        ]:
-            conf.ensure_loadmodule(mod)
-        conf.upsert_general_key("oper_auto_op", "yes")
-        conf.upsert_general_key("oper_kick_protection", "yes")
-        ok("All recommended IRCX modules loaded")
-    else:
-        if prompt_yn("Configure IRCX modules now?", default="yes"):
-            menu_ircx_modules(conf)
+    def _step_ircx():
+        section("IRCX Modules")
+        if mode == "simple":
+            info("Loading all recommended IRCX modules for a fully-featured server.")
+            for mod in [
+                "m_ircx_base", "m_ircx_modes", "m_ircx_auditorium", "m_ircx_whisper",
+                "m_ircx_auth", "m_ircx_create", "m_ircx_listx", "m_ircx_modex",
+                "m_ircx_oper", "m_ircx_oper_godmode", "m_ircx_prop",
+                "m_ircx_prop_channel_builtins", "m_ircx_prop_user_profile",
+                "m_ircx_prop_entity_account", "m_ircx_prop_entity_channel",
+                "m_ircx_prop_entity_user", "m_ircx_prop_ownerkey", "m_ircx_prop_opkey",
+                "m_ircx_prop_onjoin", "m_ircx_prop_onpart", "m_ircx_prop_member_of",
+                "m_ircx_access", "m_ircx_event",
+            ]:
+                conf.ensure_loadmodule(mod)
+            conf.upsert_general_key("oper_auto_op", "yes")
+            conf.upsert_general_key("oper_kick_protection", "yes")
+            ok("All recommended IRCX modules loaded")
+        else:
+            if prompt_yn("Configure IRCX modules now?", default="yes", back=True):
+                menu_ircx_modules(conf)
 
-    if mode != "simple":
+    def _step_python():
         section("Python Modules")
         info("Python .py modules let you add IRC commands and hooks in Python 3.")
-        info("Skip this step if you have no Python modules to load yet.")
-        if prompt_yn("Configure Python modules now?", default="no"):
+        if prompt_yn("Configure Python modules now?", default="no", back=True):
             menu_python_modules(conf)
 
-    if mode != "simple":
+    def _step_discord():
         section("Discord Bridge")
         info("The Discord bridge relays messages between IRC and a Discord server.")
-        info("Features: markdown→IRC formatting, @mention resolution, embed previews,")
-        info("multi-line splitting, NickServ account linking.")
+        info("Features: markdown→IRC, @mention resolution, embed previews.")
         info("Requires: pip3 install 'websockets>=12.0' 'aiohttp>=3.9'")
-        if prompt_yn("Configure the Discord bridge now?", default="no"):
+        if prompt_yn("Configure the Discord bridge now?", default="no", back=True):
             menu_discord(conf)
 
-    section("Spam Filter")
-    info("The spam filter (m_spamfilter) blocks content matching configurable patterns.")
-    info("Rules use scored matching: a message is only acted on when the combined")
-    info("score of all matching rules reaches a threshold, preventing false positives.")
-    info("Operators can also add/remove rules live via /SPAMFILTER without REHASH.")
-    if prompt_yn("Configure spam filter rules now?", default="no"):
-        menu_spamfilters(conf)
+    def _step_geoip():
+        section("GeoIP")
+        info("GeoIP enriches users with country, city, and ASN data.")
+        info("Appears in WHOIS (numeric 344), connection notices, and extbans ($G, $N).")
+        auto = any(_geoip_find_default(f) for f in ('country_db', 'asn_db', 'city_db'))
+        if auto:
+            info("GeoIP databases detected on this system — auto-detection active.")
+            if prompt_yn("Configure custom GeoIP database paths?", default="no", back=True):
+                menu_geoip(conf)
+        else:
+            warn("No GeoIP databases found in default paths.")
+            if prompt_yn("Set up GeoIP now? (requires MaxMind GeoLite2 databases)", default="no", back=True):
+                menu_geoip(conf)
 
-    if mode != "simple":
+    def _step_newsd():
+        section("News Bot (newsd)")
+        info("newsd is a Python IRC service that delivers headlines from 35+ RSS sources.")
+        info("Commands: !news [topic] [leaning]  !sources  !newshelp")
+        if prompt_yn("Configure the news bot now?", default="no", back=True):
+            menu_newsd(conf)
+
+    def _step_spam():
+        section("Spam Filter")
+        info("The spam filter blocks content matching scored glob/regex patterns.")
+        info("Operators can also add/remove rules live via /SPAMFILTER without REHASH.")
+        if prompt_yn("Configure spam filter rules now?", default="no", back=True):
+            menu_spamfilters(conf)
+
+    def _step_dnsbl():
         section("Connection Filtering (DNSBL & IP Blocklists)")
         info("DNSBL zones query DNS to check connecting IPs against published blocklists.")
         info("iplist blocks download CIDR files locally for ultra-fast in-memory matching.")
-        info("Both are checked automatically for every connecting client.")
-        if prompt_yn("Configure DNSBL zones or IP blocklists now?", default="no"):
+        if prompt_yn("Configure DNSBL zones or IP blocklists now?", default="no", back=True):
             menu_dnsbl_iplist(conf)
+
+    # Build the step sequence for this mode
+    steps = [_step_serverinfo, _step_listen, _step_classes, _step_general]
+    if mode != "simple":
+        steps.append(_step_channels)
+    steps.append(_step_services)
+    if mode != "simple":
+        steps += [_step_tls, _step_operators, _step_servers]
+    else:
+        steps.append(_step_operators)
+    steps.append(_step_ircx)
+    if mode != "simple":
+        steps += [_step_python, _step_discord]
+    steps += [_step_geoip, _step_newsd, _step_spam]
+    if mode != "simple":
+        steps.append(_step_dnsbl)
+
+    # Run steps with back-navigation support
+    i = 0
+    while i < len(steps):
+        try:
+            steps[i]()
+            i += 1
+        except GoBack:
+            if i > 0:
+                i -= 1
+                info("Going back to previous section…")
+            else:
+                info("Already at the first section.")
 
     section("Save Configuration")
     conf.save()
@@ -4636,6 +5412,14 @@ def main():
     parser.add_argument("--nuke", action="store_true",
                         help="Delete build tree + installed binaries/modules/logs, "
                              "then do a full clean meson setup + compile + install")
+    parser.add_argument("--nuke-debug", action="store_true",
+                        help="Like --nuke but forces --buildtype=debug (development builds)")
+    parser.add_argument("--build-type", metavar="TYPE",
+                        choices=["release", "debugoptimized", "debug"],
+                        default=None,
+                        help="Meson build type: release (default), debugoptimized, or debug")
+    parser.add_argument("--test", action="store_true",
+                        help="Open the test runner menu (unit / smoke / stress / newsd tests)")
     parser.add_argument("--check-deps", action="store_true",
                         help="Check build dependencies and exit")
     parser.add_argument("--checkconf", action="store_true",
@@ -4668,7 +5452,7 @@ def main():
 
     # ---- Build-only mode ---------------------------------------------------
     if args.build:
-        menu_build_install()
+        menu_build_install(build_type=args.build_type)
         return
 
     # ---- Rebuild mode (after git pull) -------------------------------------
@@ -4678,7 +5462,17 @@ def main():
 
     # ---- Nuke-and-rebuild mode ---------------------------------------------
     if args.nuke:
-        menu_nuke_rebuild()
+        menu_nuke_rebuild(build_type=args.build_type)
+        return
+
+    # ---- Nuke-debug shorthand ----------------------------------------------
+    if args.nuke_debug:
+        menu_nuke_rebuild(build_type="debug")
+        return
+
+    # ---- Test runner mode --------------------------------------------------
+    if args.test:
+        menu_run_tests()
         return
 
     # ---- Auto-detect config path -------------------------------------------

@@ -57,6 +57,7 @@
 #include "authproc.h"
 #include "supported.h"
 #include "discordproc.h"
+#include "geoip.h"
 
 struct config_server_hide ConfigServerHide;
 
@@ -802,6 +803,7 @@ rehash(bool sig)
 	 * above is a lightweight no-op stub kept for ABI compatibility. */
 	configure_authd();
 	iplist_fetch_all();
+	geoip_init();  /* Reload GeoIP databases on REHASH */
 
 	/* Reload /etc/resolv.conf so any changed nameserver addresses are
 	 * picked up immediately without a full daemon restart. */

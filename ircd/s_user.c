@@ -51,6 +51,7 @@
 #include "chmode.h"
 #include "s_assert.h"
 #include "auth_oper.h"
+#include "geoip.h"
 
 static void report_and_set_user_flags(struct Client *, const struct ConfItem *);
 static void user_welcome(struct Client *source_p);
@@ -578,6 +579,10 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	op_inet_ntop_sock((struct sockaddr *)&source_p->localClient->ip,
 	                  ipaddr, sizeof ipaddr);
 
+	/* Perform GeoIP lookup before the connection notice so the geo
+	 * data is available to include in the oper snotice below. */
+	geoip_lookup_client(source_p);
+
 	sendto_realops_snomask(SNO_CCONN, L_ALL,
 	    "Client connecting: %s (%s@%s) [%s] {%s} <%s> [%s]",
 	    source_p->name, source_p->username, source_p->orighost,
@@ -585,6 +590,25 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	    get_client_class(source_p),
 	    *source_p->user->suser ? source_p->user->suser : "*",
 	    source_p->info);
+
+	/* Emit a supplementary GeoIP notice to opers watching connections. */
+	if (source_p->localClient->geoip_country[0] != '\0')
+	{
+		char geo_loc[192];
+		char asn_buf[96] = "";
+		geoip_format_location(source_p, geo_loc, sizeof geo_loc);
+		if (source_p->localClient->geoip_asn != 0)
+		{
+			snprintf(asn_buf, sizeof asn_buf, " | AS%u%s%s",
+			         source_p->localClient->geoip_asn,
+			         source_p->localClient->geoip_asorg[0] ? " " : "",
+			         source_p->localClient->geoip_asorg);
+		}
+		sendto_realops_snomask(SNO_CCONN, L_ALL,
+		    "GeoIP: %s (%s@%s) | %s%s",
+		    source_p->name, source_p->username, source_p->orighost,
+		    geo_loc, asn_buf);
+	}
 
 	sendto_realops_snomask(SNO_CCONNEXT, L_ALL,
 	    "CLICONN %s %s %s %s %s %s 0 %s %s",

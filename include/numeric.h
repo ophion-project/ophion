@@ -165,6 +165,8 @@
 #define RPL_INVITING         341
 #define RPL_SUMMONING        342
 
+#define RPL_WHOISCOUNTRY     344  /* GeoIP country/city/ASN info (oper-visible) */
+
 #define RPL_INVITELIST       346
 #define RPL_ENDOFINVITELIST  347
 #define RPL_EXCEPTLIST       348

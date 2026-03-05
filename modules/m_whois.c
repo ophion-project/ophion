@@ -43,6 +43,7 @@
 #include "s_newconf.h"
 #include "ratelimit.h"
 #include "s_assert.h"
+#include "geoip.h"
 
 static const char whois_desc[] =
 	"Provides the WHOIS command to display information about a user";
@@ -389,6 +390,33 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 						form_str(RPL_WHOISCERTFP),
 						target_p->name, whois_fp);
 		}
+	}
+
+	/* GeoIP — show country, region, city, and ASN to opers or users with
+	 * auspex:whois privilege.  Only available for locally connected clients
+	 * since GeoIP data is not propagated to remote servers. */
+	if (MyClient(target_p) && target_p->localClient != NULL &&
+	    target_p->localClient->geoip_country[0] != '\0' &&
+	    (IsOper(source_p) || HasPrivilege(source_p, "auspex:whois") || source_p == target_p))
+	{
+		char geo_buf[256];
+		char geo_loc[160];
+		geoip_format_location(target_p, geo_loc, sizeof geo_loc);
+		if (target_p->localClient->geoip_asn != 0)
+		{
+			snprintf(geo_buf, sizeof geo_buf, "%s | AS%u%s%s",
+			         geo_loc,
+			         target_p->localClient->geoip_asn,
+			         target_p->localClient->geoip_asorg[0] ? " " : "",
+			         target_p->localClient->geoip_asorg);
+		}
+		else
+		{
+			op_strlcpy(geo_buf, geo_loc, sizeof geo_buf);
+		}
+		sendto_one_numeric(source_p, RPL_WHOISCOUNTRY,
+		                   form_str(RPL_WHOISCOUNTRY),
+		                   target_p->name, geo_buf);
 	}
 
 	if(MyClient(target_p))

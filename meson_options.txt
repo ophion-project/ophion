@@ -1,3 +1,8 @@
+option('geoip', type: 'feature', value: 'auto',
+       description: 'Enable GeoIP country/city/ASN lookups via libmaxminddb. ' +
+                    'Automatically probes standard mmdb file locations. ' +
+                    'Set to disabled to build without GeoIP support.')
+
 option('io-uring', type: 'feature', value: 'auto',
        description: 'Use io_uring async I/O backend (requires liburing). ' +
                     'Set to disabled to skip even when liburing is installed.')
@@ -5,6 +10,11 @@ option('io-uring', type: 'feature', value: 'auto',
 option('python', type: 'feature', value: 'auto',
        description: 'Enable Python 3 module support (requires Python 3 dev headers). ' +
                     'Set to disabled to build without Python support.')
+
+option('newsd', type: 'feature', value: 'auto',
+       description: 'Install the news bot service daemon (newsd). ' +
+                    'Requires Python 3 support (-Dpython=enabled). ' +
+                    'Set to disabled to skip the news bot entirely.')
 
 option('discord', type: 'feature', value: 'auto',
        description: 'Install the Discord Gateway bridge daemon (discordd). ' +

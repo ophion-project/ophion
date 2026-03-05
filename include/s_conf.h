@@ -440,10 +440,20 @@ struct sts_info
 	int preload;
 };
 
+/* GeoIP database paths.  All fields are optional; when NULL or empty the
+ * built-in auto-detection list is used (see ircd/geoip.c). */
+struct config_geoip_entry
+{
+	char *country_db;   /* path to GeoLite2-Country.mmdb or GeoIP2-Country.mmdb */
+	char *asn_db;       /* path to GeoLite2-ASN.mmdb                             */
+	char *city_db;      /* path to GeoLite2-City.mmdb or GeoIP2-City.mmdb        */
+};
+
 /* All variables are GLOBAL */
 extern struct config_file_entry ConfigFileEntry;	/* defined in ircd.c */
 extern struct config_channel_entry ConfigChannel;	/* defined in channel.c */
 extern struct config_features_entry ConfigFeatures;	/* defined in ircd.c */
+extern struct config_geoip_entry ConfigGeoIP;		/* defined in ircd.c */
 extern struct config_server_hide ConfigServerHide;	/* defined in s_conf.c */
 extern struct server_info ServerInfo;	/* defined in ircd.c */
 extern struct admin_info AdminInfo;	/* defined in ircd.c */

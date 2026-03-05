@@ -27,6 +27,7 @@
 #include "chmode.h"
 #include "certfp.h"
 #include "services.h"
+#include "geoip.h"
 
 #define CF_TYPE(x) ((x) & CF_MTYPE)
 
@@ -3076,6 +3077,44 @@ static struct ConfEntry conf_sts_table[] =
 /* *INDENT-ON* */
 
 /* -------------------------------------------------------------------------
+ * geoip {} — GeoIP database path overrides (all fields optional).
+ *
+ * When any path is omitted the server auto-probes well-known system
+ * locations such as /usr/share/GeoIP/GeoLite2-Country.mmdb.
+ * ---------------------------------------------------------------------- */
+
+static void
+conf_set_geoip_country_db(void *data)
+{
+	op_free(ConfigGeoIP.country_db);
+	ConfigGeoIP.country_db = op_strdup((char *)data);
+}
+
+static void
+conf_set_geoip_asn_db(void *data)
+{
+	op_free(ConfigGeoIP.asn_db);
+	ConfigGeoIP.asn_db = op_strdup((char *)data);
+}
+
+static void
+conf_set_geoip_city_db(void *data)
+{
+	op_free(ConfigGeoIP.city_db);
+	ConfigGeoIP.city_db = op_strdup((char *)data);
+}
+
+/* *INDENT-OFF* */
+static struct ConfEntry conf_geoip_table[] =
+{
+	{ "country_db",	CF_QSTRING, conf_set_geoip_country_db, 0, NULL },
+	{ "asn_db",	CF_QSTRING, conf_set_geoip_asn_db,     0, NULL },
+	{ "city_db",	CF_QSTRING, conf_set_geoip_city_db,    0, NULL },
+	{ "\0",		0,          NULL,                       0, NULL }
+};
+/* *INDENT-ON* */
+
+/* -------------------------------------------------------------------------
  * Services configuration callbacks
  *
  * services {
@@ -3423,6 +3462,7 @@ newconf_init(void)
 
 	add_top_conf("opm",           conf_begin_opm,                conf_end_opm,         conf_opm_table,          NULL);
 	add_top_conf("sts",           NULL,                          NULL,                 conf_sts_table,          NULL);
+	add_top_conf("geoip",         NULL,                          NULL,                 conf_geoip_table,        NULL);
 	add_top_conf("discord",       conf_begin_discord,            conf_end_discord,     conf_discord_table,      NULL);
 
 	/* Ophion built-in account services */
