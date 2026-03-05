@@ -20,7 +20,6 @@ User commands (channel or PM to NewsBot)
 
   !sources [filter]
       List available source keys.  Optional filter by topic or leaning.
-      Example: !sources tech
 
   !newshelp
       Show this usage summary.
@@ -31,16 +30,8 @@ Oper-only commands (IRC oper, channel or PM to NewsBot)
   !newspart <#channel>    Have NewsBot leave a channel.
   !newsoper               Show oper command list (PM only).
 
-Configuration (edit CONF below or in an overlay module)
----------------------------------------------------------
-  CONF["service_nick"]       — displayed sender nick  (default: NewsBot)
-  CONF["command_prefix"]     — trigger prefix         (default: !)
-  CONF["max_headlines"]      — max headlines per reply (default: 5)
-  CONF["auto_post_interval"] — seconds between auto-posts (0 = disabled)
-  CONF["auto_post_channels"] — list of channels for auto-posts
-  CONF["auto_post_topic"]    — topic used for auto-posts (default: world)
-  CONF["cache_ttl"]          — seconds to reuse a cached feed (default: 300)
-  CONF["fetch_timeout"]      — HTTP timeout in seconds  (default: 15)
+Configuration — edit CONF below
+---------------------------------
 """
 
 from __future__ import annotations
@@ -58,23 +49,26 @@ import ophion
 description = "In-process news bot — delivers RSS/Atom headlines to channels"
 version     = "1.2"
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
-
 CONF: dict = {
-    "service_nick":       "NewsBot",
-    "service_user":       "newsbot",
-    "service_host":       "services.local",
+    # --- pseudo-client identity -------------------------------------------
+    "service_nick":       "NewsBot",          # IRC nick shown in channels
+    "service_user":       "newsbot",          # username / ident
+    "service_host":       "services.local",   # displayed hostname
     "service_realname":   "Ophion News Service",
-    "service_channels":   [],
-    "command_prefix":     "!",
-    "max_headlines":      5,
-    "auto_post_interval": 0,
-    "auto_post_channels": [],
-    "auto_post_topic":    "world",
-    "cache_ttl":          300,
-    "fetch_timeout":      15,
+    "service_channels":   [],                 # channels to auto-join on load
+
+    # --- command interface -------------------------------------------------
+    "command_prefix":     "!",                # trigger character(s)
+    "max_headlines":      5,                  # headlines returned per query
+
+    # --- auto-posting (0 = disabled) --------------------------------------
+    "auto_post_interval": 0,                  # seconds between auto-posts
+    "auto_post_channels": [],                 # e.g. ["#news", "#lobby"]
+    "auto_post_topic":    "world",            # topic used for auto-posts
+
+    # --- feed fetching ----------------------------------------------------
+    "cache_ttl":          300,                # seconds before re-fetching
+    "fetch_timeout":      15,                 # curl timeout in seconds
 }
 
 # ---------------------------------------------------------------------------
