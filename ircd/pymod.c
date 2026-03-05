@@ -73,7 +73,9 @@ static void py_log_exception(const char *context);
  * ====================================================================== */
 
 /* Map (cmd_upper, handler_type_int) → PyObject* callable */
-static PyObject *py_cmd_table   = NULL;   /* dict */
+static PyObject *py_cmd_table        = NULL;   /* dict */
+/* Cached reference to ophion._make_hookdata(cap, hook_name) → HookData */
+static PyObject *py_make_hookdata_fn = NULL;
 
 /* Per-Python-module state stored in mod->address */
 struct pymod_state {
@@ -1345,15 +1347,53 @@ py_hook_dispatch(int slot, void *data)
 		return;
 	}
 
+	/*
+	 * Lazily resolve ophion._make_hookdata the first time a hook fires.
+	 * This wraps the raw capsule in a HookData proxy object so Python
+	 * handlers can access named fields (data.client, data.text, etc.)
+	 * instead of receiving a bare PyCapsule.
+	 */
+	if (py_make_hookdata_fn == NULL) {
+		PyObject *sys_modules = PyImport_GetModuleDict();
+		PyObject *ophion_mod  = sys_modules
+		    ? PyDict_GetItemString(sys_modules, "ophion") : NULL;
+		if (ophion_mod != NULL) {
+			py_make_hookdata_fn =
+			    PyObject_GetAttrString(ophion_mod, "_make_hookdata");
+			if (py_make_hookdata_fn == NULL)
+				PyErr_Clear();
+		}
+	}
+
+	/* Build the HookData object for the calling module's handlers. */
+	PyObject *hookdata;
+	if (py_make_hookdata_fn != NULL) {
+		PyObject *hook_name_str =
+		    PyUnicode_FromString(py_hook_registry[slot].name);
+		hookdata = PyObject_CallFunction(py_make_hookdata_fn, "OO",
+		                                 data_cap, hook_name_str);
+		Py_XDECREF(hook_name_str);
+		if (hookdata == NULL) {
+			py_log_exception("py_hook_dispatch make_hookdata");
+			Py_DECREF(data_cap);
+			return;
+		}
+	} else {
+		/* ophion package not yet imported — pass raw capsule as fallback */
+		hookdata = data_cap;
+		Py_INCREF(hookdata);
+	}
+
 	Py_ssize_t n = PyList_GET_SIZE(handlers);
 	for (Py_ssize_t i = 0; i < n; i++) {
 		PyObject *fn = PyList_GET_ITEM(handlers, i);
-		PyObject *result = PyObject_CallFunction(fn, "O", data_cap);
+		PyObject *result = PyObject_CallFunction(fn, "O", hookdata);
 		if (result == NULL)
 			py_log_exception("IRC hook handler");
 		Py_XDECREF(result);
 	}
 
+	Py_DECREF(hookdata);
 	Py_DECREF(data_cap);
 }
 
