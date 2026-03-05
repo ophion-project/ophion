@@ -4156,6 +4156,48 @@ def menu_dnsbl_iplist(conf):
             input("  Press Enter to continue…")
 
 
+def _build_warn_missing_features(build_dir):
+    """Read meson introspection data after configure and warn about any
+    optional features that were not detected (Python embed, GeoIP, etc.)."""
+    import json
+    summary_path = os.path.join(build_dir, "meson-info", "intro-buildoptions.json")
+    if not os.path.isfile(summary_path):
+        return
+    try:
+        with open(summary_path) as f:
+            opts = {o["name"]: o for o in json.load(f)}
+    except Exception:
+        return
+
+    python_val = opts.get("python", {}).get("value", "auto")
+    geoip_val  = opts.get("geoip",  {}).get("value", "auto")
+
+    # Read the generated config.h to see what was actually enabled
+    config_h = os.path.join(build_dir, "config.h")
+    have_python = False
+    have_geoip  = False
+    if os.path.isfile(config_h):
+        try:
+            cfg_text = open(config_h).read()
+            have_python = "HAVE_PYTHON3" in cfg_text
+            have_geoip  = "HAVE_MAXMINDDB" in cfg_text
+        except Exception:
+            pass
+
+    if not have_python:
+        print()
+        warn("Python 3 module support was NOT compiled in.")
+        warn("pymod.c requires Python 3 embed headers.  On Arch:  (already included in 'python')")
+        warn("Make sure pkg-config can find python3-embed:")
+        warn("  pkg-config --exists python3-embed && echo ok")
+        warn("Then rerun the wizard to rebuild with Python support.")
+
+    if not have_geoip:
+        print()
+        warn("GeoIP (libmaxminddb) support was NOT compiled in.")
+        warn("Install libmaxminddb and rebuild, or set -Dgeoip=disabled to suppress this.")
+
+
 # ---------------------------------------------------------------------------
 # Keep-alive menu
 # ---------------------------------------------------------------------------
@@ -4272,6 +4314,9 @@ def menu_build_install(prefix=None, build_type=None):
         err("Meson configure failed.  Fix the errors above and try again.")
         return
     ok("Meson configuration complete.")
+
+    # ---- Check what meson actually detected --------------------------------
+    _build_warn_missing_features(build_dir)
 
     # ---- ninja build -------------------------------------------------------
     print()
