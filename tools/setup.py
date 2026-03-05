@@ -5833,7 +5833,9 @@ def wizard_new(conf, mode):
             info("Some setup steps (TLS fingerprints, DH params) require compiled tools.")
             info("It is recommended to build Ophion before configuring it.")
             if prompt_yn("Build Ophion now before configuring?", default="yes", back=True):
-                menu_build_install()
+                # Derive prefix from conf path so build doesn't ask again
+                _prefix = os.path.dirname(os.path.dirname(os.path.abspath(conf.path)))
+                menu_build_install(prefix=_prefix)
     # ------------------------------------------------------------------------
 
     # Build the list of wizard steps dynamically based on mode
