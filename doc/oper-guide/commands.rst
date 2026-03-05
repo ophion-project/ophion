@@ -740,6 +740,73 @@ OPERWALL
 Sends an OPERWALL message to all opers who have the +p umode set. +p is
 restricted, OPERWALL should be considered private communications.
 
+SETFILTER
+---------
+
+.. note:: This command is only available if the ``filter.so``
+          extension is loaded (requires libpcre2-8).
+
+::
+
+   SETFILTER <token> <sub-command> [args]
+   SETFILTER <server-mask> <token> <sub-command> [args]
+
+Operator interface for the PCRE2-based spam filter.  Patterns are managed
+through a transactional update cycle:
+
+``SETFILTER <token> NEW``
+    Begin collecting a new pattern set.  ``<token>`` is a free-form string
+    used as a concurrency guard; it must be the same across all commands in
+    one ``NEW``…``APPLY`` run.
+
+``SETFILTER <token> ADD <flags> :<pattern>``
+    Add a PCRE2 pattern to the pending set.  ``<flags>`` is a comma-separated
+    list of ``drop``, ``kill``, and/or ``alarm``.  The pattern is
+    colon-prefixed.
+
+``SETFILTER <token> APPLY``
+    Compile all pending patterns with JIT and atomically swap them in as the
+    active database.  An SNO_GENERAL notice is broadcast.
+
+``SETFILTER <token> ABORT``
+    Discard the pending set without affecting the active database.
+
+``SETFILTER <token> DROP``
+    Remove the entire active pattern database.
+
+``SETFILTER <token> REMOVE <id>``
+    Remove one active pattern by numeric ID.  Use ``LIST`` to discover IDs.
+
+``SETFILTER <token> LIST``
+    List all active patterns with IDs, flags, and regex strings.
+
+``SETFILTER <token> STATUS``
+    Show filtering state (enabled/disabled), active pattern count, and
+    fill-cycle progress.
+
+``SETFILTER <token> ENABLE`` / ``SETFILTER <token> DISABLE``
+    Resume or pause filtering globally without touching the database.
+
+Pattern flags:
+
+- ``drop``  — silently discard the message
+- ``kill``  — disconnect the originating user
+- ``alarm`` — send an SNO_GENERAL notice (combinable with ``drop``/``kill``)
+
+Patterns are compiled as PCRE2 UTF-8 regular expressions (case-insensitive,
+Unicode properties) with JIT.
+
+Alarm notices take the form::
+
+   FILTER#<id>: nick!user@host [ip] CMD [target]
+
+The remote form (``SETFILTER <mask> …``) forwards the command via ``ENCAP``
+to all servers whose name matches the mask.  Remote operation additionally
+requires ``oper:ban_global`` and an appropriate ``shared{}`` block on the
+remote server.
+
+Requires ``oper:admin``.
+
 IRCX operator commands
 ~~~~~~~~~~~~~~~~~~~~~~
 

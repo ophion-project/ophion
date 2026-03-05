@@ -3,6 +3,11 @@ option('geoip', type: 'feature', value: 'auto',
                     'Automatically probes standard mmdb file locations. ' +
                     'Set to disabled to build without GeoIP support.')
 
+option('filter', type: 'feature', value: 'auto',
+       description: 'Enable PCRE2-based spam filter extension (extensions/filter.so). ' +
+                    'Requires libpcre2-8. ' +
+                    'Set to disabled to skip even when pcre2 is installed.')
+
 option('io-uring', type: 'feature', value: 'auto',
        description: 'Use io_uring async I/O backend (requires liburing). ' +
                     'Set to disabled to skip even when liburing is installed.')

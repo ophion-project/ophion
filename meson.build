@@ -163,15 +163,18 @@ if not sqlite3_dep.found()
   error('sqlite3 not found. Install libsqlite3-dev (apt) / sqlite-devel (dnf) / sqlite (pacman) / sqlite-dev (apk).')
 endif
 
-# hyperscan — optional; enables the compiled-pattern filter extension.
-# Try pkg-config; fall back to direct library probe (library name is 'hs',
-# header is 'hs/hs.h' on most distros).
-hyperscan_dep = dependency('hyperscan', required: false)
-if not hyperscan_dep.found()
-  hyperscan_dep = cc.find_library('hs', has_headers: ['hs/hs.h'], required: false)
+# pcre2 — optional; enables the regex-based spam filter extension.
+# PCRE2 replaces the old Hyperscan dependency: patterns are PCRE2 regex strings
+# compiled on the server with JIT, eliminating the external compile-and-upload
+# workflow that Hyperscan required.
+# Pass -Dfilter=disabled to skip even when pcre2 is installed.
+_opt_filter = get_option('filter')
+pcre2_dep = dependency('libpcre2-8', required: _opt_filter)
+if not pcre2_dep.found() and _opt_filter.allowed()
+  pcre2_dep = cc.find_library('pcre2-8', has_headers: ['pcre2.h'], required: false)
 endif
-if hyperscan_dep.found()
-  cdata.set('HAVE_HYPERSCAN', 1)
+if pcre2_dep.found()
+  cdata.set('HAVE_PCRE2', 1)
 endif
 
 # zstd — optional; enables CAP_ZSTD server-link compression.
@@ -392,7 +395,7 @@ summary({
   'TLS provider':           tls_provider,
   'io_uring':               liburing_dep.found(),
   'sqlite3':                sqlite3_dep.found(),
-  'hyperscan (filter ext)': hyperscan_dep.found(),
+  'pcre2 (filter ext)':     pcre2_dep.found(),
   'zstd compression':       libzstd_dep.found(),
   'Python 3 modules':       python_found,
 }, section: 'Dependencies', bool_yn: true)

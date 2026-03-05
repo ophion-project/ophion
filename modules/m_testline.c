@@ -57,7 +57,7 @@ DECLARE_MODULE_AV2(testline, NULL, NULL, testline_clist, NULL, NULL, NULL, NULL,
  *
  * Tests whether a given mask matches any active D-line, K-line, reject/throttle
  * cache entry, nick RESV, channel RESV, or auth{} I-line.
- * Requires the "oper:testline" privilege.
+ * Requires the "oper:info" privilege.
  */
 static void
 mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
@@ -74,7 +74,7 @@ mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	char *puser, *phost, *reason, *operreason;
 	char reasonbuf[BUFSIZE];
 
-	if (!HasPrivilege(source_p, "oper:testline"))
+	if (!HasPrivilege(source_p, "oper:info"))
 	{
 		sendto_one(source_p, form_str(ERR_NOPRIVS),
 			me.name, source_p->name, "testline");
@@ -229,7 +229,7 @@ mo_testline(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
  *      parv[1] = GECOS string to test
  *
  * Checks whether the given GECOS string matches an active X-line.
- * Requires the "oper:testline" privilege.
+ * Requires the "oper:info" privilege.
  */
 static void
 mo_testgecos(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
@@ -237,7 +237,7 @@ mo_testgecos(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *so
 {
 	struct ConfItem *aconf;
 
-	if (!HasPrivilege(source_p, "oper:testline"))
+	if (!HasPrivilege(source_p, "oper:info"))
 	{
 		sendto_one(source_p, form_str(ERR_NOPRIVS),
 			me.name, source_p->name, "testline");

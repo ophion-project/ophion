@@ -279,27 +279,55 @@ auth {
 /* privset {} blocks MUST be specified before anything that uses them.  That
  * means they must be defined before operator {}.
  */
+/* Privilege reference:
+ *
+ *  oper:general       — base oper (stats access, etc.)
+ *  oper:info          — informational commands: PRIVS, TESTLINE  (was oper:privs + oper:testline)
+ *  oper:kill          — kill users on this server               (was oper:kill_local)
+ *  oper:kill_global   — kill users on any server
+ *  oper:ban           — local ban management: K/D/X-lines, RESVs, removals
+ *                       (was oper:ban_host + oper:ban_name + oper:resv + oper:ban_remove)
+ *  oper:ban_global    — set/remove bans across the network
+ *  oper:routing       — server routing / remote services
+ *  oper:cmodes        — privileged channel modes
+ *  oper:operwall      — send OPERWALL
+ *  oper:mass_notice   — send notices to all users
+ *  oper:spy           — operspy / hidden channel visibility
+ *  oper:admin         — admin privileges; also sets umode +a
+ *  oper:server        — server management: REHASH and DIE     (was oper:die + oper:rehash)
+ *  oper:grant         — grant oper status dynamically
+ *  mode:servnotice    — allow umode +s (server notices)
+ *  snomask:nick_changes — receive SNO_NCHANGE notices
+ *  auspex:oper        — see hidden opers in WHOIS / lists
+ *  auspex:info        — see spoofed hostnames, hidden umodes/cmodes, full WHOIS
+ *                       (was auspex:hostname + auspex:umodes + auspex:cmodes + auspex:whois)
+ *
+ * Hiding oper/admin status is a runtime toggle, not a privilege:
+ *   /mode <nick> +H   — hide oper and admin status (umode +H, UMODE_HIDEOPER)
+ *   /mode <nick> -h   — reveal oper/admin status again
+ *   /mode <nick> -a   — hide only admin (+a) without fully hiding oper status
+ */
+
 privset "local_op" {
-	privs = oper:general, oper:privs, oper:testline, oper:kill_local,
+	privs = oper:general, oper:info, oper:kill,
 		oper:operwall, mode:servnotice,
-		auspex:oper, auspex:hostname, auspex:umodes, auspex:cmodes;
+		auspex:oper, auspex:info;
 };
 
 privset "server_bot" {
 	extends = "local_op";
-	privs = oper:ban_host, oper:ban_global, snomask:nick_changes;
+	privs = oper:ban, oper:ban_global, snomask:nick_changes;
 };
 
 privset "global_op" {
 	extends = "local_op";
-	privs = oper:kill_global, oper:routing, oper:ban_host, oper:ban_remove,
-		oper:ban_name, oper:resv, oper:cmodes, oper:mass_notice,
-		oper:ban_global;
+	privs = oper:kill_global, oper:routing, oper:ban, oper:cmodes,
+		oper:mass_notice, oper:ban_global;
 };
 
 privset "admin" {
 	extends = "global_op";
-	privs = oper:admin, mode:admin, oper:die, oper:rehash, oper:spy, oper:grant;
+	privs = oper:admin, oper:server, oper:spy, oper:grant;
 };
 
 /* operator {}: IRC operator blocks.

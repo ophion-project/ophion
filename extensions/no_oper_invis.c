@@ -20,7 +20,7 @@
  * USA
  */
 
-/* Deny opers setting themselves +i unless they have hidden_oper privilege. */
+/* Deny opers setting themselves +i unless they have +H (hide oper) set. */
 
 #include "stdinc.h"
 #include "modules.h"
@@ -48,7 +48,7 @@ h_noi_umode_changed(hook_data_umode_changed *hdata)
 {
 	struct Client *source_p = hdata->client;
 
-	if (MyClient(source_p) && IsOper(source_p) && !IsOperInvis(source_p) && IsInvisible(source_p))
+	if (MyClient(source_p) && IsOper(source_p) && !IsHideOper(source_p) && IsInvisible(source_p))
 	{
 		ClearInvisible(source_p);
 		/* Only complain if they explicitly tried /umode +i; do not complain

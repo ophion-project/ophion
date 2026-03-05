@@ -482,6 +482,7 @@ struct ListClient
 #define UMODE_OPER        0x1000  /* IRC operator */
 #define UMODE_ADMIN       0x2000  /* server administrator */
 #define UMODE_SSLCLIENT   0x4000  /* connected via TLS */
+#define UMODE_HIDEOPER    0x8000  /* hide oper/admin status (+H, oper-only) */
 
 #define DEFAULT_OPER_UMODES \
 	(UMODE_SERVNOTICE | UMODE_WALLOP | UMODE_LOCOPS)
@@ -559,6 +560,9 @@ struct ListClient
 #define IsService(x)         ((x)->umodes &  UMODE_SERVICE)
 #define IsDeaf(x)            ((x)->umodes &  UMODE_DEAF)
 #define IsNoForward(x)       ((x)->umodes &  UMODE_NOFORWARD)
+#define IsHideOper(x)        ((x)->umodes &  UMODE_HIDEOPER)
+#define SetHideOper(x)       ((x)->umodes |= UMODE_HIDEOPER)
+#define ClearHideOper(x)     ((x)->umodes &= ~UMODE_HIDEOPER)
 
 #define SetGotId(x)          ((x)->flags |= FLAGS_GOTID)
 #define IsGotId(x)           (((x)->flags & FLAGS_GOTID) != 0)

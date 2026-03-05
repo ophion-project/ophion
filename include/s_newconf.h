@@ -132,15 +132,21 @@ extern void cluster_generic(struct Client *, const char *, int cltype,
 
 /* oper: action privileges */
 #define IsOperGlobalKill(x)     (HasPrivilege((x), "oper:kill_global"))
-#define IsOperLocalKill(x)      (HasPrivilege((x), "oper:kill_local"))
+/* oper:kill — kill local users (was oper:kill_local) */
+#define IsOperLocalKill(x)      (HasPrivilege((x), "oper:kill"))
 #define IsOperRemote(x)         (HasPrivilege((x), "oper:routing"))
-#define IsOperUnkline(x)        (HasPrivilege((x), "oper:ban_remove"))
+/* oper:ban — local ban management: K/D/X-lines, RESVs, and removals
+ * (was separate oper:ban_host / oper:ban_name / oper:resv / oper:ban_remove) */
+#define IsOperBan(x)            (HasPrivilege((x), "oper:ban"))
+#define IsOperK(x)              IsOperBan(x)
+#define IsOperXline(x)          IsOperBan(x)
+#define IsOperResv(x)           IsOperBan(x)
+#define IsOperUnkline(x)        IsOperBan(x)
 #define IsOperN(x)              (HasPrivilege((x), "snomask:nick_changes"))
-#define IsOperK(x)              (HasPrivilege((x), "oper:ban_host"))
-#define IsOperXline(x)          (HasPrivilege((x), "oper:ban_name"))
-#define IsOperResv(x)           (HasPrivilege((x), "oper:resv"))
-#define IsOperDie(x)            (HasPrivilege((x), "oper:die"))
-#define IsOperRehash(x)         (HasPrivilege((x), "oper:rehash"))
+/* oper:server — server management: rehash and die
+ * (was separate oper:die / oper:rehash) */
+#define IsOperDie(x)            (HasPrivilege((x), "oper:server"))
+#define IsOperRehash(x)         (HasPrivilege((x), "oper:server"))
 #define IsOperAdmin(x)          (HasPrivilege((x), "oper:admin"))
 #define IsOperOperwall(x)       (HasPrivilege((x), "oper:operwall"))
 #define IsOperSpy(x)            (HasPrivilege((x), "oper:spy"))
@@ -148,15 +154,13 @@ extern void cluster_generic(struct Client *, const char *, int cltype,
 #define IsOperMassNotice(x)     (HasPrivilege((x), "oper:mass_notice"))
 #define IsOperGeneral(x)        (MayHavePrivilege((x), "oper:general"))
 
-/* mode: self-applicable mode/behavior privileges */
-/* IsOperInvis: hide from /stats p */
-#define IsOperInvis(x)          (HasPrivilege((x), "mode:hidden"))
-/* IsOperVisibleAdmin: oper:admin + mode:admin → set umode +a */
-#define IsOperVisibleAdmin(x)   (HasPrivilege((x), "oper:admin") && HasPrivilege((x), "mode:admin"))
-/* IsOperHiddenAdmin: oper:admin but not mode:admin → admin priv without visible +a umode */
-#define IsOperHiddenAdmin(x)    (HasPrivilege((x), "oper:admin") && !HasPrivilege((x), "mode:admin"))
-
-#define SeesOper(target, source)	(IsOper((target)) && ((!ConfigFileEntry.hide_opers && !HasPrivilege((target), "mode:hidden")) || HasPrivilege((source), "auspex:oper")))
+/* SeesOper: true if (target) is visible as an oper to (source).
+ * Opers with +H set (UMODE_HIDEOPER) are invisible to non-auspex viewers,
+ * as are all opers when hide_opers is enabled globally. */
+#define SeesOper(target, source) \
+	(IsOper((target)) && \
+	 ((!ConfigFileEntry.hide_opers && !IsHideOper((target))) || \
+	  HasPrivilege((source), "auspex:oper")))
 
 extern struct oper_conf *make_oper_conf(void);
 extern void free_oper_conf(struct oper_conf *);

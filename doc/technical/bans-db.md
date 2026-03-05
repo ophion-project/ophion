@@ -227,12 +227,13 @@ burst to distribute bans to newly linked servers.
 
 ---
 
-## ircd.conf: `oper:resv`
+## ircd.conf: `oper:ban`
 
-The RESV command requires the `oper:resv` privilege (`IsOperResv()`).  This
+The RESV command (and all other local ban commands — KLINE, DLINE, XLINE and
+their UN\* variants) requires the `oper:ban` privilege (`IsOperBan()`).  This
 privilege must be included in any `privset{}` that should be allowed to set
-or remove RESV bans.  It is present in the `global_op` and `admin` privsets
-in `doc/reference.conf`.
+or remove bans and RESVs.  It is present in the `global_op` and `admin`
+privsets in `doc/reference.conf`.
 
 ---
 

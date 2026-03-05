@@ -89,7 +89,7 @@ int user_modes[256] = {
 	['E'] = 0,
 	['F'] = 0,
 	['G'] = 0,
-	['H'] = 0,
+	['H'] = UMODE_HIDEOPER,
 	['I'] = 0,
 	['J'] = 0,
 	['K'] = 0,
@@ -936,7 +936,7 @@ report_and_set_user_flags(struct Client *source_p, const struct ConfItem *aconf)
 /*
  * show_other_user_mode — send the mode string of another user to an oper.
  *
- * Only reachable when the requesting client holds "auspex:umodes" privilege.
+ * Only reachable when the requesting client holds "auspex:info" privilege.
  */
 static void __attribute__((cold))
 show_other_user_mode(struct Client *source_p, const struct Client *target_p)
@@ -997,7 +997,7 @@ user_mode(struct Client *client_p, struct Client *source_p,
 
 	if (source_p != target_p)
 	{
-		if (HasPrivilege(source_p, "auspex:umodes") && parc < 3)
+		if (HasPrivilege(source_p, "auspex:info") && parc < 3)
 			show_other_user_mode(source_p, target_p);
 		else
 			sendto_one(source_p, form_str(ERR_USERSDONTMATCH),
@@ -1065,6 +1065,7 @@ user_mode(struct Client *client_p, struct Client *source_p,
 					break;
 
 				ClearOper(source_p);
+				source_p->umodes &= ~UMODE_HIDEOPER;
 				Count.oper--;
 
 				if (my_connect)
@@ -1125,6 +1126,21 @@ user_mode(struct Client *client_p, struct Client *source_p,
 			}
 			/* Remote 's' falls through to default lookup. */
 			/* FALLTHROUGH */
+		case 'H':
+			/* +H (hide oper/admin status) is oper-only for local clients.
+			 * Remote servers may freely propagate the mode for their opers. */
+			if (my_connect && !is_oper)
+			{
+				if (what == MODE_ADD || (source_p->umodes & UMODE_HIDEOPER))
+					badflag = true;
+				break;
+			}
+			if (what == MODE_ADD)
+				source_p->umodes |= UMODE_HIDEOPER;
+			else
+				source_p->umodes &= ~UMODE_HIDEOPER;
+			break;
+
 		default:
 			/* +Q is only valid when channel forwarding is enabled. */
 			if (my_connect && *pm == 'Q' && !ConfigChannel.use_forward)
@@ -1186,10 +1202,10 @@ user_mode(struct Client *client_p, struct Client *source_p,
 	}
 
 	if (my_connect && (source_p->umodes & UMODE_ADMIN) &&
-	    (!IsOperAdmin(source_p) || IsOperHiddenAdmin(source_p)))
+	    !IsOperAdmin(source_p))
 	{
 		sendto_one_notice(source_p,
-		    ":*** You need oper and admin flag for +a");
+		    ":*** You need oper and admin privilege for +a");
 		source_p->umodes &= ~UMODE_ADMIN;
 	}
 
@@ -1380,7 +1396,7 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 	op_dlinkAddAlloc(source_p, &local_oper_list);
 	op_dlinkAddAlloc(source_p, &oper_list);
 
-	if (IsOperVisibleAdmin(source_p))
+	if (IsOperAdmin(source_p))
 		source_p->umodes |= UMODE_ADMIN;
 	if (!IsOperN(source_p))
 		source_p->snomask &= ~SNO_NCHANGE;

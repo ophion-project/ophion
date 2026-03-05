@@ -330,7 +330,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 				    GlobalSetOptions.operstring));
 	}
 
-	if(!EmptyString(target_p->user->opername) && IsOper(target_p) && (target_p == source_p || HasPrivilege(source_p, "oper:privs")))
+	if(!EmptyString(target_p->user->opername) && IsOper(target_p) && (target_p == source_p || HasPrivilege(source_p, "oper:info")))
 	{
 		char operbuf[512];
 		const char *privset = "(missing)";
@@ -393,11 +393,11 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 	}
 
 	/* GeoIP — show country, region, city, and ASN to opers or users with
-	 * auspex:whois privilege.  Only available for locally connected clients
+	 * auspex:info privilege.  Only available for locally connected clients
 	 * since GeoIP data is not propagated to remote servers. */
 	if (MyClient(target_p) && target_p->localClient != NULL &&
 	    target_p->localClient->geoip_country[0] != '\0' &&
-	    (IsOper(source_p) || HasPrivilege(source_p, "auspex:whois") || source_p == target_p))
+	    (IsOper(source_p) || HasPrivilege(source_p, "auspex:info") || source_p == target_p))
 	{
 		char geo_buf[256];
 		char geo_loc[160];
@@ -421,7 +421,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 
 	if(MyClient(target_p))
 	{
-		if (IsDynSpoof(target_p) && (HasPrivilege(source_p, "auspex:hostname") || source_p == target_p))
+		if (IsDynSpoof(target_p) && (HasPrivilege(source_p, "auspex:info") || source_p == target_p))
 		{
 			/* trick here: show a nonoper their own IP if
 			 * dynamic spoofed but not if auth{} spoofed
@@ -457,7 +457,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 	}
 	else
 	{
-		if (IsDynSpoof(target_p) && (HasPrivilege(source_p, "auspex:hostname") || source_p == target_p))
+		if (IsDynSpoof(target_p) && (HasPrivilege(source_p, "auspex:info") || source_p == target_p))
 		{
 			ClearDynSpoof(target_p);
 			sendto_one_numeric(source_p, RPL_WHOISHOST,

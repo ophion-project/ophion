@@ -8,6 +8,9 @@ These are specified in ``privset{}`` blocks.  The system uses four namespaces:
 - ``mode:``    — modes/behaviors the operator may enable on themselves
 - ``snomask:`` — server-notice masks the operator may set
 
+Hiding oper or admin status is a **runtime umode toggle** (``+H``), not a
+privset flag — see `Hiding oper/admin status`_ below.
+
 See ``doc/reference.conf`` for example ``privset{}`` blocks.
 
 
@@ -24,14 +27,12 @@ oper:admin
 ~~~~~~~~~~
 
 Server administrator.  Grants the ability to load and unload modules and
-access admin-level information.  Does **not** by itself set ``umode +a``
-(the visible admin badge); add ``mode:admin`` to the privset for that.
+access admin-level information.  Sets ``umode +a`` (the visible admin badge)
+on oper-up.  The oper may hide the badge at any time with ``/mode nick +H``
+or ``/mode nick -a``.
 
-To create a *hidden* administrator (all admin powers, no visible ``+a``
-badge), grant ``oper:admin`` without ``mode:admin``.
-
-oper:kill_local
-~~~~~~~~~~~~~~~
+oper:kill
+~~~~~~~~~
 
 Allows using ``KILL`` to disconnect users on this server.
 
@@ -39,23 +40,18 @@ oper:kill_global
 ~~~~~~~~~~~~~~~~
 
 Allows using ``KILL`` on users connected to any server on the network.
-Implies ``oper:kill_local``.
+Implies ``oper:kill``.
 
-oper:ban_host
-~~~~~~~~~~~~~
+oper:ban
+~~~~~~~~
 
-Allows using ``KLINE`` and ``DLINE`` to ban users by ``user@host`` mask or
-IP address.
+Allows all local ban management:
 
-oper:ban_remove
-~~~~~~~~~~~~~~~
-
-Allows using ``UNKLINE`` and ``UNDLINE`` to remove host/IP bans.
-
-oper:ban_name
-~~~~~~~~~~~~~
-
-Allows using ``XLINE`` and ``UNXLINE`` to ban users by realname (gecos).
+- ``KLINE`` / ``UNKLINE`` — ban/unban by ``user@host``
+- ``DLINE`` / ``UNDLINE`` — ban/unban by IP address
+- ``XLINE`` / ``UNXLINE`` — ban/unban by realname (gecos)
+- ``RESV``  / ``UNRESV``  — reserve nicknames and channels
+- Setting channel modes ``+L`` (limit propagation) and ``+P`` (permanent)
 
 oper:ban_global
 ~~~~~~~~~~~~~~~
@@ -71,28 +67,19 @@ remote server has a matching ``shared{}`` block.
 .. note:: If a ``cluster{}`` block is present, bans are sent remotely even
           if the oper does not have ``oper:ban_global``.
 
-oper:resv
-~~~~~~~~~
-
-Allows using ``RESV``/``UNRESV`` and changing the channel modes ``+L``
-and ``+P``.
-
 oper:routing
 ~~~~~~~~~~~~
 
 Allows using the third argument of ``CONNECT`` to instruct another server to
 connect somewhere, and using ``SQUIT`` with a non-locally-connected target.
 
-oper:rehash
+oper:server
 ~~~~~~~~~~~
 
-Allows using the ``REHASH`` command to reload configuration files or clear
-certain lists.
+Allows server-management commands:
 
-oper:die
-~~~~~~~~
-
-Allows using ``DIE`` and ``RESTART`` to shut down or restart the server.
+- ``REHASH`` — reload configuration files or clear certain lists.
+- ``DIE`` / ``RESTART`` — shut down or restart the server.
 
 oper:operwall
 ~~~~~~~~~~~~~
@@ -128,15 +115,14 @@ oper:grant
 
 Allows using the ``GRANT`` command to modify another oper's privilege set.
 
-oper:privs
-~~~~~~~~~~
+oper:info
+~~~~~~~~~
 
-Allows using ``/stats o/O`` and shows the privset name in ``/whois`` output.
+Combines informational commands:
 
-oper:testline
-~~~~~~~~~~~~~
-
-Allows using the ``/testline`` and ``/testgecos`` commands.
+- ``/stats o/O`` — list configured operator blocks.
+- ``/privs [nick]`` — view privilege set; shows privset name in ``/whois``.
+- ``/testline`` and ``/testgecos`` — test configuration lines.
 
 oper:cmodes
 ~~~~~~~~~~~
@@ -164,51 +150,22 @@ auspex:oper
 ~~~~~~~~~~~
 
 Allows the oper to see through oper hiding — they see all opers in
-``/stats p`` and the oper's real status in ``/whois``, even if
-``mode:hidden`` is set or ``hide_opers`` is configured.
+``/stats p`` and the oper's real status in ``/whois``, even if the target
+has ``umode +H`` set or ``hide_opers`` is configured globally.
 
-auspex:hostname
-~~~~~~~~~~~~~~~
+auspex:info
+~~~~~~~~~~~
 
-Reveals real hostnames and IP addresses that would otherwise be hidden by
-IP cloaking or vhosts.
+Combines all inspection privileges:
 
-auspex:umodes
-~~~~~~~~~~~~~
-
-Allows seeing other users' user modes (e.g. in ``/whois``).
-
-auspex:cmodes
-~~~~~~~~~~~~~
-
-Shows privileged channel modes that would otherwise be hidden from
-non-members.
+- See real hostnames and IP addresses hidden by IP cloaking or vhosts.
+- See other users' user modes (e.g. in ``/whois``).
+- See privileged channel modes that would otherwise be hidden from non-members.
+- See full ``/whois`` information without restriction.
 
 
 mode: self-applicable mode/behavior privileges
 ----------------------------------------------
-
-mode:admin
-~~~~~~~~~~
-
-Allows the oper to set ``umode +a``, which marks them as a visible server
-administrator in ``/whois``.  Combine with ``oper:admin`` for a fully
-visible administrator::
-
-    privset "admin" {
-        privs = oper:admin, mode:admin, oper:die, oper:rehash, ...;
-    };
-
-An oper with ``oper:admin`` but **without** ``mode:admin`` has full admin
-powers but does not receive the ``+a`` badge — a *hidden administrator*.
-This replaces the old ``oper:hidden_admin`` privilege.
-
-mode:hidden
-~~~~~~~~~~~
-
-Hides the oper from ``/stats p`` (visible only to opers with
-``auspex:oper``).  Designed for automated bots that should not appear in
-the oper list shown to users.
 
 mode:god
 ~~~~~~~~
@@ -272,7 +229,7 @@ Provided by the ``m_ircx_oper_godmode`` module.
 Example privset configuration::
 
     privset "chanop_oper" {
-        privs = oper:kill_local, oper:routing, mode:auto_op;
+        privs = oper:kill, oper:routing, mode:auto_op;
     };
 
     privset "server_admin" {
@@ -316,10 +273,38 @@ set it.
 mode:helpops
 ~~~~~~~~~~~~
 
-Allows the oper to set ``umode +H`` (helpops status), listing them in the
-helper roster visible via ``/stats h``.
+Allows the oper to set ``umode +h`` (helpops helper badge), listing them in
+the helper roster visible via ``/stats h``.
 
 Provided by ``extensions/helpops``.
+
+
+Hiding oper/admin status
+------------------------
+
+Hiding oper or admin status is a **runtime umode toggle**, not a privset flag.
+Any oper may use it at any time without special privileges.
+
+``umode +H`` — hide oper/admin status
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Setting ``+H`` hides the oper from ``/stats p``, ``/who``, and ``/whois``
+for users who do not have ``auspex:oper``.  Both oper (``+o``) and admin
+(``+a``) badges are concealed.
+
+- ``/mode nick +H`` — activate hiding
+- ``/mode nick -H`` — reveal status again
+- ``+H`` is cleared automatically when the oper de-opers (``-o``)
+- Opers with ``auspex:oper`` always see through ``+H``
+
+``umode -a`` — hide admin badge only
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An oper with ``oper:admin`` can remove the ``+a`` badge without fully hiding
+their oper status::
+
+    /mode nick -a   → appears as a regular oper, no admin badge
+    /mode nick +a   → admin badge visible again (requires oper:admin)
 
 
 snomask: server-notice mask privileges

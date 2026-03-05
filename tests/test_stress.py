@@ -4039,7 +4039,7 @@ def test_geoip_whois_no_344_for_loopback():
 def test_geoip_non_oper_no_344():
     """
     Non-opers must never receive numeric 344 in WHOIS responses.
-    GeoIP data is privileged information (requires auspex:whois or oper).
+    GeoIP data is privileged information (requires auspex:info or oper).
     """
     a = _connect("gnoa")
     b = _connect("gnob")

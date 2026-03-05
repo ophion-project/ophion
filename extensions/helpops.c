@@ -1,6 +1,6 @@
 /*
  * ophion: an advanced internet relay chat daemon.
- * helpops.c: the helpops system providing user mode +H for network helpers.
+ * helpops.c: the helpops system providing user mode +h for network helpers.
  *
  * Copyright (C) 2026 ophion development team
  *
@@ -56,7 +56,7 @@ mapi_hfn_list_av1 helpops_hfnlist[] = {
 	{ NULL, NULL, HOOK_NORMAL }
 };
 
-#define UMODECHAR_HELPOPS 'H'
+#define UMODECHAR_HELPOPS 'h'
 
 struct Message dehelper_msgtab = {
 	"DEHELPER", 0, 0, 0, 0,

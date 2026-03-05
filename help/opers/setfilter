@@ -1,0 +1,63 @@
+SETFILTER <token> <sub-command> [args]
+
+Manage the PCRE2 pattern filter (extensions/filter.so).
+
+Patterns are updated through a transactional cycle:
+
+  SETFILTER <token> NEW
+      Begin collecting a new pattern set.  <token> is an arbitrary
+      string used as a concurrency guard.
+
+  SETFILTER <token> ADD <flags> :<pattern>
+      Add a PCRE2 pattern to the pending set.  <flags> is a
+      comma-separated list of: drop, kill, alarm.
+      The pattern must be colon-prefixed.
+
+      Examples:
+        SETFILTER abc ADD drop,alarm :(?:buy|sell)\s+crypto
+        SETFILTER abc ADD kill :\bspam\b
+
+  SETFILTER <token> APPLY
+      Compile the pending patterns and swap them in as the active
+      database.  Opers receive an SNO_GENERAL notice.
+
+  SETFILTER <token> ABORT
+      Discard the pending set without touching the active database.
+
+  SETFILTER <token> DROP
+      Remove and free the entire active pattern database.
+
+  SETFILTER <token> REMOVE <id>
+      Remove one active pattern by its numeric ID.  Use LIST to
+      find pattern IDs.
+
+  SETFILTER <token> LIST
+      Display all active patterns with their IDs, flags, and regex
+      strings.
+
+  SETFILTER <token> STATUS
+      Show filtering state (enabled/disabled), active pattern count,
+      and whether a fill cycle is currently in progress.
+
+  SETFILTER <token> ENABLE
+  SETFILTER <token> DISABLE
+      Resume or pause filtering globally.
+
+Pattern flags:
+  drop   - silently discard the matching message
+  kill   - disconnect the originating user
+  alarm  - send an SNO_GENERAL oper notice (combinable with drop/kill)
+
+Patterns are compiled as PCRE2 UTF-8 regexes (case-insensitive, Unicode
+properties enabled).  JIT compilation is used when available.
+
+Remote operation (requires oper:ban_global and a shared{} block):
+
+  SETFILTER <server-mask> <token> <sub-command> [args]
+
+Alarm notices identify the matching pattern:
+
+  FILTER#<id>: nick!user@host [ip] CMD [target]
+
+- Requires Oper Priv: oper:admin
+

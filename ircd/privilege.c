@@ -39,7 +39,7 @@ privilegeset_in_set(struct PrivilegeSet *set, const char *priv)
 	/* Whole-word matching: privileges are space-separated tokens.
 	 * A valid match must be bounded by start-of-string or space on
 	 * the left, and end-of-string or space on the right, so that
-	 * e.g. "oper:ban" does not accidentally satisfy "oper:ban_host". */
+	 * e.g. "oper:ban" does not accidentally satisfy "oper:ban_global". */
 	size_t plen = strlen(priv);
 	for (const char *p = set->privs; (p = strstr(p, priv)) != NULL; p += plen)
 	{
