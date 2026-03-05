@@ -463,9 +463,9 @@ and the per-listener MOTD against a live server instance.
     XLINE commands reject permanent bans with "Cannot set a permanent global
     ban".  Multi-server networks that propagate bans via the `BAN` command
     should leave this at its default (`yes`).
-  - The `oper:resv` privilege must be present in any privset that should be
-    allowed to set RESV bans.  It is included in the example `admin` and
-    `god` privsets in `doc/reference.conf`.
+  - The `oper:ban` privilege must be present in any privset that should be
+    allowed to set RESV bans (and K/D/X-lines).  It is included in the
+    example `admin` and `global_op` privsets in `doc/reference.conf`.
 
 #### stability and backpressure (2026)
 - **Transport mode state machine** (`ircd/zstd_link.c`, `ircd/msgpack_link.c`):

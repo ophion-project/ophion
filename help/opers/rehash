@@ -20,11 +20,11 @@ ircd.conf file.
   TRESVS   - Clears temporary nick and channel resvs
   TXLINES  - Clears temporary X Lines
 
-- Requires Oper Priv: oper:rehash
+- Requires Oper Priv: oper:server
 
 REHASH [option] irc.server
 
 Rehashes [option], or the config file if none given, on irc.server if
 irc.server accepts remote rehashes.
 
-- Requires Oper Privs: oper:rehash, oper:remoteban
+- Requires Oper Privs: oper:server, oper:remoteban

@@ -89,7 +89,7 @@ int user_modes[256] = {
 	['E'] = 0,
 	['F'] = 0,
 	['G'] = 0,
-	['H'] = 0,
+	['H'] = UMODE_HIDEOPER,
 	['I'] = 0,
 	['J'] = 0,
 	['K'] = 0,
@@ -120,7 +120,7 @@ int user_modes[256] = {
 	['e'] = 0,
 	['f'] = 0,
 	['g'] = 0,
-	['h'] = UMODE_HIDEOPER,
+	['h'] = 0,
 	['i'] = UMODE_INVISIBLE,
 	['j'] = 0,
 	['k'] = 0,
@@ -1126,8 +1126,8 @@ user_mode(struct Client *client_p, struct Client *source_p,
 			}
 			/* Remote 's' falls through to default lookup. */
 			/* FALLTHROUGH */
-		case 'h':
-			/* +h (hide oper/admin status) is oper-only for local clients.
+		case 'H':
+			/* +H (hide oper/admin status) is oper-only for local clients.
 			 * Remote servers may freely propagate the mode for their opers. */
 			if (my_connect && !is_oper)
 			{

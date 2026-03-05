@@ -303,7 +303,7 @@ auth {
  *                       (was auspex:hostname + auspex:umodes + auspex:cmodes + auspex:whois)
  *
  * Hiding oper/admin status is a runtime toggle, not a privilege:
- *   /mode <nick> +h   — hide oper and admin status (umode +h, UMODE_HIDEOPER)
+ *   /mode <nick> +H   — hide oper and admin status (umode +H, UMODE_HIDEOPER)
  *   /mode <nick> -h   — reveal oper/admin status again
  *   /mode <nick> -a   — hide only admin (+a) without fully hiding oper status
  */

@@ -235,28 +235,30 @@ ophion-mkfingerprint spki_sha512 client.crt
 | Privilege | Purpose |
 |-----------|---------|
 | `oper:general` | Baseline oper; required for SVCPAUSE/SVCRESUME |
-| `oper:admin` | Load/unload modules, server admin |
-| `oper:kill_local` / `oper:kill_global` | Kill users locally / network-wide |
-| `oper:ban_host` / `oper:ban_remove` | Set/remove K-lines and D-lines |
-| `oper:ban_name` / `oper:resv` | X-lines and RESVs |
-| `oper:ban_global` | Remote KLINE/XLINE (requires `shared{}`) |
+| `oper:admin` | Load/unload modules, server admin; sets `+a` on oper-up |
+| `oper:kill` | Kill users on this server |
+| `oper:kill_global` | Kill users on any server |
+| `oper:ban` | K/D/X-lines, RESVs, and all UN\* removals |
+| `oper:ban_global` | Remote ban management (requires `shared{}`) |
 | `oper:routing` | Remote SQUIT/CONNECT |
-| `oper:rehash` | REHASH |
-| `oper:die` | DIE and RESTART |
+| `oper:server` | REHASH, DIE, and RESTART |
 | `oper:operwall` | OPERWALL; subscribe to EVENT OPERWALL |
 | `oper:mass_notice` | Masked NOTICE/PRIVMSG and WALLOPS |
 | `oper:spy` | See through `+s` channels and invisible users |
 | `oper:grant` | Modify another oper's live privilege set |
+| `oper:info` | `/stats o/O`, `/privs`, `/testline`, `/testgecos` |
 | `oper:cmodes` | Set `+L` (limit propagation) and `+P` (permanent) |
 | `oper:extendchans` | Temporarily raise a user's channel count limit |
-| `auspex:oper` / `auspex:hostname` | See hidden opers / real hostnames |
-| `auspex:umodes` | See other users' modes |
-| `mode:admin` | Set `+a` (admin badge in WHOIS) |
-| `mode:hidden` | Hide from `/stats p` |
+| `auspex:oper` | See hidden opers (`+H`) in WHOIS/WHO/stats p |
+| `auspex:info` | See real hostnames, others' modes, full WHOIS |
 | `mode:god` | Enable `+G` (god mode) |
 | `mode:auto_op` | Auto-join with `+o` |
 | `mode:auto_admin` | Auto-join with `+q` (overrides auto_op) |
 | `mode:override` | Enable `+p` (override channel restrictions) |
+
+**Hiding oper/admin status** is a runtime umode, not a privset flag:
+- `/mode nick +H` — hide oper and admin status (any oper; auto-cleared on deoper)
+- `/mode nick -a` — hide only the admin badge without fully hiding oper status
 | `mode:anonkill` | Enable `+K` (KILL shows `SYSTEM` instead of nick) |
 | `mode:operpeace` | Immunity in `+M` channels |
 | `snomask:nick_changes` | Server notices for nick changes |

@@ -71,28 +71,25 @@ DEFAULT_TLS_DIR = "@ETC_DIR@/tls"
 # ---------------------------------------------------------------------------
 PRIVSET_PRESETS = {
     # full: every privilege — suitable for a server owner/head admin.
-    # Includes mode:admin (visible +a badge) and all extension privs.
     "full": (
-        "oper:general, oper:kill_global, oper:kill_local, oper:ban_host,\n"
-        "\t\toper:ban_remove, oper:ban_name, oper:ban_global,\n"
-        "\t\toper:rehash, oper:admin, oper:die, oper:spy, oper:operwall,\n"
-        "\t\toper:privs, oper:mass_notice, oper:testline, oper:grant,\n"
-        "\t\toper:routing, oper:resv, oper:cmodes, oper:dehelper, oper:extendchans,\n"
-        "\t\tauspex:oper, auspex:hostname, auspex:cmodes, auspex:umodes,\n"
-        "\t\tmode:admin, mode:hidden, mode:god, mode:auto_op, mode:auto_admin,\n"
+        "oper:general, oper:kill_global, oper:kill, oper:ban, oper:ban_global,\n"
+        "\t\toper:server, oper:admin, oper:spy, oper:operwall,\n"
+        "\t\toper:info, oper:mass_notice, oper:grant,\n"
+        "\t\toper:routing, oper:cmodes, oper:dehelper, oper:extendchans,\n"
+        "\t\tauspex:oper, auspex:info,\n"
+        "\t\tmode:god, mode:auto_op, mode:auto_admin,\n"
         "\t\tmode:override, mode:anonkill, mode:operpeace,\n"
         "\t\tmode:servnotice, mode:helpops, snomask:nick_changes"
     ),
-    # standard: global operator — kill, ban, rehash, routing, remote bans.
+    # standard: global operator — kill, ban, server mgmt, routing, remote bans.
     "standard": (
-        "oper:general, oper:kill_global, oper:kill_local, oper:ban_host,\n"
-        "\t\toper:ban_remove, oper:ban_global,\n"
-        "\t\toper:rehash, oper:operwall, oper:privs,\n"
-        "\t\tauspex:oper, auspex:hostname, mode:servnotice"
+        "oper:general, oper:kill_global, oper:kill, oper:ban, oper:ban_global,\n"
+        "\t\toper:server, oper:operwall, oper:info,\n"
+        "\t\tauspex:oper, auspex:info, mode:servnotice"
     ),
     # helpop: minimal — local kill and visibility only.
     "helpop": (
-        "oper:general, oper:kill_local, auspex:oper, auspex:hostname,\n"
+        "oper:general, oper:kill, auspex:oper, auspex:info,\n"
         "\t\tmode:servnotice"
     ),
 }
@@ -2395,13 +2392,14 @@ def menu_privsets(conf):
             name = prompt("Privset name")
             print()
             print("  Available privileges (see doc/oper-guide/oprivs.rst for full list):")
-            print("  oper:general    oper:kill_global  oper:kill_local")
-            print("  oper:ban_host   oper:ban_remove   oper:ban_name  oper:ban_global")
-            print("  oper:rehash     oper:admin        oper:die       oper:spy")
-            print("  oper:operwall   oper:privs        oper:cmodes")
-            print("  auspex:oper     auspex:hostname   auspex:umodes  auspex:cmodes")
-            print("  mode:admin      mode:hidden       mode:god       mode:servnotice")
+            print("  oper:general    oper:kill_global  oper:kill      oper:ban")
+            print("  oper:ban_global oper:server       oper:admin     oper:spy")
+            print("  oper:operwall   oper:info         oper:cmodes    oper:mass_notice")
+            print("  oper:routing    oper:grant        oper:dehelper")
+            print("  auspex:oper     auspex:info")
+            print("  mode:god        mode:servnotice   mode:override  mode:helpops")
             print("  mode:auto_op    mode:auto_admin   snomask:nick_changes")
+            print("  (use /mode nick +H to hide oper/admin status — not a privset flag)")
             privs = prompt("Privs (comma-separated)")
             conf.add_privset(name, privs)
             ok(f"Privset '{name}' saved")
@@ -2887,7 +2885,7 @@ def menu_geoip(conf):
     info("databases.  It is a built-in core feature — no extra module needed.")
     info("")
     info("GeoIP data appears in:")
-    info("  • WHOIS (numeric 344): visible to opers and users with auspex:whois")
+    info("  • WHOIS (numeric 344): visible to opers and users with auspex:info")
     info("  • SNO_CCONN connection notices (+c snomask)")
     info("  • Extbans: $G:US (country code), $N:15169 (ASN number)")
     info("")

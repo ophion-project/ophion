@@ -1455,7 +1455,7 @@ end_of_names:
  * NOTE: returns a pointer to an internal static buffer — valid only until the
  * next call to this function.  Callers must not store the pointer.
  *
- * Hidden modes (chm_hidden) are omitted unless the client has auspex:cmodes.
+ * Hidden modes (chm_hidden) are omitted unless the client has auspex:info.
  * Parameter values (+k, +l, +j, +y) are shown only to members and servers.
  */
 const char *

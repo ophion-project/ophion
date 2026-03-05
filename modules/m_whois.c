@@ -393,7 +393,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 	}
 
 	/* GeoIP — show country, region, city, and ASN to opers or users with
-	 * auspex:whois privilege.  Only available for locally connected clients
+	 * auspex:info privilege.  Only available for locally connected clients
 	 * since GeoIP data is not propagated to remote servers. */
 	if (MyClient(target_p) && target_p->localClient != NULL &&
 	    target_p->localClient->geoip_country[0] != '\0' &&
