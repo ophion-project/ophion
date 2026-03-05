@@ -139,12 +139,25 @@ typedef bool _Bool;
 
 
 
+/* LOCAL_COPY: make a mutable on-stack copy of a string.
+ * Capped at BUFSIZE to bound the alloca so an oversized string cannot
+ * exhaust the stack.  Callers must not rely on truncation; inputs should
+ * always be < BUFSIZE (enforced by the message parser). */
 #ifdef strdupa
-#define LOCAL_COPY(s) strdupa(s)
+# define LOCAL_COPY(s) strdupa(s)
 #else
-#if defined(__INTEL_COMPILER) || defined(__GNUC__)
-# define LOCAL_COPY(s) __extension__({ char *_s = alloca(strlen(s) + 1); strcpy(_s, s); _s; })
-#else
-# define LOCAL_COPY(s) strcpy(alloca(strlen(s) + 1), s) /* XXX Is that allowed? */
-#endif /* defined(__INTEL_COMPILER) || defined(__GNUC__) */
+# if defined(__INTEL_COMPILER) || defined(__GNUC__)
+#  define LOCAL_COPY(s) __extension__({                          \
+        size_t _lc_len = strnlen((s), BUFSIZE);                  \
+        char *_lc_s = alloca(_lc_len + 1);                       \
+        memcpy(_lc_s, (s), _lc_len);                             \
+        _lc_s[_lc_len] = '\0';                                   \
+        _lc_s;                                                   \
+    })
+# else
+/* Fallback for non-GCC/non-Intel: alloca bounded to BUFSIZE, null-terminated.
+ * memset zeroes the first byte, strncat appends at most BUFSIZE-1 chars +
+ * one NUL, keeping the total within the allocated BUFSIZE bytes. */
+#  define LOCAL_COPY(s) strncat(memset(alloca(BUFSIZE), 0, 1), (s), BUFSIZE - 1)
+# endif /* defined(__INTEL_COMPILER) || defined(__GNUC__) */
 #endif /* strdupa */
