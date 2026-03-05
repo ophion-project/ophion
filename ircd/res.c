@@ -23,7 +23,11 @@
  * its callers (authproc.c, s_newconf.c) need no changes.
  *
  * Design overview:
- *   - Single non-blocking UDP socket for all DNS queries.
+ *   - Single non-blocking UDP socket for plain DNS queries.
+ *   - When secure_dns is enabled, a persistent TLS-over-TCP connection
+ *     (RFC 7858, port 853) replaces UDP.  Queries are framed with a 2-byte
+ *     big-endian length prefix; replies are reassembled from the TCP stream.
+ *     Reconnection uses exponential backoff (2 s … 60 s).
  *   - Each in-flight query is a `struct dns_req` on a doubly-linked list.
  *   - A recurring timer event drives timeout / exponential-backoff retry.
  *   - Forward-confirmed reverse DNS: a PTR reply triggers an A/AAAA forward
@@ -32,7 +36,8 @@
  *   - /etc/resolv.conf is parsed at startup and on restart_resolver().
  *     Nameservers with repeated failures are temporarily deprioritised.
  *
- * DNS wire format refs: RFC 1035 §3, RFC 3596 (AAAA), RFC 1886 (ip6.arpa).
+ * DNS wire format refs: RFC 1035 §3, RFC 3596 (AAAA), RFC 1886 (ip6.arpa),
+ *                       RFC 7858 (DoT).
  */
 
 #define _GNU_SOURCE 1
@@ -45,11 +50,6 @@
 
 #include <netdb.h>
 #include <ctype.h>
-
-#ifdef HAVE_WOLFSSL
-# include <wolfssl/options.h>
-# include <wolfssl/ssl.h>
-#endif
 
 /* =========================================================================
  * DNS wire-format constants
@@ -454,6 +454,7 @@ static struct ev_entry    *dot_reconnect_ev    = NULL;
 /* Forward declarations for the DoT subsystem */
 static void dot_send_query(struct dns_req *req);
 static void dot_connect(void *unused);
+static void dot_disconnect(const char *reason);
 
 #endif /* HAVE_WOLFSSL */
 
@@ -1027,12 +1028,12 @@ dot_flush_wbuf(void)
 		if (n > 0) {
 			dot_wbuf_off += (size_t)n;
 			dot_wbuf_len -= (size_t)n;
-		} else if (n == OP_RW_SSL_NEED_WRITE || n == OP_RW_IO_ERROR) {
-			/* Would block — re-arm write callback and come back */
+		} else if (n == OP_RW_SSL_NEED_WRITE) {
+			/* TLS write buffer full — re-arm write callback */
 			op_setselect(dot_fd, OP_SELECT_WRITE, dot_write_cb, NULL);
 			return;
 		} else {
-			/* Hard error */
+			/* OP_RW_IO_ERROR, OP_RW_SSL_ERROR, OP_RW_SSL_NEED_READ */
 			dot_disconnect("write error");
 			return;
 		}
@@ -1061,9 +1062,6 @@ dot_send_pending(void)
 	}
 	dot_flush_wbuf();
 }
-
-/* Forward declaration */
-static void dot_disconnect(const char *reason);
 
 /*
  * dot_write_cb — I/O callback: TLS connection is writable.  Flush any
