@@ -5,7 +5,7 @@
  * ---------------
  * The server embeds a single CPython interpreter.  Each .py module file is
  * imported as a top-level Python module.  The bridge exposes the IRC server
- * API to Python via a built-in extension module called "ophion._ircd".
+ * API to Python via a built-in extension module called "_ophion_ircd".
  * Python modules use the "ophion" package (python/ophion/__init__.py) which
  * wraps _ircd with a friendlier decorator-based API.
  *
@@ -240,7 +240,7 @@ py_log_exception(const char *context)
 }
 
 /* =========================================================================
- * ophion._ircd C extension — IRC API exposed to Python
+ * _ophion_ircd C extension — IRC API exposed to Python
  * ====================================================================== */
 
 /*
@@ -1213,7 +1213,7 @@ static PyMethodDef ircd_methods[] = {
 
 static struct PyModuleDef ircd_module_def = {
 	PyModuleDef_HEAD_INIT,
-	"ophion._ircd",
+	"_ophion_ircd",
 	"Ophion IRC server internal API",
 	-1,
 	ircd_methods
@@ -1841,9 +1841,9 @@ void
 pymod_init(void)
 {
 	/* Register the built-in _ircd extension before Py_Initialize so that
-	 * "import ophion._ircd" works from within the interpreter. */
-	if (PyImport_AppendInittab("ophion._ircd", PyInit_ophion_ircd) < 0) {
-		ilog(L_MAIN, "pymod: could not register ophion._ircd extension");
+	 * "import _ophion_ircd" works from within the interpreter. */
+	if (PyImport_AppendInittab("_ophion_ircd", PyInit_ophion_ircd) < 0) {
+		ilog(L_MAIN, "pymod: could not register _ophion_ircd extension");
 		return;
 	}
 

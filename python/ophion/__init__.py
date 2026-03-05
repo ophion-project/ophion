@@ -99,10 +99,11 @@ Mutable Channel properties
 """
 
 import functools
+import inspect
 import sys
 
 try:
-    import ophion._ircd as _ircd
+    import _ophion_ircd as _ircd
 except ImportError as _e:            # running outside the ircd (e.g. tests)
     _ircd = None
     _ircd_import_error = _e
@@ -158,17 +159,24 @@ def command(cmd: str,
 
     def decorator(fn):
         cmd_upper = cmd.upper()
-        if cmd_upper not in _ophion_commands:
-            _ophion_commands[cmd_upper] = {}
+        # Inject _ophion_commands into the calling module's namespace so that
+        # pymod.c can read it via PyObject_GetAttrString(py_module, ...).
+        caller_globals = inspect.currentframe().f_back.f_globals
+        if '_ophion_commands' not in caller_globals:
+            caller_globals['_ophion_commands'] = {}
+        mod_cmds = caller_globals['_ophion_commands']
+
+        if cmd_upper not in mod_cmds:
+            mod_cmds[cmd_upper] = {}
 
         for slot in handlers:
-            _ophion_commands[cmd_upper][slot] = (fn, min_params)
+            mod_cmds[cmd_upper][slot] = (fn, min_params)
 
         if server_handler is not None:
-            _ophion_commands[cmd_upper]["server"] = (server_handler, min_params)
+            mod_cmds[cmd_upper]["server"] = (server_handler, min_params)
 
         if unregistered_handler is not None:
-            _ophion_commands[cmd_upper]["unregistered"] = (unregistered_handler, 0)
+            mod_cmds[cmd_upper]["unregistered"] = (unregistered_handler, 0)
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
@@ -190,7 +198,12 @@ def hook(name: str, priority: str = "normal"):
     Returns the original function unchanged.
     """
     def decorator(fn):
-        _ophion_hooks.append((name, fn, priority))
+        # Inject _ophion_hooks into the calling module's namespace so that
+        # pymod.c can read it via PyObject_GetAttrString(py_module, ...).
+        caller_globals = inspect.currentframe().f_back.f_globals
+        if '_ophion_hooks' not in caller_globals:
+            caller_globals['_ophion_hooks'] = []
+        caller_globals['_ophion_hooks'].append((name, fn, priority))
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
             return fn(*args, **kwargs)
@@ -218,14 +231,14 @@ def timer(interval: int, name: str = None, *, once: bool = False):
     """
     def decorator(fn):
         timer_name = name if name is not None else fn.__name__
-        _ophion_timers.append((timer_name, fn, interval, once))
-        if _ircd is not None:
-            # If _ircd is available (i.e. we are running inside the ircd),
-            # register immediately so the timer starts right away.
-            if once:
-                _ircd.schedule_once(timer_name, fn, interval)
-            else:
-                _ircd.schedule(timer_name, fn, interval)
+        # Inject _ophion_timers into the calling module's namespace so that
+        # pymod.c can read it via PyObject_GetAttrString(py_module, ...).
+        # Do not call _ircd.schedule() here; pymod.c's register_timers_from_module
+        # handles C-level registration after modinit() completes.
+        caller_globals = inspect.currentframe().f_back.f_globals
+        if '_ophion_timers' not in caller_globals:
+            caller_globals['_ophion_timers'] = []
+        caller_globals['_ophion_timers'].append((timer_name, fn, interval, once))
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
             return fn(*args, **kwargs)
