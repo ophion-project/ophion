@@ -455,6 +455,7 @@ static struct ev_entry    *dot_reconnect_ev    = NULL;
 static void dot_send_query(struct dns_req *req);
 static void dot_connect(void *unused);
 static void dot_disconnect(const char *reason);
+static void dot_write_cb(op_fde_t *F, void *data);
 
 #endif /* HAVE_WOLFSSL */
 
