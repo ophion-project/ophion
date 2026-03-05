@@ -267,6 +267,12 @@ HELP_LINES = [
     "Leanings: left center-left center center-right right",
 ]
 
+OPER_HELP_LINES = [
+    "NewsBot oper commands (send as PM to {nick}):",
+    "  {p}newsjoin <#channel>   — join a channel",
+    "  {p}newspart <#channel>   — leave a channel",
+]
+
 
 def _handle_news_command(reply_to: str, args: List[str]) -> None:
     topic = leaning = source = None
@@ -381,6 +387,44 @@ def on_privmsg_user(data):
         p = prefix
         for line in HELP_LINES:
             _send_to(reply_to, line.format(prefix=p, p=p))
+    elif cmd == "newsjoin":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if not args or not args[0].startswith(("#", "&")):
+            _send_to(reply_to, f"Usage: {prefix}newsjoin <#channel>")
+            return
+        ch = args[0]
+        if _bot is None:
+            _send_to(reply_to, "No pseudo-client available (spoofed-prefix mode).")
+            return
+        if _bot.join(ch):
+            _send_to(reply_to, f"Joined {ch}.")
+        else:
+            _send_to(reply_to, f"Could not join {ch}.")
+    elif cmd == "newspart":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if not args or not args[0].startswith(("#", "&")):
+            _send_to(reply_to, f"Usage: {prefix}newspart <#channel>")
+            return
+        ch = args[0]
+        if _bot is None:
+            _send_to(reply_to, "No pseudo-client available (spoofed-prefix mode).")
+            return
+        if _bot.part(ch, "Leaving"):
+            _send_to(reply_to, f"Left {ch}.")
+        else:
+            _send_to(reply_to, f"Not in {ch}.")
+    elif cmd == "newsoper":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        p = prefix
+        nick = CONF["service_nick"]
+        for line in OPER_HELP_LINES:
+            _send_to(reply_to, line.format(prefix=p, p=p, nick=nick))
 
 
 # ---------------------------------------------------------------------------
