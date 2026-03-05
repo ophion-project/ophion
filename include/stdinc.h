@@ -105,12 +105,12 @@ typedef bool _Bool;
  * the missing POSIX types (ssize_t, mode_t, pid_t, uid_t, gid_t) and
  * suppresses GCC __attribute__ on MSVC.
  */
-# include <windows.h>
-# include <winsock2.h>
+# include <winsock2.h>   /* MUST come before windows.h to avoid ws1/ws2 conflicts */
 # include <ws2tcpip.h>
-# include <direct.h>    /* _chdir, _getcwd, _mkdir */
-# include <io.h>        /* _access, _open, _close, _read, _write, _findfirst */
-# include <process.h>   /* _getpid, _beginthread */
+# include <windows.h>
+# include <direct.h>     /* _chdir, _getcwd, _mkdir */
+# include <io.h>         /* _access, _open, _close, _read, _write, _findfirst */
+# include <process.h>    /* _getpid, _beginthread */
 # include <sys/types.h>
 # include <sys/stat.h>
 #else

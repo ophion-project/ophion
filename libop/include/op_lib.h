@@ -126,6 +126,27 @@ typedef int gid_t;
 # define pipe(x)        _pipe((x), 1024, O_BINARY)
 # define ioctl(x, y, z) ioctlsocket((x), (y), (unsigned long *)(z))
 
+/* POSIX function name aliases — MSVC uses underscore-prefixed versions. */
+# ifndef F_OK
+#  define F_OK 0
+# endif
+# ifndef R_OK
+#  define R_OK 4
+# endif
+# ifndef W_OK
+#  define W_OK 2
+# endif
+# ifndef X_OK
+#  define X_OK 0   /* Windows has no execute permission; treat as existence */
+# endif
+# define access(p, m)        _access((p), (m))
+# define unlink(p)           _unlink(p)
+# define mkdir(p, m)         _mkdir(p)    /* Windows _mkdir takes no mode arg */
+# define chdir(p)            _chdir(p)
+# define getcwd(b, s)        _getcwd((b), (s))
+# define umask(m)            _umask(m)
+# define getpid()            _getpid()
+
 # ifndef WNOHANG
 #  define WNOHANG 1
 # endif
