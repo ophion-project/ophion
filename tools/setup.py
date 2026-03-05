@@ -1917,7 +1917,7 @@ def menu_serverinfo(conf, mode):
         desc = prompt("Description", default="Ophion IRC Server")
         net  = prompt("Network name", default="IRCXNet")
     if mode == "advanced":
-        nicklen     = prompt_int("Max nick length", default=32, min_val=9, max_val=64)
+        nicklen     = prompt_int("Max nick length", default=30, min_val=9, max_val=31)
         max_clients = prompt_int("Max clients", default=4096, min_val=1)
     conf.upsert_serverinfo(name=name, description=desc, network_name=net,
                            nicklen=nicklen, default_max_clients=max_clients)
