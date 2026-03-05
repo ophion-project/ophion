@@ -3474,6 +3474,7 @@ def _menu_news_module(conf):
     info("  !newsstatus                             — show per-source cache state")
     info("  !refresh [source]                      — force refresh one or all sources")
     print()
+    prompt("Press Enter to continue", default="")
 
 
 def _menu_newsd_daemon(conf):
@@ -4991,6 +4992,28 @@ def menu_nuke_rebuild(build_type=None):
     ok(f"  Modules : {prefix}/modules/")
     print()
 
+    # ---- Copy all Python modules from source tree --------------------------
+    # meson install_data only covers modules listed in python_modules/meson.build.
+    # Any extra .py files the user has added to python_modules/ must be copied
+    # manually so they are available after a nuke.
+    py_src = os.path.join(src_root, "python_modules")
+    py_dst = os.path.join(prefix, "modules", "python")
+    if os.path.isdir(py_src) and os.path.isdir(py_dst):
+        copied = []
+        for fname in os.listdir(py_src):
+            if not fname.endswith(".py"):
+                continue
+            src_file = os.path.join(py_src, fname)
+            dst_file = os.path.join(py_dst, fname)
+            try:
+                shutil.copy2(src_file, dst_file)
+                copied.append(fname)
+            except Exception as e:
+                warn(f"Could not copy {fname}: {e}")
+        if copied:
+            ok(f"Python modules installed: {', '.join(copied)}")
+    print()
+
     # Regenerate dhparams.pem using the freshly built ophion-mkdhparam so the file
     # is always in sync with the binary that produced it.
     _gen_dh(os.path.join(prefix, "etc", "tls"), force=True)
@@ -5248,10 +5271,12 @@ def menu_main(conf):
         print("   8) Channel limits & IRCX PROP / ACCESS")
         print("   9) IRCX Modules        (channel modes, commands, property system)")
         print("  10) Python Modules      (load/unload .py extension modules)")
-        print(f"  18) Discord bridge      (relay IRC ↔ Discord){discord_status}")
+        print()
+        print("  ── Extensions ──────────────────────────────────────────")
+        print(f"  11) Discord bridge      (relay IRC ↔ Discord){discord_status}")
         sf_rules = conf.list_spamfilter_rules()
         sf_tag = f" [{len(sf_rules)} rule(s)]" if sf_rules else ""
-        print(f"  19) Spam filter         (scored rules, glob/regex, REHASH-safe){sf_tag}")
+        print(f"  12) Spam filter         (scored rules, glob/regex, REHASH-safe){sf_tag}")
         dnsbl_count = len(conf.list_dnsbl_blocks())
         iplist_count = len(conf.list_iplist_blocks())
         cf_tag = ""
@@ -5260,14 +5285,14 @@ def menu_main(conf):
             if iplist_count:
                 cf_tag += f", {iplist_count} iplist"
             cf_tag += "]"
-        print(f"  20) Connection filtering (DNSBL zones + IP blocklists){cf_tag}")
-        print(f"  21) GeoIP               (country/city/ASN lookups + extbans){geoip_status}")
-        print(f"  22) News Bot            (m_news.py, 19 RSS sources){mnews_status}")
-        print("  17) Keep-alive crontab  (auto-restart if server stops)")
-        print("  23) Run tests           (unit, smoke, stress)")
+        print(f"  13) Connection filtering (DNSBL zones + IP blocklists){cf_tag}")
+        print(f"  14) GeoIP               (country/city/ASN lookups + extbans){geoip_status}")
+        print(f"  15) News Bot            (m_news.py, 19 RSS sources){mnews_status}")
+        print("  16) Keep-alive crontab  (auto-restart if server stops)")
+        print("  17) Run tests           (unit, smoke, stress)")
         print()
         print("  ── Other Setups ────────────────────────────────────────")
-        print("  11) Other setups")
+        print("  18) Other setups")
         print("      (load balancer / PROXY v2, and more)")
         print()
         if not from_install:
@@ -5275,25 +5300,25 @@ def menu_main(conf):
             has_build = src_root and os.path.exists(
                 os.path.join(src_root, "build", "build.ninja"))
             print("  ── Build & Install ─────────────────────────────────────")
-            print("  12) Build & install Ophion from source")
+            print("  19) Build & install Ophion from source")
             print("      (detects dependencies, compiles, installs to home or /usr/local)")
             if has_build:
-                print("  15) Rebuild after git pull")
+                print("  20) Rebuild after git pull")
                 print("      (incremental recompile + install using existing build dir)")
             print()
         print("  ── File ────────────────────────────────────────────────")
-        print("  14) Check & repair config  (syntax check + auto-fix unquoted strings)")
-        print("  16) Repair paths           (fix stale paths to match install prefix)")
-        print("  13) Save configuration & exit")
+        print("  21) Check & repair config  (syntax check + auto-fix unquoted strings)")
+        print("  22) Repair paths           (fix stale paths to match install prefix)")
+        print("  23) Save configuration & exit")
         print("   0) Exit without saving")
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","13","14","16","17","18","19","20","21","22","23"]
+        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","21","22","23"]
         if not from_install:
-            valid.append("12")
+            valid.append("19")
             if has_build:
-                valid.append("15")
-        choice = prompt("Choice", default="13", choices=valid)
+                valid.append("20")
+        choice = prompt("Choice", default="23", choices=valid)
         if choice == "0":
             if prompt_yn("Exit WITHOUT saving?", default="no"):
                 sys.exit(0)
@@ -5307,19 +5332,17 @@ def menu_main(conf):
         elif choice == "8":  menu_channel_prop(conf, "advanced")
         elif choice == "9":  menu_ircx_modules(conf)
         elif choice == "10": menu_python_modules(conf)
-        elif choice == "11": menu_other_setups(conf)
-        elif choice == "17": menu_keepalive(conf)
-        elif choice == "18": menu_discord(conf)
-        elif choice == "19": menu_spamfilters(conf)
-        elif choice == "20": menu_dnsbl_iplist(conf)
-        elif choice == "21": menu_geoip(conf)
-        elif choice == "22": menu_newsd(conf)
-        elif choice == "23": menu_run_tests(conf)
-        elif choice == "12" and not from_install: menu_build_install()
-        elif choice == "15" and not from_install: menu_rebuild()
-        elif choice == "14": menu_check_config(conf)
-        elif choice == "16": menu_repair_paths(conf)
-        elif choice == "13":
+        elif choice == "11": menu_discord(conf)
+        elif choice == "12": menu_spamfilters(conf)
+        elif choice == "13": menu_dnsbl_iplist(conf)
+        elif choice == "14": menu_geoip(conf)
+        elif choice == "15": menu_newsd(conf)
+        elif choice == "16": menu_keepalive(conf)
+        elif choice == "17": menu_run_tests(conf)
+        elif choice == "18": menu_other_setups(conf)
+        elif choice == "21": menu_check_config(conf)
+        elif choice == "22": menu_repair_paths(conf)
+        elif choice == "23":
             print()
             info(f"Current save path: {conf.path}")
             if prompt_yn("Save to a different location?", default="no"):
@@ -5339,6 +5362,8 @@ def menu_main(conf):
                 ok(f"Saving to: {conf.path}")
             conf.save()
             break
+        elif choice == "19" and not from_install: menu_build_install()
+        elif choice == "20" and not from_install: menu_rebuild()
 
 
 # ---------------------------------------------------------------------------
