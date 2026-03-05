@@ -179,6 +179,16 @@ findmodule_byname(const char *name)
 	op_strlcpy(name_ext, name, sizeof name_ext);
 	op_strlcat(name_ext, LT_MODULE_EXT, sizeof name_ext);
 
+	/* If the caller passed "foo.py", also prepare a stripped version "foo"
+	 * so that /MODUNLOAD m_news.py finds the module registered as "m_news". */
+	char name_nopy[PATH_MAX + 1];
+	op_strlcpy(name_nopy, name, sizeof name_nopy);
+	size_t nlen = strlen(name_nopy);
+	if (nlen > 3 && strcmp(name_nopy + nlen - 3, ".py") == 0)
+		name_nopy[nlen - 3] = '\0';
+	else
+		name_nopy[0] = '\0';   /* not a .py name — skip this check */
+
 	OP_DLINK_FOREACH(ptr, module_list.head)
 	{
 		struct module *mod = ptr->data;
@@ -187,6 +197,9 @@ findmodule_byname(const char *name)
 			return mod;
 
 		if(!irccmp(mod->name, name_ext))
+			return mod;
+
+		if(name_nopy[0] && !irccmp(mod->name, name_nopy))
 			return mod;
 	}
 
