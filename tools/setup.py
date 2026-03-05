@@ -3588,18 +3588,6 @@ def _menu_news_module(conf):
         prompt("Press Enter to continue", default="")
 
 
-def _menu_newsd_daemon(conf):
-    """Redirect: newsd is superseded by the in-process m_news.py module."""
-    section("newsd — Superseded")
-    warn("The external newsd daemon has been replaced by the in-process m_news.py module.")
-    warn("m_news.py runs inside the ircd, requires no IRC connection, no SASL config,")
-    warn("and no external process.  It introduces a proper pseudo-client (umode +S).")
-    print()
-    info("Redirecting to the m_news.py setup...")
-    print()
-    _menu_news_module(conf)
-
-
 
 
 def _show_newsd_command_reference():
@@ -3663,33 +3651,6 @@ def _show_newsd_command_reference():
     print()
     prompt("Press Enter to continue", default="")
 
-
-def _menu_newsd_conf(conf, found_conf=None):
-    """Redirect: newsd.conf is no longer used; configuration lives in m_news.py."""
-    warn("newsd.conf (external daemon config) is no longer used.")
-    warn("The news bot (m_news.py) is in-process — it has no IRC connection to configure.")
-    print()
-    info("Configuration lives at the top of python_modules/m_news.py in the CONF dict:")
-    info('  CONF["service_nick"]       — bot nick shown in channel  (default: NewsBot)')
-    info('  CONF["service_channels"]   — channels to join at load   (default: [])')
-    info('  CONF["command_prefix"]     — trigger character           (default: !)')
-    info('  CONF["max_headlines"]      — headlines returned per query (default: 5)')
-    info('  CONF["auto_post_interval"] — seconds between auto-posts  (0 = off)')
-    info('  CONF["auto_post_channels"] — channels to auto-post to    (default: [])')
-    info('  CONF["auto_post_topic"]    — topic used for auto-posts   (default: world)')
-    info('  CONF["cache_ttl"]          — feed cache lifetime seconds  (default: 300)')
-    info('  CONF["fetch_timeout"]      — curl timeout seconds         (default: 15)')
-    print()
-
-
-def _menu_newsd_oper(conf):
-    """No-op: operator blocks are not needed for the in-process news bot."""
-    print()
-    section("NewsBot — No Operator Block Needed")
-    info("The m_news.py news bot runs as a pseudo-client (umode +S) inside the ircd.")
-    info("It does not connect via IRC and does not require an operator{} block.")
-    info("Service protection (kick immunity, flood bypass) is built in automatically.")
-    print()
 
 
 # ---------------------------------------------------------------------------
@@ -5997,9 +5958,9 @@ def wizard_new(conf, mode):
                     info("  Red Hat:       sudo dnf install geoipupdate && geoipupdate")
 
     def _step_newsd():
-        section("News Bot (newsd)")
-        info("newsd is a Python IRC service that delivers headlines from 35+ RSS sources.")
-        info("Commands: !news [topic] [leaning]  !sources  !newshelp")
+        section("News Bot")
+        info("m_news.py is an in-process news bot delivering headlines from 19 RSS sources.")
+        info("Config: etc/news.conf  —  Commands: !news [topic] [leaning]  !sources  !newshelp")
         if prompt_yn("Configure the news bot now?", default="no", back=True):
             menu_newsd(conf)
 
@@ -6105,7 +6066,7 @@ def main():
                         default=None,
                         help="Meson build type: release (default), debugoptimized, or debug")
     parser.add_argument("--test", action="store_true",
-                        help="Open the test runner menu (unit / smoke / stress / newsd tests)")
+                        help="Open the test runner menu (unit / smoke / stress tests)")
     parser.add_argument("--check-deps", action="store_true",
                         help="Check build dependencies and exit")
     parser.add_argument("--checkconf", action="store_true",
