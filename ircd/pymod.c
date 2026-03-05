@@ -1112,6 +1112,14 @@ _ircd_pseudo_client_join(PyObject *self, PyObject *args)
 	add_user_to_channel(chptr, c, 0);
 	send_channel_join(chptr, c);
 
+	/* Fire the channel_join hook so Python modules (e.g. m_news auto-voice)
+	 * behave the same as for regular IRC client joins. */
+	hook_data_channel_activity hook_info;
+	hook_info.client = c;
+	hook_info.chptr  = chptr;
+	hook_info.key    = NULL;
+	call_hook(register_hook("channel_join"), &hook_info);
+
 	/* Propagate JOIN to linked servers. */
 	sendto_server(c, chptr, CAP_TS6, NOCAPS,
 	              ":%s JOIN %ld %s +",
