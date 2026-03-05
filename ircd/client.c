@@ -824,13 +824,13 @@ show_ip(struct Client *source_p, struct Client *target_p)
 		/* source_p == NULL means a local-oper-only message. */
 		if (!ConfigFileEntry.hide_spoof_ips &&
 		    (source_p == NULL ||
-		     (MyConnect(source_p) && HasPrivilege(source_p, "auspex:hostname"))))
+		     (MyConnect(source_p) && HasPrivilege(source_p, "auspex:info"))))
 			return 1;
 		return 0;
 	}
 
 	if (IsDynSpoof(target_p) &&
-	    source_p != NULL && !HasPrivilege(source_p, "auspex:hostname"))
+	    source_p != NULL && !HasPrivilege(source_p, "auspex:info"))
 		return 0;
 
 	return 1;

@@ -172,7 +172,7 @@ static struct stats_cmd stats_cmd_table[256] = {
 	['M'] = HANDLER_NORM(stats_messages,	false,	NULL),
 	['n'] = HANDLER_NORM(stats_dnsbl,	false,	NULL),
 	['o'] = HANDLER_NORM(stats_oper,	false,	NULL),
-	['O'] = HANDLER_NORM(stats_privset,	false,	"oper:privs"),
+	['O'] = HANDLER_NORM(stats_privset,	false,	"oper:info"),
 	['p'] = HANDLER_NORM(stats_operedup,	false,	NULL),
 	['P'] = HANDLER_NORM(stats_ports,	false,	NULL),
 	['q'] = HANDLER_NORM(stats_tresv,	false,	"oper:general"),
@@ -805,7 +805,7 @@ stats_oper(struct Client *source_p)
 		sendto_one_numeric(source_p, RPL_STATSOLINE,
 				form_str(RPL_STATSOLINE),
 				oper_p->username, oper_p->host, oper_p->name,
-				HasPrivilege(source_p, "oper:privs") ? oper_p->privset->name : "0", "-1");
+				HasPrivilege(source_p, "oper:info") ? oper_p->privset->name : "0", "-1");
 	}
 }
 

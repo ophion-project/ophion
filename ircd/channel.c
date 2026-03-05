@@ -1477,7 +1477,7 @@ channel_modes(struct Channel *chptr, struct Client *client_p)
 
 	for(int i = 0; i < 256; i++) {
 		if(chmode_table[i].set_func == chm_hidden &&
-		   (!HasPrivilege(client_p, "auspex:cmodes") || !IsClient(client_p)))
+		   (!HasPrivilege(client_p, "auspex:info") || !IsClient(client_p)))
 			continue;
 		if(chptr->mode.mode & chmode_flags[i])
 			*mp++ = (char)i;
