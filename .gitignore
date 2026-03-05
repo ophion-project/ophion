@@ -25,7 +25,7 @@ Thumbs.db
 # C build artifacts (outside the meson build tree)
 *.o
 *.a
-core
+/core
 core.*
 
 # Generated config headers (produced by meson setup)

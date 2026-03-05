@@ -66,8 +66,17 @@ m_quit(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 {
 	(void)msgbuf_p;
 
-	/* Make a writable local copy; fall back to the client name if no reason. */
-	char *comment_copy = LOCAL_COPY((parc > 1 && parv[1]) ? parv[1] : client_p->name);
+	/* Make a writable local copy; fall back to the client name if no reason.
+	 * Split so each branch uses the correct strnlen bound for its source. */
+	char *comment_copy;
+	if (parc > 1 && parv[1]) {
+		comment_copy = LOCAL_COPY(parv[1]);
+	} else {
+		size_t _nl = strnlen(client_p->name, NAMELEN);
+		comment_copy = alloca(_nl + 1);
+		memcpy(comment_copy, client_p->name, _nl);
+		comment_copy[_nl] = '\0';
+	}
 
 	source_p->flags |= FLAGS_NORMALEX;
 
@@ -132,7 +141,15 @@ ms_quit(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 {
 	(void)msgbuf_p;
 
-	char *comment = LOCAL_COPY((parc > 1 && parv[1]) ? parv[1] : client_p->name);
+	char *comment;
+	if (parc > 1 && parv[1]) {
+		comment = LOCAL_COPY(parv[1]);
+	} else {
+		size_t _nl = strnlen(client_p->name, NAMELEN);
+		comment = alloca(_nl + 1);
+		memcpy(comment, client_p->name, _nl);
+		comment[_nl] = '\0';
+	}
 
 	source_p->flags |= FLAGS_NORMALEX;
 

@@ -148,9 +148,10 @@ typedef bool _Bool;
 #else
 # if defined(__INTEL_COMPILER) || defined(__GNUC__)
 #  define LOCAL_COPY(s) __extension__({                          \
-        size_t _lc_len = strnlen((s), BUFSIZE);                  \
+        const char *_lc_p = (const char *)(s);                  \
+        size_t _lc_len = strnlen(_lc_p, BUFSIZE);               \
         char *_lc_s = alloca(_lc_len + 1);                       \
-        memcpy(_lc_s, (s), _lc_len);                             \
+        memcpy(_lc_s, _lc_p, _lc_len);                          \
         _lc_s[_lc_len] = '\0';                                   \
         _lc_s;                                                   \
     })
