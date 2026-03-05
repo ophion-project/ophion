@@ -232,15 +232,15 @@ geoip_lookup_client(struct Client *client_p)
 	if (pct != NULL)
 		*pct = '\0';
 
-	int mmdb_error;
+	int gai_error, mmdb_error;
 
 	/* ---- Country lookup ---- */
 	if (country_db != NULL)
 	{
 		MMDB_lookup_result_s result =
-			MMDB_lookup_string(country_db, ipstr, &mmdb_error, NULL);
+			MMDB_lookup_string(country_db, ipstr, &gai_error, &mmdb_error);
 
-		if (mmdb_error == MMDB_SUCCESS && result.found_entry)
+		if (gai_error == 0 && mmdb_error == MMDB_SUCCESS && result.found_entry)
 		{
 			mmdb_get_string(&result.entry,
 			                client_p->localClient->geoip_country,
@@ -253,9 +253,9 @@ geoip_lookup_client(struct Client *client_p)
 	if (city_db != NULL)
 	{
 		MMDB_lookup_result_s result =
-			MMDB_lookup_string(city_db, ipstr, &mmdb_error, NULL);
+			MMDB_lookup_string(city_db, ipstr, &gai_error, &mmdb_error);
 
-		if (mmdb_error == MMDB_SUCCESS && result.found_entry)
+		if (gai_error == 0 && mmdb_error == MMDB_SUCCESS && result.found_entry)
 		{
 			/* City name */
 			mmdb_get_string(&result.entry,
@@ -284,9 +284,9 @@ geoip_lookup_client(struct Client *client_p)
 	if (asn_db != NULL)
 	{
 		MMDB_lookup_result_s result =
-			MMDB_lookup_string(asn_db, ipstr, &mmdb_error, NULL);
+			MMDB_lookup_string(asn_db, ipstr, &gai_error, &mmdb_error);
 
-		if (mmdb_error == MMDB_SUCCESS && result.found_entry)
+		if (gai_error == 0 && mmdb_error == MMDB_SUCCESS && result.found_entry)
 		{
 			mmdb_get_uint32(&result.entry,
 			                &client_p->localClient->geoip_asn,
