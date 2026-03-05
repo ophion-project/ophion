@@ -319,9 +319,13 @@ do_modunload(struct Client *source_p, const char *module)
 static void
 do_modreload(struct Client *source_p, const char *module)
 {
+	if (strlen(module) >= BUFSIZE) {
+		sendto_one_notice(source_p, ":Module name too long");
+		return;
+	}
 	struct modreload *info = op_malloc(sizeof *info);
-	strcpy(info->module, module);
-	strcpy(info->id, source_p->id);
+	op_strlcpy(info->module, module, sizeof(info->module));
+	op_strlcpy(info->id, source_p->id, sizeof(info->id));
 	op_event_addonce("modules_do_reload", modules_do_reload, info, 1);
 }
 
