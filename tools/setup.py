@@ -2278,6 +2278,65 @@ def menu_tls(conf, mode):
                 ok(f"SSL log: {ssl_log.strip()}")
 
 
+def _find_mkdhparam():
+    """Return path to ophion-mkdhparam binary, or None if not found.
+
+    Search order:
+      1. $PATH (installed system binary)
+      2. meson build tree  (build/tools/, builddir/tools/)
+      3. install prefix bin/ next to this script
+    """
+    script_dir  = os.path.dirname(os.path.abspath(__file__))
+    src_root    = os.path.dirname(script_dir)   # parent of tools/
+    prefix_dir  = src_root                       # may also be install root
+
+    candidates = [
+        shutil.which("ophion-mkdhparam"),
+        # meson build output (ninja builds here)
+        os.path.join(src_root, "build",    "tools", "ophion-mkdhparam"),
+        os.path.join(src_root, "builddir", "tools", "ophion-mkdhparam"),
+        # installed alongside setup.py
+        os.path.join(prefix_dir, "bin", "ophion-mkdhparam"),
+    ]
+    return next((p for p in candidates if p and os.path.isfile(p)), None)
+
+
+def _compile_mkdhparam():
+    """Compile tools/mkdhparam.c in a temp dir and return the binary path.
+
+    Uses pkg-config to discover wolfssl flags.  Returns None on failure.
+    """
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    src        = os.path.join(script_dir, "mkdhparam.c")
+    if not os.path.isfile(src):
+        return None
+
+    cc_bin = os.environ.get("CC", shutil.which("cc") or shutil.which("gcc") or shutil.which("clang"))
+    if not cc_bin:
+        return None
+
+    # Discover wolfssl compile/link flags via pkg-config
+    cflags, ldflags = [], []
+    pkgconfig = shutil.which("pkg-config")
+    if pkgconfig:
+        for flag_type, args in (("cflags", ["--cflags"]), ("libs", ["--libs"])):
+            r = subprocess.run([pkgconfig] + args + ["wolfssl"],
+                               capture_output=True, text=True)
+            if r.returncode == 0:
+                (cflags if flag_type == "cflags" else ldflags).extend(r.stdout.split())
+
+    tmpdir = tempfile.mkdtemp(prefix="ophion-mkdhparam-")
+    out    = os.path.join(tmpdir, "ophion-mkdhparam")
+    cmd    = [cc_bin] + cflags + [src, "-o", out] + ldflags
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode == 0 and os.path.isfile(out):
+        return out
+
+    # Clean up on failure
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    return None
+
+
 def _gen_dh(tls_dir):
     """Write a 2048-bit DH parameter file to tls_dir/dhparams.pem.
 
@@ -2285,16 +2344,27 @@ def _gen_dh(tls_dir):
     ECDHE exclusively and does not need them.
 
     Tries, in order:
-      1. ophion-mkdhparam  — instant (uses pre-computed RFC 3526 Group 14)
-      2. openssl dhparam   — generates a fresh prime (~5-30 seconds)
+      1. ophion-mkdhparam found in PATH or meson build tree  (instant)
+      2. Compile ophion-mkdhparam from tools/mkdhparam.c     (instant after compile)
+      3. openssl dhparam 2048                                 (slow, ~5-30s)
     """
     dh_path = os.path.join(tls_dir, "dhparams.pem")
     if os.path.exists(dh_path):
         return
     os.makedirs(tls_dir, exist_ok=True)
 
-    # --- Method 1: ophion-mkdhparam (built-in, instant) ---
-    mkdhparam = shutil.which("ophion-mkdhparam")
+    # --- Method 1: ophion-mkdhparam already built/installed ---
+    mkdhparam = _find_mkdhparam()
+
+    # --- Method 2: compile from source ---
+    if not mkdhparam:
+        info("ophion-mkdhparam not found — compiling from source…")
+        mkdhparam = _compile_mkdhparam()
+        if mkdhparam:
+            ok("Compiled ophion-mkdhparam successfully.")
+        else:
+            warn("Could not compile ophion-mkdhparam (wolfssl or cc missing).")
+
     if mkdhparam:
         info("Writing DH parameters via ophion-mkdhparam (RFC 3526 Group 14, instant)…")
         r = subprocess.run([mkdhparam, "-bits", "2048", "-out", dh_path],
@@ -2304,10 +2374,10 @@ def _gen_dh(tls_dir):
             return
         warn(f"ophion-mkdhparam failed: {r.stderr.decode(errors='replace').strip()}")
 
-    # --- Method 2: openssl dhparam (widely available fallback) ---
+    # --- Method 3: openssl dhparam fallback ---
     openssl = shutil.which("openssl")
     if openssl:
-        info("Generating DH parameters via openssl dhparam 2048 (this may take a moment)…")
+        info("Generating DH parameters via openssl dhparam 2048 (may take a moment)…")
         r = subprocess.run([openssl, "dhparam", "-out", dh_path, "2048"],
                            capture_output=True)
         if r.returncode == 0:
@@ -2315,9 +2385,8 @@ def _gen_dh(tls_dir):
             return
         warn(f"openssl dhparam failed: {r.stderr.decode(errors='replace').strip()}")
 
-    warn("Could not generate DH parameters (ophion-mkdhparam and openssl both unavailable).")
-    warn("DHE cipher suites will be disabled.  To generate manually:")
-    warn(f"  openssl dhparam -out {dh_path} 2048")
+    warn("Could not generate DH parameters.  DHE cipher suites will be disabled.")
+    warn(f"To generate manually:  openssl dhparam -out {dh_path} 2048")
 
 
 # ---------------------------------------------------------------------------
