@@ -4251,17 +4251,23 @@ def _build_warn_missing_features(build_dir):
     python_val = opts.get("python", {}).get("value", "auto")
     geoip_val  = opts.get("geoip",  {}).get("value", "auto")
 
-    # Read the generated config.h to see what was actually enabled
-    config_h = os.path.join(build_dir, "config.h")
+    # Read the generated setup.h to see what was actually enabled.
+    # Meson writes it to <build_dir>/include/setup.h (from include/setup.h.meson).
     have_python = False
     have_geoip  = False
-    if os.path.isfile(config_h):
-        try:
-            cfg_text = open(config_h).read()
-            have_python = "HAVE_PYTHON3" in cfg_text
-            have_geoip  = "HAVE_MAXMINDDB" in cfg_text
-        except Exception:
-            pass
+    for candidate in (
+        os.path.join(build_dir, "include", "setup.h"),
+        os.path.join(build_dir, "setup.h"),
+        os.path.join(build_dir, "config.h"),
+    ):
+        if os.path.isfile(candidate):
+            try:
+                cfg_text = open(candidate).read()
+                have_python = "HAVE_PYTHON3"   in cfg_text
+                have_geoip  = "HAVE_MAXMINDDB" in cfg_text
+            except Exception:
+                pass
+            break
 
     if not have_python:
         print()
