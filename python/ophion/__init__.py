@@ -64,6 +64,11 @@ Sending messages
 Use source.send(text) or ophion.sendto_one(client, text).
 text must be a complete IRC protocol line (no trailing CRLF needed).
 
+Channel iteration
+-----------------
+    ophion.channels()         — list of Channel proxies for all channels
+    ophion.find_channel(name) — Channel proxy or None
+
 Timer / scheduler API
 ---------------------
 Register a repeating timer with the @timer decorator:
@@ -698,6 +703,105 @@ def find_channel(name: str):
     if cap is None:
         return None
     return Channel(cap)
+
+
+def channels():
+    """Return a list of Channel proxies for every channel on this server.
+
+    Useful for timers that need to broadcast to all channels, e.g. a
+    news-bot module that auto-posts headlines on a schedule.
+    """
+    if _ircd is None:
+        return []
+    return [Channel(cap) for cap in _ircd.all_channels()]
+
+
+# ---------------------------------------------------------------------------
+# Pseudo-client API
+# ---------------------------------------------------------------------------
+
+class PseudoClient:
+    """A phantom IRC client owned by this server with umode +S (service).
+
+    Created by ``ophion.make_pseudo_client()``.  The client:
+    * cannot be kicked from channels
+    * bypasses channel moderation (bans, +m, etc.)
+    * does not consume target-change slots
+    * is excluded from flood limiting and ping-timeout
+
+    Example usage in modinit() / moddeinit()::
+
+        _bot = None
+
+        def modinit():
+            global _bot
+            _bot = ophion.make_pseudo_client(
+                nick="NewsBot", user="newsbot",
+                host="services.local", realname="Ophion News Service",
+            )
+            if _bot:
+                _bot.join("#news")
+            return True
+
+        def moddeinit():
+            if _bot:
+                _bot.exit()
+    """
+
+    def __init__(self, cap):
+        self._cap = cap  # ophion.client* PyCapsule
+
+    @property
+    def name(self) -> str:
+        if _ircd is None or self._cap is None:
+            return ""
+        return _ircd.client_name(self._cap)
+
+    def join(self, channel: str) -> bool:
+        """Make this pseudo-client join *channel*.  Returns True on success."""
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.pseudo_client_join(self._cap, channel))
+
+    def part(self, channel: str, reason: str = "") -> bool:
+        """Make this pseudo-client leave *channel*."""
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.pseudo_client_part(self._cap, channel, reason))
+
+    def privmsg(self, target: str, text: str) -> bool:
+        """Send a PRIVMSG from this pseudo-client to *target* (nick or #channel)."""
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.pseudo_client_privmsg(self._cap, target, text))
+
+    def exit(self, reason: str = "Service unloaded") -> None:
+        """Remove this pseudo-client from the network."""
+        if _ircd is None or self._cap is None:
+            return
+        _ircd.exit_pseudo_client(self._cap)
+        self._cap = None
+
+    def __repr__(self):
+        return f"<PseudoClient {self.name!r}>"
+
+
+def make_pseudo_client(nick: str, user: str, host: str,
+                       realname: str) -> "PseudoClient | None":
+    """Create a phantom local client owned by this server.
+
+    Returns a :class:`PseudoClient` instance on success, or ``None`` if
+    the nick is already in use.  The client is automatically marked as a
+    network service (umode ``+Si``) and has no real socket.
+
+    Call ``client.exit()`` in ``moddeinit()`` to clean up.
+    """
+    if _ircd is None:
+        return None
+    cap = _ircd.make_pseudo_client(nick, user, host, realname)
+    if cap is None:
+        return None
+    return PseudoClient(cap)
 
 
 # ---------------------------------------------------------------------------
