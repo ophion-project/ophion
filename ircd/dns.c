@@ -263,70 +263,40 @@ reload_nameservers(void)
  *   "208.67.222.222" — OpenDNS
  * ======================================================================= */
 
-#ifdef HAVE_WOLFSSL
-
-static char     dot_server_addr[HOSTIPLEN + 1] = "1.1.1.1";
-static uint16_t dot_server_port = 853;
-
 /*
- * configure_dot — enable or disable DoT nameserver override.
+ * configure_dot — enable or disable RFC 7858 DNS over TLS.
  *
- * When enabled: overrides irc_nsaddr_list[0] with the DoT server address.
- * When disabled: restores nameservers from /etc/resolv.conf.
+ * When enabled: resolves the server address and hands it to res_enable_dot(),
+ * which opens a persistent TLS-over-TCP connection on port 853.  All DNS
+ * queries are then sent over that channel with a 2-byte length prefix per
+ * RFC 7858.  The regular UDP nameservers are left untouched (they act as
+ * fallback once DoT is disabled).
+ *
+ * When disabled: calls res_disable_dot(), which closes the TLS connection
+ * and reverts send_dns_query() to the UDP path.
  */
 void
 configure_dot(bool enabled, const char *server, uint16_t port)
 {
-	if(!enabled)
-	{
-		reload_nameservers();
-		ilog(L_MAIN, "DoT disabled — reverted to /etc/resolv.conf nameservers");
+	if (!enabled) {
+		res_disable_dot();
 		return;
 	}
 
 	const char *addr = (server && *server) ? server : "1.1.1.1";
-	if(port == 0)
+	if (port == 0)
 		port = 853;
 
-	op_strlcpy(dot_server_addr, addr, sizeof(dot_server_addr));
-	dot_server_port = port;
+	struct op_sockaddr_storage sa;
+	memset(&sa, 0, sizeof sa);
 
-	/*
-	 * Override the resolver nameserver list to point at the DoT server.
-	 * Queries travel over UDP to this address until TCP+TLS wrapping
-	 * is implemented in res.c.
-	 */
-	struct op_sockaddr_storage dot_sa;
-	memset(&dot_sa, 0, sizeof(dot_sa));
-
-	if(op_inet_pton_sock(addr, &dot_sa))
-	{
-		if(GET_SS_FAMILY(&dot_sa) == AF_INET6)
-			((struct sockaddr_in6 *)&dot_sa)->sin6_port = htons(port);
-		else
-			((struct sockaddr_in *)&dot_sa)->sin_port = htons(port);
-
-		irc_nsaddr_list[0] = dot_sa;
-		irc_nscount = 1;
-
-		rebuild_nameservers();
-		ilog(L_MAIN, "DoT configured — queries rerouted to %s:%u", addr, port);
-	}
-	else
-	{
+	if (!op_inet_pton_sock(addr, &sa)) {
 		iwarn("DoT: could not parse dns_server address '%s' — DoT disabled", addr);
-		reload_nameservers();
+		res_disable_dot();
+		return;
 	}
+
+	/* Port is stamped inside res_enable_dot() from the separate port arg */
+	res_enable_dot(&sa, addr, port);
+	rebuild_nameservers();
 }
-
-#else /* !HAVE_WOLFSSL */
-
-void
-configure_dot(bool enabled, const char *server, uint16_t port)
-{
-	(void)server; (void)port;
-	if(enabled)
-		iwarn("DoT (secure_dns) requested but wolfSSL was not compiled in — ignored");
-}
-
-#endif /* HAVE_WOLFSSL */

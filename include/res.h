@@ -52,6 +52,14 @@ extern int irc_nscount;
 void init_resolver(void);
 void restart_resolver(void);
 
+/* DNS over TLS (RFC 7858).  sa must have the address family set; port is
+ * applied separately so the caller need not worry about sockaddr variants.
+ * When wolfSSL is not compiled in, res_enable_dot() logs a warning and is
+ * otherwise a no-op. */
+void res_enable_dot(const struct op_sockaddr_storage *sa,
+                    const char *addr_str, uint16_t port);
+void res_disable_dot(void);
+
 /* Forward lookup (hostname → address).  type must be T_A or T_AAAA. */
 void gethost_byname_type(const char *name, struct DNSQuery *query, int type);
 
