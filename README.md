@@ -80,25 +80,27 @@ apt-get install build-essential meson ninja-build \
 
 #### Fedora / RHEL / Rocky Linux
 
+wolfSSL is not in the Fedora/RHEL package repositories; build it from source first (see the wolfSSL note above), then install the remaining dependencies:
+
 ```sh
 dnf install gcc meson ninja-build \
-    wolfssl-devel sqlite-devel \
+    sqlite-devel \
     python3 python3-devel \
     pcre2-devel libzstd-devel libmaxminddb-devel liburing-devel
 ```
 
 #### Arch Linux
 
+The official `wolfssl` package (≥ 5.8.4) uses `--enable-opensslcoexist` and **will not work**. Install [`wolfssl-git`](https://aur.archlinux.org/packages/wolfssl-git) from the AUR (which builds with `--enable-opensslall`), or build from source. Then install the rest:
+
 ```sh
 pacman -S base-devel meson ninja sqlite python pcre2 zstd libmaxminddb liburing
 ```
 
-> **Arch wolfSSL:** The `wolfssl` package (≥ 5.8.4) uses `--enable-opensslcoexist` and **will not work**. Install `wolfssl-git` from the AUR, or build from source with `--enable-opensslall`.
-
 #### Alpine Linux
 
 ```sh
-apk add build-base meson ninja wolfssl-dev sqlite-dev \
+apk add build-base meson ninja-build wolfssl-dev sqlite-dev \
     python3 python3-dev \
     pcre2-dev zstd-dev libmaxminddb-dev liburing-dev
 ```
@@ -142,41 +144,47 @@ ninja -C build && ninja -C build install
 
 ---
 
-### Windows (MSYS2 / UCRT64)
+### Windows (MSVC)
 
-Ophion builds natively on Windows using [MSYS2](https://www.msys2.org/) with the **UCRT64** toolchain. `io_uring` is not available on Windows and must be disabled.
+Ophion builds natively on Windows using the **MSVC** toolchain. `io_uring` is not available on Windows.
 
-**1. Install MSYS2** from <https://www.msys2.org/>. Open the **UCRT64** shell (not the default MSYS shell).
+**1. Install Visual Studio 2019 or later** with the **Desktop development with C++** workload. The free [Community edition](https://visualstudio.microsoft.com/downloads/) is sufficient.
 
-**2. Install the toolchain and available dependencies:**
+**2. Install Python 3.8+** from <https://python.org>. Check "Add Python to PATH" during setup.
 
-```sh
-pacman -Syu
-pacman -S mingw-w64-ucrt-x86_64-gcc \
-          mingw-w64-ucrt-x86_64-meson \
-          mingw-w64-ucrt-x86_64-ninja \
-          mingw-w64-ucrt-x86_64-sqlite3 \
-          mingw-w64-ucrt-x86_64-pcre2 \
-          mingw-w64-ucrt-x86_64-zstd \
-          mingw-w64-ucrt-x86_64-python \
-          mingw-w64-ucrt-x86_64-python-pip
+**3. In a Developer Command Prompt for VS**, install Meson and Ninja:
+
+```cmd
+pip install meson ninja
 ```
 
-**3. Build wolfSSL from source** (no MSYS2 package with `--enable-opensslall` exists):
+**4. Install [vcpkg](https://vcpkg.io/)** and use it to get the library dependencies:
 
-```sh
-git clone https://github.com/wolfSSL/wolfssl && cd wolfssl
-./autogen.sh
-./configure --enable-opensslall --enable-keygen \
-            --prefix=/ucrt64 --host=x86_64-w64-mingw32
-make && make install
+```cmd
+git clone https://github.com/microsoft/vcpkg
+cd vcpkg && bootstrap-vcpkg.bat && vcpkg integrate install
+vcpkg install sqlite3:x64-windows pcre2:x64-windows zstd:x64-windows
 cd ..
 ```
 
-**4. Build Ophion:**
+**5. Build wolfSSL from source** (vcpkg's wolfSSL is not built with `--enable-opensslall`):
 
-```sh
-meson setup build --prefix="$USERPROFILE/ophion" \
+```cmd
+git clone https://github.com/wolfSSL/wolfssl && cd wolfssl
+cmake -S . -B build_msvc -G "Visual Studio 17 2022" -A x64 ^
+      -DWOLFSSL_OPENSSLALL=yes -DWOLFSSL_KEYGEN=yes ^
+      -DCMAKE_INSTALL_PREFIX=C:\wolfssl
+cmake --build build_msvc --config Release
+cmake --install build_msvc --config Release
+cd ..
+```
+
+**6. Configure and build Ophion** from the source directory in a Developer Command Prompt:
+
+```cmd
+set PKG_CONFIG_PATH=C:\wolfssl\lib\pkgconfig;%PKG_CONFIG_PATH%
+set CMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
+meson setup build --prefix="%USERPROFILE%\ophion" ^
       -Dio-uring=disabled -Dgeoip=disabled
 ninja -C build
 ninja -C build install
@@ -184,9 +192,7 @@ ninja -C build install
 
 > **Modules on Windows** are installed as `.dll` files (e.g. `m_ban.dll`) under `modules\` and `extensions\`.
 >
-> **GeoIP (`libmaxminddb`)** has no MSYS2 package as of this writing. Pass `-Dgeoip=disabled` or build it from source and install to `/ucrt64`.
->
-> **MSVC:** Building with the MSVC toolchain (`cl.exe`) is possible by running `meson setup` from a Visual Studio Developer Command Prompt; the build system falls back to the C11 standard automatically. wolfSSL must still be built from source targeting MSVC.
+> **GeoIP (`libmaxminddb`)** is not available via vcpkg. Pass `-Dgeoip=disabled` or build libmaxminddb from source.
 
 ---
 
@@ -270,7 +276,7 @@ or pass the path explicitly: `meson setup build -Dpkg_config_path=/usr/local/lib
 
 **Build fails on macOS with linker warnings about `-z` flags** — These GNU ld flags are silently dropped on Apple ld via `get_supported_link_arguments()`; the warnings are harmless and the build will succeed.
 
-**Python not found despite being installed** — Meson looks for `python3`. Ensure `python3` is in `PATH` and `python3-dev` (or `python3-devel`) is installed. On Windows/MSYS2 use the `mingw-w64-ucrt-x86_64-python` package.
+**Python not found despite being installed** — Meson looks for `python3`. Ensure `python3` is in `PATH` and `python3-dev` (or `python3-devel`) is installed. On Windows, install Python from <https://python.org> and ensure it is on `PATH`.
 
 ---
 
