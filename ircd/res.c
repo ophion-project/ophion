@@ -1223,6 +1223,21 @@ dot_disconnect(const char *reason)
 	if (!dot_active)
 		return;
 
+	/*
+	 * Only reconnect immediately if there are in-flight queries waiting.
+	 * If req_list is empty the connection was idle when the server closed
+	 * it (e.g. Cloudflare's ~10 s idle timeout).  Reconnecting into an
+	 * empty send queue just creates an infinite idle-close loop.
+	 * dot_send_query() will call dot_connect() whenever the next real
+	 * DNS query arrives.
+	 */
+	if (req_list.head == NULL) {
+		ilog(L_MAIN, "DoT: disconnected (%s) — idle, will reconnect on demand",
+		     reason ? reason : "unknown");
+		dot_reconnect_delay = DOT_RECONNECT_BASE;   /* reset for next real reconnect */
+		return;
+	}
+
 	ilog(L_MAIN, "DoT: disconnected (%s), retrying in %lds",
 	     reason ? reason : "unknown", (long)dot_reconnect_delay);
 
