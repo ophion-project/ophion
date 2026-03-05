@@ -7,7 +7,7 @@ project('ophion', 'c',
     'c_std=gnu11',
     'warning_level=2',
     'b_pie=true',
-    'b_lto=true',
+    'b_lto=false',
   ])
 
 cc = meson.get_compiler('c')
