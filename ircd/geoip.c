@@ -35,6 +35,9 @@ static const char *default_country_paths[] = {
 	"/usr/local/share/GeoIP/GeoLite2-Country.mmdb",
 	"/usr/share/GeoIP/GeoIP2-Country.mmdb",
 	"/var/lib/GeoIP/GeoIP2-Country.mmdb",
+	"/usr/share/GeoIP2/GeoLite2-Country.mmdb",
+	"/var/lib/GeoIP2/GeoLite2-Country.mmdb",
+	"/etc/GeoIP/GeoLite2-Country.mmdb",
 	NULL
 };
 
@@ -42,6 +45,9 @@ static const char *default_asn_paths[] = {
 	"/usr/share/GeoIP/GeoLite2-ASN.mmdb",
 	"/var/lib/GeoIP/GeoLite2-ASN.mmdb",
 	"/usr/local/share/GeoIP/GeoLite2-ASN.mmdb",
+	"/usr/share/GeoIP2/GeoLite2-ASN.mmdb",
+	"/var/lib/GeoIP2/GeoLite2-ASN.mmdb",
+	"/etc/GeoIP/GeoLite2-ASN.mmdb",
 	NULL
 };
 
@@ -51,6 +57,9 @@ static const char *default_city_paths[] = {
 	"/usr/local/share/GeoIP/GeoLite2-City.mmdb",
 	"/usr/share/GeoIP/GeoIP2-City.mmdb",
 	"/var/lib/GeoIP/GeoIP2-City.mmdb",
+	"/usr/share/GeoIP2/GeoLite2-City.mmdb",
+	"/var/lib/GeoIP2/GeoLite2-City.mmdb",
+	"/etc/GeoIP/GeoLite2-City.mmdb",
 	NULL
 };
 
