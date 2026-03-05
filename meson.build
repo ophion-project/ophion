@@ -401,6 +401,7 @@ subdir('tools')
 subdir('doc')
 subdir('help')
 subdir('python')
+subdir('python_modules')
 
 install_data('.ophion-keep', install_dir: log_dir)
 
