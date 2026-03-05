@@ -94,22 +94,30 @@ typedef bool _Bool;
 #include <fcntl.h>
 #include <stdarg.h>
 #include <signal.h>
-#include <dirent.h>
 #include <ctype.h>
 
 #include <limits.h>
-#include <unistd.h>
 
+/* MinGW (GCC on Windows) provides POSIX-compatibility headers such as
+ * <unistd.h>, <dirent.h>, and <sys/time.h>.  Only truly missing headers
+ * need to be guarded.  <sys/param.h> is not shipped by MinGW-w64 and
+ * <sys/file.h> may be absent on some MinGW configurations, so both are
+ * excluded on Windows.                                                   */
+#include <unistd.h>
+#include <dirent.h>
 #include <sys/time.h>
+#ifndef _WIN32
+# include <sys/file.h>
+# include <sys/param.h>
+#endif
+
 #include <sys/types.h>
-#include <sys/file.h>
 #ifdef HAVE_GETRUSAGE
 # include <sys/resource.h>
 #endif
 
 
 #include <sys/stat.h>
-#include <sys/param.h>
 
 #include <errno.h>
 

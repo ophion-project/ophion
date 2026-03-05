@@ -39,11 +39,47 @@
 #include "capability.h"
 #include "hash.h"
 
-#include <dlfcn.h>
+#ifdef _WIN32
+# include <windows.h>
+/* Map POSIX dl* names to Windows equivalents so the rest of this file is
+ * portable without ifdefs at every call site.                             */
+static void *_win32_dlopen(const char *path)
+{
+	return (void *)LoadLibraryA(path);
+}
+static void *_win32_dlsym(void *handle, const char *sym)
+{
+	return (void *)(uintptr_t)GetProcAddress((HMODULE)handle, sym);
+}
+static int _win32_dlclose(void *handle)
+{
+	return FreeLibrary((HMODULE)handle) ? 0 : -1;
+}
+static const char *_win32_dlerror(void)
+{
+	static char buf[256];
+	DWORD err = GetLastError();
+	FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+	               NULL, err, 0, buf, sizeof(buf), NULL);
+	return buf;
+}
+# define dlopen(path, flags)  _win32_dlopen(path)
+# define dlsym(handle, sym)   _win32_dlsym(handle, sym)
+# define dlclose(handle)      _win32_dlclose(handle)
+# define dlerror()            _win32_dlerror()
+# define RTLD_LOCAL  0
+# define RTLD_NOW    0
+#else
+# include <dlfcn.h>
+#endif
 #include "pymod.h"
 
 #ifndef LT_MODULE_EXT
-# define LT_MODULE_EXT ".so"
+# ifdef _WIN32
+#  define LT_MODULE_EXT ".dll"
+# else
+#  define LT_MODULE_EXT ".so"
+# endif
 #endif
 
 op_dlink_list module_list;
@@ -340,7 +376,8 @@ load_one_module(const char *path, int origin, bool coremodule)
 		const char *mpath = pathst->data;
 
 		snprintf(modpath, sizeof(modpath), "%s%c%s%s", mpath, OP_PATH_SEPARATOR, path, LT_MODULE_EXT);
-		if((strstr(modpath, "../") == NULL) && (strstr(modpath, "/..") == NULL))
+		if((strstr(modpath, "../") == NULL) && (strstr(modpath, "/..") == NULL) &&
+		   (strstr(modpath, "..\\") == NULL) && (strstr(modpath, "\\..") == NULL))
 		{
 			if(stat(modpath, &statbuf) == 0 && S_ISREG(statbuf.st_mode))
 			{

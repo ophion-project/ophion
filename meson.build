@@ -81,8 +81,14 @@ endif
 # configuration_data must be declared before any cdata.set() calls below.
 cdata = configuration_data()
 
-# libdl
+# libdl (Unix only; Windows uses LoadLibrary)
 libdl_dep = cc.find_library('dl', has_headers: ['dlfcn.h'], required: false)
+
+# Windows socket library
+win32_socket_dep = []
+if host_machine.system() == 'windows'
+  win32_socket_dep = cc.find_library('ws2_32', required: true)
+endif
 
 # liburing (io_uring backend)
 # Try pkg-config/cmake first; fall back to manual header+library detection
