@@ -77,6 +77,10 @@ op_dlink_list listener_list = {};
 #define PROXY_V2_HDR_LEN  16   /* fixed header: sig + ver_cmd + fam + len */
 #define PROXY_V2_MAX_LEN  232  /* HDR + largest possible addr block (216 for Unix) */
 
+#ifdef _MSC_VER
+# pragma pack(push, 1)
+#endif
+
 struct proxy_v2_hdr {
 	uint8_t  sig[12];
 	uint8_t  ver_cmd;
@@ -93,6 +97,10 @@ struct proxy_v2_addr_v6 {
 	uint8_t  src_addr[16], dst_addr[16];
 	uint16_t src_port, dst_port;
 } __attribute__((packed));
+
+#ifdef _MSC_VER
+# pragma pack(pop)
+#endif
 
 /* ---------- trusted proxy list ------------------------------------------ */
 

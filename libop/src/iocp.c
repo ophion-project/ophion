@@ -49,6 +49,7 @@ typedef struct iocp_pending
 	OVERLAPPED  ov;   /* MUST be first — cast target from GetQueuedCompletionStatus */
 	op_fde_t   *F;
 	iocp_op_t   op;
+	uint32_t    gen;  /* snapshot of F->uring_gen when armed; detects stale completions */
 } iocp_pending_t;
 
 static HANDLE hCP = NULL;   /* the single completion port for all sockets */
@@ -103,8 +104,9 @@ iocp_post_io(op_fde_t *F, iocp_op_t op)
 		return;
 
 	memset(&pend->ov, 0, sizeof(pend->ov));
-	pend->F  = F;
-	pend->op = op;
+	pend->F   = F;
+	pend->op  = op;
+	pend->gen = ++F->uring_gen;  /* arm with current generation; detect stale completions */
 
 	if(op == IOCP_OP_READ)
 	{
@@ -189,7 +191,7 @@ op_select_iocp(long timeout_ms)
 		op   = pend->op;
 		op_free(pend);
 
-		if(F == NULL || !IsFDOpen(F))
+		if(F == NULL || !IsFDOpen(F) || pend->gen != F->uring_gen)
 			continue;
 
 		if(op == IOCP_OP_READ)
@@ -201,13 +203,10 @@ op_select_iocp(long timeout_ms)
 		}
 		else /* IOCP_OP_WRITE */
 		{
-			if(IsFDOpen(F))
-			{
-				PF *hdl = F->write_handler;
-				F->write_handler = NULL;
-				if(hdl)
-					hdl(F, F->write_data);
-			}
+			PF *hdl = F->write_handler;
+			F->write_handler = NULL;
+			if(hdl)
+				hdl(F, F->write_data);
 		}
 	}
 
@@ -234,7 +233,7 @@ void op_setselect_iocp(op_fde_t *F, unsigned int type, PF *handler, void *client
 {
 	(void)F; (void)type; (void)handler; (void)client_data;
 }
-int  op_select_iocp(long delay) { (void)delay; return -1; }
+int  op_select_iocp(long timeout_ms) { (void)timeout_ms; return -1; }
 
 void op_iocp_init_event(void)   { }
 int  op_iocp_sched_event(struct ev_entry *ev, int when) { (void)ev; (void)when; return -1; }
