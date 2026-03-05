@@ -132,7 +132,7 @@ def ok(msg):    print(f"  {_green('✓')}  {msg}")
 def warn(msg):  print(f"  {_yellow('⚠')}  {msg}")
 def err(msg):   print(f"  {_red('✗')}  {msg}")
 
-def prompt(question, default=None, choices=None, hint=None, back=False):
+def prompt(question, default=None, choices=None, hint=None, back=False, secret=False):
     """
     Prompt the user for input.
 
@@ -143,7 +143,22 @@ def prompt(question, default=None, choices=None, hint=None, back=False):
     choices   : list  — restrict input to this set of values
     hint      : str   — extra hint text appended after the choice list (numeric menus)
     back      : bool  — if True, typing "b" or "back" raises GoBack
+    secret    : bool  — if True, use getpass so input is not echoed (passwords)
     """
+    import getpass as _getpass
+
+    # Secret/password prompts: simple getpass, no choices/back support needed.
+    if secret:
+        dflt_hint = f" [{default}]" if default else " [leave blank to skip]"
+        label = f"  {_bold(question)}{dflt_hint}: "
+        while True:
+            try:
+                val = _getpass.getpass(label)
+            except (EOFError, KeyboardInterrupt):
+                print(); sys.exit(0)
+            if not val and default is not None:
+                return default
+            return val
     # Detect whether choices are already-numeric menu items (digits only).
     # If so, keep the original inline-hint behaviour.
     # Otherwise show a numbered list so users never have to type words.
@@ -3005,27 +3020,86 @@ def menu_geoip(conf):
 # ---------------------------------------------------------------------------
 
 def menu_newsd(conf):
-    section("News Bot (newsd)")
-    info("newsd is a standalone Python daemon that connects to Ophion as a")
-    info("network service and delivers news headlines from 35+ RSS sources.")
-    info("")
-    info("Features:")
-    info("  • 35+ sources spanning left → libertarian → right spectrum")
-    info("  • Topics: world, us, politics, tech, science, business, finance,")
-    info("            sports, health, environment, climate, entertainment")
-    info("  • Political filter: left, center-left, center, center-right, right")
-    info("  • Commands: !news [topic] [leaning] [source]  !sources  !newshelp")
-    info("  • Auto-posts headlines to channels on a configurable timer")
-    info("  • Service protection: auto-rejoin on kick, NickServ IDENTIFY, OPER")
-    info("")
+    section("News Bot")
+    info("Ophion has two news-bot options:")
+    print()
+    info("  1) m_news.py  — in-process Python module (recommended)")
+    info("       Runs inside the ircd; no external process or SASL setup needed.")
+    info("       Load with /modload m_news.py.  Responds to !news, !sources,")
+    info("       !newshelp in any channel; supports auto-post timer.")
+    info("       Config is at the top of python_modules/m_news.py.")
+    print()
+    info("  2) newsd      — external Python daemon")
+    info("       Connects to Ophion as a separate IRC client via SASL PLAIN.")
+    info("       Runs in its own process; survives ircd restarts.")
+    info("       Requires its own newsd.conf and an operator{} block.")
+    print()
+    info("Both offer the same 35+ RSS sources, topic/leaning filters, and commands.")
+    print()
+
+    choice = prompt(
+        "Which news bot do you want to set up",
+        choices=["in-process module", "external daemon", "cancel"],
+        default="in-process module",
+    )
+
+    if choice == "cancel":
+        return
+
+    if choice == "in-process module":
+        _menu_news_module(conf)
+    else:
+        _menu_newsd_daemon(conf)
+
+
+def _menu_news_module(conf):
+    """Set up the in-process m_news.py module."""
+    section("m_news.py — In-Process News Module")
+    info("m_news.py is a Python module loaded directly into the ircd.")
+    info("No daemon, no SASL config, no external process required.")
+    print()
+
+    # Add loadmodule to ircd.conf if not already present
+    already_loaded = "m_news.py" in conf.list_python_modules()
+    if already_loaded:
+        ok("m_news.py is already in your ircd.conf loadmodule list.")
+    else:
+        if prompt_yn("Add  loadmodule \"m_news.py\";  to ircd.conf?", default="yes"):
+            conf.ensure_loadmodule("m_news.py")
+            ok("m_news.py added to ircd.conf.")
+
+    print()
+    info("Configuration is at the top of python_modules/m_news.py:")
+    info('  CONF["service_nick"]       — bot nick shown in channel (default: NewsBot)')
+    info('  CONF["command_prefix"]     — trigger char (default: !)')
+    info('  CONF["max_headlines"]      — max per request (default: 5)')
+    info('  CONF["auto_post_interval"] — seconds between auto-posts (0 = off)')
+    info('  CONF["auto_post_channels"] — channels to auto-post to')
+    info('  CONF["cache_ttl"]          — feed cache lifetime in seconds (default: 300)')
+    print()
+    info("After adding to ircd.conf, load it live with:")
+    info("  /modload m_news.py")
+    info("Or reload after editing:")
+    info("  /modunload m_news.py  &&  /modload m_news.py")
+    print()
+    info("Commands (in any channel the bot monitors):")
+    info("  !news [topic] [leaning] [source]   — fetch headlines")
+    info("  !sources [filter]                  — list source keys")
+    info("  !newshelp                           — usage summary")
+    print()
+
+
+def _menu_newsd_daemon(conf):
+    """Set up the external newsd daemon."""
+    section("newsd — External News Daemon")
+    info("newsd is a standalone Python daemon that connects to Ophion via SASL PLAIN")
+    info("and delivers news headlines from 35+ RSS sources.")
+    print()
+    info("Note: for a service-protected in-process news bot (recommended), use the")
+    info("m_news.py module instead — it runs inside the ircd and introduces a proper")
+    info("pseudo-client with umode +S (service protection).")
+    print()
     info("Requirements:   pip3 install feedparser   (optional but recommended)")
-    info("")
-    info("Installation:")
-    info("  meson setup builddir -Dnewsd=enabled && ninja -C builddir install")
-    info("  — or run directly:  python3 newsd/newsd.py /etc/ophion/newsd.conf")
-    info("")
-    info("The news bot has its own configuration file separate from ircd.conf.")
-    info("See doc/newsd.conf.example for a fully documented configuration.")
     print()
 
     # Show current newsd.conf path if recorded
@@ -3038,7 +3112,7 @@ def menu_newsd(conf):
     ]
     found_conf = next((p for p in conf_candidates if os.path.exists(p)), None)
 
-    if existing and existing.get('conf_path'):
+    if existing and existing.get("conf_path"):
         info(f"Recorded newsd.conf path: {existing['conf_path']}")
     if found_conf:
         info(f"Found newsd.conf at: {found_conf}")
@@ -3048,21 +3122,18 @@ def menu_newsd(conf):
         "What would you like to do",
         choices=["1", "2", "3", "0"],
         default="1",
-        hint="1=create/edit newsd.conf  2=show command reference  3=setup oper block  0=cancel",
+        hint="1=create/edit newsd.conf  2=setup oper block  3=command reference  0=cancel",
     )
 
     if choice == "0":
         return
-
-    if choice == "2":
+    if choice == "3":
         _show_newsd_command_reference()
         return
-
-    if choice == "3":
+    if choice == "2":
         _menu_newsd_oper(conf)
         return
-
-    # choice == "1": create / edit newsd.conf
+    # choice == "1"
     _menu_newsd_conf(conf, found_conf)
 
 
@@ -3141,19 +3212,17 @@ def _menu_newsd_conf(conf, found_conf):
     print()
 
     subsection("Authentication")
-    info("NickServ password — the bot will send IDENTIFY on connect.")
-    info("Register the bot's nick first: /msg NickServ register <pass> <email>")
-    nickserv_pass = prompt("NickServ password (blank to skip)",
-                           default=existing_cfg.get("nickserv_pass", ""),
-                           secret=True)
-
-    info("")
-    info("IRC Operator credentials — gives the bot network-service privileges.")
-    info("Add an operator block to ircd.conf for the bot (see option 3 in this menu).")
-    oper_name = prompt("Oper name (blank to skip)", default=existing_cfg.get("oper_name", ""))
-    oper_pass = ""
-    if oper_name:
-        oper_pass = prompt("Oper password", default=existing_cfg.get("oper_pass", ""), secret=True)
+    info("Ophion uses SASL PLAIN for authentication.  The bot logs in with an")
+    info("operator block name and password during connection — this identifies")
+    info("the nick with services and opers it up automatically in one step.")
+    info("Set up an operator{} block for the bot first (see option 2 in this menu),")
+    info("then optionally link it to a services account with /ACCOUNTOPER.")
+    sasl_account = prompt("Operator block name (blank to skip)",
+                          default=existing_cfg.get("sasl_account", ""))
+    sasl_pass = ""
+    if sasl_account:
+        sasl_pass = prompt("Operator password", secret=True,
+                           default=existing_cfg.get("sasl_pass", ""))
     print()
 
     subsection("Channels")
@@ -3197,9 +3266,8 @@ def _menu_newsd_conf(conf, found_conf):
         "nick":               nick,
         "user":               nick.lower()[:10],
         "realname":           realname,
-        "nickserv_pass":      nickserv_pass,
-        "oper_name":          oper_name,
-        "oper_pass":          oper_pass,
+        "sasl_account":       sasl_account,
+        "sasl_pass":          sasl_pass,
         "autojoin":           autojoin,
         "command_prefix":     prefix,
         "max_headlines":      max(1, min(15, max_h)),
@@ -4661,6 +4729,73 @@ def menu_nuke_rebuild(build_type=None):
 # Python Modules menu
 # ---------------------------------------------------------------------------
 
+# Known pip dependencies for Python modules.
+# Each entry: module_basename → list of (import_name, pip_package, required, description)
+#   required=True  → module cannot run without this package
+#   required=False → optional; a stdlib fallback exists
+_PYMOD_DEPS: dict = {
+    "m_news.py": [
+        ("feedparser", "feedparser", False,
+         "faster/more reliable RSS parsing (stdlib XML fallback available)"),
+    ],
+    "newsd.py": [
+        ("feedparser", "feedparser", False,
+         "faster/more reliable RSS parsing (stdlib XML fallback available)"),
+    ],
+    "discordd.py": [
+        ("websockets",  "websockets>=12.0", True,  "Discord WebSocket gateway"),
+        ("aiohttp",     "aiohttp>=3.9",     True,  "Discord REST API / HTTP client"),
+    ],
+}
+
+
+def _check_and_offer_pip_deps(module_name: str) -> None:
+    """Check Python dependencies for *module_name* and offer pip install."""
+    import importlib.util as _ilu
+    dep_list = _PYMOD_DEPS.get(module_name)
+    if not dep_list:
+        return
+
+    missing_req  = []   # (import_name, pip_pkg, desc)
+    missing_opt  = []
+
+    for import_name, pip_pkg, required, desc in dep_list:
+        spec = _ilu.find_spec(import_name.split(".")[0])
+        if spec is None:
+            (missing_req if required else missing_opt).append(
+                (import_name, pip_pkg, desc)
+            )
+
+    if not missing_req and not missing_opt:
+        return
+
+    print()
+    if missing_req:
+        warn(f"Required dependencies for {module_name} are not installed:")
+        for _, pkg, desc in missing_req:
+            info(f"  {pkg}  — {desc}")
+    if missing_opt:
+        info(f"Optional dependencies for {module_name} (stdlib fallback available):")
+        for _, pkg, desc in missing_opt:
+            info(f"  {pkg}  — {desc}")
+    print()
+
+    to_install = []
+    if missing_req:
+        if prompt_yn(f"Install required packages via pip3?", default="yes"):
+            to_install.extend(pkg for _, pkg, _ in missing_req)
+    if missing_opt:
+        if prompt_yn(f"Install optional packages via pip3?", default="yes"):
+            to_install.extend(pkg for _, pkg, _ in missing_opt)
+
+    for pkg in to_install:
+        rc = os.system(f"pip3 install '{pkg}'")
+        if rc == 0:
+            ok(f"  {pkg} installed.")
+        else:
+            warn(f"  pip3 install '{pkg}' failed (exit code {rc}). Install manually.")
+
+
 def _detect_available_python_modules():
     """
     Return a list of (basename, description) for Python modules that can be
@@ -4676,8 +4811,9 @@ def _detect_available_python_modules():
     # Brief descriptions for well-known modules
     _KNOWN = {
         "m_example.py":  "example Python module (demonstrates the API)",
-        "discordd.py":   "Discord gateway bridge (relay IRC ↔ Discord)",
-        "newsd.py":      "newsd news-bot bridge (relay RSS/Atom feeds to channels)",
+        "m_news.py":     "in-process news bot (RSS/Atom headlines, no daemon needed)",
+        "discordd.py":   "Discord gateway bridge (relay IRC ↔ Discord, external daemon)",
+        "newsd.py":      "news-bot external daemon (connects via IRC, SASL auth)",
     }
 
     def _scan_dir(path):
@@ -4770,6 +4906,7 @@ def menu_python_modules(conf):
                 name += ".py"
             conf.ensure_loadmodule(name)
             ok(f"{name} added to config")
+            _check_and_offer_pip_deps(os.path.basename(name))
         elif choice == "2":
             loaded = conf.list_python_modules()
             if not loaded:
