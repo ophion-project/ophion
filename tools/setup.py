@@ -3464,11 +3464,15 @@ def _menu_news_module(conf):
     info("Or reload after editing:")
     info("  /modunload m_news.py  &&  /modload m_news.py")
     print()
-    info("Commands (in any channel the bot monitors):")
-    info("  !news [topic] [leaning] [source]   — fetch headlines")
-    info("  !sources [filter]                  — list source keys")
-    info("  !newshelp                           — usage summary")
-    info("  !newsjoin #chan / !newspart #chan   — join or leave a channel (oper only)")
+    info("User commands (in any channel the bot monitors, or PM):")
+    info("  !news [N] [topic] [leaning] [source]  — fetch N headlines (N = 1-15)")
+    info("  !sources [filter]                      — list sources with cache status")
+    info("  !newshelp                               — usage summary")
+    print()
+    info("Oper commands (IRC oper required):")
+    info("  !newsjoin #chan / !newspart #chan       — join or leave a channel")
+    info("  !newsstatus                             — show per-source cache state")
+    info("  !refresh [source]                      — force refresh one or all sources")
     print()
 
 
@@ -3488,26 +3492,29 @@ def _menu_newsd_daemon(conf):
 
 def _show_newsd_command_reference():
     print()
-    section("newsd Command Reference")
+    section("NewsBot Command Reference")
     info("Commands (type in any channel the bot is in, or in a PM to NewsBot):")
     print()
     rows = [
-        ("!news",                           "5 world headlines from balanced sources"),
-        ("!news world",                     "World news from all sources"),
-        ("!news us",                        "US / American news"),
+        # --- Topic / leaning queries -----------------------------------------
+        ("!news",                           "5 world headlines, round-robin across sources"),
+        ("!news 10",                        "10 world headlines (N = 1–15 overrides default)"),
+        ("!news world",                     "World news from all world-topic sources"),
+        ("!news us",                        "US news"),
         ("!news politics",                  "Politics coverage"),
-        ("!news tech",                      "Technology: Ars Technica, The Verge, Wired, TechCrunch"),
-        ("!news science",                   "Science: Ars Technica, Wired, Scientific American"),
-        ("!news business",                  "Business & markets: Reuters, CNBC, WSJ, TechCrunch"),
-        ("!news finance",                   "Financial: WSJ, CNBC"),
+        ("!news tech",                      "Tech: Ars Technica, The Verge, Wired, TechCrunch"),
+        ("!news science",                   "Science: Ars, Wired, Scientific American"),
+        ("!news business",                  "Business: Reuters, CNBC, WSJ, TechCrunch"),
+        ("!news finance",                   "Finance: WSJ, CNBC"),
         ("!news sports",                    "Sports: ESPN, CBS Sports"),
         ("!news health",                    "Health: Scientific American"),
         ("!news environment",               "Environment & climate: The Guardian"),
         ("!news entertainment",             "Entertainment: The Verge"),
         ("!news <topic> center-left",       "Centre-left: NPR, Guardian, NY Times, Wired, Verge"),
-        ("!news <topic> center",            "Centrist: AP, Reuters, BBC, Al Jazeera, Politico, The Hill"),
+        ("!news <topic> center",            "Centrist: AP, Reuters, BBC, Al Jazeera, Politico, Hill"),
         ("!news <topic> center-right",      "Centre-right: Wall Street Journal"),
         ("!news <topic> right",             "Right-leaning: Fox News"),
+        # --- Per-source queries ----------------------------------------------
         ("!news ap",                        "AP News only"),
         ("!news reuters",                   "Reuters only"),
         ("!news bbc",                       "BBC World only"),
@@ -3527,13 +3534,17 @@ def _show_newsd_command_reference():
         ("!news cnbc",                      "CNBC only"),
         ("!news espn",                      "ESPN only"),
         ("!news cbssports",                 "CBS Sports only"),
-        ("!sources",                        "List all 19 source keys"),
+        # --- Utility ---------------------------------------------------------
+        ("!sources",                        "List all 19 sources with cache status"),
         ("!sources tech",                   "List tech-topic sources"),
         ("!sources center-left",            "List centre-left sources"),
-        ("!sources center",                 "List centrist sources"),
-        ("!newshelp",                       "Show command usage in channel"),
-        ("!newsjoin #channel",              "Make bot join #channel (oper nicks only)"),
-        ("!newspart #channel",              "Make bot leave #channel (oper nicks only)"),
+        ("!newshelp",                       "Show command summary in channel"),
+        # --- Oper commands ---------------------------------------------------
+        ("!newsjoin #channel",              "[oper] Make bot join #channel"),
+        ("!newspart #channel",              "[oper] Make bot leave #channel"),
+        ("!newsstatus",                     "[oper] Show per-source cache state (item count, age)"),
+        ("!refresh",                        "[oper] Force refresh all sources now"),
+        ("!refresh <source>",               "[oper] Force refresh one source (e.g. !refresh bbc)"),
     ]
     for cmd, desc in rows:
         print(f"  {cmd:<40} {desc}")
