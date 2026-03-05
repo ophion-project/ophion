@@ -58,7 +58,15 @@
 #include "s_assert.h"
 #include "snomask.h"
 #include "s_user.h"
+#include "s_newconf.h"
+#include "s_serv.h"
 #include "ircd_defs.h"
+
+/* =========================================================================
+ * Forward declarations
+ * ====================================================================== */
+
+static void py_log_exception(const char *context);
 
 /* =========================================================================
  * Internal state
@@ -499,7 +507,7 @@ _ircd_all_channels(PyObject *self, PyObject *args)
 	PyObject *list = PyList_New(0);
 	if (!list) return NULL;
 	op_dlink_node *ptr;
-	DLINK_FOREACH(ptr, global_channel_list.head) {
+	OP_DLINK_FOREACH(ptr, global_channel_list.head) {
 		struct Channel *ch = ptr->data;
 		PyObject *cap = channel_to_capsule(ch);
 		if (cap) {
@@ -918,10 +926,10 @@ static PyObject *
 _ircd_channel_set_topic(PyObject *self, PyObject *args)
 {
 	PyObject   *cap;
-	const char *setter;
+	const char *topic_setter;
 	const char *text;
 	(void)self;
-	if (!PyArg_ParseTuple(args, "Oss", &cap, &setter, &text))
+	if (!PyArg_ParseTuple(args, "Oss", &cap, &topic_setter, &text))
 		return NULL;
 
 	struct Channel *ch = capsule_to_channel(cap);
@@ -934,7 +942,7 @@ _ircd_channel_set_topic(PyObject *self, PyObject *args)
 	op_strlcpy(safe_topic, text, sizeof(safe_topic));
 
 	char safe_setter[USERHOST_REPLYLEN];
-	op_strlcpy(safe_setter, setter, sizeof(safe_setter));
+	op_strlcpy(safe_setter, topic_setter, sizeof(safe_setter));
 
 	set_channel_topic(ch, safe_topic, safe_setter, op_current_time());
 
@@ -1082,7 +1090,7 @@ _ircd_pseudo_client_join(PyObject *self, PyObject *args)
 	struct Client *c = PyCapsule_GetPointer(cap, "ophion.client*");
 	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
 
-	int isnew;
+	bool isnew;
 	struct Channel *chptr = get_or_create_channel(c, chname, &isnew);
 	if (!chptr) Py_RETURN_FALSE;
 
