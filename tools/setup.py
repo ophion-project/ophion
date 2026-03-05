@@ -2342,7 +2342,10 @@ def menu_operators(conf):
                     if certfp:
                         ok(f"Fingerprint: {certfp}")
                     else:
-                        certfp = certfp_input
+                        err("Could not extract fingerprint from certificate file "
+                            "(ophion-mkfingerprint not found or failed).")
+                        info("Paste the fingerprint string directly instead.")
+                        certfp = None
                 else:
                     certfp = normalize_certfp(certfp_input)
                 if auth_method == "3":
@@ -2492,6 +2495,10 @@ def menu_servers(conf):
                 certfp_input = prompt("Their certificate fingerprint (spki_sha512:... or path to PEM cert)")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
+                    if not certfp:
+                        err("Could not extract fingerprint from certificate file "
+                            "(ophion-mkfingerprint not found or failed).")
+                        info("Paste the fingerprint string directly instead.")
                 else:
                     certfp = normalize_certfp(certfp_input)
                 send_pass = accept_pass = "*"   # dummy; certfp takes precedence
@@ -2505,6 +2512,10 @@ def menu_servers(conf):
                 certfp_input = prompt("Their certificate fingerprint (spki_sha512:... or path to PEM cert)")
                 if os.path.exists(certfp_input):
                     certfp = get_cert_fingerprint(certfp_input)
+                    if not certfp:
+                        err("Could not extract fingerprint from certificate file "
+                            "(ophion-mkfingerprint not found or failed).")
+                        info("Paste the fingerprint string directly instead.")
                 else:
                     certfp = normalize_certfp(certfp_input)
 
@@ -5201,7 +5212,10 @@ def menu_check_config(conf):
     for m in re.finditer(r'operator\s*"([^"]+)"\s*\{([^}]*)\}',
                          conf.text, re.IGNORECASE | re.DOTALL):
         name, body = m.group(1), m.group(2)
+        certfp_only = bool(re.search(r'\bflags\s*=\s*certfp_only\b', body, re.IGNORECASE))
         for field in ("user", "password", "privset"):
+            if field == "password" and certfp_only:
+                continue   # certfp_only operators authenticate by fingerprint alone
             if not re.search(rf'\b{field}\s*=', body, re.IGNORECASE):
                 warn(f"  operator \"{name}\" missing field: {field}")
                 oper_issues += 1
