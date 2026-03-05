@@ -600,7 +600,8 @@ ssl_process_cmd_recv(ssl_ctl_t * ctl)
 			len = ctl_buf->buflen - 1;
 			if (len > sizeof(ctl->version) - 1)
 				len = sizeof(ctl->version) - 1;
-			strncpy(ctl->version, &ctl_buf->buf[1], len);
+			memcpy(ctl->version, &ctl_buf->buf[1], len);
+			ctl->version[len] = '\0';
 			__attribute__((fallthrough));
 		case 'z':
 			ircd_zlib_ok = 0;
