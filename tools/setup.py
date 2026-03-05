@@ -424,20 +424,33 @@ def get_cert_fingerprint(cert_path):
     Returns a string like "spki_sha512:<hexdigest>" ready for use in an
     operator{} or connect{} fingerprint = line, or None on error.
     """
-    # Use ophion-mkfingerprint (wolfCrypt-based).
-    # Search PATH first, then the bin/ directory adjacent to this script
-    # (covers running directly from a build tree or install prefix).
-    _this_bin = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ophion-mkfingerprint")
-    mkfp = shutil.which("ophion-mkfingerprint") or (
-        _this_bin if os.path.isfile(_this_bin) else None
-    )
+    # Search for ophion-mkfingerprint in several locations in priority order:
+    #   1. $PATH (standard install)
+    #   2. bin/ next to where setup.py lives (build tree: tools/../bin/)
+    #   3. bin/ in the current working directory (running from install root)
+    #   4. Same directory as this script (unusual but possible)
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    prefix_dir = os.path.dirname(script_dir)   # parent of tools/ == install root
+    candidates = [
+        shutil.which("ophion-mkfingerprint"),
+        os.path.join(prefix_dir, "bin", "ophion-mkfingerprint"),
+        os.path.join(os.getcwd(), "bin", "ophion-mkfingerprint"),
+        os.path.join(script_dir, "ophion-mkfingerprint"),
+    ]
+    mkfp = next((p for p in candidates if p and os.path.isfile(p)), None)
     if mkfp:
-        r = subprocess.run([mkfp, "spki_sha512", cert_path], capture_output=True, text=True)
+        r = subprocess.run([mkfp, "spki_sha512", cert_path],
+                           capture_output=True, text=True)
         if r.returncode == 0:
-            return r.stdout.strip()   # already "spki_sha512:<hexdigest>"
-        warn(f"ophion-mkfingerprint failed: {r.stderr.strip()}")
+            fp = r.stdout.strip()
+            if fp:
+                return fp   # "spki_sha512:<hexdigest>"
+            warn("ophion-mkfingerprint produced empty output.")
+            return None
+        warn(f"ophion-mkfingerprint failed (exit {r.returncode}): {r.stderr.strip()}")
         return None
-    warn("ophion-mkfingerprint not found; cannot compute fingerprint automatically.")
+    checked = [p for p in candidates if p]
+    warn("ophion-mkfingerprint not found.  Checked: " + ", ".join(checked))
     return None
 
 

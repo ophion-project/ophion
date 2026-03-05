@@ -1,6 +1,7 @@
 confs = [
   'ircd.conf.example',
-  'reference.conf'
+  'reference.conf',
+  'newsd.conf.example',
 ]
 
 install_data(confs, install_dir: etc_dir)
