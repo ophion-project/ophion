@@ -27,11 +27,6 @@
 #include "ircd_defs.h"
 #include "s_conf.h"
 
-#ifdef HAVE_WOLFSSL
-#  include <wolfssl/options.h>
-#  include <wolfssl/ssl.h>
-#endif
-
 /* ---- internal query state ---------------------------------------------- */
 
 struct ircd_dnsreq
@@ -246,41 +241,28 @@ reload_nameservers(void)
 }
 
 /* =========================================================================
- * DNS over TLS (DoT, RFC 7858) — configure_dot()
+ * DNS over TLS (RFC 7858) — configure_dot()
  *
- * When secure_dns = yes in general{}, the resolver nameserver list is
- * overridden to point at the configured DoT server so DNS queries are
- * directed to that host.
+ * Activated by  secure_dns = yes;  in general{}.  Supported public DoT
+ * resolvers (all validate DNSSEC):
  *
- * Current implementation: irc_nsaddr_list[0] is set to the DoT server
- * address and port, rerouting UDP wire-format queries to that server.
- * Full TCP+TLS wrapping (RFC 7858) is not yet implemented in res.c.
+ *   "1.1.1.1"          — Cloudflare (default, privacy-focused)
+ *   "9.9.9.9"          — Quad9 (blocks malicious domains)
+ *   "8.8.8.8"          — Google
+ *   "208.67.222.222"   — OpenDNS
  *
- * Supported defaults (good public DoT resolvers):
- *   "1.1.1.1"  — Cloudflare (fast, privacy-focused, DNSSEC-validating)
- *   "9.9.9.9"  — Quad9 (blocks malicious domains, DNSSEC-validating)
- *   "8.8.8.8"  — Google
- *   "208.67.222.222" — OpenDNS
+ * When enabled, res_enable_dot() opens a persistent TLS-over-TCP connection
+ * on port 853 and all DNS queries are framed with the 2-byte length prefix
+ * required by RFC 7858.  The regular UDP nameservers are left untouched and
+ * resume service if DoT is later disabled.
  * ======================================================================= */
 
-#ifdef HAVE_WOLFSSL
-
-static char     dot_server_addr[HOSTIPLEN + 1] = "1.1.1.1";
-static uint16_t dot_server_port = 853;
-
-/*
- * configure_dot — enable or disable DoT nameserver override.
- *
- * When enabled: overrides irc_nsaddr_list[0] with the DoT server address.
- * When disabled: restores nameservers from /etc/resolv.conf.
- */
 void
 configure_dot(bool enabled, const char *server, uint16_t port)
 {
 	if(!enabled)
 	{
-		reload_nameservers();
-		ilog(L_MAIN, "DoT disabled — reverted to /etc/resolv.conf nameservers");
+		res_disable_dot();
 		return;
 	}
 
@@ -288,45 +270,16 @@ configure_dot(bool enabled, const char *server, uint16_t port)
 	if(port == 0)
 		port = 853;
 
-	op_strlcpy(dot_server_addr, addr, sizeof(dot_server_addr));
-	dot_server_port = port;
+	struct op_sockaddr_storage sa;
+	memset(&sa, 0, sizeof sa);
 
-	/*
-	 * Override the resolver nameserver list to point at the DoT server.
-	 * Queries travel over UDP to this address until TCP+TLS wrapping
-	 * is implemented in res.c.
-	 */
-	struct op_sockaddr_storage dot_sa;
-	memset(&dot_sa, 0, sizeof(dot_sa));
-
-	if(op_inet_pton_sock(addr, &dot_sa))
+	if(!op_inet_pton_sock(addr, &sa))
 	{
-		if(GET_SS_FAMILY(&dot_sa) == AF_INET6)
-			((struct sockaddr_in6 *)&dot_sa)->sin6_port = htons(port);
-		else
-			((struct sockaddr_in *)&dot_sa)->sin_port = htons(port);
-
-		irc_nsaddr_list[0] = dot_sa;
-		irc_nscount = 1;
-
-		rebuild_nameservers();
-		ilog(L_MAIN, "DoT configured — queries rerouted to %s:%u", addr, port);
+		iwarn("DoT: cannot parse dns_server address '%s' — DoT disabled", addr);
+		res_disable_dot();
+		return;
 	}
-	else
-	{
-		iwarn("DoT: could not parse dns_server address '%s' — DoT disabled", addr);
-		reload_nameservers();
-	}
+
+	res_enable_dot(&sa, addr, port);
+	rebuild_nameservers();
 }
-
-#else /* !HAVE_WOLFSSL */
-
-void
-configure_dot(bool enabled, const char *server, uint16_t port)
-{
-	(void)server; (void)port;
-	if(enabled)
-		iwarn("DoT (secure_dns) requested but wolfSSL was not compiled in — ignored");
-}
-
-#endif /* HAVE_WOLFSSL */

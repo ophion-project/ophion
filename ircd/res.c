@@ -23,7 +23,11 @@
  * its callers (authproc.c, s_newconf.c) need no changes.
  *
  * Design overview:
- *   - Single non-blocking UDP socket for all DNS queries.
+ *   - Single non-blocking UDP socket for plain DNS queries.
+ *   - When secure_dns is enabled, a persistent TLS-over-TCP connection
+ *     (RFC 7858, port 853) replaces UDP.  Queries are framed with a 2-byte
+ *     big-endian length prefix; replies are reassembled from the TCP stream.
+ *     Reconnection uses exponential backoff (2 s … 60 s).
  *   - Each in-flight query is a `struct dns_req` on a doubly-linked list.
  *   - A recurring timer event drives timeout / exponential-backoff retry.
  *   - Forward-confirmed reverse DNS: a PTR reply triggers an A/AAAA forward
@@ -32,7 +36,8 @@
  *   - /etc/resolv.conf is parsed at startup and on restart_resolver().
  *     Nameservers with repeated failures are temporarily deprioritised.
  *
- * DNS wire format refs: RFC 1035 §3, RFC 3596 (AAAA), RFC 1886 (ip6.arpa).
+ * DNS wire format refs: RFC 1035 §3, RFC 3596 (AAAA), RFC 1886 (ip6.arpa),
+ *                       RFC 7858 (DoT).
  */
 
 #define _GNU_SOURCE 1
@@ -410,6 +415,49 @@ static int                  ns_failures[IRCD_MAXNS];
 static op_fde_t            *res_fd       = NULL;
 static struct ev_entry     *timeout_ev   = NULL;
 
+/* =========================================================================
+ * DNS over TLS — static state (shared between subsystem functions below)
+ * ======================================================================= */
+#ifdef HAVE_WOLFSSL
+
+typedef enum {
+	DOT_DISCONNECTED,
+	DOT_CONNECTING,
+	DOT_CONNECTED,
+} dot_state_t;
+
+static bool                       dot_active        = false;
+static dot_state_t                dot_state         = DOT_DISCONNECTED;
+static op_fde_t                  *dot_fd            = NULL;
+static struct op_sockaddr_storage dot_sa;
+static char                       dot_addr_str[HOSTIPLEN + 1];
+static uint16_t                   dot_port_num;
+
+/* Write buffer: framed DoT messages pending TLS flush */
+#define DOT_WBUF_MAX  65536
+static unsigned char dot_wbuf[DOT_WBUF_MAX];
+static size_t        dot_wbuf_off = 0;   /* start of unwritten region */
+static size_t        dot_wbuf_len = 0;   /* bytes yet to be written */
+
+/* Read buffer: TCP stream reassembly (RFC 7858 length-prefixed frames) */
+#define DOT_RBUF_MAX  65536
+static unsigned char dot_rbuf[DOT_RBUF_MAX];
+static size_t        dot_rbuf_len = 0;
+
+/* Reconnect backoff */
+#define DOT_RECONNECT_BASE   2
+#define DOT_RECONNECT_MAX   60
+#define DOT_CONNECT_TIMEOUT 10
+static time_t              dot_reconnect_delay = DOT_RECONNECT_BASE;
+static struct ev_entry    *dot_reconnect_ev    = NULL;
+
+/* Forward declarations for the DoT subsystem */
+static void dot_send_query(struct dns_req *req);
+static void dot_connect(void *unused);
+static void dot_disconnect(const char *reason);
+
+#endif /* HAVE_WOLFSSL */
+
 static struct dns_req *
 find_req_by_id(uint16_t id)
 {
@@ -482,6 +530,12 @@ choose_ns(int attempt)
 static void
 send_dns_query(struct dns_req *req)
 {
+#ifdef HAVE_WOLFSSL
+	if (dot_active) {
+		dot_send_query(req);
+		return;
+	}
+#endif
 	unsigned char buf[DNS_MAXPKT];
 	uint16_t      qtype = (uint16_t)(req->type & ~DNS_FLAG_FCRDNS);
 
@@ -814,6 +868,22 @@ init_resolver(void)
 void
 restart_resolver(void)
 {
+#ifdef HAVE_WOLFSSL
+	/* Tear down any live DoT connection; it will reconnect after restart. */
+	if (dot_fd != NULL) {
+		op_close(dot_fd);
+		dot_fd = NULL;
+	}
+	dot_state    = DOT_DISCONNECTED;
+	dot_wbuf_off = 0;
+	dot_wbuf_len = 0;
+	dot_rbuf_len = 0;
+	if (dot_reconnect_ev != NULL) {
+		op_event_delete(dot_reconnect_ev);
+		dot_reconnect_ev = NULL;
+	}
+#endif
+
 	/* Cancel all pending queries */
 	op_dlink_node *n, *nt;
 	OP_DLINK_FOREACH_SAFE(n, nt, req_list.head) {
@@ -832,6 +902,12 @@ restart_resolver(void)
 	}
 
 	start_resolver();
+
+#ifdef HAVE_WOLFSSL
+	/* Reconnect DoT if it was active before the restart. */
+	if (dot_active)
+		dot_connect(NULL);
+#endif
 }
 
 /* =========================================================================
@@ -873,6 +949,444 @@ gethost_byaddr(const struct op_sockaddr_storage *addr,
 	build_rdns(req->qname, sizeof req->qname, addr, NULL);
 	send_dns_query(req);
 }
+
+/* =========================================================================
+ * DNS over TLS (DoT, RFC 7858) — full TCP+TLS implementation
+ *
+ * Each DNS message is framed with a 2-byte big-endian length prefix before
+ * being sent over a persistent TLS-over-TCP connection to port 853.
+ *
+ * Connection lifecycle:
+ *   DOT_DISCONNECTED → dot_connect() → DOT_CONNECTING
+ *   DOT_CONNECTING   → dot_connect_cb(OP_OK) → DOT_CONNECTED
+ *   DOT_CONNECTED    → error/close → dot_disconnect() → DOT_DISCONNECTED
+ *   DOT_DISCONNECTED → reconnect backoff → dot_connect() → ...
+ *
+ * Queries that arrive while connecting are stored in req_list (they are
+ * already tracked there by make_req) and are flushed by dot_send_pending()
+ * once the handshake completes.  The normal timeout/retry loop retries
+ * them via send_dns_query() → dot_send_query() if they time out.
+ * ======================================================================= */
+
+#ifdef HAVE_WOLFSSL
+
+/*
+ * dot_compact_wbuf — shift unwritten data to the start of the write buffer.
+ */
+static void
+dot_compact_wbuf(void)
+{
+	if (dot_wbuf_off > 0) {
+		if (dot_wbuf_len > 0)
+			memmove(dot_wbuf, dot_wbuf + dot_wbuf_off, dot_wbuf_len);
+		dot_wbuf_off = 0;
+	}
+}
+
+/*
+ * dot_append_wbuf — append raw bytes to the write buffer.
+ * Returns false if there is insufficient space.
+ */
+static bool
+dot_append_wbuf(const unsigned char *data, size_t len)
+{
+	dot_compact_wbuf();
+	if (dot_wbuf_len + len > DOT_WBUF_MAX)
+		return false;
+	memcpy(dot_wbuf + dot_wbuf_len, data, len);
+	dot_wbuf_len += len;
+	return true;
+}
+
+/*
+ * dot_frame_query — prepend the RFC 7858 2-byte length header and append
+ * the DNS packet to the write buffer.
+ */
+static bool
+dot_frame_query(const unsigned char *pkt, int pktlen)
+{
+	if (pktlen <= 0 || pktlen > 0xFFFF)
+		return false;
+	unsigned char hdr[2] = {
+		(unsigned char)(pktlen >> 8),
+		(unsigned char)(pktlen & 0xFF)
+	};
+	return dot_append_wbuf(hdr, 2) && dot_append_wbuf(pkt, (size_t)pktlen);
+}
+
+/*
+ * dot_flush_wbuf — attempt to drain the write buffer over the TLS connection.
+ * Arms OP_SELECT_WRITE if the write would block so we'll be called again.
+ */
+static void
+dot_flush_wbuf(void)
+{
+	while (dot_wbuf_len > 0) {
+		ssize_t n = op_write(dot_fd,
+		                     dot_wbuf + dot_wbuf_off,
+		                     (int)dot_wbuf_len);
+		if (n > 0) {
+			dot_wbuf_off += (size_t)n;
+			dot_wbuf_len -= (size_t)n;
+		} else if (n == OP_RW_SSL_NEED_WRITE) {
+			/* TLS write buffer full — re-arm write callback */
+			op_setselect(dot_fd, OP_SELECT_WRITE, dot_write_cb, NULL);
+			return;
+		} else {
+			/* OP_RW_IO_ERROR, OP_RW_SSL_ERROR, OP_RW_SSL_NEED_READ */
+			dot_disconnect("write error");
+			return;
+		}
+	}
+	/* All data flushed — disarm write callback */
+	op_setselect(dot_fd, OP_SELECT_WRITE, NULL, NULL);
+	dot_compact_wbuf();
+}
+
+/*
+ * dot_send_pending — (re)send all in-flight queries over the newly connected
+ * DoT channel.  Called once the TLS handshake has completed.
+ */
+static void
+dot_send_pending(void)
+{
+	op_dlink_node *node;
+	OP_DLINK_FOREACH(node, req_list.head) {
+		struct dns_req *req = node->data;
+		unsigned char   buf[DNS_MAXPKT];
+		uint16_t        qtype = (uint16_t)(req->type & ~DNS_FLAG_FCRDNS);
+		int             n     = dns_build_query(buf, sizeof buf,
+		                                        req->id, qtype, req->qname);
+		if (n > 0)
+			dot_frame_query(buf, n);
+	}
+	dot_flush_wbuf();
+}
+
+/*
+ * dot_write_cb — I/O callback: TLS connection is writable.  Flush any
+ * data that could not be written in a previous call.
+ */
+static void
+dot_write_cb(op_fde_t *F, void *data)
+{
+	(void)F;
+	(void)data;
+	dot_flush_wbuf();
+}
+
+/*
+ * dot_read_cb — I/O callback: TLS data is available.
+ *
+ * Reads into dot_rbuf, then extracts complete RFC 7858 frames (each
+ * prefixed by a 2-byte big-endian length) and dispatches them to
+ * process_answer().
+ */
+static void
+dot_read_cb(op_fde_t *F, void *data)
+{
+	(void)data;
+
+	/* Drain available TLS data into the read buffer */
+	for (;;) {
+		size_t  space = DOT_RBUF_MAX - dot_rbuf_len;
+		if (space == 0) {
+			dot_disconnect("read buffer overflow");
+			return;
+		}
+		ssize_t n = op_read(F, dot_rbuf + dot_rbuf_len, (int)space);
+		if (n > 0) {
+			dot_rbuf_len += (size_t)n;
+		} else if (n == 0) {
+			dot_disconnect("server closed connection");
+			return;
+		} else if (n == OP_RW_SSL_NEED_READ || n == OP_RW_SSL_NEED_WRITE) {
+			break;   /* would block — re-arm below */
+		} else {
+			dot_disconnect("read error");
+			return;
+		}
+	}
+
+	/* Extract complete DNS messages from the reassembly buffer */
+	size_t off = 0;
+	while (dot_rbuf_len - off >= 2) {
+		uint16_t msglen = ((uint16_t)dot_rbuf[off] << 8)
+		                | (uint16_t)dot_rbuf[off + 1];
+		if (msglen == 0) {
+			off += 2;
+			continue;
+		}
+		if (dot_rbuf_len - off < (size_t)2 + msglen)
+			break;   /* incomplete frame — wait for more data */
+
+		const unsigned char *msg = dot_rbuf + off + 2;
+		if (msglen >= DNS_HDR_SIZE) {
+			uint16_t        id  = HDR_ID(msg);
+			struct dns_req *req = find_req_by_id(id);
+			if (req != NULL)
+				process_answer(req, msg, msglen);
+		}
+		off += 2 + (size_t)msglen;
+	}
+
+	/* Compact the read buffer */
+	if (off > 0) {
+		if (dot_rbuf_len > off)
+			memmove(dot_rbuf, dot_rbuf + off, dot_rbuf_len - off);
+		dot_rbuf_len -= off;
+	}
+
+	/* Re-arm the read callback */
+	op_setselect(F, OP_SELECT_READ, dot_read_cb, NULL);
+}
+
+/*
+ * dot_connect_cb — CNCB called when the TCP+TLS connection attempt finishes.
+ */
+static void
+dot_connect_cb(op_fde_t *F, int status, void *data)
+{
+	(void)data;
+
+	if (status != OP_OK) {
+		ilog(L_MAIN, "DoT: connection to %s:%u failed: %s",
+		     dot_addr_str, (unsigned)dot_port_num, op_errstr(status));
+		dot_disconnect("connect failed");
+		return;
+	}
+
+	ilog(L_MAIN, "DoT: connected to %s:%u via TLS", dot_addr_str,
+	     (unsigned)dot_port_num);
+
+	dot_fd    = F;
+	dot_state = DOT_CONNECTED;
+	dot_reconnect_delay = DOT_RECONNECT_BASE;   /* reset backoff on success */
+
+	/* Arm read callback for incoming responses */
+	op_setselect(dot_fd, OP_SELECT_READ, dot_read_cb, NULL);
+
+	/* Send all queries that accumulated while we were connecting */
+	dot_send_pending();
+}
+
+/*
+ * dot_disconnect — tear down the DoT connection and schedule reconnection.
+ *
+ * In-flight queries remain on req_list.  The normal timeout loop will retry
+ * them via send_dns_query() which will re-queue them on the next connection.
+ */
+static void
+dot_disconnect(const char *reason)
+{
+	if (dot_fd != NULL) {
+		op_close(dot_fd);
+		dot_fd = NULL;
+	}
+	dot_state    = DOT_DISCONNECTED;
+	dot_wbuf_off = 0;
+	dot_wbuf_len = 0;
+	dot_rbuf_len = 0;
+
+	if (!dot_active)
+		return;
+
+	ilog(L_MAIN, "DoT: disconnected (%s), retrying in %lds",
+	     reason ? reason : "unknown", (long)dot_reconnect_delay);
+
+	if (dot_reconnect_ev != NULL) {
+		op_event_delete(dot_reconnect_ev);
+		dot_reconnect_ev = NULL;
+	}
+	dot_reconnect_ev = op_event_addonce("dot_reconnect", dot_connect,
+	                                    NULL, dot_reconnect_delay);
+	if (dot_reconnect_delay * 2 <= DOT_RECONNECT_MAX)
+		dot_reconnect_delay *= 2;
+	else
+		dot_reconnect_delay = DOT_RECONNECT_MAX;
+}
+
+/*
+ * dot_connect — open a TCP socket and start a TCP+TLS connection to the
+ * configured DoT server.
+ */
+static void
+dot_connect(void *unused)
+{
+	(void)unused;
+
+	if (dot_reconnect_ev != NULL) {
+		op_event_delete(dot_reconnect_ev);
+		dot_reconnect_ev = NULL;
+	}
+
+	if (!dot_active)
+		return;
+
+	int family = GET_SS_FAMILY(&dot_sa);
+	dot_fd = op_socket(family, SOCK_STREAM, 0, "DoT resolver");
+	if (dot_fd == NULL) {
+		iwarn("DoT: could not allocate TCP socket — will retry");
+		dot_disconnect("socket allocation failed");
+		return;
+	}
+
+	dot_state = DOT_CONNECTING;
+
+	/*
+	 * op_connect_tcp_ssl: (fde, dest, local_bind, callback, data, timeout)
+	 * local_bind = NULL → OS chooses source address.
+	 * The callback (dot_connect_cb) is invoked with OP_OK on success.
+	 */
+	op_connect_tcp_ssl(dot_fd,
+	                   (struct sockaddr *)&dot_sa,
+	                   NULL,
+	                   dot_connect_cb,
+	                   NULL,
+	                   DOT_CONNECT_TIMEOUT);
+}
+
+/*
+ * dot_send_query — frame and transmit (or queue) a single DNS query via DoT.
+ */
+static void
+dot_send_query(struct dns_req *req)
+{
+	unsigned char buf[DNS_MAXPKT];
+	uint16_t      qtype  = (uint16_t)(req->type & ~DNS_FLAG_FCRDNS);
+	int           pktlen = dns_build_query(buf, sizeof buf,
+	                                       req->id, qtype, req->qname);
+	if (pktlen < 0) {
+		idebug("DoT: dns_build_query failed for '%s'", req->qname);
+		return;
+	}
+
+	switch (dot_state) {
+	case DOT_CONNECTED:
+		/*
+		 * Connection is live — frame the query and flush.
+		 * If framing fails (buffer full) disconnect to force reconnect
+		 * and retry; the query remains on req_list.
+		 */
+		if (!dot_frame_query(buf, pktlen)) {
+			dot_disconnect("write buffer overflow");
+			return;
+		}
+		dot_flush_wbuf();
+		break;
+
+	case DOT_DISCONNECTED:
+		/*
+		 * Not yet connected — start connecting.  The query stays on
+		 * req_list and will be sent by dot_send_pending() once the
+		 * TLS handshake completes.
+		 */
+		dot_connect(NULL);
+		break;
+
+	case DOT_CONNECTING:
+		/*
+		 * Connection already in progress — the query will be sent by
+		 * dot_send_pending() when the handshake fires.
+		 */
+		break;
+	}
+}
+
+/*
+ * res_enable_dot — activate DoT mode.  All subsequent queries are routed
+ * through a TLS-over-TCP connection to the specified server.
+ *
+ * Called from dns.c's configure_dot().
+ */
+void
+res_enable_dot(const struct op_sockaddr_storage *sa,
+               const char *addr_str, uint16_t port)
+{
+	/* If already enabled with same config, just ensure we're connected */
+	if (dot_active
+	    && dot_port_num == port
+	    && strcmp(dot_addr_str, addr_str) == 0) {
+		if (dot_state == DOT_DISCONNECTED)
+			dot_connect(NULL);
+		return;
+	}
+
+	/* Tear down any existing DoT connection before reconfiguring */
+	if (dot_fd != NULL) {
+		op_close(dot_fd);
+		dot_fd = NULL;
+	}
+	if (dot_reconnect_ev != NULL) {
+		op_event_delete(dot_reconnect_ev);
+		dot_reconnect_ev = NULL;
+	}
+	dot_state           = DOT_DISCONNECTED;
+	dot_wbuf_off        = 0;
+	dot_wbuf_len        = 0;
+	dot_rbuf_len        = 0;
+	dot_reconnect_delay = DOT_RECONNECT_BASE;
+
+	/* Store configuration */
+	dot_active  = true;
+	dot_port_num = port;
+	op_strlcpy(dot_addr_str, addr_str, sizeof dot_addr_str);
+	memcpy(&dot_sa, sa, sizeof dot_sa);
+
+	/* Stamp the port into the stored sockaddr */
+	if (GET_SS_FAMILY(&dot_sa) == AF_INET6)
+		((struct sockaddr_in6 *)&dot_sa)->sin6_port = htons(port);
+	else
+		((struct sockaddr_in *)&dot_sa)->sin_port = htons(port);
+
+	ilog(L_MAIN, "DoT: enabled — %s:%u (RFC 7858 TCP+TLS)",
+	     addr_str, (unsigned)port);
+
+	dot_connect(NULL);
+}
+
+/*
+ * res_disable_dot — deactivate DoT and revert to plain UDP resolution.
+ * In-flight queries will time out normally; future queries use UDP.
+ */
+void
+res_disable_dot(void)
+{
+	dot_active = false;
+
+	if (dot_reconnect_ev != NULL) {
+		op_event_delete(dot_reconnect_ev);
+		dot_reconnect_ev = NULL;
+	}
+	if (dot_fd != NULL) {
+		op_close(dot_fd);
+		dot_fd = NULL;
+	}
+	dot_state    = DOT_DISCONNECTED;
+	dot_wbuf_off = 0;
+	dot_wbuf_len = 0;
+	dot_rbuf_len = 0;
+
+	ilog(L_MAIN, "DoT: disabled — reverted to UDP resolver");
+}
+
+#else /* !HAVE_WOLFSSL */
+
+void
+res_enable_dot(const struct op_sockaddr_storage *sa,
+               const char *addr_str, uint16_t port)
+{
+	(void)sa; (void)addr_str; (void)port;
+	iwarn("DoT: wolfSSL not compiled in — secure_dns ignored");
+}
+
+void
+res_disable_dot(void)
+{
+	/* nothing — DoT was never active */
+}
+
+#endif /* HAVE_WOLFSSL */
 
 void
 build_rdns(char *buf, size_t size,
