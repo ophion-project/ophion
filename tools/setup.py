@@ -5128,7 +5128,9 @@ def menu_nuke_rebuild(build_type=None):
         err("Meson setup failed.  Fix the errors above and try again.")
         return
     ok("Meson configuration complete.")
-    print()
+
+    # ---- Check what meson actually detected --------------------------------
+    _build_warn_missing_features(build_dir)
 
     # ---- ninja build -------------------------------------------------------
     ninja = shutil.which("ninja") or shutil.which("ninja-build")
