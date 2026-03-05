@@ -153,13 +153,14 @@ def _fetch_source(key: str) -> List[Tuple[str, str]]:
         result = subprocess.run(
             [
                 "curl", "-fsSL",
+                "--connect-timeout", "10",
                 "--max-time", str(timeout),
                 "-A", "Ophion-NewsBot/1.0",
                 "--max-filesize", "524288",   # 512 KB cap
                 url,
             ],
             capture_output=True,
-            timeout=timeout + 5,
+            timeout=timeout + 15,
         )
         if result.returncode != 0:
             stderr = result.stderr.decode(errors="replace").strip()[:200]

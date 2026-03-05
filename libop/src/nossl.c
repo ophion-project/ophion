@@ -209,11 +209,12 @@ op_ssl_start_connected(op_fde_t *F      __attribute__((unused)),
                        int timeout      __attribute__((unused))) {}
 
 void
-op_connect_tcp_ssl(op_fde_t *F           __attribute__((unused)),
-                   struct sockaddr *dest  __attribute__((unused)),
-                   struct sockaddr *clocal __attribute__((unused)),
-                   CNCB *callback         __attribute__((unused)),
-                   void *data             __attribute__((unused)),
-                   int timeout            __attribute__((unused))) {}
+op_connect_tcp_ssl(op_fde_t *F                __attribute__((unused)),
+                   struct sockaddr *dest       __attribute__((unused)),
+                   struct sockaddr *clocal     __attribute__((unused)),
+                   CNCB *callback              __attribute__((unused)),
+                   void *data                  __attribute__((unused)),
+                   int timeout                 __attribute__((unused)),
+                   const char *sni_hostname    __attribute__((unused))) {}
 
 #endif /* !HAVE_WOLFSSL */

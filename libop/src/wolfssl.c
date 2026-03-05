@@ -144,6 +144,7 @@ struct ssl_connect
 	CNCB *callback;
 	void *data;
 	int timeout;
+	char sni_hostname[256];
 };
 
 static const char *op_ssl_strerror(unsigned long);
@@ -156,7 +157,8 @@ static void op_ssl_connect_realcb(op_fde_t *, int, struct ssl_connect *);
  */
 
 static void
-op_ssl_init_fd(op_fde_t *const F, const op_fd_tls_direction dir __attribute__((unused)))
+op_ssl_init_fd(op_fde_t *const F, const op_fd_tls_direction dir __attribute__((unused)),
+               const char *const sni_hostname)
 {
 	F->ssl = wolfSSL_new(ssl_ctx);
 
@@ -168,6 +170,10 @@ op_ssl_init_fd(op_fde_t *const F, const op_fd_tls_direction dir __attribute__((u
 	}
 
 	wolfSSL_set_fd(SSL_P(F), op_get_fd(F));
+
+	if(sni_hostname && *sni_hostname)
+		wolfSSL_UseSNI(SSL_P(F), WOLFSSL_SNI_HOST_NAME,
+		               sni_hostname, (unsigned short)strlen(sni_hostname));
 }
 
 static void
@@ -769,7 +775,7 @@ op_ssl_tryconn(op_fde_t *const F, const int status, void *const data)
 	F->type |= OP_FD_SSL;
 
 	op_settimeout(F, sconn->timeout, op_ssl_tryconn_timeout_cb, sconn);
-	op_ssl_init_fd(F, OP_FD_TLS_DIRECTION_OUT);
+	op_ssl_init_fd(F, OP_FD_TLS_DIRECTION_OUT, sconn->sni_hostname);
 	op_ssl_connect_common(F, sconn);
 }
 
@@ -809,7 +815,7 @@ op_ssl_start_accepted(op_fde_t *const F, ACCB *const cb, void *const data, const
 	(void) memset(&F->accept->S, 0x00, sizeof F->accept->S);
 
 	op_settimeout(F, timeout, op_ssl_timeout_cb, NULL);
-	op_ssl_init_fd(F, OP_FD_TLS_DIRECTION_IN);
+	op_ssl_init_fd(F, OP_FD_TLS_DIRECTION_IN, NULL);
 	op_ssl_accept_common(F, NULL);
 }
 
@@ -826,7 +832,7 @@ op_ssl_accept_setup(op_fde_t *const srv_F, op_fde_t *const cli_F, struct sockadd
 	(void) memcpy(&cli_F->accept->S, st, (size_t) addrlen);
 
 	op_settimeout(cli_F, 10, op_ssl_timeout_cb, NULL);
-	op_ssl_init_fd(cli_F, OP_FD_TLS_DIRECTION_IN);
+	op_ssl_init_fd(cli_F, OP_FD_TLS_DIRECTION_IN, NULL);
 	op_ssl_accept_common(cli_F, NULL);
 }
 
@@ -842,7 +848,8 @@ op_ssl_listen(op_fde_t *const F, const int backlog, const int defer_accept)
 
 void
 op_connect_tcp_ssl(op_fde_t *const F, struct sockaddr *const dest, struct sockaddr *const clocal,
-                   CNCB *const callback, void *const data, const int timeout)
+                   CNCB *const callback, void *const data, const int timeout,
+                   const char *const sni_hostname)
 {
 	if(F == NULL)
 		return;
@@ -851,6 +858,10 @@ op_connect_tcp_ssl(op_fde_t *const F, struct sockaddr *const dest, struct sockad
 	sconn->data = data;
 	sconn->callback = callback;
 	sconn->timeout = timeout;
+	if(sni_hostname && *sni_hostname)
+		op_strlcpy(sconn->sni_hostname, sni_hostname, sizeof sconn->sni_hostname);
+	else
+		sconn->sni_hostname[0] = '\0';
 
 	op_connect_tcp(F, dest, clocal, op_ssl_tryconn, sconn, timeout);
 }
@@ -872,7 +883,7 @@ op_ssl_start_connected(op_fde_t *const F, CNCB *const callback, void *const data
 	F->type |= OP_FD_SSL;
 
 	op_settimeout(F, sconn->timeout, op_ssl_tryconn_timeout_cb, sconn);
-	op_ssl_init_fd(F, OP_FD_TLS_DIRECTION_OUT);
+	op_ssl_init_fd(F, OP_FD_TLS_DIRECTION_OUT, sconn->sni_hostname);
 	op_ssl_connect_common(F, sconn);
 }
 

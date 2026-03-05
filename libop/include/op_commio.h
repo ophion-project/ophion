@@ -127,7 +127,7 @@ int op_get_sockerr(const op_fde_t *);
 void op_settimeout(op_fde_t *, time_t, PF *, void *);
 void op_checktimeouts(void *);
 void op_connect_tcp(op_fde_t *, struct sockaddr *, struct sockaddr *, CNCB *, void *, int);
-void op_connect_tcp_ssl(op_fde_t *, struct sockaddr *, struct sockaddr *, CNCB *, void *, int);
+void op_connect_tcp_ssl(op_fde_t *, struct sockaddr *, struct sockaddr *, CNCB *, void *, int, const char *);
 void op_connect_sctp(op_fde_t *, struct sockaddr_storage *connect_addrs, size_t connect_len, struct sockaddr_storage *bind_addrs, size_t bind_len, CNCB *, void *, int);
 int op_connect_sockaddr(const op_fde_t *, struct sockaddr *addr, int len);
 
