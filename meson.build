@@ -425,6 +425,7 @@ summary({
 summary({
   'Build type':        get_option('buildtype'),
   'Optimization':      get_option('optimization'),
+  'Debug symbols':     get_option('debug'),
   'PIE':               get_option('b_pie'),
   'LTO':               get_option('b_lto'),
   'FORTIFY':           get_option('optimization') not in ['0', 'plain'],

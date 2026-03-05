@@ -3423,35 +3423,14 @@ def menu_geoip(conf):
 
 def menu_newsd(conf):
     section("News Bot")
-    info("Ophion has two news-bot options:")
+    info("The Ophion news bot (m_news.py) runs inside the ircd as a pseudo-client.")
+    info("No daemon, no external process, no IRC connection needed.")
+    info("  • Introduces NewsBot with umode +S (service protection)")
+    info("  • Auto-voiced +v on join; immune to kick and flood limits")
+    info("  • 19 built-in RSS sources across world, tech, politics, sports, and more")
+    info("  • Commands: !news, !sources, !newshelp, !newsjoin, !newspart")
     print()
-    info("  1) m_news.py  — in-process Python module (recommended)")
-    info("       Runs inside the ircd as a pseudo-client (umode +S).")
-    info("       Auto-voiced +v on join; kick- and devoice-protected.")
-    info("       No daemon, no SASL config, no external process needed.")
-    info("       Config is at the top of python_modules/m_news.py.")
-    print()
-    info("  2) newsd      — external Python daemon")
-    info("       Connects to Ophion as a separate IRC client via SASL PLAIN.")
-    info("       Runs in its own process; survives ircd restarts.")
-    info("       Requires its own newsd.conf and an operator{} block.")
-    print()
-    info("m_news.py has 6 built-in sources; newsd supports many more.")
-    print()
-
-    choice = prompt(
-        "Which news bot do you want to set up",
-        choices=["in-process module", "external daemon", "cancel"],
-        default="in-process module",
-    )
-
-    if choice == "cancel":
-        return
-
-    if choice == "in-process module":
-        _menu_news_module(conf)
-    else:
-        _menu_newsd_daemon(conf)
+    _menu_news_module(conf)
 
 
 def _menu_news_module(conf):
@@ -3496,16 +3475,21 @@ def _menu_news_module(conf):
 
 
 def _menu_newsd_daemon(conf):
-    """Set up the external newsd daemon."""
-    section("newsd — External News Daemon")
-    info("newsd is a standalone Python daemon that connects to Ophion via SASL PLAIN")
-    info("and delivers news headlines from 35+ RSS sources.")
+    """Redirect: newsd is superseded by the in-process m_news.py module."""
+    section("newsd — Superseded")
+    warn("The external newsd daemon has been replaced by the in-process m_news.py module.")
+    warn("m_news.py runs inside the ircd, requires no IRC connection, no SASL config,")
+    warn("and no external process.  It introduces a proper pseudo-client (umode +S).")
     print()
-    info("Note: for a service-protected in-process news bot (recommended), use the")
-    info("m_news.py module instead — it runs inside the ircd and introduces a proper")
-    info("pseudo-client with umode +S (service protection).")
+    info("Redirecting to the m_news.py setup...")
     print()
-    info("Requirements:   pip3 install feedparser   (optional but recommended)")
+    _menu_news_module(conf)
+
+
+def _menu_newsd_daemon_legacy(conf):
+    """Legacy external-daemon setup — kept for reference only, not reachable from menus."""
+    section("newsd — External News Daemon (Legacy)")
+    info("This code path is no longer used.  The news bot is now m_news.py (in-process).")
     print()
 
     # Show current newsd.conf path if recorded
@@ -3553,32 +3537,40 @@ def _show_newsd_command_reference():
         ("!news world",                     "World news from all sources"),
         ("!news us",                        "US / American news"),
         ("!news politics",                  "Politics coverage"),
-        ("!news tech",                      "Technology: TechCrunch, Ars, Wired, etc."),
-        ("!news science",                   "Science: Nature, New Scientist, ScienceDaily"),
-        ("!news business",                  "Business & markets"),
-        ("!news finance",                   "Financial: Bloomberg, WSJ, FT, Economist"),
-        ("!news sports",                    "Sports: ESPN"),
-        ("!news health",                    "Health & medicine"),
-        ("!news environment",               "Environment & climate"),
-        ("!news <topic> left",              "Left-leaning sources: Guardian, NPR, Intercept"),
-        ("!news <topic> center",            "Centrist sources: AP, Reuters, BBC, Al Jazeera"),
-        ("!news <topic> right",             "Right-leaning sources: Fox News, NY Post"),
-        ("!news <topic> libertarian",       "Libertarian: Reason magazine"),
-        ("!news <topic> center-left",       "Centre-left: CNN, NBC, ABC, Washington Post"),
-        ("!news <topic> center-right",      "Centre-right: WSJ, Bloomberg, Economist, FT"),
-        ("!news bbc",                       "BBC only"),
-        ("!news reuters",                   "Reuters only"),
+        ("!news tech",                      "Technology: Ars Technica, The Verge, Wired, TechCrunch"),
+        ("!news science",                   "Science: Ars Technica, Wired, Scientific American"),
+        ("!news business",                  "Business & markets: Reuters, CNBC, WSJ, TechCrunch"),
+        ("!news finance",                   "Financial: WSJ, CNBC"),
+        ("!news sports",                    "Sports: ESPN, CBS Sports"),
+        ("!news health",                    "Health: Scientific American"),
+        ("!news environment",               "Environment & climate: The Guardian"),
+        ("!news entertainment",             "Entertainment: The Verge"),
+        ("!news <topic> center-left",       "Centre-left: NPR, Guardian, NY Times, Wired, Verge"),
+        ("!news <topic> center",            "Centrist: AP, Reuters, BBC, Al Jazeera, Politico, The Hill"),
+        ("!news <topic> center-right",      "Centre-right: Wall Street Journal"),
+        ("!news <topic> right",             "Right-leaning: Fox News"),
         ("!news ap",                        "AP News only"),
-        ("!news fox",                       "Fox News only"),
-        ("!news nytimes",                   "New York Times only"),
-        ("!news wapo",                      "Washington Post only"),
-        ("!news wsj",                       "Wall Street Journal only"),
-        ("!news bloomberg",                 "Bloomberg only"),
-        ("!news guardian",                  "The Guardian (World edition)"),
+        ("!news reuters",                   "Reuters only"),
+        ("!news bbc",                       "BBC World only"),
         ("!news aljazeera",                 "Al Jazeera only"),
-        ("!sources",                        "List all 35+ source keys"),
+        ("!news guardian",                  "The Guardian only"),
+        ("!news nyt",                       "NY Times only"),
+        ("!news npr",                       "NPR only"),
+        ("!news politico",                  "Politico only"),
+        ("!news hill",                      "The Hill only"),
+        ("!news fox",                       "Fox News only"),
+        ("!news ars",                       "Ars Technica only"),
+        ("!news verge",                     "The Verge only"),
+        ("!news wired",                     "Wired only"),
+        ("!news techcrunch",                "TechCrunch only"),
+        ("!news sciam",                     "Scientific American only"),
+        ("!news wsj",                       "Wall Street Journal only"),
+        ("!news cnbc",                      "CNBC only"),
+        ("!news espn",                      "ESPN only"),
+        ("!news cbssports",                 "CBS Sports only"),
+        ("!sources",                        "List all 19 source keys"),
         ("!sources tech",                   "List tech-topic sources"),
-        ("!sources left",                   "List left-leaning sources"),
+        ("!sources center-left",            "List centre-left sources"),
         ("!sources center",                 "List centrist sources"),
         ("!newshelp",                       "Show command usage in channel"),
         ("!newsjoin #channel",              "Make bot join #channel (oper nicks only)"),
@@ -3590,156 +3582,32 @@ def _show_newsd_command_reference():
     prompt("Press Enter to continue", default="")
 
 
-def _menu_newsd_conf(conf, found_conf):
+def _menu_newsd_conf(conf, found_conf=None):
+    """Redirect: newsd.conf is no longer used; configuration lives in m_news.py."""
+    warn("newsd.conf (external daemon config) is no longer used.")
+    warn("The news bot (m_news.py) is in-process — it has no IRC connection to configure.")
     print()
-    section("newsd.conf Setup")
-
-    default_path = found_conf or "/etc/ophion/newsd.conf"
-    conf_path = prompt("Path to newsd.conf", default=default_path)
-
-    # Load existing conf if present
-    existing_cfg = {}
-    if os.path.exists(conf_path):
-        try:
-            import json as _json
-            with open(conf_path) as f:
-                existing_cfg = _json.load(f)
-            info(f"Loaded existing config from {conf_path}")
-        except Exception as exc:
-            warn(f"Could not read {conf_path}: {exc}")
-
+    info("Configuration lives at the top of python_modules/m_news.py in the CONF dict:")
+    info('  CONF["service_nick"]       — bot nick shown in channel  (default: NewsBot)')
+    info('  CONF["service_channels"]   — channels to join at load   (default: [])')
+    info('  CONF["command_prefix"]     — trigger character           (default: !)')
+    info('  CONF["max_headlines"]      — headlines returned per query (default: 5)')
+    info('  CONF["auto_post_interval"] — seconds between auto-posts  (0 = off)')
+    info('  CONF["auto_post_channels"] — channels to auto-post to    (default: [])')
+    info('  CONF["auto_post_topic"]    — topic used for auto-posts   (default: world)')
+    info('  CONF["cache_ttl"]          — feed cache lifetime seconds  (default: 300)')
+    info('  CONF["fetch_timeout"]      — curl timeout seconds         (default: 15)')
     print()
-    subsection("IRC Connection")
-    host = prompt("IRC server host", default=existing_cfg.get("host", "127.0.0.1"))
-    port = int(prompt("IRC server port", default=str(existing_cfg.get("port", 6667))))
-    use_ssl = prompt_yn("Use SSL/TLS?", default="yes" if existing_cfg.get("ssl") else "no")
-    nick = prompt("Bot nickname", default=existing_cfg.get("nick", "NewsBot"))
-    realname = prompt("Bot real name", default=existing_cfg.get("realname", "Ophion News Service"))
-    print()
-
-    subsection("Authentication")
-    info("Ophion uses SASL PLAIN for authentication.  The bot logs in with an")
-    info("operator block name and password during connection — this identifies")
-    info("the nick with services and opers it up automatically in one step.")
-    info("Set up an operator{} block for the bot first (see option 2 in this menu),")
-    info("then optionally link it to a services account with /ACCOUNTOPER.")
-    sasl_account = prompt("Operator block name (blank to skip)",
-                          default=existing_cfg.get("sasl_account", ""))
-    sasl_pass = ""
-    if sasl_account:
-        sasl_pass = prompt("Operator password", secret=True,
-                           default=existing_cfg.get("sasl_pass", ""))
-    print()
-
-    subsection("Channels")
-    info("Channels the bot joins at startup (comma-separated, e.g. #news,#world)")
-    existing_joins = existing_cfg.get("autojoin", ["#news"])
-    existing_joins_str = ",".join(existing_joins) if existing_joins else "#news"
-    joins_str = prompt("Auto-join channels", default=existing_joins_str)
-    autojoin = [c.strip() for c in joins_str.split(",") if c.strip()]
-    print()
-
-    subsection("News Delivery")
-    prefix = prompt("Command prefix", default=existing_cfg.get("command_prefix", "!"))
-    max_h = int(prompt("Max headlines per command (1–15)",
-                        default=str(existing_cfg.get("max_headlines", 5))))
-    print()
-
-    subsection("Auto-posting (optional)")
-    info("Set interval > 0 to have the bot automatically post headlines on a timer.")
-    interval = int(prompt("Auto-post interval in seconds (0 = off)",
-                          default=str(existing_cfg.get("auto_post_interval", 0))))
-    auto_channels = []
-    auto_topic = "world"
-    if interval > 0:
-        auto_ch_str = prompt("Auto-post to channels (comma-separated)",
-                             default=",".join(existing_cfg.get("auto_post_channels", ["#news"])))
-        auto_channels = [c.strip() for c in auto_ch_str.split(",") if c.strip()]
-        auto_topic = prompt(
-            "Auto-post topic",
-            default=existing_cfg.get("auto_post_topic", "world"),
-            choices=["world","us","politics","tech","science","business","sports","health","environment","entertainment"],
-        )
-    print()
-
-    # Build config dict
-    import json as _json
-    new_cfg = dict(existing_cfg)
-    new_cfg.update({
-        "host":               host,
-        "port":               port,
-        "ssl":                use_ssl,
-        "nick":               nick,
-        "user":               nick.lower()[:10],
-        "realname":           realname,
-        "sasl_account":       sasl_account,
-        "sasl_pass":          sasl_pass,
-        "autojoin":           autojoin,
-        "command_prefix":     prefix,
-        "max_headlines":      max(1, min(15, max_h)),
-        "auto_post_interval": interval,
-        "auto_post_channels": auto_channels,
-        "auto_post_topic":    auto_topic,
-        "cache_ttl":          existing_cfg.get("cache_ttl", 300),
-        "fetch_timeout":      existing_cfg.get("fetch_timeout", 15),
-    })
-    # Remove comment-only keys from the example config
-    for k in list(new_cfg.keys()):
-        if k.startswith("//") or k.startswith("_"):
-            del new_cfg[k]
-
-    try:
-        os.makedirs(os.path.dirname(os.path.abspath(conf_path)), exist_ok=True)
-        with open(conf_path, "w") as f:
-            _json.dump(new_cfg, f, indent=4)
-            f.write("\n")
-        ok(f"newsd.conf written to: {conf_path}")
-    except Exception as exc:
-        error(f"Could not write {conf_path}: {exc}")
-        return
-
-    # Record path in ircd.conf comment
-    conf.upsert_newsd(conf_path=conf_path)
-
-    print()
-    info("To start the news bot:")
-    info(f"  newsd {conf_path}")
-    info("Or run from source:")
-    info(f"  python3 newsd/newsd.py {conf_path}")
 
 
 def _menu_newsd_oper(conf):
+    """No-op: operator blocks are not needed for the in-process news bot."""
     print()
-    section("Add IRC Operator Block for NewsBot")
-    info("An operator block lets the news bot authenticate as an IRC operator,")
-    info("giving it immunity to flood limits and stronger service protection.")
+    section("NewsBot — No Operator Block Needed")
+    info("The m_news.py news bot runs as a pseudo-client (umode +S) inside the ircd.")
+    info("It does not connect via IRC and does not require an operator{} block.")
+    info("Service protection (kick immunity, flood bypass) is built in automatically.")
     print()
-    info("This will add/update an operator{} block in ircd.conf.")
-    print()
-
-    oper_name = prompt("Oper name (shown in /whois)", default="newsbot")
-    oper_pass = prompt("Oper password (choose a strong random password)", secret=True)
-    if not oper_pass:
-        warn("No password entered — skipping oper block creation.")
-        return
-    host = prompt("User@host mask for the oper block", default=f"{oper_name}@127.0.0.1")
-
-    # Use the conf's existing operator upsert machinery
-    try:
-        conf.upsert_operator(oper_name, user=host, password=oper_pass,
-                             privset="service")
-        ok(f"Operator block '{oper_name}' added/updated in ircd.conf.")
-        info(f"Set oper_name={oper_name!r} and oper_pass=<password> in newsd.conf.")
-    except Exception as exc:
-        error(f"Could not add operator block: {exc}")
-        info("Add the following to ircd.conf manually:")
-        print(f"""
-  operator "{oper_name}" {{
-      user     = "{host}";
-      password = "{oper_pass}";
-      privset  = "service";
-  }};
-""")
 
 
 # ---------------------------------------------------------------------------
