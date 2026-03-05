@@ -43,7 +43,7 @@
  *   privset "admin" {
  *       privs = oper:admin;
  *   };
- *   /* Then the oper can /mode <nick> +H to hide their status. */
+ *   Then the oper can /mode <nick> +H to hide their status.
  */
 
 #include "stdinc.h"
