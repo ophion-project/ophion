@@ -313,13 +313,11 @@ cmd_status(struct Client *source_p,
            const char **errmsg __attribute__((unused)))
 {
 	sendto_one_notice(source_p,
-	    ":FILTER status: %s | active patterns: %d | "
-	    "pending: %s (%d pattern%s)",
-	    filter_enabled ? "enabled" : "disabled",
-	    active.len,
-	    fill_state == FS_FILLING ? "filling" : "idle",
-	    pending.len,
-	    pending.len == 1 ? "" : "s");
+	    ":FILTER: %s, %d active pattern%s, fill %s%s",
+	    filter_enabled ? "enabled" : "DISABLED",
+	    active.len, active.len == 1 ? "" : "s",
+	    fill_state == FS_FILLING ? "in progress" : "idle",
+	    fill_state == FS_FILLING ? " (use APPLY or ABORT)" : "");
 	return 0;
 }
 
@@ -334,8 +332,7 @@ cmd_list(struct Client *source_p,
 	sendto_one_notice(source_p, ":FILTER: %d active pattern%s:",
 	                  active.len, active.len == 1 ? "" : "s");
 	for (int i = 0; i < active.len; i++) {
-		sendto_one_notice(source_p,
-		    ":[%u] flags=%-16s %s",
+		sendto_one_notice(source_p, ":[%3u] %-16s  %s",
 		    active.pats[i].id,
 		    flags_str(active.pats[i].actions),
 		    active.pats[i].expr);
@@ -593,14 +590,12 @@ mo_setfilter(struct MsgBuf *msgbuf __attribute__((unused)),
 	}
 
 	const char *token, *subcmd, *arg = NULL;
-	int for_me = 0;
 
 	if (parc >= 4 && match(parv[1], me.name)) {
 		/* Remote form: SETFILTER <mask> <token> <subcmd> [<arg>] */
 		token  = parv[2];
 		subcmd = parv[3];
 		arg    = parc >= 5 ? parv[4] : NULL;
-		for_me = 1;
 		sendto_match_servs(source_p, parv[1], CAP_ENCAP, NOCAPS,
 		                   "ENCAP %s SETFILTER %s %s%s%s",
 		                   parv[1], token, subcmd,
@@ -611,7 +606,6 @@ mo_setfilter(struct MsgBuf *msgbuf __attribute__((unused)),
 		token  = parv[1];
 		subcmd = parv[2];
 		arg    = parc >= 4 ? parv[3] : NULL;
-		for_me = 1;
 	} else {
 		sendto_one_notice(source_p,
 		    ":Usage: SETFILTER <token> "
@@ -619,13 +613,11 @@ mo_setfilter(struct MsgBuf *msgbuf __attribute__((unused)),
 		return;
 	}
 
-	if (for_me) {
-		const char *errmsg = NULL;
-		if (do_setfilter(source_p, token, subcmd, arg, &errmsg) == 0)
-			sendto_one_notice(source_p, ":SETFILTER: ok");
-		else
-			sendto_one_notice(source_p, ":SETFILTER: error — %s", errmsg);
-	}
+	const char *errmsg = NULL;
+	if (do_setfilter(source_p, token, subcmd, arg, &errmsg) == 0)
+		sendto_one_notice(source_p, ":SETFILTER: ok");
+	else
+		sendto_one_notice(source_p, ":SETFILTER: error — %s", errmsg);
 }
 
 /* -------------------------------------------------------------------------
@@ -674,8 +666,14 @@ match_text(const char *subject, size_t sublen, unsigned *match_id)
 }
 
 /*
- * build_subject — construct the match string into *buf (size buflen).
- * Returns the number of bytes written (excluding NUL), or 0 on error.
+ * build_subject — write the match string for one message into *buf.
+ *
+ * Format:  <form>:<nick>!<user>@<host>#<svc> <CMD> [<target>] :<text>
+ *
+ * Compile-time knobs FILTER_NICK/USER/HOST control whether real values
+ * or wildcards ("*") are substituted for those fields.
+ *
+ * Returns the byte count written (excluding NUL), or 0 on error.
  */
 static size_t
 build_subject(char *buf, size_t buflen,
@@ -685,25 +683,13 @@ build_subject(char *buf, size_t buflen,
               const char *target,
               const char *msg)
 {
-	int n = snprintf(buf, buflen,
-	                 "%s:%s!%s@%s#%c %s%s%s :%s",
-	                 form,
-#if FILTER_NICK
-	                 source->name,
-#else
-	                 "*",
-#endif
-#if FILTER_USER
-	                 source->username,
-#else
-	                 "*",
-#endif
-#if FILTER_HOST
-	                 source->host,
-#else
-	                 "*",
-#endif
-	                 (source->user && source->user->suser[0]) ? '1' : '0',
+	const char *nick = FILTER_NICK ? source->name     : "*";
+	const char *user = FILTER_USER ? source->username : "*";
+	const char *host = FILTER_HOST ? source->host     : "*";
+	char        svc  = (source->user && source->user->suser[0]) ? '1' : '0';
+
+	int n = snprintf(buf, buflen, "%s:%s!%s@%s#%c %s%s%s :%s",
+	                 form, nick, user, host, svc,
 	                 command,
 	                 target ? " " : "",
 	                 target ? target : "",
