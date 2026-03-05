@@ -2429,26 +2429,38 @@ def _compile_mkdhparam():
     return None
 
 
-def _gen_dh(tls_dir):
-    """Write a 2048-bit DH parameter file to tls_dir/dhparams.pem.
+def _gen_dh(tls_dir, force=False):
+    """Write a 2048-bit DH parameter file to tls_dir/dhparams.pem via ophion-mkdhparam.
 
     DH params are only needed for TLS 1.2 DHE cipher suites; TLS 1.3 uses
     ECDHE exclusively and does not need them.
 
-    Tries, in order:
-      1. ophion-mkdhparam found in PATH or meson build tree  (instant)
-      2. Compile ophion-mkdhparam from tools/mkdhparam.c     (instant after compile)
-      3. openssl dhparam 2048                                 (slow, ~5-30s)
+    If force=True the existing file is removed before regenerating (used by
+    --nuke / --nuke-debug so the newly compiled ophion-mkdhparam is always used).
     """
     dh_path = os.path.join(tls_dir, "dhparams.pem")
+
+    if force and os.path.exists(dh_path):
+        try:
+            os.remove(dh_path)
+        except OSError as e:
+            warn(f"Could not remove stale dhparams.pem: {e}")
+
     if os.path.exists(dh_path):
-        return
+        # Validate the file — a truncated or empty file from a previous failed
+        # run must be regenerated, not silently reused.
+        try:
+            with open(dh_path) as _f:
+                _contents = _f.read()
+            if ("-----BEGIN DH PARAMETERS-----" in _contents and
+                    "-----END DH PARAMETERS-----" in _contents):
+                return                           # file looks valid, nothing to do
+            warn(f"DH parameters file is malformed: {dh_path} — regenerating")
+        except OSError:
+            pass                                 # fall through to regenerate
     os.makedirs(tls_dir, exist_ok=True)
 
-    # --- Method 1: ophion-mkdhparam already built/installed ---
     mkdhparam = _find_mkdhparam()
-
-    # --- Method 2: compile from source ---
     if not mkdhparam:
         info("ophion-mkdhparam not found — compiling from source…")
         mkdhparam = _compile_mkdhparam()
@@ -2458,27 +2470,16 @@ def _gen_dh(tls_dir):
             warn("Could not compile ophion-mkdhparam (wolfssl or cc missing).")
 
     if mkdhparam:
-        info("Writing DH parameters via ophion-mkdhparam (RFC 3526 Group 14, instant)…")
-        r = subprocess.run([mkdhparam, "-bits", "2048", "-out", dh_path],
+        info("Generating DH parameters via ophion-mkdhparam…")
+        r = subprocess.run([mkdhparam, "-bits", "2048", "-generate", "-out", dh_path],
                            capture_output=True)
         if r.returncode == 0:
             ok(f"DH params: {dh_path}")
             return
         warn(f"ophion-mkdhparam failed: {r.stderr.decode(errors='replace').strip()}")
 
-    # --- Method 3: openssl dhparam fallback ---
-    openssl = shutil.which("openssl")
-    if openssl:
-        info("Generating DH parameters via openssl dhparam 2048 (may take a moment)…")
-        r = subprocess.run([openssl, "dhparam", "-out", dh_path, "2048"],
-                           capture_output=True)
-        if r.returncode == 0:
-            ok(f"DH params: {dh_path}")
-            return
-        warn(f"openssl dhparam failed: {r.stderr.decode(errors='replace').strip()}")
-
     warn("Could not generate DH parameters.  DHE cipher suites will be disabled.")
-    warn(f"To generate manually:  openssl dhparam -out {dh_path} 2048")
+    warn(f"To generate manually:  ophion-mkdhparam -bits 2048 -generate -out {dh_path}")
 
 
 # ---------------------------------------------------------------------------
@@ -3425,9 +3426,9 @@ def menu_newsd(conf):
     info("Ophion has two news-bot options:")
     print()
     info("  1) m_news.py  — in-process Python module (recommended)")
-    info("       Runs inside the ircd; no external process or SASL setup needed.")
-    info("       Load with /modload m_news.py.  Responds to !news, !sources,")
-    info("       !newshelp in any channel; supports auto-post timer.")
+    info("       Runs inside the ircd as a pseudo-client (umode +S).")
+    info("       Auto-voiced +v on join; kick- and devoice-protected.")
+    info("       No daemon, no SASL config, no external process needed.")
     info("       Config is at the top of python_modules/m_news.py.")
     print()
     info("  2) newsd      — external Python daemon")
@@ -3435,7 +3436,7 @@ def menu_newsd(conf):
     info("       Runs in its own process; survives ircd restarts.")
     info("       Requires its own newsd.conf and an operator{} block.")
     print()
-    info("Both offer the same 35+ RSS sources, topic/leaning filters, and commands.")
+    info("m_news.py has 6 built-in sources; newsd supports many more.")
     print()
 
     choice = prompt(
@@ -3471,12 +3472,15 @@ def _menu_news_module(conf):
 
     print()
     info("Configuration is at the top of python_modules/m_news.py:")
-    info('  CONF["service_nick"]       — bot nick shown in channel (default: NewsBot)')
-    info('  CONF["command_prefix"]     — trigger char (default: !)')
-    info('  CONF["max_headlines"]      — max per request (default: 5)')
-    info('  CONF["auto_post_interval"] — seconds between auto-posts (0 = off)')
-    info('  CONF["auto_post_channels"] — channels to auto-post to')
+    info('  CONF["service_nick"]       — bot nick shown in channel  (default: NewsBot)')
+    info('  CONF["service_channels"]   — channels to join at load   (default: [])')
+    info('  CONF["command_prefix"]     — trigger character           (default: !)')
+    info('  CONF["max_headlines"]      — headlines returned per query (default: 5)')
+    info('  CONF["auto_post_interval"] — seconds between auto-posts  (0 = off)')
+    info('  CONF["auto_post_channels"] — channels to auto-post to    (default: [])')
+    info('  CONF["auto_post_topic"]    — topic used for auto-posts   (default: world)')
     info('  CONF["cache_ttl"]          — feed cache lifetime in seconds (default: 300)')
+    info('  CONF["fetch_timeout"]      — curl timeout in seconds     (default: 15)')
     print()
     info("After adding to ircd.conf, load it live with:")
     info("  /modload m_news.py")
@@ -3487,6 +3491,7 @@ def _menu_news_module(conf):
     info("  !news [topic] [leaning] [source]   — fetch headlines")
     info("  !sources [filter]                  — list source keys")
     info("  !newshelp                           — usage summary")
+    info("  !newsjoin #chan / !newspart #chan   — join or leave a channel (oper only)")
     print()
 
 
@@ -3577,7 +3582,7 @@ def _show_newsd_command_reference():
         ("!sources center",                 "List centrist sources"),
         ("!newshelp",                       "Show command usage in channel"),
         ("!newsjoin #channel",              "Make bot join #channel (oper nicks only)"),
-        ("!newsleave #channel",             "Make bot leave #channel (oper nicks only)"),
+        ("!newspart #channel",              "Make bot leave #channel (oper nicks only)"),
     ]
     for cmd, desc in rows:
         print(f"  {cmd:<40} {desc}")
@@ -3675,6 +3680,8 @@ def _menu_newsd_conf(conf, found_conf):
         "auto_post_interval": interval,
         "auto_post_channels": auto_channels,
         "auto_post_topic":    auto_topic,
+        "cache_ttl":          existing_cfg.get("cache_ttl", 300),
+        "fetch_timeout":      existing_cfg.get("fetch_timeout", 15),
     })
     # Remove comment-only keys from the example config
     for k in list(new_cfg.keys()):
@@ -5169,6 +5176,12 @@ def menu_nuke_rebuild(build_type=None):
     ok(f"  Binary  : {prefix}/bin/ophion")
     ok(f"  Modules : {prefix}/modules/")
     print()
+
+    # Regenerate dhparams.pem using the freshly built ophion-mkdhparam so the file
+    # is always in sync with the binary that produced it.
+    _gen_dh(os.path.join(prefix, "etc", "tls"), force=True)
+    print()
+
     info("To start the server:")
     info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf")
 

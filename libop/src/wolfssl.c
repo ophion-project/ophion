@@ -482,9 +482,16 @@ build_ssl_ctx(const char *certfile, const char *keyfile,
 	{
 		op_lib_log("%s: no DH parameters file specified", __func__);
 	}
+	else if(access(dhfile, R_OK) != 0)
+	{
+		op_lib_log("%s: DH parameters file not readable: '%s': %s",
+		           __func__, dhfile, strerror(errno));
+	}
 	else if(wolfSSL_CTX_SetTmpDH_file(ctx, dhfile, WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
 	{
-		op_lib_log("%s: wolfSSL_CTX_SetTmpDH_file ('%s'): failed", __func__, dhfile);
+		op_lib_log("%s: wolfSSL_CTX_SetTmpDH_file ('%s'): failed — "
+		           "run 'python3 setup.py' to regenerate dhparams.pem",
+		           __func__, dhfile);
 	}
 
 	if(wolfSSL_CTX_set_cipher_list(ctx, cipherlist) != 1)
