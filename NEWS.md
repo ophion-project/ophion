@@ -940,7 +940,106 @@ as BOPM if open proxy detection is needed.
 - `max_mode_params`: maximum number of MODE parameters accepted per command (default 4).
 - `mode_broadcast_params`: maximum MODE params included when broadcasting to servers.
 
+#### Oper privilege consolidation and `umode +H` hide-oper (2026)
+
+The oper privilege system has been consolidated from ~25 discrete strings down
+to ~14 clearly-named tokens grouped by capability area.  Backward-compatible
+macro aliases are preserved throughout the C source so existing modules compile
+without changes.
+
+**Renamed/merged privileges:**
+
+| Old string(s) | New string | Notes |
+|---|---|---|
+| `oper:unkline`, `oper:kline`, `oper:xline`, `oper:resv` | `oper:ban` | All local ban management under one token |
+| `oper:global_kline`, `oper:global_xline`, `oper:global_resv` | `oper:ban_global` | Remote ban management |
+| `oper:kill`, `oper:local_kill` | `oper:kill` / `oper:kill_global` | Kill local vs network-wide |
+| `oper:die`, `oper:rehash` | `oper:server` | Server-management commands |
+| `oper:remoteban` | merged into `oper:ban_global` | |
+| `auspex:umodes` | `auspex:info` | See other users' modes, IPs, full WHOIS |
+| `mode:admin` | removed | `oper:admin` always sets `umode +a` automatically |
+| `mode:hidden` | removed | Replaced by runtime `umode +H` (see below) |
+
+**`umode +H` — hide oper/admin status**
+
+Any IRC operator may now set `umode +H` to hide their oper and admin status
+from users who do not have `auspex:oper`:
+
+- Hidden opers do not appear in `/stats p` for non-auspex users.
+- `/WHOIS` does not show the operator or admin line to non-auspex users.
+- Both `+o` (oper) and `+a` (admin) badges are concealed simultaneously.
+- `+H` is cleared automatically when the oper de-opers (`-o`).
+- Opers with `auspex:oper` always see through `+H`.
+
+Setting `+H` does not require a privilege flag — it is a self-applicable mode
+available to all opers.  Hiding admin status only (leaving oper visible) is
+also possible by removing `+a` independently:
+
+```
+/mode nick +H     hide both oper and admin status
+/mode nick -H     reveal status again
+/mode nick -a     show as regular oper, hide admin badge only
+```
+
+The `mode:hidden` privilege flag and the old `IsOperInvis`/`IsOperHiddenAdmin`
+macros have been removed.  The `no_oper_invis` extension now checks `IsHideOper`
+(`umode +H`) rather than the removed flag.
+
+**Note on `helpops`:** The helpops extension (`extensions/helpops.c`) used
+`umode +H` previously (via `find_umode_slot()`).  It has been moved to
+`umode +h` (lowercase) to avoid conflict with the new static `+H` assignment.
+
+#### filter.c 0.6 — PCRE2 rewrite, pattern IDs, LIST/STATUS/REMOVE (2026)
+
+The `extensions/filter.so` spam filter has been fully rewritten:
+
+**Backend: Hyperscan → PCRE2**
+
+The previous version required patterns to be compiled offline with the
+Hyperscan toolchain and uploaded as base64-encoded binary blobs.  The new
+version uses [PCRE2](https://github.com/PCRE2Project/pcre2) compiled directly
+on the server at `SETFILTER … APPLY` time.  No external tooling, no binary
+blobs, no special build environment required.
+
+Patterns support the full PCRE2 regex syntax and are compiled with
+`PCRE2_CASELESS | PCRE2_UTF | PCRE2_UCP` plus JIT compilation on platforms
+that support it.
+
+**New SETFILTER sub-commands**
+
+Two new management sub-commands have been added alongside the existing
+`NEW`/`ADD`/`APPLY`/`ABORT`/`DROP`/`ENABLE`/`DISABLE`:
+
+| Sub-command | Description |
+|---|---|
+| `SETFILTER <token> LIST` | List all active patterns with their IDs, flags, and regex strings |
+| `SETFILTER <token> STATUS` | Show enabled/disabled state, active pattern count, and fill-cycle state |
+| `SETFILTER <token> REMOVE <id>` | Remove one active pattern by ID without a full reload cycle |
+
+**Pattern IDs**
+
+Every pattern is now assigned a sequential integer ID at `ADD` time.  IDs are
+monotonically increasing and never reused within a session.  `REMOVE <id>`
+uses these IDs; `LIST` displays them.
+
+**Improved alarm messages**
+
+`alarm` action notices now include the matching pattern's ID:
+
+```
+FILTER#<id>: nick!user@host [ip] CMD [target]
+```
+
+**Server-split safety**
+
+An in-progress `NEW`…`ADD` fill cycle is automatically aborted when a server
+splits.  An SNO_GENERAL notice is sent to opers: `"FILTER: pending fill aborted
+due to server split."`.
+
+**Module version:** 0.4 (Hyperscan) → 0.5 (PCRE2 initial) → 0.6 (current)
+
 #### code
+
 - `make_conf(void)`, `temp_conf_bucket()` helper in `ircd/s_conf.c`.
 - Removed all static-local buffers in `modules/core/m_join.c`.
 - `set_final_mode` uses `SETDIR` macro; `remove_our_modes` uses `mode_strip_table`.

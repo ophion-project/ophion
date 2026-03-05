@@ -81,7 +81,17 @@ m_sendbans.c        - SENDBANS: push local bans to a remote server (operator).
 Monitoring and Policy Extensions
 ----------------------------------
 
-filter.c            - Word/pattern filter for channel messages.
+filter.c            - PCRE2-based spam filter (v0.6).  Operators manage
+                      patterns at runtime via the SETFILTER command using a
+                      transactional cycle: NEW → ADD <flags> :<pat> → APPLY.
+                      Additional sub-commands: LIST, STATUS, REMOVE <id>,
+                      DROP, ABORT, ENABLE, DISABLE.
+                      Pattern flags: drop (discard), kill (disconnect),
+                      alarm (SNO_GENERAL notice).  Patterns are full PCRE2
+                      regexes compiled with JIT on the server — no external
+                      tooling or binary blobs required.
+                      Defines umode +u (user self-exempt) and cmode +u
+                      (channel exempt).  Requires libpcre2-8.
 
 force_user_invis.c  - Force all users to have umode +i (invisible) set.
 
@@ -100,7 +110,7 @@ no_kill_services.c  - Prevent KILL of service pseudoclients.
 no_locops.c         - Disable the LOCOPS command.
 
 no_oper_invis.c     - Disallow IRC operators setting umode +i (invisible)
-                      unless they have the hidden_oper privilege flag.
+                      unless they have umode +H (hide oper) active.
 
 override.c          - OVERRIDE: allow privileged opers to override channel
                       modes and bans.
