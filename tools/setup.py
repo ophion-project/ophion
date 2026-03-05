@@ -2339,7 +2339,7 @@ def menu_tls(conf, mode):
 
     if choice in ("1","2","3") and cert and key:
         _gen_dh(tls_dir)
-        dh_path = os.path.join(tls_dir, "dhparams.pem")
+        dh_path = os.path.join(tls_dir, "dh.pem")
 
         info("")
         info("Client certificate (certfp) authentication lets users identify to")
@@ -2429,18 +2429,23 @@ def _compile_mkdhparam():
     return None
 
 
-def _gen_dh(tls_dir):
-    """Write a 2048-bit DH parameter file to tls_dir/dhparams.pem.
+def _gen_dh(tls_dir, force=False):
+    """Write a 2048-bit DH parameter file to tls_dir/dh.pem via ophion-mkdhparam.
 
     DH params are only needed for TLS 1.2 DHE cipher suites; TLS 1.3 uses
     ECDHE exclusively and does not need them.
 
-    Tries, in order:
-      1. ophion-mkdhparam found in PATH or meson build tree  (instant)
-      2. Compile ophion-mkdhparam from tools/mkdhparam.c     (instant after compile)
-      3. openssl dhparam 2048                                 (slow, ~5-30s)
+    If force=True the existing file is removed before regenerating (used by
+    --nuke / --nuke-debug so the newly compiled ophion-mkdhparam is always used).
     """
-    dh_path = os.path.join(tls_dir, "dhparams.pem")
+    dh_path = os.path.join(tls_dir, "dh.pem")
+
+    if force and os.path.exists(dh_path):
+        try:
+            os.remove(dh_path)
+        except OSError as e:
+            warn(f"Could not remove stale dh.pem: {e}")
+
     if os.path.exists(dh_path):
         # Validate the file — a truncated or empty file from a previous failed
         # run must be regenerated, not silently reused.
@@ -2455,10 +2460,7 @@ def _gen_dh(tls_dir):
             pass                                 # fall through to regenerate
     os.makedirs(tls_dir, exist_ok=True)
 
-    # --- Method 1: ophion-mkdhparam already built/installed ---
     mkdhparam = _find_mkdhparam()
-
-    # --- Method 2: compile from source ---
     if not mkdhparam:
         info("ophion-mkdhparam not found — compiling from source…")
         mkdhparam = _compile_mkdhparam()
@@ -2476,19 +2478,8 @@ def _gen_dh(tls_dir):
             return
         warn(f"ophion-mkdhparam failed: {r.stderr.decode(errors='replace').strip()}")
 
-    # --- Method 3: openssl dhparam fallback ---
-    openssl = shutil.which("openssl")
-    if openssl:
-        info("Generating DH parameters via openssl dhparam 2048 (may take a moment)…")
-        r = subprocess.run([openssl, "dhparam", "-out", dh_path, "2048"],
-                           capture_output=True)
-        if r.returncode == 0:
-            ok(f"DH params: {dh_path}")
-            return
-        warn(f"openssl dhparam failed: {r.stderr.decode(errors='replace').strip()}")
-
     warn("Could not generate DH parameters.  DHE cipher suites will be disabled.")
-    warn(f"To generate manually:  openssl dhparam -out {dh_path} 2048")
+    warn(f"To generate manually:  ophion-mkdhparam -bits 2048 -out {dh_path}")
 
 
 # ---------------------------------------------------------------------------
@@ -5185,6 +5176,12 @@ def menu_nuke_rebuild(build_type=None):
     ok(f"  Binary  : {prefix}/bin/ophion")
     ok(f"  Modules : {prefix}/modules/")
     print()
+
+    # Regenerate dh.pem using the freshly built ophion-mkdhparam so the file
+    # is always in sync with the binary that produced it.
+    _gen_dh(os.path.join(prefix, "etc", "tls"), force=True)
+    print()
+
     info("To start the server:")
     info(f"  {prefix}/bin/ophion -configfile {prefix}/etc/ircd.conf")
 
