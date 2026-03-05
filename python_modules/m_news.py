@@ -347,6 +347,30 @@ def on_privmsg_channel(data):
         p = prefix
         for line in HELP_LINES:
             _send_to(reply_to, line.format(prefix=p, p=p))
+    elif cmd == "newsjoin":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if not args or not args[0].startswith(("#", "&")):
+            _send_to(reply_to, f"Usage: {prefix}newsjoin <#channel>")
+            return
+        if _bot is None:
+            _send_to(reply_to, "No pseudo-client available (spoofed-prefix mode).")
+            return
+        ch = args[0]
+        _send_to(reply_to, f"Joined {ch}." if _bot.join(ch) else f"Could not join {ch}.")
+    elif cmd == "newspart":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if not args or not args[0].startswith(("#", "&")):
+            _send_to(reply_to, f"Usage: {prefix}newspart <#channel>")
+            return
+        if _bot is None:
+            _send_to(reply_to, "No pseudo-client available (spoofed-prefix mode).")
+            return
+        ch = args[0]
+        _send_to(reply_to, f"Left {ch}." if _bot.part(ch, "Leaving") else f"Not in {ch}.")
 
 
 # ---------------------------------------------------------------------------
