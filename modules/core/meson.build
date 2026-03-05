@@ -1,3 +1,7 @@
+_mod_c_args = ['-fvisibility=hidden']
+_mod_link   = [libop_lib, ircd_lib]
+_mod_incs   = [libop_inc, base_inc]
+
 core_modules = [
   'm_ban',
   'm_die',
@@ -18,9 +22,9 @@ core_modules = [
 foreach core_module : core_modules
   shared_module(core_module,
     core_module + '.c',
-    c_args: ['-fvisibility=hidden'],
-    link_with: [libop_lib, ircd_lib],
-    include_directories: [libop_inc, base_inc],
+    c_args:              _mod_c_args,
+    link_with:           _mod_link,
+    include_directories: _mod_incs,
     name_prefix: '',
     install: true,
     install_dir: module_dir)

@@ -2,6 +2,12 @@ autoload_dir = module_dir / 'autoload'
 
 subdir('core')
 
+# Common arguments shared by every shared_module() call below.
+# _mod_c_args/link/incs are also exported to core/meson.build via the subdir().
+_mod_c_args = ['-fvisibility=hidden']
+_mod_link   = [libop_lib, ircd_lib]
+_mod_incs   = [libop_inc, base_inc]
+
 modules = [
   'cap_account_tag',
   'cap_batch',
@@ -134,9 +140,9 @@ modules = [
 foreach module : modules
   shared_module(module,
     module + '.c',
-    c_args: ['-fvisibility=hidden'],
-    link_with: [libop_lib, ircd_lib],
-    include_directories: [libop_inc, base_inc],
+    c_args:              _mod_c_args,
+    link_with:           _mod_link,
+    include_directories: _mod_incs,
     name_prefix: '',
     install: true,
     install_dir: autoload_dir)
@@ -144,10 +150,10 @@ endforeach
 
 shared_module('m_challenge',
   'm_challenge.c',
-  c_args: ['-fvisibility=hidden'],
-  dependencies: [wolfssl_dep],
-  link_with: [libop_lib, ircd_lib],
-  include_directories: [libop_inc, base_inc],
+  c_args:              _mod_c_args,
+  dependencies:        [wolfssl_dep],
+  link_with:           _mod_link,
+  include_directories: _mod_incs,
   name_prefix: '',
   install: true,
   install_dir: autoload_dir)
@@ -155,10 +161,10 @@ shared_module('m_challenge',
 if libzstd_dep.found()
   shared_module('m_startcompress',
     'm_startcompress.c',
-    c_args: ['-fvisibility=hidden'],
-    dependencies: [libzstd_dep],
-    link_with: [libop_lib, ircd_lib],
-    include_directories: [libop_inc, base_inc],
+    c_args:              _mod_c_args,
+    dependencies:        [libzstd_dep],
+    link_with:           _mod_link,
+    include_directories: _mod_incs,
     name_prefix: '',
     install: true,
     install_dir: autoload_dir)
