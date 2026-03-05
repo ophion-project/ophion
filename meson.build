@@ -4,7 +4,7 @@ project('ophion', 'c',
   meson_version : '>=0.60',
   default_options : [
     'buildtype=debugoptimized', # debug symbols + -O2; use --buildtype=release for production
-    'c_std=gnu11',
+    'c_std=gnu11,c11',  # gnu11 for GCC/Clang; c11 fallback for MSVC
     'warning_level=2',
     'b_pie=true',
     'b_lto=true',
@@ -81,8 +81,17 @@ endif
 # configuration_data must be declared before any cdata.set() calls below.
 cdata = configuration_data()
 
-# libdl
+# libdl (Unix only; Windows uses LoadLibrary)
 libdl_dep = cc.find_library('dl', has_headers: ['dlfcn.h'], required: false)
+
+# Windows socket libraries (Winsock2 + Mswsock for WSARecv/WSASend IOCP ops)
+win32_socket_dep = []
+if host_machine.system() == 'windows'
+  win32_socket_dep = [
+    cc.find_library('ws2_32',  required: true),
+    cc.find_library('mswsock', required: true),
+  ]
+endif
 
 # liburing (io_uring backend)
 # Try pkg-config/cmake first; fall back to manual header+library detection
@@ -100,17 +109,24 @@ endif
 # librt
 librt_dep = cc.find_library('rt', has_headers: ['signal.h', 'time.h'], required: false)
 
-# flex / bison
-flex = find_program('flex', required: true)
-bison = find_program('bison', required: true)
+# flex / bison — the conf parser is hand-written (conf_parser.c) and no
+# .l/.y grammar files exist in the tree.  These generators are kept for
+# future use but must not block the build on platforms where flex/bison
+# are unavailable (e.g. Windows MSVC toolchain without MSYS2/Cygwin).
+flex = find_program('flex', required: false)
+bison = find_program('bison', required: false)
 
-flex_gen = generator(flex,
-  output: '@PLAINNAME@.y.c',
-  arguments: ['-o', '@OUTPUT@', '@INPUT@'])
+if flex.found()
+  flex_gen = generator(flex,
+    output: '@PLAINNAME@.y.c',
+    arguments: ['-o', '@OUTPUT@', '@INPUT@'])
+endif
 
-bison_gen = generator(bison,
-  output: ['@BASENAME@.c', '@BASENAME@.h'],
-  arguments: ['@INPUT@', '--defines=@OUTPUT1@', '--output=@OUTPUT0@'])
+if bison.found()
+  bison_gen = generator(bison,
+    output: ['@BASENAME@.c', '@BASENAME@.h'],
+    arguments: ['@INPUT@', '--defines=@OUTPUT1@', '--output=@OUTPUT0@'])
+endif
 
 # TLS: wolfSSL is the sole TLS provider, used via its native API.
 #

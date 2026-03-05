@@ -249,5 +249,16 @@ void op_setselect_win32(op_fde_t *F, unsigned int type, PF * handler, void *clie
 int op_init_netio_win32(void);
 int op_select_win32(long);
 int op_setup_fd_win32(op_fde_t *F);
+
+/* iocp versions (Windows I/O Completion Ports) */
+void op_setselect_iocp(op_fde_t *F, unsigned int type, PF *handler, void *client_data);
+int  op_init_netio_iocp(void);
+int  op_select_iocp(long);
+int  op_setup_fd_iocp(op_fde_t *F);
+
+void op_iocp_init_event(void);
+int  op_iocp_sched_event(struct ev_entry *event, int when);
+void op_iocp_unsched_event(struct ev_entry *event);
+int  op_iocp_supports_event(void);
 #endif
 

@@ -91,31 +91,47 @@ typedef bool _Bool;
 #include <assert.h>
 #include <stdio.h>
 #include <time.h>
-#include <fcntl.h>
 #include <stdarg.h>
 #include <signal.h>
-#include <dirent.h>
 #include <ctype.h>
 
 #include <limits.h>
-#include <unistd.h>
 
-#include <sys/time.h>
-#include <sys/types.h>
-#include <sys/file.h>
-#ifdef HAVE_GETRUSAGE
-# include <sys/resource.h>
-#endif
-
-
-#include <sys/stat.h>
-#include <sys/param.h>
+#ifdef _WIN32
+/*
+ * Native Windows build (MSVC or Clang-CL).
+ * Include Win32 system headers directly — no POSIX emulation wrappers.
+ * op_lib.h (pulled in via op_lib.h -> libop-config.h chain) provides
+ * the missing POSIX types (ssize_t, mode_t, pid_t, uid_t, gid_t) and
+ * suppresses GCC __attribute__ on MSVC.
+ */
+# include <winsock2.h>   /* MUST come before windows.h to avoid ws1/ws2 conflicts */
+# include <ws2tcpip.h>
+# include <windows.h>
+# include <direct.h>     /* _chdir, _getcwd, _mkdir */
+# include <io.h>         /* _access, _open, _close, _read, _write, _findfirst */
+# include <process.h>    /* _getpid, _beginthread */
+# include <sys/types.h>
+# include <sys/stat.h>
+#else
+/* POSIX / Unix build — include all the standard system headers. */
+# include <unistd.h>
+# include <dirent.h>
+# include <fcntl.h>
+# include <sys/time.h>
+# include <sys/file.h>
+# include <sys/param.h>
+# include <sys/types.h>
+# ifdef HAVE_GETRUSAGE
+#  include <sys/resource.h>
+# endif
+# include <sys/stat.h>
+# ifdef HAVE_WRITEV
+#  include <sys/uio.h>
+# endif
+#endif /* _WIN32 */
 
 #include <errno.h>
-
-#ifdef HAVE_WRITEV
-#include <sys/uio.h>
-#endif
 
 #if defined(__INTEL_COMPILER) || defined(__GNUC__)
 # ifdef __unused

@@ -51,7 +51,6 @@ restart(const char *mesg)
 void
 server_reboot(void)
 {
-	int i;
 	char path[PATH_MAX+1];
 
 	sendto_realops_snomask(SNO_GENERAL, L_ALL, "Restarting server...");
@@ -68,15 +67,75 @@ server_reboot(void)
 	 * bah, for now, the program ain't coming back to here, so forcibly
 	 * close everything the "wrong" way for now, and just LEAVE...
 	 */
-	for (i = 0; i < maxconnections; ++i)
-		close(i);
-
+#ifndef _WIN32
+	{
+		int i;
+		for (i = 0; i < maxconnections; ++i)
+			close(i);
+	}
 	unlink(pidFileName);
 	execv(ircd_paths[IRCD_PATH_IRCD_EXEC], (void *)myargv);
 
 	/* use this if execv of SPATH fails */
-	snprintf(path, sizeof(path), "%s%cbin%circd", ConfigFileEntry.dpath, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
-
+	snprintf(path, sizeof(path), "%s%cbin%circd",
+	         ConfigFileEntry.dpath, OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
 	execv(path, (void *)myargv);
 	exit(-1);
+#else
+	/*
+	 * Windows: rebuild a command-line string from myargv and launch a new
+	 * process with CreateProcess, then exit this one.
+	 */
+	{
+		STARTUPINFOA        si;
+		PROCESS_INFORMATION pi;
+		char cmdline[4096];
+		int  off = 0;
+		int  arg;
+
+		/* Build quoted command line: "arg0" "arg1" ... */
+		for (arg = 0; myargv[arg] != NULL; arg++)
+		{
+			int n = snprintf(cmdline + off, sizeof(cmdline) - off,
+			                 arg == 0 ? "\"%s\"" : " \"%s\"",
+			                 myargv[arg]);
+			if (n < 0 || (size_t)n >= sizeof(cmdline) - off)
+				break;
+			off += n;
+		}
+
+		memset(&si, 0, sizeof(si));
+		si.cb = sizeof(si);
+		memset(&pi, 0, sizeof(pi));
+
+		/* Delete the PID file before restarting. */
+		DeleteFileA(pidFileName);
+
+		BOOL launched = FALSE;
+
+		if (CreateProcessA(ircd_paths[IRCD_PATH_IRCD_EXEC],
+		                   cmdline, NULL, NULL, FALSE,
+		                   0, NULL, NULL, &si, &pi))
+		{
+			CloseHandle(pi.hProcess);
+			CloseHandle(pi.hThread);
+			launched = TRUE;
+		}
+		else
+		{
+			/* Fallback: try the bin/ircd path. */
+			snprintf(path, sizeof(path), "%s%cbin%circd.exe",
+			         ConfigFileEntry.dpath,
+			         OP_PATH_SEPARATOR, OP_PATH_SEPARATOR);
+			if (CreateProcessA(path, cmdline, NULL, NULL, FALSE,
+			                   0, NULL, NULL, &si, &pi))
+			{
+				CloseHandle(pi.hProcess);
+				CloseHandle(pi.hThread);
+				launched = TRUE;
+			}
+		}
+		ExitProcess(launched ? 0 : 1);
+	}
+#endif /* !_WIN32 */
 }

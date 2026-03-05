@@ -9,6 +9,7 @@ libop_version_c = custom_target(
 libop_lib = shared_library('op',
   'unix.c',
   'win32.c',
+  'iocp.c',
   'crypt.c',
   'balloc.c',
   'commio.c',
@@ -35,7 +36,7 @@ libop_lib = shared_library('op',
   'arc4random.c',
   libop_version_c,
   libop_serno_h,
-  dependencies: [librt_dep, wolfssl_dep, liburing_dep],
+  dependencies: [librt_dep, wolfssl_dep, liburing_dep, win32_socket_dep],
   install: true,
   include_directories: [libop_inc]
 )

@@ -2326,6 +2326,24 @@ try_poll(void)
 }
 
 static int
+try_iocp(void)
+{
+	if(!op_init_netio_iocp())
+	{
+		setselect_handler = op_setselect_iocp;
+		select_handler    = op_select_iocp;
+		setup_fd_handler  = op_setup_fd_iocp;
+		io_sched_event    = NULL;
+		io_unsched_event  = NULL;
+		io_init_event     = NULL;
+		io_supports_event = op_unsupported_event;
+		op_strlcpy(iotype, "iocp", sizeof(iotype));
+		return 0;
+	}
+	return -1;
+}
+
+static int
 try_win32(void)
 {
 	if(!op_init_netio_win32())
@@ -2444,7 +2462,12 @@ op_init_netio(void)
 			if(!try_select())
 				return;
 		}
-		if(!strcmp("win32", ioenv))
+		else if(!strcmp("iocp", ioenv))
+		{
+			if(!try_iocp())
+				return;
+		}
+		else if(!strcmp("win32", ioenv))
 		{
 			if(!try_win32())
 				return;
@@ -2465,6 +2488,8 @@ op_init_netio(void)
 	if(!try_sigio())
 		return;
 	if(!try_poll())
+		return;
+	if(!try_iocp())
 		return;
 	if(!try_win32())
 		return;

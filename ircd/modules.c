@@ -39,31 +39,67 @@
 #include "capability.h"
 #include "hash.h"
 
-#include <dlfcn.h>
+#ifdef _WIN32
+# include <windows.h>
+/* Map POSIX dl* names to Windows equivalents so the rest of this file is
+ * portable without ifdefs at every call site.                             */
+static void *_win32_dlopen(const char *path)
+{
+	return (void *)LoadLibraryA(path);
+}
+static void *_win32_dlsym(void *handle, const char *sym)
+{
+	return (void *)(uintptr_t)GetProcAddress((HMODULE)handle, sym);
+}
+static int _win32_dlclose(void *handle)
+{
+	return FreeLibrary((HMODULE)handle) ? 0 : -1;
+}
+static const char *_win32_dlerror(void)
+{
+	static char buf[256];
+	DWORD err = GetLastError();
+	FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+	               NULL, err, 0, buf, sizeof(buf), NULL);
+	return buf;
+}
+# define dlopen(path, flags)  _win32_dlopen(path)
+# define dlsym(handle, sym)   _win32_dlsym(handle, sym)
+# define dlclose(handle)      _win32_dlclose(handle)
+# define dlerror()            _win32_dlerror()
+# define RTLD_LOCAL  0
+# define RTLD_NOW    0
+#else
+# include <dlfcn.h>
+#endif
 #include "pymod.h"
 
 #ifndef LT_MODULE_EXT
-# define LT_MODULE_EXT ".so"
+# ifdef _WIN32
+#  define LT_MODULE_EXT ".dll"
+# else
+#  define LT_MODULE_EXT ".so"
+# endif
 #endif
 
 op_dlink_list module_list;
 op_dlink_list mod_paths;
 
 static const char *core_module_table[] = {
-	"m_ban.so",
-	"m_die.so",
-	"m_error.so",
-	"m_join.so",
-	"m_kick.so",
-	"m_kill.so",
-	"m_message.so",
-	"m_mode.so",
-	"m_modules.so",
-	"m_nick.so",
-	"m_part.so",
-	"m_quit.so",
-	"m_server.so",
-	"m_squit.so",
+	"m_ban"     LT_MODULE_EXT,
+	"m_die"     LT_MODULE_EXT,
+	"m_error"   LT_MODULE_EXT,
+	"m_join"    LT_MODULE_EXT,
+	"m_kick"    LT_MODULE_EXT,
+	"m_kill"    LT_MODULE_EXT,
+	"m_message" LT_MODULE_EXT,
+	"m_mode"    LT_MODULE_EXT,
+	"m_modules" LT_MODULE_EXT,
+	"m_nick"    LT_MODULE_EXT,
+	"m_part"    LT_MODULE_EXT,
+	"m_quit"    LT_MODULE_EXT,
+	"m_server"  LT_MODULE_EXT,
+	"m_squit"   LT_MODULE_EXT,
 	NULL
 };
 
@@ -215,51 +251,107 @@ findmodule_byname(const char *name)
 void
 load_all_modules(bool warn)
 {
-	DIR *system_module_dir = NULL;
-	struct dirent *ldirent = NULL;
 	char module_fq_name[PATH_MAX + 1];
-	size_t module_ext_len = strlen(LT_MODULE_EXT);
 
-	system_module_dir = opendir(ircd_paths[IRCD_PATH_AUTOLOAD_MODULES]);
-
-	if(system_module_dir == NULL)
+#ifdef _WIN32
+	/* Native Windows: use FindFirstFile / FindNextFile. */
 	{
-		ilog(L_MAIN, "Could not load modules from %s: %s", ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], strerror(errno));
-		return;
-	}
+		WIN32_FIND_DATAA fd;
+		HANDLE hFind;
+		char pattern[PATH_MAX + 1];
 
-	while ((ldirent = readdir(system_module_dir)) != NULL)
-	{
-		size_t len = strlen(ldirent->d_name);
+		/* Build wildcard pattern: "<autoload_path>\*.dll" */
+		snprintf(pattern, sizeof(pattern), "%s\\*%s",
+		         ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], LT_MODULE_EXT);
 
-		if(len > module_ext_len &&
-			op_strncasecmp(ldirent->d_name + (len - module_ext_len), LT_MODULE_EXT, module_ext_len) == 0)
+		hFind = FindFirstFileA(pattern, &fd);
+		if(hFind == INVALID_HANDLE_VALUE)
 		{
-			(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
-					ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], OP_PATH_SEPARATOR, ldirent->d_name);
-			(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
+			ilog(L_MAIN, "Could not load modules from %s: error %lu",
+			     ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], (unsigned long)GetLastError());
+		}
+		else
+		{
+			do
+			{
+				/* FindFirstFile already filtered by *LT_MODULE_EXT; no need
+				 * to recheck the extension here. */
+				snprintf(module_fq_name, sizeof(module_fq_name), "%s\\%s",
+				         ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], fd.cFileName);
+				(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
+			}
+			while(FindNextFileA(hFind, &fd));
+			FindClose(hFind);
 		}
 
-	}
-	(void) closedir(system_module_dir);
-
-	/* Also load Python modules from the python_modules/ directory. */
-	DIR *pymod_dir = opendir(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
-	if (pymod_dir != NULL)
-	{
-		while ((ldirent = readdir(pymod_dir)) != NULL)
+		/* Python modules: "<python_modules_path>\*.py" */
+		snprintf(pattern, sizeof(pattern), "%s\\*.py",
+		         ircd_paths[IRCD_PATH_PYTHON_MODULES]);
+		hFind = FindFirstFileA(pattern, &fd);
+		if(hFind != INVALID_HANDLE_VALUE)
 		{
-			size_t len = strlen(ldirent->d_name);
-			if (len > 3 && strcmp(ldirent->d_name + (len - 3), ".py") == 0)
+			do
 			{
-				(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
-				                ircd_paths[IRCD_PATH_PYTHON_MODULES],
-				                OP_PATH_SEPARATOR, ldirent->d_name);
+				/* FindFirstFile already filtered by *.py; no extension recheck needed. */
+				snprintf(module_fq_name, sizeof(module_fq_name), "%s\\%s",
+				         ircd_paths[IRCD_PATH_PYTHON_MODULES], fd.cFileName);
 				(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_PYTHON, false);
 			}
+			while(FindNextFileA(hFind, &fd));
+			FindClose(hFind);
 		}
-		(void) closedir(pymod_dir);
 	}
+#else
+	/* POSIX: opendir / readdir / closedir */
+	{
+		DIR *system_module_dir = NULL;
+		struct dirent *ldirent = NULL;
+		size_t module_ext_len = strlen(LT_MODULE_EXT);
+
+		system_module_dir = opendir(ircd_paths[IRCD_PATH_AUTOLOAD_MODULES]);
+
+		if(system_module_dir == NULL)
+		{
+			ilog(L_MAIN, "Could not load modules from %s: %s",
+			     ircd_paths[IRCD_PATH_AUTOLOAD_MODULES], strerror(errno));
+			return;
+		}
+
+		while ((ldirent = readdir(system_module_dir)) != NULL)
+		{
+			size_t len = strlen(ldirent->d_name);
+
+			if(len > module_ext_len &&
+			   op_strncasecmp(ldirent->d_name + (len - module_ext_len),
+			                  LT_MODULE_EXT, module_ext_len) == 0)
+			{
+				(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
+				                ircd_paths[IRCD_PATH_AUTOLOAD_MODULES],
+				                OP_PATH_SEPARATOR, ldirent->d_name);
+				(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_CORE, false);
+			}
+		}
+		(void) closedir(system_module_dir);
+
+		/* Also load Python modules from the python_modules/ directory. */
+		DIR *pymod_dir = opendir(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
+		if(pymod_dir != NULL)
+		{
+			while ((ldirent = readdir(pymod_dir)) != NULL)
+			{
+				size_t len = strlen(ldirent->d_name);
+				if(len > 3 && strcmp(ldirent->d_name + (len - 3), ".py") == 0)
+				{
+					(void) snprintf(module_fq_name, sizeof(module_fq_name), "%s%c%s",
+					                ircd_paths[IRCD_PATH_PYTHON_MODULES],
+					                OP_PATH_SEPARATOR, ldirent->d_name);
+					(void) load_a_module(module_fq_name, warn, MAPI_ORIGIN_PYTHON, false);
+				}
+			}
+			(void) closedir(pymod_dir);
+		}
+	}
+#endif /* _WIN32 */
 }
 
 /* load_core_modules()
@@ -340,7 +432,8 @@ load_one_module(const char *path, int origin, bool coremodule)
 		const char *mpath = pathst->data;
 
 		snprintf(modpath, sizeof(modpath), "%s%c%s%s", mpath, OP_PATH_SEPARATOR, path, LT_MODULE_EXT);
-		if((strstr(modpath, "../") == NULL) && (strstr(modpath, "/..") == NULL))
+		if((strstr(modpath, "../") == NULL) && (strstr(modpath, "/..") == NULL) &&
+		   (strstr(modpath, "..\\") == NULL) && (strstr(modpath, "\\..") == NULL))
 		{
 			if(stat(modpath, &statbuf) == 0 && S_ISREG(statbuf.st_mode))
 			{

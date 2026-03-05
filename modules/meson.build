@@ -4,7 +4,9 @@ subdir('core')
 
 # Common arguments shared by every shared_module() call below.
 # _mod_c_args/link/incs are also exported to core/meson.build via the subdir().
-_mod_c_args = ['-fvisibility=hidden']
+# -fvisibility=hidden is GCC/Clang only; cc.get_supported_arguments() filters
+# it out automatically when building with MSVC.
+_mod_c_args = cc.get_supported_arguments(['-fvisibility=hidden'])
 _mod_link   = [libop_lib, ircd_lib]
 _mod_incs   = [libop_inc, base_inc]
 

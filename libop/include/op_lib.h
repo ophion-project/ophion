@@ -57,8 +57,13 @@
  * ---------------------------------------------------------------------- */
 
 #ifdef _WIN32
-# include <process.h>
 # include <winsock2.h>
+# include <ws2tcpip.h>
+# include <windows.h>
+# include <process.h>
+# include <BaseTsd.h>    /* SSIZE_T */
+# include <direct.h>     /* _chdir, _getcwd */
+# include <io.h>         /* _access, _open, _close */
 
 # define op_get_errno()  do { errno = WSAGetLastError(); WSASetLastError(errno); } while (0)
 
@@ -68,7 +73,36 @@ typedef int    op_socklen_t;
 # define OP_PATH_SEPARATOR '\\'
 
 # ifndef PATH_MAX
-#  define PATH_MAX 128
+#  define PATH_MAX 260   /* MAX_PATH on Windows */
+# endif
+
+/* MSVC does not provide these POSIX types. */
+# ifndef _SSIZE_T_DEFINED
+typedef SSIZE_T ssize_t;
+#  define _SSIZE_T_DEFINED
+# endif
+# ifndef _MODE_T_DEFINED
+typedef unsigned int mode_t;
+#  define _MODE_T_DEFINED
+# endif
+# ifndef _PID_T_DEFINED
+typedef int pid_t;
+#  define _PID_T_DEFINED
+# endif
+# ifndef _UID_T_DEFINED
+typedef int uid_t;
+#  define _UID_T_DEFINED
+# endif
+# ifndef _GID_T_DEFINED
+typedef int gid_t;
+#  define _GID_T_DEFINED
+# endif
+
+/* Suppress GCC/Clang-specific attributes on MSVC. */
+# if defined(_MSC_VER) && !defined(__clang__)
+#  define __attribute__(x)
+#  define __builtin_expect(e, v) (e)
+#  define __extension__
 # endif
 
 /* Map BSD socket errno names to Winsock equivalents. */
@@ -91,6 +125,27 @@ typedef int    op_socklen_t;
 
 # define pipe(x)        _pipe((x), 1024, O_BINARY)
 # define ioctl(x, y, z) ioctlsocket((x), (y), (unsigned long *)(z))
+
+/* POSIX function name aliases — MSVC uses underscore-prefixed versions. */
+# ifndef F_OK
+#  define F_OK 0
+# endif
+# ifndef R_OK
+#  define R_OK 4
+# endif
+# ifndef W_OK
+#  define W_OK 2
+# endif
+# ifndef X_OK
+#  define X_OK 0   /* Windows has no execute permission; treat as existence */
+# endif
+# define access(p, m)        _access((p), (m))
+# define unlink(p)           _unlink(p)
+# define mkdir(p, m)         _mkdir(p)    /* Windows _mkdir takes no mode arg */
+# define chdir(p)            _chdir(p)
+# define getcwd(b, s)        _getcwd((b), (s))
+# define umask(m)            _umask(m)
+# define getpid()            _getpid()
 
 # ifndef WNOHANG
 #  define WNOHANG 1

@@ -169,12 +169,36 @@ unsigned long      loop_lag_max_ms   = 0;
 unsigned long long loop_lag_total_ms = 0;
 unsigned long      loop_lag_count    = 0;
 
+#ifdef _WIN32
+static ULONGLONG loop_lag_last_ms = 0;
+#else
 static struct timespec loop_lag_last;
+#endif
 
 static void
 check_loop_lag(void *unused)
 {
 	(void)unused;
+
+#ifdef _WIN32
+	ULONGLONG now_ms = GetTickCount64();
+	if(loop_lag_last_ms != 0)
+	{
+		ULONGLONG diff = now_ms - loop_lag_last_ms;
+		/* Clamp to LONG_MAX so the cast is always safe; any diff >~24 days
+		 * is lag by definition and will be capped by loop_lag_max_ms. */
+		long elapsed_ms = (diff > (ULONGLONG)LONG_MAX) ? LONG_MAX : (long)diff;
+		long lag_ms = elapsed_ms - 1000L;
+		if(lag_ms > 0)
+		{
+			if((unsigned long)lag_ms > loop_lag_max_ms)
+				loop_lag_max_ms = (unsigned long)lag_ms;
+			loop_lag_total_ms += (unsigned long long)lag_ms;
+		}
+		loop_lag_count++;
+	}
+	loop_lag_last_ms = now_ms;
+#else
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 
@@ -192,6 +216,7 @@ check_loop_lag(void *unused)
 		loop_lag_count++;
 	}
 	loop_lag_last = now;
+#endif /* _WIN32 */
 }
 
 /* -------------------------------------------------------------------------

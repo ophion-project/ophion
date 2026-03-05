@@ -1,4 +1,4 @@
-_mod_c_args = ['-fvisibility=hidden']
+_mod_c_args = cc.get_supported_arguments(['-fvisibility=hidden'])
 _mod_link   = [libop_lib, ircd_lib]
 _mod_incs   = [libop_inc, base_inc]
 

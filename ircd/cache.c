@@ -186,12 +186,13 @@ free_cachefile(struct cachefile *cacheptr)
 void
 load_help(void)
 {
-	DIR *helpfile_dir = NULL;
-	struct dirent *ldirent = NULL;
 	char filename[PATH_MAX];
 	struct cachefile *cacheptr;
 	op_dictionary_iter iter;
-
+#ifndef _WIN32
+	DIR *helpfile_dir = NULL;
+	struct dirent *ldirent = NULL;
+#endif
 #if defined(S_ISLNK) && defined(HAVE_LSTAT)
 	struct stat sb;
 #endif
@@ -207,6 +208,53 @@ load_help(void)
 		free_cachefile(cacheptr);
 	}
 
+#ifdef _WIN32
+	/* Windows: use FindFirstFile / FindNextFile. */
+	{
+		WIN32_FIND_DATAA fd;
+		HANDLE hFind;
+		char pattern[PATH_MAX];
+
+		snprintf(pattern, sizeof(pattern), "%s\\*",
+		         ircd_paths[IRCD_PATH_OPERHELP]);
+		hFind = FindFirstFileA(pattern, &fd);
+		if(hFind != INVALID_HANDLE_VALUE)
+		{
+			do
+			{
+				if(fd.cFileName[0] == '.')
+					continue;
+				snprintf(filename, sizeof(filename), "%s\\%s",
+				         ircd_paths[IRCD_PATH_OPERHELP], fd.cFileName);
+				cacheptr = cache_file(filename, fd.cFileName, HELP_OPER);
+				if(cacheptr != NULL)
+					op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
+			}
+			while(FindNextFileA(hFind, &fd));
+			FindClose(hFind);
+		}
+
+		snprintf(pattern, sizeof(pattern), "%s\\*",
+		         ircd_paths[IRCD_PATH_USERHELP]);
+		hFind = FindFirstFileA(pattern, &fd);
+		if(hFind != INVALID_HANDLE_VALUE)
+		{
+			do
+			{
+				if(fd.cFileName[0] == '.')
+					continue;
+				snprintf(filename, sizeof(filename), "%s\\%s",
+				         ircd_paths[IRCD_PATH_USERHELP], fd.cFileName);
+				cacheptr = cache_file(filename, fd.cFileName, HELP_USER);
+				if(cacheptr != NULL)
+					op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
+			}
+			while(FindNextFileA(hFind, &fd));
+			FindClose(hFind);
+		}
+	}
+#else
+	/* POSIX: opendir / readdir / closedir */
 	helpfile_dir = opendir(ircd_paths[IRCD_PATH_OPERHELP]);
 	if(helpfile_dir == NULL)
 		return;
@@ -218,7 +266,8 @@ load_help(void)
 		snprintf(filename, sizeof(filename), "%s%c%s",
 			 ircd_paths[IRCD_PATH_OPERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
 		cacheptr = cache_file(filename, ldirent->d_name, HELP_OPER);
-		op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
+		if(cacheptr != NULL)
+			op_dictionary_add(help_dict_oper, cacheptr->name, cacheptr);
 	}
 	closedir(helpfile_dir);
 
@@ -233,7 +282,7 @@ load_help(void)
 		snprintf(filename, sizeof(filename), "%s%c%s",
 			 ircd_paths[IRCD_PATH_USERHELP], OP_PATH_SEPARATOR, ldirent->d_name);
 
-#if defined(S_ISLNK) && defined(HAVE_LSTAT)
+# if defined(S_ISLNK) && defined(HAVE_LSTAT)
 		if(lstat(filename, &sb) < 0)
 			continue;
 
@@ -246,12 +295,14 @@ load_help(void)
 				continue;
 			}
 		}
-#endif
+# endif
 
 		cacheptr = cache_file(filename, ldirent->d_name, HELP_USER);
-		op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
+		if(cacheptr != NULL)
+			op_dictionary_add(help_dict_user, cacheptr->name, cacheptr);
 	}
 	closedir(helpfile_dir);
+#endif /* _WIN32 */
 }
 
 void
