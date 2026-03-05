@@ -12,11 +12,15 @@ User commands (channel or PM to NewsBot)
 -----------------------------------------
   !news [topic|source|leaning ...]
       Fetch headlines.  Mix and match any of:
-        topic   : world, us, politics, tech, science, business, sports,
-                  finance, health, environment, entertainment
+        topic   : world, us, uk, politics, tech, science, business,
+                  finance, sports, health, environment, entertainment
         leaning : left, center-left, center, center-right, right
-        source  : ap, bbc, reuters, ars, npr, espn  (or any key in !sources)
-      Examples: !news   !news tech   !news bbc   !news world center
+        source  : ap  reuters  bbc  aljazeera  guardian  nyt
+                  npr  politico  hill  fox
+                  ars  verge  wired  techcrunch  sciam
+                  wsj  cnbc  espn  cbssports
+                  (or any key shown by !sources)
+      Examples: !news   !news tech   !news bbc   !news world center-left
 
   !sources [filter]
       List available source keys.  Optional filter by topic or leaning.
@@ -47,7 +51,7 @@ from typing import Dict, List, Optional, Tuple
 import ophion
 
 description = "In-process news bot — delivers RSS/Atom headlines to channels"
-version     = "1.2"
+version     = "1.3"
 
 CONF: dict = {
     # --- pseudo-client identity -------------------------------------------
@@ -202,11 +206,25 @@ def _fetch_source(key: str) -> List[Tuple[str, str]]:
         return []
 
 
+def _normalize_title(title: str) -> str:
+    """Return a canonical form of *title* used for deduplication.
+
+    Strips trailing punctuation, collapses whitespace, and lowercases so that
+    near-identical headlines from different wire services don't both appear.
+    """
+    t = re.sub(r"\s+", " ", title).strip().lower()
+    return t.rstrip(".,!?:;")
+
+
 def _get_items(keys: List[str], limit: int) -> List[Tuple[str, str, str]]:
     """Return up to *limit* (title, link, source_key) tuples across *keys*.
 
     Stale cache entries are refreshed in background threads.  Returns whatever
     is currently cached — may be empty on the very first call.
+
+    Results are interleaved round-robin across sources so that the output
+    contains variety rather than N headlines from whichever source sorts first.
+    Deduplication is case-insensitive and ignores trailing punctuation.
     """
     now = time.monotonic()
     ttl = CONF["cache_ttl"]
@@ -220,23 +238,32 @@ def _get_items(keys: List[str], limit: int) -> List[Tuple[str, str, str]]:
     for key in to_refresh:
         _refresh_key(key)
 
-    results: List[Tuple[str, str, str]] = []
+    # Build per-source queues (preserves feed order within each source).
     with _cache_lock:
-        for key in keys:
-            entry = _cache.get(key)
-            if entry:
-                for title, link in entry["items"]:
-                    results.append((title, link, key))
+        queues: List[List[Tuple[str, str, str]]] = [
+            [(t, l, k) for t, l in (_cache[k]["items"] if _cache.get(k) else [])]
+            for k in keys
+        ]
 
-    # Deduplicate by title, preserving order
+    # Round-robin across queues, deduplicating by normalised title.
     seen: set = set()
     unique: List[Tuple[str, str, str]] = []
-    for item in results:
-        if item[0] not in seen:
-            seen.add(item[0])
-            unique.append(item)
+    queues = [q for q in queues if q]
+    while len(unique) < limit and queues:
+        next_queues = []
+        for q in queues:
+            if len(unique) >= limit:
+                break
+            title, link, key = q.pop(0)
+            norm = _normalize_title(title)
+            if norm not in seen:
+                seen.add(norm)
+                unique.append((title, link, key))
+            if q:
+                next_queues.append(q)
+        queues = next_queues
 
-    return unique[:limit]
+    return unique
 
 
 def _refresh_key(key: str) -> None:
@@ -282,7 +309,7 @@ def _resolve_keys(topic: Optional[str], leaning: Optional[str],
                 (leaning == "left"  and src_lean in ("left", "center-left")) or
                 (leaning == "right" and src_lean in ("right", "center-right")))
         ]
-        return keys or list(SOURCES.keys())[:6]
+        return keys or list(SOURCES.keys())
 
     # Default: world-topic sources
     return [k for k, (_, _, _, topics) in SOURCES.items() if "world" in topics][:8]
@@ -315,27 +342,32 @@ def _send_to(target_name: str, text: str) -> None:
 
 HELP_LINES = [
     "\x02NewsBot\x02 — fetches live headlines from RSS feeds",
-    "  \x02{p}news\x02 [topic] [leaning] [source]  — fetch headlines",
-    "  \x02{p}sources\x02 [filter]                 — list sources",
-    "  \x02{p}newshelp\x02                          — this message",
-    "Topics   : world us politics tech science business finance sports health environment entertainment",
+    "  \x02{p}news\x02 [N] [topic] [leaning] [source]  — fetch headlines (N = count, 1-15)",
+    "  \x02{p}sources\x02 [filter]                      — list sources with cache status",
+    "  \x02{p}newshelp\x02                               — this message",
+    "Topics   : world us uk politics tech science business finance sports health environment entertainment",
     "Leanings : left center-left center center-right right",
     "Sources  : " + "  ".join(sorted(SOURCES)),
-    "Example  : {p}news tech   {p}news bbc   {p}news world center-left",
+    "Examples : {p}news tech   {p}news 3 bbc   {p}news world center-left   {p}news 10 fox",
 ]
 
 OPER_HELP_LINES = [
     "\x02NewsBot oper commands\x02 (IRC oper required):",
-    "  \x02{p}newsjoin\x02 <#channel>  — have NewsBot join a channel",
-    "  \x02{p}newspart\x02 <#channel>  — have NewsBot leave a channel",
+    "  \x02{p}newsjoin\x02 <#channel>       — have NewsBot join a channel",
+    "  \x02{p}newspart\x02 <#channel>       — have NewsBot leave a channel",
+    "  \x02{p}newsstatus\x02                — show cache status for all sources",
+    "  \x02{p}refresh\x02 [source]          — force refresh one or all sources",
 ]
 
 
 def _handle_news_command(reply_to: str, args: List[str]) -> None:
     topic = leaning = source = None
+    limit = CONF["max_headlines"]
     for a in args:
         a_low = a.lower()
-        if a_low in _LEANINGS:
+        if a_low.isdigit() and 1 <= int(a_low) <= 15:
+            limit = int(a_low)
+        elif a_low in _LEANINGS:
             leaning = a_low
         elif a_low in SOURCES:
             source = a_low
@@ -353,7 +385,6 @@ def _handle_news_command(reply_to: str, args: List[str]) -> None:
                      f"— showing all {SOURCES[source][0]} headlines.")
 
     keys  = _resolve_keys(topic, leaning, source)
-    limit = CONF["max_headlines"]
     items = _get_items(keys, limit)
 
     if not items:
@@ -385,8 +416,18 @@ def _handle_sources_command(reply_to: str, args: List[str]) -> None:
     if filt:
         header += f" matching \x02{filt}\x02"
     _send_to(reply_to, header + ":")
+    now = time.monotonic()
+    ttl = CONF["cache_ttl"]
+    with _cache_lock:
+        snap = {k: (len(v["items"]), now - v["fetched_at"]) for k, v in _cache.items()}
     for k, name, lean, topics in matching[:20]:
-        _send_to(reply_to, f"  \x02{k}\x02 — {name} [{lean}] topics: {', '.join(topics)}")
+        if k in snap:
+            count, age = snap[k]
+            status = f"[{count} items, {'stale' if age > ttl else f'{int(age)}s old'}]"
+        else:
+            status = "[not cached]"
+        _send_to(reply_to,
+                 f"  \x02{k}\x02 — {name} [{lean}] topics: {', '.join(topics)}  {status}")
 
 
 def _dispatch_command(reply_to: str, source_p, cmd: str,
@@ -431,6 +472,37 @@ def _dispatch_command(reply_to: str, source_p, cmd: str,
         ch = args[0]
         _send_to(reply_to,
                  f"Left {ch}." if _bot.part(ch, "Leaving") else f"Not in {ch}.")
+
+    elif cmd == "newsstatus":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        now = time.monotonic()
+        ttl = CONF["cache_ttl"]
+        with _cache_lock:
+            snap = {k: (len(v["items"]), now - v["fetched_at"]) for k, v in _cache.items()}
+        _send_to(reply_to, f"\x02NewsBot cache\x02 — {len(SOURCES)} sources, TTL {ttl}s:")
+        for key in sorted(SOURCES):
+            name = SOURCES[key][0]
+            if key not in snap:
+                _send_to(reply_to, f"  \x02{key}\x02 ({name}): never fetched")
+            else:
+                count, age = snap[key]
+                flag = "STALE" if age > ttl else "ok"
+                _send_to(reply_to,
+                         f"  \x02{key}\x02 ({name}): {count} items, {int(age)}s ago [{flag}]")
+
+    elif cmd == "refresh":
+        if not source_p.is_oper:
+            _send_to(reply_to, "Permission denied — IRC operator required.")
+            return
+        if args and args[0].lower() in SOURCES:
+            key = args[0].lower()
+            _refresh_key(key)
+            _send_to(reply_to, f"Refreshing \x02{SOURCES[key][0]}\x02 in background.")
+        else:
+            _refresh_all()
+            _send_to(reply_to, f"Refreshing all \x02{len(SOURCES)}\x02 sources in background.")
 
     elif cmd == "newsoper" and not is_channel:
         if not source_p.is_oper:
@@ -538,15 +610,10 @@ def _auto_post():
     if not items:
         return
     for ch_name in channels_list:
-        title, link, key = items[0]
-        src_name = SOURCES[key][0]
-        line = f"[Auto-news/{topic}] \x02[{src_name}]\x02 {title}"
-        if link:
-            line += f" — {link}"
-        _send_to(ch_name, line)
-        for title, link, key in items[1:]:
+        _send_to(ch_name, f"\x02Auto-news\x02 [{topic}] — {len(items)} headline(s):")
+        for i, (title, link, key) in enumerate(items, 1):
             src_name = SOURCES[key][0]
-            line = f"  \x02[{src_name}]\x02 {title}"
+            line = f"  {i}. \x02[{src_name}]\x02 {title}"
             if link:
                 line += f" — {link}"
             _send_to(ch_name, line)
