@@ -60,6 +60,7 @@
 #include "supported.h"
 #include "hash.h"
 #include "propertyset.h"
+#include "geoip.h"
 
 static const char ircx_prop_user_profile_desc[] =
 	"Provides IRCX user profile properties (URL, GENDER, PICTURE, LOCATION, BIO, etc)";
@@ -119,8 +120,22 @@ h_prop_user_write(void *vdata)
 	data->approved = 1;
 }
 
+/* GeoIP synthesized property keys exposed via PROP */
+static const char *geoip_prop_keys[] = {
+	"COUNTRY", "REGION", "CITY", "ASN", "ASORG", NULL
+};
+
+/* Returns true if source_p may see geo data for target_p */
+static bool
+can_see_geoip(struct Client *source_p, struct Client *target_p)
+{
+	return IsOper(source_p) || HasPrivilege(source_p, "auspex") || source_p == target_p;
+}
+
 /*
- * Hook into prop_list_append: emit computed NICK property for users.
+ * Hook into prop_list_append: emit computed NICK property for users,
+ * and GeoIP properties (COUNTRY, REGION, CITY, ASN, ASORG) for local
+ * clients where geo data is available.
  */
 static void
 h_prop_list_append(void *vdata)
@@ -140,6 +155,52 @@ h_prop_list_append(void *vdata)
 	{
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
 			data->target, "NICK", target_p->name);
+	}
+
+	/* GeoIP properties: only for local clients with geo data,
+	 * visible to opers, auspex privilege holders, or the user themselves. */
+	if (!MyClient(target_p) || target_p->localClient == NULL)
+		return;
+	if (target_p->localClient->geoip_country[0] == '\0')
+		return;
+	if (!can_see_geoip(data->client, target_p))
+		return;
+
+	if ((data->keys == NULL || op_strcasestr(data->keys, "COUNTRY") != NULL) &&
+	    target_p->localClient->geoip_country[0] != '\0')
+	{
+		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
+			data->target, "COUNTRY", target_p->localClient->geoip_country);
+	}
+
+	if ((data->keys == NULL || op_strcasestr(data->keys, "REGION") != NULL) &&
+	    target_p->localClient->geoip_region[0] != '\0')
+	{
+		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
+			data->target, "REGION", target_p->localClient->geoip_region);
+	}
+
+	if ((data->keys == NULL || op_strcasestr(data->keys, "CITY") != NULL) &&
+	    target_p->localClient->geoip_city[0] != '\0')
+	{
+		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
+			data->target, "CITY", target_p->localClient->geoip_city);
+	}
+
+	if ((data->keys == NULL || op_strcasestr(data->keys, "ASN") != NULL) &&
+	    target_p->localClient->geoip_asn != 0)
+	{
+		char asn_str[16];
+		snprintf(asn_str, sizeof asn_str, "%u", target_p->localClient->geoip_asn);
+		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
+			data->target, "ASN", asn_str);
+	}
+
+	if ((data->keys == NULL || op_strcasestr(data->keys, "ASORG") != NULL) &&
+	    target_p->localClient->geoip_asorg[0] != '\0')
+	{
+		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
+			data->target, "ASORG", target_p->localClient->geoip_asorg);
 	}
 }
 
@@ -162,7 +223,27 @@ h_prop_key_exists_cb(void *vdata)
 		return;
 
 	if (!op_strcasecmp(data->key, "NICK"))
+	{
 		data->approved = 1;
+		return;
+	}
+
+	/* Claim GeoIP synthesized keys. */
+	for (const char **k = geoip_prop_keys; *k != NULL; k++)
+	{
+		if (!op_strcasecmp(data->key, *k))
+		{
+			struct Client *target_p = find_client(data->target);
+			if (target_p != NULL && MyClient(target_p) &&
+			    target_p->localClient != NULL &&
+			    target_p->localClient->geoip_country[0] != '\0' &&
+			    can_see_geoip(data->client, target_p))
+			{
+				data->approved = 1;
+			}
+			return;
+		}
+	}
 }
 
 mapi_hfn_list_av1 ircx_prop_user_profile_hfnlist[] = {

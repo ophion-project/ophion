@@ -2905,6 +2905,9 @@ _GEOIP_DEFAULT_PATHS = [
     "/usr/share/GeoIP",
     "/var/lib/GeoIP",
     "/usr/local/share/GeoIP",
+    "/usr/share/GeoIP2",          # Some Arch/Debian variants
+    "/var/lib/GeoIP2",
+    "/etc/GeoIP",                 # Alpine / custom installs
 ]
 
 _GEOIP_DB_NAMES = {
@@ -2931,7 +2934,8 @@ def menu_geoip(conf):
     info("databases.  It is a built-in core feature — no extra module needed.")
     info("")
     info("GeoIP data appears in:")
-    info("  • WHOIS (numeric 344): visible to opers and users with auspex")
+    info("  • WHOIS (numeric 344): country, region, city, ASN — opers/auspex/self")
+    info("  • PROP <nick>: read-only keys COUNTRY, REGION, CITY, ASN, ASORG")
     info("  • SNO_CCONN connection notices (+c snomask)")
     info("  • Extbans: $G:US (country code), $N:15169 (ASN number)")
     info("")
@@ -2998,7 +3002,7 @@ def menu_geoip(conf):
         "Configure GeoIP database paths",
         choices=["1", "2", "0"],
         default="1",
-        hint="1=configure paths  2=use auto-detection (no block)  0=cancel",
+        hint="1=configure paths  2=auto-detect (remove explicit paths)  0=cancel",
     )
 
     if choice == "0":
@@ -5543,15 +5547,21 @@ def wizard_new(conf, mode):
     def _step_geoip():
         section("GeoIP")
         info("GeoIP enriches users with country, city, and ASN data.")
-        info("Appears in WHOIS (numeric 344), connection notices, and extbans ($G, $N).")
+        info("Appears in WHOIS (344), PROP (COUNTRY/REGION/CITY/ASN/ASORG),")
+        info("connection notices, and extbans ($G:CC, $N:ASN).")
         auto = any(_geoip_find_default(f) for f in ('country_db', 'asn_db', 'city_db'))
         if auto:
-            info("GeoIP databases detected on this system — auto-detection active.")
+            info("GeoIP databases detected — auto-detection is active (no config block needed).")
             if prompt_yn("Configure custom GeoIP database paths?", default="no", back=True):
                 menu_geoip(conf)
         else:
             warn("No GeoIP databases found in default paths.")
-            if prompt_yn("Set up GeoIP now? (requires MaxMind GeoLite2 databases)", default="no", back=True):
+            warn("Install GeoLite2 databases so the server can populate geo/ASN data.")
+            info("  Arch:          sudo pacman -S libmaxminddb  (then download .mmdb files)")
+            info("  Debian/Ubuntu: sudo apt install geoipupdate && geoipupdate")
+            info("  Red Hat:       sudo dnf install geoipupdate && geoipupdate")
+            info("  Download from: https://www.maxmind.com/en/geolite2/signup")
+            if prompt_yn("Configure GeoIP database paths now?", default="no", back=True):
                 menu_geoip(conf)
 
     def _step_newsd():
