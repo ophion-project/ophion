@@ -488,6 +488,27 @@ _ircd_channel_member_count(PyObject *self, PyObject *args)
 	return PyLong_FromLong((long)op_dlink_list_length(&ch->members));
 }
 
+/* _ircd.all_channels() → list of all channel capsules.
+ * Iterates global_channel_list and returns a Python list so that Python
+ * modules can broadcast to every channel (e.g. news auto-post). */
+static PyObject *
+_ircd_all_channels(PyObject *self, PyObject *args)
+{
+	(void)self; (void)args;
+	PyObject *list = PyList_New(0);
+	if (!list) return NULL;
+	op_dlink_node *ptr;
+	DLINK_FOREACH(ptr, global_channel_list.head) {
+		struct Channel *ch = ptr->data;
+		PyObject *cap = channel_to_capsule(ch);
+		if (cap) {
+			PyList_Append(list, cap);
+			Py_DECREF(cap);
+		}
+	}
+	return list;
+}
+
 /* Hook data extractors — called from Python hook handlers to unpack the
  * opaque void* data pointer into named fields. */
 
@@ -969,6 +990,7 @@ static PyMethodDef ircd_methods[] = {
 	{ "channel_name",                 _ircd_channel_name,                 METH_VARARGS, NULL },
 	{ "channel_topic",                _ircd_channel_topic,                METH_VARARGS, NULL },
 	{ "channel_member_count",         _ircd_channel_member_count,         METH_VARARGS, NULL },
+	{ "all_channels",                 _ircd_all_channels,                 METH_NOARGS,  NULL },
 	{ "hook_data_generic",            _ircd_hook_data_generic,            METH_VARARGS, NULL },
 	{ "hook_data_client",             _ircd_hook_data_client,             METH_VARARGS, NULL },
 	{ "hook_data_channel_activity",   _ircd_hook_data_channel_activity,   METH_VARARGS, NULL },

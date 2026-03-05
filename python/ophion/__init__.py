@@ -64,6 +64,11 @@ Sending messages
 Use source.send(text) or ophion.sendto_one(client, text).
 text must be a complete IRC protocol line (no trailing CRLF needed).
 
+Channel iteration
+-----------------
+    ophion.channels()         — list of Channel proxies for all channels
+    ophion.find_channel(name) — Channel proxy or None
+
 Timer / scheduler API
 ---------------------
 Register a repeating timer with the @timer decorator:
@@ -698,6 +703,17 @@ def find_channel(name: str):
     if cap is None:
         return None
     return Channel(cap)
+
+
+def channels():
+    """Return a list of Channel proxies for every channel on this server.
+
+    Useful for timers that need to broadcast to all channels, e.g. a
+    news-bot module that auto-posts headlines on a schedule.
+    """
+    if _ircd is None:
+        return []
+    return [Channel(cap) for cap in _ircd.all_channels()]
 
 
 # ---------------------------------------------------------------------------

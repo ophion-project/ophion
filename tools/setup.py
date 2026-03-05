@@ -132,7 +132,7 @@ def ok(msg):    print(f"  {_green('✓')}  {msg}")
 def warn(msg):  print(f"  {_yellow('⚠')}  {msg}")
 def err(msg):   print(f"  {_red('✗')}  {msg}")
 
-def prompt(question, default=None, choices=None, hint=None, back=False):
+def prompt(question, default=None, choices=None, hint=None, back=False, secret=False):
     """
     Prompt the user for input.
 
@@ -143,7 +143,22 @@ def prompt(question, default=None, choices=None, hint=None, back=False):
     choices   : list  — restrict input to this set of values
     hint      : str   — extra hint text appended after the choice list (numeric menus)
     back      : bool  — if True, typing "b" or "back" raises GoBack
+    secret    : bool  — if True, use getpass so input is not echoed (passwords)
     """
+    import getpass as _getpass
+
+    # Secret/password prompts: simple getpass, no choices/back support needed.
+    if secret:
+        dflt_hint = f" [{default}]" if default else " [leave blank to skip]"
+        label = f"  {_bold(question)}{dflt_hint}: "
+        while True:
+            try:
+                val = _getpass.getpass(label)
+            except (EOFError, KeyboardInterrupt):
+                print(); sys.exit(0)
+            if not val and default is not None:
+                return default
+            return val
     # Detect whether choices are already-numeric menu items (digits only).
     # If so, keep the original inline-hint behaviour.
     # Otherwise show a numbered list so users never have to type words.
@@ -3141,19 +3156,17 @@ def _menu_newsd_conf(conf, found_conf):
     print()
 
     subsection("Authentication")
-    info("NickServ password — the bot will send IDENTIFY on connect.")
-    info("Register the bot's nick first: /msg NickServ register <pass> <email>")
-    nickserv_pass = prompt("NickServ password (blank to skip)",
-                           default=existing_cfg.get("nickserv_pass", ""),
-                           secret=True)
-
-    info("")
-    info("IRC Operator credentials — gives the bot network-service privileges.")
-    info("Add an operator block to ircd.conf for the bot (see option 3 in this menu).")
-    oper_name = prompt("Oper name (blank to skip)", default=existing_cfg.get("oper_name", ""))
-    oper_pass = ""
-    if oper_name:
-        oper_pass = prompt("Oper password", default=existing_cfg.get("oper_pass", ""), secret=True)
+    info("Ophion uses SASL PLAIN for authentication.  The bot logs in with an")
+    info("operator block name and password during connection — this identifies")
+    info("the nick with services and opers it up automatically in one step.")
+    info("Set up an operator{} block for the bot first (see option 3 in this menu),")
+    info("then optionally link it to a services account with /ACCOUNTOPER.")
+    sasl_account = prompt("Operator block name (blank to skip)",
+                          default=existing_cfg.get("sasl_account", ""))
+    sasl_pass = ""
+    if sasl_account:
+        sasl_pass = prompt("Operator password", secret=True,
+                           default=existing_cfg.get("sasl_pass", ""))
     print()
 
     subsection("Channels")
@@ -3197,9 +3210,8 @@ def _menu_newsd_conf(conf, found_conf):
         "nick":               nick,
         "user":               nick.lower()[:10],
         "realname":           realname,
-        "nickserv_pass":      nickserv_pass,
-        "oper_name":          oper_name,
-        "oper_pass":          oper_pass,
+        "sasl_account":       sasl_account,
+        "sasl_pass":          sasl_pass,
         "autojoin":           autojoin,
         "command_prefix":     prefix,
         "max_headlines":      max(1, min(15, max_h)),
@@ -4676,8 +4688,9 @@ def _detect_available_python_modules():
     # Brief descriptions for well-known modules
     _KNOWN = {
         "m_example.py":  "example Python module (demonstrates the API)",
-        "discordd.py":   "Discord gateway bridge (relay IRC ↔ Discord)",
-        "newsd.py":      "newsd news-bot bridge (relay RSS/Atom feeds to channels)",
+        "m_news.py":     "in-process news bot (RSS/Atom headlines, no daemon needed)",
+        "discordd.py":   "Discord gateway bridge (relay IRC ↔ Discord, external daemon)",
+        "newsd.py":      "news-bot external daemon (connects via IRC, SASL auth)",
     }
 
     def _scan_dir(path):

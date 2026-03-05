@@ -9,7 +9,7 @@ Quick start
 -----------
   1. Install:   pip3 install feedparser          (optional but recommended)
   2. Copy:      cp doc/newsd.conf.example /etc/ophion/newsd.conf
-  3. Edit:      set host, nick, autojoin, and optionally nickserv_pass / oper
+  3. Edit:      set host, nick, autojoin, and optionally sasl_account / sasl_pass
   4. Run:       newsd /etc/ophion/newsd.conf
 
 Usage
@@ -52,7 +52,7 @@ Features
 --------
 * 35+ RSS sources covering the full political spectrum
 * Auto-rejoins channels after a kick (service-like protection)
-* NickServ IDENTIFY and OPER authentication for service privileges
+* SASL PLAIN authentication (identifies nick and opers up in one step)
 * Timer-based auto-posting to configured channels
 * Per-feed caching with configurable TTL
 * feedparser support with stdlib XML fallback when not installed
@@ -62,6 +62,7 @@ Features
 from __future__ import annotations
 
 import asyncio
+import base64
 import html
 import json
 import logging
@@ -246,10 +247,12 @@ DEFAULT_CONFIG: dict = {
     "realname":      "Ophion News Service",
     "password":      "",            # IRC server password (PASS command)
 
-    # Services / NickServ authentication
-    "nickserv_pass": "",            # if set: IDENTIFY with NickServ on connect
-    "oper_name":     "",            # if set: OPER for network-service privileges
-    "oper_pass":     "",
+    # SASL PLAIN authentication (Ophion operator block or services account)
+    # sasl_account: the operator block name (or services account) to log in as.
+    # sasl_pass:    the password for that block.
+    # On success, Ophion automatically opers up the bot at connect time.
+    "sasl_account":  "",
+    "sasl_pass":     "",
 
     # Service protection
     "autojoin":      [],            # channels to join at startup
@@ -489,11 +492,18 @@ class IRCBot:
         )
         log.info("Connected.")
 
-        # Registration
+        # Registration — request SASL capability before sending NICK/USER so
+        # Ophion can authenticate and oper-up the bot before 001.
+        use_sasl = bool(self.cfg.get("sasl_account") and self.cfg.get("sasl_pass"))
+        if use_sasl:
+            self._send("CAP REQ :sasl")
         if self.cfg.get("password"):
             self._send(f"PASS :{self.cfg['password']}")
         self._send(f"NICK {self.nick}")
         self._send(f"USER {self.cfg['user']} 0 * :{self.cfg['realname']}")
+        # CAP END is sent after SASL completes (or immediately if no SASL)
+        if not use_sasl:
+            self._send("CAP END")
 
     async def run_once(self):
         """Run a single connection session until the server disconnects."""
@@ -556,6 +566,34 @@ class IRCBot:
         if command == "PING":
             self._send(f"PONG :{trailing}")
 
+        elif command == "CAP":
+            # params: <nick> <subcommand> [:<caps>]
+            subcmd = params[1].upper() if len(params) > 1 else ""
+            if subcmd == "ACK" and "sasl" in trailing.lower():
+                self._send("AUTHENTICATE PLAIN")
+            elif subcmd == "NAK":
+                log.warning("SASL not supported by server; proceeding without auth.")
+                self._send("CAP END")
+
+        elif command == "AUTHENTICATE":
+            # Server sends "AUTHENTICATE +" meaning "send credentials now"
+            if trailing == "+" or params[0] == "+":
+                account = self.cfg.get("sasl_account", "")
+                passwd  = self.cfg.get("sasl_pass", "")
+                # SASL PLAIN: \0account\0password
+                payload = base64.b64encode(
+                    f"\0{account}\0{passwd}".encode()
+                ).decode()
+                self._send(f"AUTHENTICATE {payload}")
+
+        elif command == "903":  # RPL_SASLSUCCESS
+            log.info("SASL authentication successful.")
+            self._send("CAP END")
+
+        elif command in ("904", "905", "906", "907"):  # SASL failure
+            log.error("SASL authentication failed (%s): %s", command, trailing)
+            self._send("CAP END")
+
         elif command in ("001", "RPL_WELCOME"):
             await self._on_welcome()
 
@@ -593,15 +631,8 @@ class IRCBot:
         # Set user modes: invisible, server notices
         self._send(f"MODE {self.nick} +iw")
 
-        # NickServ authentication
-        if self.cfg.get("nickserv_pass"):
-            self._privmsg("NickServ", f"IDENTIFY {self.cfg['nickserv_pass']}")
-            await asyncio.sleep(1.5)
-
-        # OPER for network-service privileges
-        if self.cfg.get("oper_name") and self.cfg.get("oper_pass"):
-            self._send(f"OPER {self.cfg['oper_name']} {self.cfg['oper_pass']}")
-            await asyncio.sleep(0.5)
+        # SASL auth (and oper-up) happened during CAP negotiation before 001;
+        # no post-welcome IDENTIFY or OPER needed.
 
         # Join configured channels
         for ch in self.cfg.get("autojoin", []):
