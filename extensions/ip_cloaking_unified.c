@@ -1,23 +1,53 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * ip_cloaking_unified.c: unified IP cloaking module with multiple cloaking styles.
+ * extensions/ip_cloaking_unified.c
+ * Copyright (c) 2020 Ariadne Conill <ariadne@dereferenced.org>
+ * Copyright (c) 2024 ophion contributors
  *
- * Copyright (C) 2026 ophion development team
+ * Unified IP cloaking module supporting multiple cloaking styles.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * This module replaces the four separate cloaking modules
+ * (ip_cloaking, ip_cloaking_old, ip_cloaking_3.0, ip_cloaking_4.0)
+ * with a single configurable module that supports many cloaking styles.
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * Configuration:
+ *   general { cloaking_style = "charybdis"; };
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ * Available styles:
+ *   charybdis   - FNV-based scrambling (default, from ip_cloaking.c)
+ *   legacy      - Old custom hash (from ip_cloaking_old.c)
+ *   entropy     - Weighted entropy hash (from ip_cloaking_3.0.c)
+ *   hex         - Clean hex segment cloaking (a7f3.b2c1.network)
+ *   unrealircd  - UnrealIRCd-style (prefix-HASH.suffix)
+ *   words       - Word-based cloaking (brave-tiger-42.network)
+ *   geo         - Cloud/CDN-style fake geographic cloaking
+ *   account     - Uses SASL account name when available
+ *   truncated   - Short compact hash (3f7a2b.cloak.network)
+ *   stellar     - Constellation-themed (lyra-vega-42.network)
+ *   none/off    - Disable cloaking entirely (+x does nothing)
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 3. The name of the author may not be used to endorse or promote products
+ *    derived from this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+ * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
  */
 
 /*

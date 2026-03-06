@@ -5,16 +5,14 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ## Ophion
 
-### GPL relicensing (2026)
+### License header restoration (2026)
 
-All source files that were previously under BSD or ISC licenses (inherited from
-ircd-ratbox, charybdis, and related projects) have been rewritten from scratch
-under GPL-2.0-or-later.  The complete source tree is now uniformly licensed
-under GPL-2.0-or-later.  All public APIs and module registration interfaces
-are preserved; only the license headers and implementation details have changed.
-
-Affected files include modules/m_*.c, modules/cap_*.c, modules/m_ircx_*.c,
-extensions/*.c, and various core ircd/ and libop/ source files.
+Restored original BSD 3-clause, ISC, and GPL copyright headers that were
+incorrectly removed in a prior commit.  Files derived from ircd-ratbox,
+charybdis, and related upstream projects retain their original copyright
+notices and license terms.  Copyright holders include the ircd-ratbox
+development team, the charybdis development team, William Pitcock, Jilles
+Tjoelker, Lee Hardy, Elizabeth Myers, and other upstream contributors.
 
 ### Ophion-specific additions (since charybdis fork)
 

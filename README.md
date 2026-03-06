@@ -766,4 +766,20 @@ def heartbeat():
 
 ## License
 
-GPL-2.0-or-later. Forked from charybdis (ircd-ratbox lineage). See `LICENSE` and `doc/credits-past.txt`.
+Ophion is a fork of charybdis, which is itself derived from ircd-ratbox,
+Hybrid, and the original ircd codebase.
+
+The **core ircd** (`ircd/`, `modules/core/`, `libop/`) and many modules
+are licensed under the **GNU General Public License v2 or later** (GPL-2.0-or-later),
+preserving the licenses of the upstream charybdis and ircd-ratbox sources.
+Copyright holders include Jarkko Oikarinen, the Hybrid Development Team, the
+ircd-ratbox development team, the charybdis development team, and individual
+contributors — see file headers and `doc/credits-past.txt`.
+
+Modules originally written for charybdis or ophion under the **ISC License**
+or **BSD 3-Clause License** retain those licenses; see individual file headers.
+
+New ophion-specific code is licensed under the **BSD 3-Clause License**.
+Copyright (c) 2024-2026 Ophion development team.
+
+See `LICENSE` for the full GPL-2.0-or-later text.

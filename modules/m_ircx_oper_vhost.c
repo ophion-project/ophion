@@ -1,23 +1,28 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * m_ircx_oper_vhost.c: Oper virtual host and hidden oper status module.
+ * modules/m_ircx_oper_vhost.c
  *
- * Copyright (C) 2026 ophion development team
+ * Oper virtual host and hidden oper status module.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * When an operator successfully /OPERs up, this module:
+ *   1. Changes their visible hostname to the vhost configured in their
+ *      operator{} block (if set), making them appear as a normal user.
+ *   2. Works with the existing oper:hidden privilege to fully conceal
+ *      oper status from WHOIS for non-opers.
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * Before /OPER, the user appears with their cloaked address.
+ * After /OPER, their host changes to the configured vhost.
+ * Only opers/admins can see through the disguise via WHOIS.
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ * Configuration:
+ *   operator "admin" {
+ *       ...
+ *       vhost = "staff.example.net";
+ *       privset = "admin";
+ *   };
+ *
+ *   privset "admin" {
+ *       privs = oper:admin, oper:hidden;
+ *   };
  */
 
 /*

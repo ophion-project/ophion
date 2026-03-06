@@ -1,23 +1,35 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * tools.c: various utility functions.
+ *  libop: ophion support library.
+ *  tools.c: Various functions needed here and there.
  *
- * Copyright (C) 2026 ophion development team
+ *  Copyright (C) 1996-2002 Hybrid Development Team
+ *  Copyright (C) 2002-2005 ircd-ratbox development team
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 2 of the License, or
+ *  (at your option) any later version.
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program; if not, write to the Free Software
+ *  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301
+ *  USA
+ *
+ *
+ *  Here is the original header:
+ *
+ *  Useful stuff, ripped from places ..
+ *  adrian chadd <adrian@creative.net.au>
+ *
+ *  The TOOLS_C define builds versions of the functions in tools.h
+ *  so that they end up in the resulting object files.  If its not
+ *  defined, tools.h will build inlined versions of the functions
+ *  on supported compilers
  */
 
 #define _GNU_SOURCE 1
