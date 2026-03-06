@@ -329,7 +329,6 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 	if(mlen < 0 || mlen >= BUFSIZE)
 		return;
 	char *mbuf = modebuf + mlen;
-	char *pbuf = parabuf;
 	parabuf[0] = '\0';
 
 	int plen      = 0;
@@ -377,13 +376,13 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 			if (mlen + MAXMODEPARAMS + plen + tlen > BUFSIZE - 5 ||
 			    modecount >= MAXMODEPARAMS) {
 				*mbuf = '\0';
-				*(pbuf - 1) = '\0';
+				if (plen > 0) parabuf[plen - 1] = '\0'; /* strip trailing space */
 				sendto_channel_local(fakesource_p, mems, chptr,
 				                     "%s %s", modebuf, parabuf);
-				mbuf      = modebuf + mlen;
-				pbuf      = parabuf;
-				plen      = 0;
-				modecount = 0;
+				mbuf        = modebuf + mlen;
+				parabuf[0]  = '\0';
+				plen        = 0;
+				modecount   = 0;
 			}
 
 			/* Restore the '$' separator before transmitting. */
@@ -391,9 +390,13 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 				forward[-1] = '$';
 
 			*mbuf++ = (char)mchar;
-			const int arglen = snprintf(pbuf, (size_t)(parabuf + BUFSIZE - pbuf), "%s ", s);
-			pbuf      += arglen;
-			plen      += arglen;
+			int arglen = op_snprintf_append(parabuf, BUFSIZE, "%s ", s);
+			/* op_snprintf_append returns total bytes in buffer (orig+appended).
+			 * Assign, don't accumulate: plen += arglen would double-count
+			 * the existing prefix on every iteration. */
+			if(arglen <= 0 || arglen >= BUFSIZE)
+				break;
+			plen = arglen;
 			modecount++;
 		}
 
@@ -411,7 +414,7 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 
 	if (modecount) {
 		*mbuf = '\0';
-		*(pbuf - 1) = '\0';
+		if (plen > 0) parabuf[plen - 1] = '\0'; /* strip trailing space */
 		sendto_channel_local(fakesource_p, mems, chptr,
 		                     "%s %s", modebuf, parabuf);
 	}

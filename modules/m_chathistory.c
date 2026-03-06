@@ -388,13 +388,18 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 	if (epoch_local == (time_t)-1)
 		return false;
 
-	/* Adjust for UTC: mktime interprets as local, so compute offset */
+	/* Adjust for UTC: mktime interprets as local, so compute offset.
+	 * tz_offset = (local interpretation of UTC fields) - epoch_local;
+	 * true UTC epoch = epoch_local - tz_offset. */
 	struct tm gm_copy;
 	struct tm *gm = gmtime_r(&epoch_local, &gm_copy);
 	if (gm == NULL)
 		return false;
 	time_t utc_as_local = mktime(&gm_copy);
-	*ts_out = epoch_local + (epoch_local - utc_as_local);
+	if (utc_as_local == (time_t)-1)
+		return false;
+	time_t tz_offset = utc_as_local - epoch_local;
+	*ts_out = epoch_local - tz_offset;
 
 	*msec_out = 0;
 
@@ -404,7 +409,10 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 	while (*p && *p != '.' && *p != 'Z') p++;
 	if (*p == '.') {
 		p++;
-		*msec_out = (int)strtol(p, NULL, 10);
+		char *endp;
+		long ms = strtol(p, &endp, 10);
+		if (endp != p && ms >= 0 && ms <= 999)
+			*msec_out = (int)ms;
 	}
 
 	return true;

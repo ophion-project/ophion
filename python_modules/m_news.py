@@ -162,6 +162,7 @@ _cache: Dict[str, dict] = {}
 _bot = None                     # ophion.PseudoClient (set in modinit)
 _cache_lock = threading.Lock()
 _in_flight: set = set()         # keys currently being fetched (guarded by _cache_lock)
+_CACHE_MAX = 256                # hard cap: refuse new entries beyond this size
 
 # ---------------------------------------------------------------------------
 # RSS / Atom parser helpers
@@ -307,16 +308,17 @@ def _refresh_key(key: str) -> None:
         try:
             items = _fetch_source(key)
             with _cache_lock:
-                if items:
-                    _cache[key] = {"items": items, "fetched_at": time.monotonic()}
-                elif key in _cache:
-                    # Fetch failed — keep existing headlines, bump timestamp to
-                    # avoid a rapid retry storm while the feed is temporarily down.
-                    _cache[key]["fetched_at"] = time.monotonic()
-                else:
-                    # First-ever fetch failed; store empty so callers get the
-                    # "try again" message rather than triggering a new refresh.
-                    _cache[key] = {"items": [], "fetched_at": time.monotonic()}
+                if key in _cache:
+                    # Key already exists — update in place regardless of cap.
+                    if items:
+                        _cache[key] = {"items": items, "fetched_at": time.monotonic()}
+                    else:
+                        # Fetch failed — keep existing headlines, bump timestamp to
+                        # avoid a rapid retry storm while the feed is temporarily down.
+                        _cache[key]["fetched_at"] = time.monotonic()
+                elif len(_cache) < _CACHE_MAX:
+                    # New key — only insert if below the size cap.
+                    _cache[key] = {"items": items or [], "fetched_at": time.monotonic()}
         finally:
             with _cache_lock:
                 _in_flight.discard(key)
