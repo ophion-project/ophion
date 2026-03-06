@@ -580,6 +580,86 @@ and the per-listener MOTD against a live server instance.
   A warning is logged at the `server_sendq_warn_percent` threshold on every
   flush attempt above it.  Set `server_max_sendq = 0;` to disable.
 
+#### libop type-safety audit (2026)
+
+Five systematic passes over the entire libop source tree correcting type
+mismatches, signed/unsigned mixing, and dead code:
+
+**Pass 1** — base64, block allocator, fake writev, patricia dead code:
+- `op_base64_encode` / `op_base64_decode` (`libop/src/base64.c`): `int buflen`
+  changed to `size_t`; added overflow guard (`encoded_len > buflen` check)
+  before writing the result to prevent silent truncation.
+- `op_bh_free` return type changed from `int` to `void` — the function never
+  returned a meaningful value.
+- `op_fake_writev` (`libop/src/fake_writev.c`): added explicit `(int)` cast on
+  the per-vector length to silence signed/unsigned truncation warning.
+- `patricia.h`: removed a dead `#if 0 … #endif` block that had been excluded
+  from compilation since the patricia trie was removed.
+
+**Pass 2** — I/O stub errors, dead paths, dictionary/radixtree sizes:
+- `epoll_stubs.c` / `select_stubs.c`: stub implementations that silently
+  returned `0` on unsupported platforms now set `errno = ENOSYS` and return
+  `-1`, making failure explicit to callers.
+- `select.c`: removed a bogus `NOTREACHED` assertion in the timeout path that
+  was reachable under normal conditions.
+- `linebuf.c`: removed dead NULL check immediately after `op_bh_alloc()`;
+  `op_bh_alloc` aborts on OOM so the returned pointer is never NULL.
+- `op_dictionary_size` / `op_radixtree_size`: return type changed from
+  `unsigned int` to `size_t` to match the range of possible collection sizes
+  and avoid truncation on 64-bit platforms.
+
+**Pass 3** — helper open() check, dead field, inet address sizing:
+- `helper.c`: added error check on `open("/dev/null")` — previously the FD
+  was silently used even if the open failed.
+- `helper.c`: removed an unused `path` field from the helper process struct
+  that was set but never read.
+- `op_inet_ntop` / `op_inet_sock_ntop` and their static helpers (`inet_ntop4`,
+  `inet_ntop6`): `unsigned int` size parameters changed to `size_t` throughout,
+  including the cast inside `inet_ntop6` that was being narrowed on 64-bit
+  systems.
+
+**Pass 4** — shift UB, ignored return value, free-vs-op_free:
+- `commio-int.h`: `URING_F_PENDING` macro changed from `(1<<16)` to
+  `(1U<<16)` — shifting into the sign bit of a signed `int` is UB in C.
+- `kqueue.c`: added `(void)` cast on the return value of the `kevent()` call
+  used for `EV_DELETE`; the return was silently discarded, triggering
+  `-Wunused-result`.
+- `op_lib.c`: replaced a bare `free()` call with `op_free()` for consistency
+  with the rest of libop's allocation convention.
+
+**Pass 5** — rawbuf, linebuf, radixtree, tools string helpers:
+- `tools.c` (`op_free_dlink_node`): bare POSIX `assert()` replaced with
+  `lop_assert()` — the library's own assertion macro hooks into its logging
+  and restart infrastructure; bare `assert` does not.
+- `tools.c` (`op_snprintf_append`, `op_snprintf_try_append`): `int orig_len =
+  (int)strlen(str)` narrowed the `size_t` return of `strlen` to `int` (UB for
+  strings > `INT_MAX`).  Changed to `size_t orig_len = strlen(str)` throughout;
+  all downstream comparisons and the `vsnprintf` size argument updated to use
+  `size_t` arithmetic.  The overflow truncation check in `try_append` corrected
+  from `> (int)(len - 1)` to `>= len`.
+- `radixtree.c` (`op_radixtree_retrieve`, `op_radixtree_add`): `int keylen`
+  changed to `size_t keylen` to avoid narrowing the `size_t` return of
+  `strlen`.  Removed the `(int)sizeof(stackbuf)` cast on the size comparison;
+  added `(size_t)(cur->nibnum / 2)` casts on the nibnum/keylen comparisons
+  (`nibnum` remains `int` because `-1` is its sentinel leaf value).
+- `rawbuf.c` / `op_rawbuf.h`: `_rawbuf::len` and `_rawbuf_head::{len,written}`
+  changed from `int` to `size_t`.  The `lop_assert(rb->len >= 0)` defensive
+  check removed — unsigned cannot be negative.  The writev consume loop now
+  uses a local `size_t sxret` (promoted from the checked positive return value)
+  to eliminate signed/unsigned mixing.  `op_rawbuf_append` and `op_rawbuf_get`
+  parameter `int len` → `size_t len`; `op_rawbuf_length` return type `int` →
+  `size_t`.  Headers updated to match.
+- `op_linebuf.h` / `linebuf.c`: `buf_line_t::refcount` changed from `int` to
+  `unsigned int`; removed the now-trivially-true `lop_assert(refcount >= 0)`.
+  `buf_head_t::alloclen` changed from `int` to `size_t`.
+  `buf_head_t::numlines` changed from `int` to `unsigned int`.
+  `buf_head_t::writeofs` changed from `int` to `size_t`; all five arithmetic
+  sites in the flush path updated with `(size_t)bufline->len` casts to keep
+  the subtraction in the unsigned domain (`bufline->len` remains `int` as it
+  participates in `ssize_t` arithmetic with network read lengths).
+
+---
+
 #### performance (2026)
 - **Eliminated patricia trie library**: the `op_patricia` trie has been
   removed from libop entirely.  All three former use sites are now served
