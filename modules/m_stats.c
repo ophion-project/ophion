@@ -1134,7 +1134,9 @@ stats_shared (struct Client *source_p)
 {
 	struct remote_conf *shared_p;
 	op_dlink_node *ptr;
-	char buf[sizeof(shared_flagtable)/sizeof(shared_flagtable[0])];
+	/* +1: one prefix char ('c'/'C') + up to 16 flag chars + NUL = 18 bytes;
+	 * sizeof/sizeof gives 17 (16 data + 1 sentinel), so +1 is needed. */
+	char buf[sizeof(shared_flagtable)/sizeof(shared_flagtable[0]) + 1];
 	char *p;
 	int i;
 
