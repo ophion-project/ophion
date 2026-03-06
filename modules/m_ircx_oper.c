@@ -1,23 +1,22 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * m_ircx_oper.c: IRCX operator tools: GAG mode (+z) and OPFORCE commands.
+ * modules/m_ircx_oper.c
  *
- * Copyright (C) 2026 ophion development team
+ * Unified IRCX operator tools per draft-pfenning-irc-extensions-04.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * Provides:
+ *   - GAG user mode (+z): silences a user globally (oper-only set/unset)
+ *   - OPFORCE command: unified oper channel force command
+ *     OPFORCE JOIN <channel>     - force-join a channel
+ *     OPFORCE OP <channel>       - force-op self on channel
+ *     OPFORCE KICK <chan> <nick>  - force-kick a user
+ *     OPFORCE MODE <chan> <modes> - force-set channel modes
+ *   - Hooks into message sending to enforce GAG silently
+ *   - Server-to-server propagation of GAG via user mode 'z'
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ * Per IRCX spec:
+ *   - GAG mode is applied by sysop/sysop manager
+ *   - User may NOT be notified when GAG is applied
+ *   - Server discards all messages from gagged users
  */
 
 /*

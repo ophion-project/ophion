@@ -1,23 +1,43 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * m_ircx_oper_godmode.c: Operator god mode (+G) and related channel override hooks.
+ * modules/m_ircx_oper_godmode.c
  *
- * Copyright (C) 2026 ophion development team
+ * God mode (+G) for IRC operators.  When enabled, the operator can:
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ *   - Join any channel, ignoring bans, keys, invite-only, limits, etc.
+ *   - Change any channel mode even without being a member or op.
+ *   - Kick any user from any channel.
+ *   - Send to any channel regardless of moderation or bans.
+ *   - Modify any channel PROP (property) from outside the channel.
+ *   - Modify any channel ACCESS entry from outside the channel.
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * Requires the "oper:god" privilege in the operator's privset.
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ * All god mode actions are logged to the oper snomask so they can be
+ * audited.  God mode has no timeout -- it stays active until the oper
+ * removes it or de-opers.
+ *
+ * This module also implements the oper_kick_protection and oper_auto_op
+ * config flags (general {} block):
+ *
+ *   oper_kick_protection — O-lined users cannot be kicked or de-moded by
+ *     non-opers; opers can override channel moderation (+m/+n).
+ *
+ *   oper_auto_op — O-lined users are automatically promoted on channel join.
+ *     The promotion level is controlled per-oper via privileges:
+ *
+ *       oper:auto_op    (without oper:auto_admin)
+ *           → auto-join with +o; access ceiling = CHFL_CHANOP.
+ *             The oper can only modify +o and below (cannot grant/remove
+ *             +q or use admin-level channel operations), even in god mode.
+ *
+ *       oper:auto_admin (overrides oper:auto_op)
+ *           → auto-join with +q (channel-admin); full CHFL_ADMIN access.
+ *
+ *       Neither privilege + global oper_auto_op = yes
+ *           → auto-join with +q; full CHFL_ADMIN access (default).
+ *
+ *       IRC server admins (IsAdmin) are always unrestricted and always
+ *       receive +q; the ceiling does not apply to them.
  */
 
 /*

@@ -1,23 +1,42 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * m_ircx_access_server.c: IRCX ACCESS * server-level access control.
+ * modules/m_ircx_access_server.c
  *
- * Copyright (C) 2026 ophion development team
+ * IRCX ACCESS * (server-level access lists).
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * Per IRCX draft-pfenning-irc-extensions-04, ACCESS * provides a
+ * unified interface for server-level access control:
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *   ACCESS * ADD DENY <user@host> [duration] [:<reason>]
+ *     Adds a K-line (server ban) for the given user@host mask.
+ *     If duration is specified, ban is temporary.
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ *   ACCESS * ADD GAG <user@host> [duration]
+ *     Adds a persistent GAG on the given mask (mutes all messages).
+ *
+ *   ACCESS * ADD GRANT <user@host>
+ *     Adds an exemption entry for the given mask (overrides DENY).
+ *
+ *   ACCESS * ADD NOCHANNEL <pattern> [:<reason>]
+ *     Blocks creation of channels matching the wildcard pattern.
+ *     e.g., ACCESS * ADD NOCHANNEL #evil* :Not allowed
+ *
+ *   ACCESS * ADD NONICK <pattern> [:<reason>]
+ *     Blocks use of nicknames matching the wildcard pattern.
+ *     e.g., ACCESS * ADD NONICK badnick* :Reserved
+ *
+ *   ACCESS * DELETE [level] <mask>
+ *     Removes a DENY, GAG, GRANT, NOCHANNEL, or NONICK entry.
+ *
+ *   ACCESS * LIST [level]
+ *     Lists server access entries.  Optional level filter.
+ *
+ *   ACCESS * CLEAR [level]
+ *     Clears all server access entries (or all of a specific level).
+ *
+ * NOCHANNEL and NONICK entries are enforced via hooks on channel
+ * creation and nick changes.  Opers are exempt from these restrictions.
+ *
+ * Processing order per IRCX: GRANT, DENY (GRANT overrides DENY).
  */
 
 /*

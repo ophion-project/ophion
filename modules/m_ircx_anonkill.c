@@ -1,23 +1,22 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * m_ircx_anonkill.c: user mode +K for anonymous (SYSTEM) kills.
+ * modules/m_ircx_anonkill.c
  *
- * Copyright (C) 2026 ophion development team
+ * Anonymous kill module. Provides user mode +K which causes KILL
+ * messages to show "SYSTEM" instead of the operator's name, similar
+ * to Microsoft Exchange Chat / IRCX behavior.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * Only operators with the "oper:anonkill" privilege may set +K.
+ * When +K is active, kill quit messages show:
+ *   "Killed (SYSTEM (reason))" instead of "Killed (opernick (reason))"
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * Configuration:
+ *   privset "admin" {
+ *       privs = oper:admin, oper:anonkill;
+ *   };
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ * The oper can toggle anonymous kills on/off with:
+ *   /MODE yournick +K   (enable anonymous kills)
+ *   /MODE yournick -K   (disable, show real name)
  */
 
 /*

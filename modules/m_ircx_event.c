@@ -1,23 +1,28 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * m_ircx_event.c: IRCX EVENT system for oper monitoring.
+ * modules/m_ircx_event.c
  *
- * Copyright (C) 2026 ophion development team
+ * IRCX EVENT system per draft-pfenning-irc-extensions-04.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * EVENT ADD <event> [<mask>]  - subscribe to an event type
+ * EVENT DELETE <event> [<mask>] - unsubscribe from an event type
+ * EVENT LIST [<event>]        - list current event subscriptions
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * Event types:
+ *   CHANNEL  - channel create, destroy, topic, mode, property changes
+ *   MEMBER   - join, part, kick, membership mode changes
+ *   USER     - nick change, mode change, quit, kill, kline
+ *   SERVER   - server connect/disconnect
+ *   OPERSPY  - oper command usage (admin, info, links, motd, stats, trace,
+ *              whois-on-oper, and operspy commands)
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ * Only IRC operators may subscribe to events.  The subscription mask is
+ * matched against a per-event subject (nick!user@host, channel name, or
+ * server name) using glob patterns.
+ *
+ * This replaces legacy oper monitoring tools: sno_channelcreate,
+ * sno_farconnect, sno_globalkline, sno_globalnickchange, sno_globaloper,
+ * sno_whois, spy_admin_notice, spy_info_notice, spy_links_notice,
+ * spy_motd_notice, spy_stats_notice, spy_stats_p_notice, spy_trace_notice.
  */
 
 /*

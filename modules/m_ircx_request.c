@@ -1,23 +1,33 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * m_ircx_request.c: IRCX REQUEST and REPLY commands for typed client messaging.
+ * modules/m_ircx_request.c
  *
- * Copyright (C) 2026 ophion development team
+ * IRCX REQUEST and REPLY commands.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * REQUEST <target> <tag> :<text>
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ *   Sends a typed request to a user or channel.  The <tag> is an
+ *   application-defined string that identifies the request type (e.g.
+ *   a Comic Chat gesture request, a file-transfer offer, etc.).
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ *   If <target> is a channel the sender must be a member of that channel;
+ *   the message is delivered to all other members exactly as a PRIVMSG
+ *   would be, so it inherits the same privacy as channel membership.
+ *
+ *   If <target> is a nick the message is delivered directly to that user
+ *   (and forwarded server-to-server if needed).
+ *
+ * REPLY <nick> <tag> :<text>
+ *
+ *   Sends a typed reply to a previous REQUEST.  <nick> must be an
+ *   existing user; the message is forwarded to their server if needed.
+ *
+ * Both commands are gagged-user-aware and rate-limited together with
+ * PRIVMSG flood detection (they share the same counter since they are
+ * semantically equivalent for flood purposes).
+ *
+ * Wire format (server-to-server):
+ *   :<uid> REQUEST <#channel|target-uid> <tag> :<text>
+ *   :<uid> REPLY   <target-uid>          <tag> :<text>
  */
 
 /*

@@ -1,23 +1,39 @@
 /*
- * ophion: an advanced internet relay chat daemon.
- * m_ircx_comic.c: Microsoft Comic Chat (IRCX) protocol support.
+ * modules/m_ircx_comic.c
  *
- * Copyright (C) 2026 ophion development team
+ * Microsoft Comic Chat (IRCX) protocol support with security hardening.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * Microsoft Chat (aka Comic Chat) was a graphical IRC client by Microsoft
+ * that rendered conversations as comic strips.  It used IRCX properties
+ * and CTCP-like control messages to transmit character metadata between
+ * clients.  This module provides full server-side support:
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * 1. DATA command - IRCX data transfer command
+ *    DATA <target> <tag> :<content>
+ *    Secure relay of Comic Chat metadata between clients/channels.
+ *    Protected against known exploits (buffer overflow, format string,
+ *    control character injection, oversized payloads).
  *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301
- * USA
+ * 2. Registers Comic Chat PROP keys on users:
+ *    - MCC      Microsoft Comic Chat character data (base64-encoded)
+ *    - MCCGUID  Character GUID for identity matching
+ *    - MCCEX    Comic Chat expression/gesture data
+ *
+ * 3. Channel mode +C (NOCOMICDATA):
+ *    When set, blocks DATA messages and Comic Chat CTCP control
+ *    sequences to the channel.  Useful for text-only channels.
+ *
+ * 4. Security protections:
+ *    - Strict length limits on DATA payloads (512 byte cap)
+ *    - GUID format validation (reject malformed/oversized GUIDs)
+ *    - MCC property value sanitization (base64 charset enforcement)
+ *    - Rate limiting on DATA commands (flood protection)
+ *    - Control character stripping from DATA payloads
+ *    - Format string injection prevention (%n/%s in payloads)
+ *    - Null byte injection prevention
+ *    - Known MS Comic Chat buffer overflow pattern detection
+ *
+ * 5. Advertises support via ISUPPORT COMICCHAT token.
  */
 
 /*
