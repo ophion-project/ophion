@@ -252,6 +252,8 @@ generate_sid_from_name(const char *name, char sid[4])
 	sid[3] = '\0';
 }
 
+static void cleanup_pidfile(void);
+
 /* -------------------------------------------------------------------------
  * Shutdown
  * ---------------------------------------------------------------------- */
@@ -398,7 +400,6 @@ make_daemon(void)
 /* Path stored on first open; used by write_pidfile_locked/cleanup_pidfile
  * so callers do not need to pass it through every call site. */
 static const char *pidfile_path = NULL;
-static void cleanup_pidfile(void);
 
 #ifdef _WIN32
 static HANDLE pidfile_handle = INVALID_HANDLE_VALUE;
