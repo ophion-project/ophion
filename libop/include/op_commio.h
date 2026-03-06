@@ -105,6 +105,9 @@ void op_close_pending_fds(void);
 #define OP_SELECT_CONNECT	OP_SELECT_WRITE
 
 #define OP_SSL_CERTFP_LEN	64
+/* Byte length of the fixed header preceding the fingerprint payload in the
+ * certfp IPC message: 1 opcode + 4 fd + 4 certfp_method + 4 len = 13 */
+#define OP_SSL_CERTFP_HDR_LEN	13
 
 /* Methods for certfp */
 /* Digest of full X.509 certificate */
