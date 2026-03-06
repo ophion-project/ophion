@@ -130,6 +130,8 @@ ops_hot_insert(struct Channel *chptr, struct membership *m)
 {
 	if(chptr->ops_count >= chptr->ops_cap) {
 		uint32_t new_cap = chptr->ops_cap ? chptr->ops_cap * 2 : 8;
+		if(__builtin_expect(new_cap < chptr->ops_cap, 0))
+			new_cap = UINT32_MAX;
 		chptr->ops_hot = op_realloc(chptr->ops_hot,
 					    new_cap * sizeof(membership_hot_t));
 		chptr->ops_cap = new_cap;
@@ -153,6 +155,8 @@ voice_hot_insert(struct Channel *chptr, struct membership *m)
 {
 	if(chptr->voice_count >= chptr->voice_cap) {
 		uint32_t new_cap = chptr->voice_cap ? chptr->voice_cap * 2 : 8;
+		if(__builtin_expect(new_cap < chptr->voice_cap, 0))
+			new_cap = UINT32_MAX;
 		chptr->voice_hot = op_realloc(chptr->voice_hot,
 					      new_cap * sizeof(membership_hot_t));
 		chptr->voice_cap = new_cap;
@@ -176,6 +180,8 @@ talk_hot_insert(struct Channel *chptr, struct membership *m)
 {
 	if(chptr->talk_count >= chptr->talk_cap) {
 		uint32_t new_cap = chptr->talk_cap ? chptr->talk_cap * 2 : 8;
+		if(__builtin_expect(new_cap < chptr->talk_cap, 0))
+			new_cap = UINT32_MAX;
 		chptr->talk_hot = op_realloc(chptr->talk_hot,
 					     new_cap * sizeof(membership_hot_t));
 		chptr->talk_cap = new_cap;
@@ -626,6 +632,8 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 		/* Maintain the flat hot array for cache-friendly broadcast. */
 		if(chptr->local_count >= chptr->local_cap) {
 			uint32_t new_cap = chptr->local_cap ? chptr->local_cap * 2 : 8;
+			if(__builtin_expect(new_cap < chptr->local_cap, 0))
+				new_cap = UINT32_MAX;
 			chptr->local_hot = op_realloc(chptr->local_hot,
 						      new_cap * sizeof(membership_hot_t));
 			chptr->local_cap = new_cap;

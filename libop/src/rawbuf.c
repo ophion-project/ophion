@@ -75,7 +75,6 @@ op_rawbuf_flush_writev(rawbuf_head_t *rb, op_fde_t *F)
 	int retval;
 	size_t sxret;
 	struct op_iovec vec[OP_UIO_MAXIOV];
-	memset(vec, 0, sizeof(vec));
 
 	if(rb->list.head == NULL)
 	{
