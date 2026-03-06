@@ -480,7 +480,7 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 	const char *method_string;
 	int method_len;
 
-	if(ctl_buf->buflen > 13 + OP_SSL_CERTFP_LEN)
+	if(ctl_buf->buflen > OP_SSL_CERTFP_HDR_LEN + OP_SSL_CERTFP_LEN)
 	{
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 			"SSL certfp message too large (%zu bytes), dropping", ctl_buf->buflen);
@@ -496,11 +496,17 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 	 * an undersized allocation followed by a heap write past the buffer.
 	 * The lower-bound check is required to avoid size_t underflow in the
 	 * subtraction (the upper-bound guard above only rejects oversized
-	 * messages). */
-	if(ctl_buf->buflen < 13 || len != ctl_buf->buflen - 13)
+	 * messages).  Also reject len==0: a zero-length fingerprint is a
+	 * protocol violation and would produce an empty certfp string. */
+	if(ctl_buf->buflen < OP_SSL_CERTFP_HDR_LEN ||
+	   len == 0 || len != ctl_buf->buflen - OP_SSL_CERTFP_HDR_LEN)
+	{
+		ilog(L_SSL, "ssl_process_certfp: malformed message (buflen=%zu, len=%u)",
+		     ctl_buf->buflen, (unsigned)len);
 		return;
+	}
 
-	certfp = (uint8_t *)&ctl_buf->buf[13];
+	certfp = (uint8_t *)&ctl_buf->buf[OP_SSL_CERTFP_HDR_LEN];
 	client_p = find_cli_connid_hash(fd);
 	if(client_p == NULL)
 		return;

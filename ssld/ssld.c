@@ -653,8 +653,8 @@ ssl_send_certfp(conn_t *conn)
 
 	for (size_t i = 0; i < sizeof(all_methods) / sizeof(all_methods[0]); i++)
 	{
-		uint8_t buf[13 + OP_SSL_CERTFP_LEN];
-		int len = op_get_ssl_certfp(conn->mod_fd, &buf[13], all_methods[i]);
+		uint8_t buf[OP_SSL_CERTFP_HDR_LEN + OP_SSL_CERTFP_LEN];
+		int len = op_get_ssl_certfp(conn->mod_fd, &buf[OP_SSL_CERTFP_HDR_LEN], all_methods[i]);
 		if (!len)
 			continue;
 
@@ -663,7 +663,7 @@ ssl_send_certfp(conn_t *conn)
 		pack_uint32(&buf[1], conn->id);
 		pack_uint32(&buf[5], all_methods[i]);
 		pack_uint32(&buf[9], len);
-		mod_cmd_write_queue(conn->ctl, buf, 13 + len);
+		mod_cmd_write_queue(conn->ctl, buf, OP_SSL_CERTFP_HDR_LEN + len);
 	}
 }
 
