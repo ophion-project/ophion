@@ -140,7 +140,10 @@ void
 close_logfiles(void)
 {
 	if(log_main != NULL)
+	{
 		fclose(log_main);
+		log_main = NULL;
+	}
 
 	for(int i = 1; i < LAST_LOGFILE; i++)
 	{
