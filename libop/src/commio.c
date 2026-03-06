@@ -1453,7 +1453,7 @@ op_fake_writev(op_fde_t *F, const struct op_iovec *vp, size_t vpcount)
 
 	while(vpcount-- > 0)
 	{
-		ssize_t written = op_write(F, vp->iov_base, vp->iov_len);
+		ssize_t written = op_write(F, vp->iov_base, (int)vp->iov_len);
 
 		if(written <= 0)
 		{

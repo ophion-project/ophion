@@ -166,7 +166,7 @@ op_bh_alloc(op_bh *bh)
 	return elem;
 }
 
-int
+void
 op_bh_free(op_bh *bh, void *ptr)
 {
 	lop_assert(bh != NULL);
@@ -175,19 +175,18 @@ op_bh_free(op_bh *bh, void *ptr)
 	if(op_unlikely(bh == NULL))
 	{
 		op_lib_log("op_bh_free: bh == NULL");
-		return 1;
+		return;
 	}
 	if(op_unlikely(ptr == NULL))
 	{
 		op_lib_log("op_bh_free: ptr == NULL");
-		return 1;
+		return;
 	}
 
 	FREELIST_NEXT(ptr) = bh->free_head;
 	bh->free_head = ptr;
 	bh->nfree++;
 	bh->nused--;
-	return 0;
 }
 
 int

@@ -315,13 +315,17 @@ static const short base64_reverse_table[256] = {
 };
 
 unsigned char *
-op_base64_encode(const unsigned char *str, int length)
+op_base64_encode(const unsigned char *str, size_t length)
 {
 	const unsigned char *current = str;
 	unsigned char *p;
 	unsigned char *result;
 
-	if((length + 2) < 0 || ((length + 2) / 3) >= (1 << (sizeof(int) * 8 - 2)))
+	/* Guard against overflow in the allocation size computation.
+	 * The output is ceil(length/3)*4 + 1 bytes; the intermediate
+	 * ((length+2)/3)*5 form is used here (slight overestimate) so we
+	 * check that neither length+2 nor the product wraps. */
+	if(length > SIZE_MAX - 2 || (length + 2) / 3 > SIZE_MAX / 5)
 		return NULL;
 
 	result = op_malloc(((length + 2) / 3) * 5);
@@ -359,12 +363,14 @@ op_base64_encode(const unsigned char *str, int length)
 }
 
 unsigned char *
-op_base64_decode(const unsigned char *str, int length, int *ret)
+op_base64_decode(const unsigned char *str, size_t length, int *ret)
 {
 	const unsigned char *current = str;
 	int ch, i = 0, j = 0, k;
 	unsigned char *result;
 
+	if(length == SIZE_MAX)  /* length+1 would wrap */
+		return NULL;
 	result = op_malloc(length + 1);
 
 	while((ch = *current++) != '\0' && length-- > 0)

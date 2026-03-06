@@ -292,8 +292,8 @@ int                  op_gettimeofday(struct timeval *tv, void *tz);
 void                 op_sleep(unsigned int seconds, unsigned int useconds);
 
 char          *op_crypt(const char *key, const char *salt);
-unsigned char *op_base64_encode(const unsigned char *src, int len);
-unsigned char *op_base64_decode(const unsigned char *src, int len, int *out_len);
+unsigned char *op_base64_encode(const unsigned char *src, size_t len);
+unsigned char *op_base64_decode(const unsigned char *src, size_t len, int *out_len);
 
 int   op_kill(pid_t pid, int sig);
 int   op_setenv(const char *name, const char *value, int overwrite);

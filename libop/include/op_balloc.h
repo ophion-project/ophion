@@ -38,7 +38,7 @@ typedef void op_bh_usage_cb (size_t bused, size_t bfree, size_t bmemusage, size_
 			     const char *desc, void *data);
 
 
-int op_bh_free(op_bh *, void *);
+void op_bh_free(op_bh *, void *);
 void *op_bh_alloc(op_bh *);
 
 op_bh *op_bh_create(size_t elemsize, int elemsperblock, const char *desc);
