@@ -539,14 +539,16 @@ _ircd_hook_data_client(PyObject *self, PyObject *args)
 
 	hook_data_client *d = (hook_data_client *)ptr;
 	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
 	PyObject *c = client_to_capsule(d->client);
 	PyObject *t = client_to_capsule(d->target);
 	PyObject *ch = channel_to_capsule(d->chptr);
+	PyObject *approved = PyLong_FromLong(d->approved);
 	PyDict_SetItemString(dict, "client",   c);
 	PyDict_SetItemString(dict, "target",   t);
 	PyDict_SetItemString(dict, "chptr",    ch);
-	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
-	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch);
+	PyDict_SetItemString(dict, "approved", approved);
+	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch); Py_DECREF(approved);
 	return dict;
 }
 
@@ -562,6 +564,7 @@ _ircd_hook_data_channel_activity(PyObject *self, PyObject *args)
 
 	hook_data_channel_activity *d = (hook_data_channel_activity *)ptr;
 	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
 	PyObject *c  = client_to_capsule(d->client);
 	PyObject *ch = channel_to_capsule(d->chptr);
 	PyObject *k  = d->key ? PyUnicode_FromString(d->key) : (Py_INCREF(Py_None), Py_None);
@@ -586,6 +589,7 @@ _ircd_hook_data_generic(PyObject *self, PyObject *args)
 	/* Most "simple" hooks use hook_data where client is the first field. */
 	struct Client **cp = (struct Client **)ptr;
 	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
 	PyObject *c = client_to_capsule(*cp);
 	PyDict_SetItemString(dict, "client", c);
 	Py_DECREF(c);
@@ -604,14 +608,18 @@ _ircd_hook_data_privmsg_channel(PyObject *self, PyObject *args)
 
 	hook_data_privmsg_channel *d = (hook_data_privmsg_channel *)ptr;
 	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
 	PyObject *src = client_to_capsule(d->source_p);
 	PyObject *ch  = channel_to_capsule(d->chptr);
+	PyObject *text     = d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None);
+	PyObject *msgtype  = PyLong_FromLong(d->msgtype);
+	PyObject *approved = PyLong_FromLong(d->approved);
 	PyDict_SetItemString(dict, "source_p", src);
 	PyDict_SetItemString(dict, "chptr",    ch);
-	PyDict_SetItemString(dict, "text",     d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None));
-	PyDict_SetItemString(dict, "msgtype",  PyLong_FromLong(d->msgtype));
-	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
-	Py_DECREF(src); Py_DECREF(ch);
+	PyDict_SetItemString(dict, "text",     text);
+	PyDict_SetItemString(dict, "msgtype",  msgtype);
+	PyDict_SetItemString(dict, "approved", approved);
+	Py_DECREF(src); Py_DECREF(ch); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
 	return dict;
 }
 
@@ -627,14 +635,18 @@ _ircd_hook_data_privmsg_user(PyObject *self, PyObject *args)
 
 	hook_data_privmsg_user *d = (hook_data_privmsg_user *)ptr;
 	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
 	PyObject *src = client_to_capsule(d->source_p);
 	PyObject *tgt = client_to_capsule(d->target_p);
+	PyObject *text     = d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None);
+	PyObject *msgtype  = PyLong_FromLong(d->msgtype);
+	PyObject *approved = PyLong_FromLong(d->approved);
 	PyDict_SetItemString(dict, "source_p", src);
 	PyDict_SetItemString(dict, "target_p", tgt);
-	PyDict_SetItemString(dict, "text",     d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None));
-	PyDict_SetItemString(dict, "msgtype",  PyLong_FromLong(d->msgtype));
-	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
-	Py_DECREF(src); Py_DECREF(tgt);
+	PyDict_SetItemString(dict, "text",     text);
+	PyDict_SetItemString(dict, "msgtype",  msgtype);
+	PyDict_SetItemString(dict, "approved", approved);
+	Py_DECREF(src); Py_DECREF(tgt); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
 	return dict;
 }
 
@@ -650,6 +662,7 @@ _ircd_hook_data_account_login(PyObject *self, PyObject *args)
 
 	hook_data_account_login *d = (hook_data_account_login *)ptr;
 	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
 	PyObject *src = client_to_capsule(d->source_p);
 	PyObject *acc = d->account_name ? PyUnicode_FromString(d->account_name) : (Py_INCREF(Py_None), Py_None);
 	PyDict_SetItemString(dict, "source_p",     src);
@@ -670,6 +683,7 @@ _ircd_hook_data_client_exit(PyObject *self, PyObject *args)
 
 	hook_data_client_exit *d = (hook_data_client_exit *)ptr;
 	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
 	PyObject *ll  = client_to_capsule(d->local_link);
 	PyObject *tgt = client_to_capsule(d->target);
 	PyObject *frm = client_to_capsule(d->from);
@@ -1366,6 +1380,7 @@ py_cmd_dispatch(int handler_type,
 
 	/* Build parv list */
 	PyObject *py_parv = PyList_New(parc);
+	if (py_parv == NULL) { py_log_exception("py_cmd_dispatch parv"); return; }
 	for (int i = 0; i < parc; i++) {
 		PyList_SET_ITEM(py_parv, i,
 		                PyUnicode_FromString(parv[i] ? parv[i] : ""));
@@ -1505,6 +1520,11 @@ get_or_create_hook_slot(const char *name)
 	           sizeof py_hook_registry[slot].name);
 	py_hook_registry[slot].hook_id  = register_hook(name);
 	py_hook_registry[slot].handlers = PyList_New(0);
+	if (py_hook_registry[slot].handlers == NULL) {
+		ilog(L_MAIN, "pymod: failed to allocate hook handler list for '%s'", name);
+		py_hook_count--;
+		return -1;
+	}
 	py_hook_registry[slot].active   = true;
 	add_hook(name, py_hook_trampolines[slot]);
 	return slot;
@@ -1595,10 +1615,12 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			PyObject *py_cname  = PyUnicode_FromString(cname);
 			PyObject *py_htype  = PyLong_FromLong(handler_type);
 			PyObject *key       = PyTuple_Pack(2, py_cname, py_htype);
-			Py_DECREF(py_cname);
-			Py_DECREF(py_htype);
-			PyDict_SetItem(py_cmd_table, key, callable);
-			Py_DECREF(key);
+			Py_XDECREF(py_cname);
+			Py_XDECREF(py_htype);
+			if (key) {
+				PyDict_SetItem(py_cmd_table, key, callable);
+				Py_DECREF(key);
+			}
 
 			msg->handlers[handler_type].handler  = py_cmd_trampolines[handler_type];
 			msg->handlers[handler_type].min_para = (size_t)min_params;
@@ -1607,10 +1629,12 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			PyObject *py_cname2 = PyUnicode_FromString(cname);
 			PyObject *py_htype2 = PyLong_FromLong(handler_type);
 			PyObject *reg_entry = PyTuple_Pack(2, py_cname2, py_htype2);
-			Py_DECREF(py_cname2);
-			Py_DECREF(py_htype2);
-			PyList_Append(state->registered_cmds, reg_entry);
-			Py_DECREF(reg_entry);
+			Py_XDECREF(py_cname2);
+			Py_XDECREF(py_htype2);
+			if (reg_entry) {
+				PyList_Append(state->registered_cmds, reg_entry);
+				Py_DECREF(reg_entry);
+			}
 		}
 
 		mod_add_cmd(msg);
@@ -1662,10 +1686,12 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 		/* Track (slot, callable) so unload can remove only this
 		 * module's handlers without disturbing other modules. */
 		PyObject *py_slot   = PyLong_FromLong(slot);
-		PyObject *hook_entry = PyTuple_Pack(2, py_slot, callable);
-		Py_DECREF(py_slot);
-		PyList_Append(state->registered_hooks, hook_entry);
-		Py_DECREF(hook_entry);
+		PyObject *hook_entry = py_slot ? PyTuple_Pack(2, py_slot, callable) : NULL;
+		Py_XDECREF(py_slot);
+		if (hook_entry) {
+			PyList_Append(state->registered_hooks, hook_entry);
+			Py_DECREF(hook_entry);
+		}
 	}
 
 	Py_DECREF(hooks);
@@ -1795,9 +1821,9 @@ pymod_load(const char *path, struct module *mod)
 
 	PyObject *sys_path = PySys_GetObject("path");
 	PyObject *dir_obj  = PyUnicode_FromString(dir_buf);
-	if (PySequence_Contains(sys_path, dir_obj) == 0)
+	if (sys_path && dir_obj && PySequence_Contains(sys_path, dir_obj) == 0)
 		PyList_Insert(sys_path, 0, dir_obj);
-	Py_DECREF(dir_obj);
+	Py_XDECREF(dir_obj);
 
 	/* Import the Python file as a module */
 	PyObject *py_module = PyImport_ImportModule(base);
@@ -1835,6 +1861,16 @@ pymod_load(const char *path, struct module *mod)
 	state->registered_timers = PyList_New(0);
 	state->cmd_msgs          = NULL;
 	state->n_cmd_msgs        = 0;
+
+	if (!state->registered_cmds || !state->registered_hooks || !state->registered_timers) {
+		py_log_exception("pymod_load state alloc");
+		Py_XDECREF(state->registered_cmds);
+		Py_XDECREF(state->registered_hooks);
+		Py_XDECREF(state->registered_timers);
+		Py_DECREF(py_module);
+		op_free(state);
+		return false;
+	}
 
 	/* Register commands and hooks */
 	if (!register_commands_from_module(py_module, state) ||
@@ -1994,13 +2030,18 @@ pymod_init(void)
 	}
 
 	py_cmd_table = PyDict_New();
+	if (py_cmd_table == NULL) {
+		ilog(L_MAIN, "pymod: failed to allocate command dispatch table");
+		return;
+	}
 
 	/* Prepend the python/ package directory to sys.path so that
 	 * "import ophion" finds our package. */
 	PyObject *sys_path = PySys_GetObject("path");
 	PyObject *pkg_dir  = PyUnicode_FromString(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
-	PyList_Insert(sys_path, 0, pkg_dir);
-	Py_DECREF(pkg_dir);
+	if (sys_path && pkg_dir)
+		PyList_Insert(sys_path, 0, pkg_dir);
+	Py_XDECREF(pkg_dir);
 
 	ilog(L_MAIN, "pymod: Python %s embedded interpreter ready", Py_GetVersion());
 }

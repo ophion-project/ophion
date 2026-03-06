@@ -266,7 +266,7 @@ op_linebuf_copy_raw(buf_head_t *restrict bufhead, buf_line_t *restrict bufline,
 		bufline->terminated = 1;
 		bufline->len = LINEBUF_SIZE;
 		bufhead->len += LINEBUF_SIZE;
-		return clen;
+		return cpylen;
 	}
 
 	memcpy(bufch, data, cpylen);

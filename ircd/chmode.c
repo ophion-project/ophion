@@ -882,7 +882,16 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 		mask = raw_mask;
 	}
 	else
+	{
 		mask = pretty_mask(raw_mask);
+		if(mask == NULL)
+		{
+			sendto_one_numeric(source_p, ERR_INVALIDBAN,
+					form_str(ERR_INVALIDBAN),
+					chptr->chname, c, raw_mask);
+			return;
+		}
+	}
 
 	/* we'd have problems parsing this, hyb6 does it too
 	 * also make sure it will always fit on a line with channel

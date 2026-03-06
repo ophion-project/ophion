@@ -78,10 +78,11 @@ update_session_deadline(struct Client *source_p, struct OverrideSession *session
 		session_p = op_malloc(sizeof(struct OverrideSession));
 		session_p->client = source_p;
 	}
+	else
+		op_dlinkDelete(&session_p->node, &overriding_opers);
 
 	session_p->deadline = op_current_time() + 1800;
 
-	op_dlinkDelete(&session_p->node, &overriding_opers);
 	op_dlinkAdd(session_p, &session_p->node, &overriding_opers);
 }
 
