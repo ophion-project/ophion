@@ -176,6 +176,7 @@ op_select_iocp(long timeout_ms)
 		iocp_pending_t *pend;
 		op_fde_t   *F;
 		iocp_op_t   op;
+		uint32_t    gen;
 
 		ok = GetQueuedCompletionStatus(hCP, &bytes, &key, &ov, wait);
 		wait = 0;   /* remaining iterations poll */
@@ -189,9 +190,10 @@ op_select_iocp(long timeout_ms)
 		pend = (iocp_pending_t *)ov;  /* OVERLAPPED is first member */
 		F    = pend->F;
 		op   = pend->op;
+		gen  = pend->gen;  /* snapshot before free to avoid use-after-free */
 		op_free(pend);
 
-		if(F == NULL || !IsFDOpen(F) || pend->gen != F->uring_gen)
+		if(F == NULL || !IsFDOpen(F) || gen != F->uring_gen)
 			continue;
 
 		if(op == IOCP_OP_READ)

@@ -150,7 +150,7 @@ op_init_netio_devpoll(void)
 		return errno;
 	}
 	maxfd = getdtablesize() - 2;	/* This makes more sense than HARD_FDLIMIT */
-	fdmask = op_malloc(sizeof(fdmask) * maxfd + 1);
+	fdmask = op_malloc(sizeof(*fdmask) * maxfd + 1);
 	op_open(dpfd, OP_FD_UNKNOWN, "/dev/poll file descriptor");
 	return 0;
 }

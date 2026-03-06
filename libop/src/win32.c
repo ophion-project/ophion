@@ -146,6 +146,8 @@ op_setenv(const char *name, const char *value, int overwrite)
 	len = strlen(name) + strlen(value) + 5;
 	buf = op_malloc(len);
 	snprintf(buf, len, "%s=%s", name, value);
+	/* Windows CRT putenv() copies the string internally (unlike POSIX putenv),
+	 * so freeing buf immediately after is safe. */
 	len = putenv(buf);
 	op_free(buf);
 	return (len);
@@ -306,7 +308,7 @@ op_recv_fd_buf(op_fde_t *F, void *data, size_t datasize, op_fde_t **xF, int nfds
 	memcpy(&datalen, ptr, sizeof(size_t));
 	ptr = (void *)((uintptr_t)ptr + (uintptr_t)sizeof(size_t));
 	retlen = MYMIN(datalen, datasize);
-	memcpy(data, ptr, datalen);
+	memcpy(data, ptr, retlen);  /* use capped retlen, not raw datalen */
 	return retlen;
 }
 
