@@ -334,7 +334,10 @@ ws_process_dead_fd(ws_ctl_t * ctl, const ws_ctl_buf_t * ctl_buf)
 	uint32_t fd;
 
 	if(ctl_buf->buflen < 6)
-		return;		/* bogus message..drop it.. XXX should warn here */
+	{
+		ilog(L_MAIN, "ws_process_dead_fd: short message (len=%d, need 6)", ctl_buf->buflen);
+		return;
+	}
 
 	fd = buf_to_uint32(&ctl_buf->buf[1]);
 	op_strlcpy(reason, &ctl_buf->buf[5], sizeof(reason));

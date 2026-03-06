@@ -1033,7 +1033,8 @@ accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, voi
 		return 0;
 	}
 
-	if((maxconnections - 10) < op_get_fd(F)) /* XXX kinda bogus */
+	/* Reserve 10 fds for listening sockets, pipes, and other non-client descriptors. */
+	if(op_get_open_fd_count() >= maxconnections - 10)
 	{
 		++ServerStats.is_ref;
 

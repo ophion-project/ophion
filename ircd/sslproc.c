@@ -367,7 +367,10 @@ ssl_process_open_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 	uint32_t fd;
 
 	if(ctl_buf->buflen < 5)
-		return; /* bogus message..drop it.. XXX should warn here */
+	{
+		ilog(L_SSL, "ssl_process_open_fd: short message (len=%d, need 5)", ctl_buf->buflen);
+		return;
+	}
 
 	fd = buf_to_uint32(&ctl_buf->buf[1]);
 	client_p = find_cli_connid_hash(fd);
@@ -392,7 +395,10 @@ ssl_process_dead_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 	uint32_t fd;
 
 	if(ctl_buf->buflen < 6)
-		return;		/* bogus message..drop it.. XXX should warn here */
+	{
+		ilog(L_SSL, "ssl_process_dead_fd: short message (len=%d, need 6)", ctl_buf->buflen);
+		return;
+	}
 
 	fd = buf_to_uint32(&ctl_buf->buf[1]);
 	op_strlcpy(reason, &ctl_buf->buf[5], sizeof(reason));
@@ -441,7 +447,10 @@ ssl_process_cipher_string(ssl_ctl_t *ctl, ssl_ctl_buf_t *ctl_buf)
 	uint32_t fd;
 
 	if(ctl_buf->buflen < 6)
-		return;         /* bogus message..drop it.. XXX should warn here */
+	{
+		ilog(L_SSL, "ssl_process_cipher_string: short message (len=%d, need 6)", ctl_buf->buflen);
+		return;
+	}
 
 	fd = buf_to_uint32(&ctl_buf->buf[1]);
 	cstring = (const char *)&ctl_buf->buf[5];

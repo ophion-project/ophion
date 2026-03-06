@@ -157,6 +157,7 @@ int op_inet_pton(int af, const char *src, void *dst);
 const char *op_inet_ntop_sock(const struct sockaddr *src, char *dst, unsigned int size);
 int op_inet_pton_sock(const char *src, struct sockaddr_storage *dst);
 int op_getmaxconnect(void);
+int op_get_open_fd_count(void);
 int op_ignore_errno(int);
 
 /* Generic wrappers */

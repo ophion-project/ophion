@@ -47,7 +47,7 @@
  * Globals required by s_conf.c / newconf.c / yyerror()
  * --------------------------------------------------------------------- */
 int   lineno       = 1;
-char  conffilebuf[BUFSIZE + 1];
+char  conffilebuf[PATH_MAX + 1];
 char *current_file = conffilebuf;
 char  yy_linebuf[16384];
 char  yytext[1024];          /* compat stub -- declared extern in s_conf.c */
@@ -60,7 +60,7 @@ char  yytext[1024];          /* compat stub -- declared extern in s_conf.c */
 typedef struct {
 	FILE *fp;
 	int   lineno;
-	char  filename[BUFSIZE];
+	char  filename[PATH_MAX];
 	char  cur_line[16384];
 	int   cur_line_len;
 } inc_frame_t;
@@ -119,7 +119,7 @@ cf_push_include(const char *filename)
 		 * rather than snprintf to avoid -Wformat-truncation: the
 		 * compiler conservatively assumes IRCD_PATH_ETC + filename
 		 * could exceed BUFSIZE, but these are short config paths. */
-		char alt[BUFSIZE];
+		char alt[PATH_MAX];
 		op_strlcpy(alt, ircd_paths[IRCD_PATH_ETC], sizeof(alt));
 		size_t base = strlen(alt);
 		if (base < sizeof(alt) - 1) {
@@ -238,7 +238,7 @@ static void skip_block_comment(void)
 static void read_include_directive(void)
 {
 	int  c;
-	char fname[BUFSIZE];
+	char fname[PATH_MAX];
 	int  fi = 0;
 	char close_ch;
 

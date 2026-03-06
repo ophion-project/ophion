@@ -195,6 +195,15 @@ op_getmaxconnect(void)
 }
 
 /*
+ * op_get_open_fd_count - return the number of currently open file descriptors
+ */
+int
+op_get_open_fd_count(void)
+{
+	return number_fd;
+}
+
+/*
  * set_sock_buffers - set send and receive buffers for socket
  *
  * inputs	- fd file descriptor

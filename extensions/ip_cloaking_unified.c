@@ -102,9 +102,17 @@ static void update_style_from_config(void);
 
 /* --- Module lifecycle --- */
 
+/* Per-server secret key for the Charybdis (FNV-based) cloaking style.
+ * Initialized once at module load from arc4random() so that cloaked addresses
+ * are not reversible via pre-computed rainbow tables.  Without this secret,
+ * the entire IPv4 space can be enumerated in under a second on modern hardware.
+ */
+static uint32_t cloak_key = 0;
+
 static int
 _modinit(void)
 {
+	cloak_key = arc4random();
 	user_modes['x'] = find_umode_slot();
 	construct_umodebuf();
 	update_style_from_config();
@@ -286,7 +294,7 @@ static void
 charybdis_cloak_ip(const char *inbuf, char *outbuf)
 {
 	char chartable[] = "ghijklmnopqrstuvwxyz";
-	uint32_t accum = fnv_hash((const unsigned char *)inbuf, 32);
+	uint32_t accum = fnv_hash((const unsigned char *)inbuf, 32) ^ cloak_key;
 	int sepcount = 0;
 	int totalcount = 0;
 	int ipv6 = 0;
@@ -324,7 +332,7 @@ static void
 charybdis_cloak_host(const char *inbuf, char *outbuf)
 {
 	char b26_alphabet[] = "abcdefghijklmnopqrstuvwxyz";
-	uint32_t accum = fnv_hash((const unsigned char *)inbuf, 32);
+	uint32_t accum = fnv_hash((const unsigned char *)inbuf, 32) ^ cloak_key;
 
 	op_strlcpy(outbuf, inbuf, HOSTLEN + 1);
 
