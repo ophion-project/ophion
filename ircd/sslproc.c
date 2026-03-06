@@ -75,7 +75,7 @@ static void send_certfp_method(ssl_ctl_t *ctl);
 static op_dlink_list ssl_daemons;
 
 static inline uint32_t
-buf_to_uint32(char *buf)
+buf_to_uint32(const char *buf)
 {
 	uint32_t x;
 	memcpy(&x, buf, sizeof(x));

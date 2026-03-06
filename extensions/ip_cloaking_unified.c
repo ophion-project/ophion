@@ -106,6 +106,9 @@ static void update_style_from_config(void);
  * Initialized once at module load from arc4random() so that cloaked addresses
  * are not reversible via pre-computed rainbow tables.  Without this secret,
  * the entire IPv4 space can be enumerated in under a second on modern hardware.
+ *
+ * Intentionally NOT reset on rehash: changing the key mid-session would alter
+ * every connected user's cloaked host, breaking bans and confusing operators.
  */
 static uint32_t cloak_key = 0;
 

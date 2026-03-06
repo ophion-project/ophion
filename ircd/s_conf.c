@@ -59,6 +59,10 @@
 #include "discordproc.h"
 #include "geoip.h"
 
+/* Maximum number of ssld/wsockd helper processes permitted by config.
+ * Keeps a misconfigured server from exhausting process-table slots. */
+#define MAX_DAEMON_PROCS 256
+
 struct config_server_hide ConfigServerHide;
 
 extern int yyparse(void);		/* defined in y.tab.c */
@@ -1040,13 +1044,13 @@ validate_conf(void)
 
 	if(ServerInfo.ssld_count < 1)
 		ServerInfo.ssld_count = 1;
-	else if(ServerInfo.ssld_count > 256)
-		ServerInfo.ssld_count = 256;
+	else if(ServerInfo.ssld_count > MAX_DAEMON_PROCS)
+		ServerInfo.ssld_count = MAX_DAEMON_PROCS;
 
 	if(ServerInfo.wsockd_count < 1)
 		ServerInfo.wsockd_count = 1;
-	else if(ServerInfo.wsockd_count > 256)
-		ServerInfo.wsockd_count = 256;
+	else if(ServerInfo.wsockd_count > MAX_DAEMON_PROCS)
+		ServerInfo.wsockd_count = MAX_DAEMON_PROCS;
 
 	if(!op_setup_ssl_server(ServerInfo.ssl_cert, ServerInfo.ssl_private_key, ServerInfo.ssl_dh_params, ServerInfo.ssl_cipher_list, ServerInfo.ssl_client_cert))
 	{
