@@ -1,6 +1,7 @@
 option('geoip', type: 'feature', value: 'auto',
        description: 'Enable GeoIP country/city/ASN lookups via libmaxminddb. ' +
                     'Automatically probes standard mmdb file locations. ' +
+                    'Not available via vcpkg on Windows; pass -Dgeoip=disabled for Windows builds. ' +
                     'Set to disabled to build without GeoIP support.')
 
 option('filter', type: 'feature', value: 'auto',
@@ -9,7 +10,8 @@ option('filter', type: 'feature', value: 'auto',
                     'Set to disabled to skip even when pcre2 is installed.')
 
 option('io-uring', type: 'feature', value: 'auto',
-       description: 'Use io_uring async I/O backend (requires liburing). ' +
+       description: 'Use io_uring async I/O backend (requires liburing, Linux only). ' +
+                    'Auto-disabled on macOS, FreeBSD, and Windows. ' +
                     'Set to disabled to skip even when liburing is installed.')
 
 option('python', type: 'feature', value: 'auto',

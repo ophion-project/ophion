@@ -363,20 +363,24 @@ cdata.set_quoted('PROGRAM_PREFIX', '')
 # Build a combined install-time RPATH so installed binaries find both the
 # project's own shared libraries (libircd.so, libop.so) and any external
 # dependencies (e.g. wolfssl) that live outside the standard lib search path.
+# RPATH is a POSIX/ELF concept; skip the entire section on Windows where
+# DLL search order is controlled by PATH and the application directory.
 # Placed here — after all deps are found — so wolfssl_dep.get_variable() works.
 _ircd_rpath = prefix / get_option('libdir')
-# Try pkg-config first; fall back to probing common source-install prefixes.
-_wssl_libdir = wolfssl_dep.get_variable(pkgconfig: 'libdir', default_value: '')
-if _wssl_libdir == ''
-  foreach _d : ['/usr/local/lib', '/usr/local/lib64']
-    if fs.is_file(_d / 'libwolfssl.so')
-      _wssl_libdir = _d
-      break
-    endif
-  endforeach
-endif
-if _wssl_libdir != '' and _wssl_libdir != _ircd_rpath and _wssl_libdir not in ['/usr/lib', '/usr/lib64', '/lib', '/lib64']
-  _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
+if host_machine.system() != 'windows'
+  # Try pkg-config first; fall back to probing common source-install prefixes.
+  _wssl_libdir = wolfssl_dep.get_variable(pkgconfig: 'libdir', default_value: '')
+  if _wssl_libdir == ''
+    foreach _d : ['/usr/local/lib', '/usr/local/lib64']
+      if fs.is_file(_d / 'libwolfssl.so')
+        _wssl_libdir = _d
+        break
+      endif
+    endforeach
+  endif
+  if _wssl_libdir != '' and _wssl_libdir != _ircd_rpath and _wssl_libdir not in ['/usr/lib', '/usr/lib64', '/lib', '/lib64']
+    _ircd_rpath = _ircd_rpath + ':' + _wssl_libdir
+  endif
 endif
 # Security hardening linker flags.
 # -z,relro      : make GOT, .ctors, .dtors read-only after relocation (partial RELRO)
@@ -439,6 +443,8 @@ summary({
 }, section: 'Dependencies', bool_yn: true)
 
 summary({
+  'Platform':          host_machine.system() + ' / ' + host_machine.cpu_family(),
+  'Compiler':          cc.get_id() + ' ' + cc.version(),
   'Build type':        get_option('buildtype'),
   'Optimization':      get_option('optimization'),
   'Debug symbols':     get_option('debug'),
