@@ -193,7 +193,7 @@ get_os_entropy(uint8_t *buf, size_t len)
 #else
 	{
 		size_t got = 0;
-		int fd = open("/dev/urandom", O_RDONLY);
+		int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
 		if (fd != -1) {
 			while (got < len) {
 				ssize_t r = read(fd, buf + got, len - got);

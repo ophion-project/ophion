@@ -1092,7 +1092,7 @@ serv_setup_addresses(const struct server_conf *server_p,
 	if(server_p->aftype == AF_UNSPEC && have4 && have6)
 	{
 		/* Randomly prefer IPv4 or IPv6 for load-balancing. */
-		if(rand() % 2 == 0)
+		if(arc4random() % 2 == 0)
 		{
 			sa_connect[0] = server_p->connect4; sa_bind[0] = server_p->bind4;
 			sa_connect[1] = server_p->connect6; sa_bind[1] = server_p->bind6;
