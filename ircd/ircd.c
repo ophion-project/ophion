@@ -384,9 +384,20 @@ make_daemon(void)
  *    process exits (including SIGKILL / crash), so the next start never
  *    needs to decide whether a PID is still alive.
  *
- * POSIX: flock(2) with LOCK_EX|LOCK_NB.
- * Windows: CreateFile with exclusive write access (FILE_SHARE_READ only).
+ * POSIX: flock(2) with LOCK_EX|LOCK_NB.  The fd is kept open for the
+ *   process lifetime.  After fork() the child inherits the open-file-
+ *   description (and therefore the lock); the parent's exit does not
+ *   release it.  write_pidfile_locked() is called after make_daemon() so
+ *   the PID written is the child's.
+ *
+ * Windows: CreateFile with FILE_SHARE_READ (no write sharing).  Any
+ *   concurrent attempt to open the file for writing returns
+ *   ERROR_SHARING_VIOLATION.  The HANDLE is held until process exit.
  * ---------------------------------------------------------------------- */
+
+/* Path stored on first open; used by write_pidfile_locked/cleanup_pidfile
+ * so callers do not need to pass it through every call site. */
+static const char *pidfile_path = NULL;
 
 #ifdef _WIN32
 static HANDLE pidfile_handle = INVALID_HANDLE_VALUE;
@@ -399,6 +410,7 @@ open_pidfile_locked(const char *filename)
 {
 	if(filename == NULL)
 		return;
+	pidfile_path = filename;
 
 #ifdef _WIN32
 	pidfile_handle = CreateFileA(filename,
@@ -413,10 +425,29 @@ open_pidfile_locked(const char *filename)
 	{
 		DWORD err = GetLastError();
 		if(err == ERROR_SHARING_VIOLATION)
-			fprintf(stderr, "ircd: daemon is already running\n");
+		{
+			/* Re-open for reading to retrieve the incumbent PID. */
+			char buf[32] = {0};
+			HANDLE rh = CreateFileA(filename,
+				GENERIC_READ,
+				FILE_SHARE_READ | FILE_SHARE_WRITE,
+				NULL, OPEN_EXISTING,
+				FILE_ATTRIBUTE_NORMAL, NULL);
+			if(rh != INVALID_HANDLE_VALUE)
+			{
+				DWORD nr;
+				if(ReadFile(rh, buf, sizeof(buf) - 1, &nr, NULL) && nr > 0)
+					buf[strcspn(buf, "\n")] = '\0';
+				CloseHandle(rh);
+			}
+			fprintf(stderr, "ircd: daemon is already running (pid %s)\n",
+				buf[0] ? buf : "unknown");
+		}
 		else
+		{
 			fprintf(stderr, "ircd: cannot open pid file %s: error %lu\n",
 				filename, (unsigned long)err);
+		}
 		exit(EXIT_FAILURE);
 	}
 #else
@@ -456,21 +487,37 @@ write_pidfile_locked(void)
 {
 	char buf[32];
 	int len;
+#ifdef _WIN32
+	DWORD written;
+#endif
+
+	if(pidfile_path == NULL)
+		return;
+
+	len = snprintf(buf, sizeof(buf), "%u\n",
+#ifdef _WIN32
+		(unsigned)GetCurrentProcessId()
+#else
+		(unsigned)getpid()
+#endif
+	);
 
 #ifdef _WIN32
 	if(pidfile_handle == INVALID_HANDLE_VALUE)
 		return;
-	len = snprintf(buf, sizeof(buf), "%u\n", (unsigned)GetCurrentProcessId());
-	DWORD written;
 	SetFilePointer(pidfile_handle, 0, NULL, FILE_BEGIN);
-	SetEndOfFile(pidfile_handle);
-	WriteFile(pidfile_handle, buf, (DWORD)len, &written, NULL);
+	if(!SetEndOfFile(pidfile_handle) ||
+	   !WriteFile(pidfile_handle, buf, (DWORD)len, &written, NULL) ||
+	   (int)written != len)
+		ilog(L_MAIN, "Error writing pid file %s: error %lu",
+			pidfile_path, (unsigned long)GetLastError());
 #else
 	if(pidfile_fd < 0)
 		return;
-	len = snprintf(buf, sizeof(buf), "%u\n", (unsigned)getpid());
-	if(ftruncate(pidfile_fd, 0) < 0 || write(pidfile_fd, buf, len) != len)
-		ilog(L_MAIN, "Error writing pid file: %s", strerror(errno));
+	if(lseek(pidfile_fd, 0, SEEK_SET) < 0 ||
+	   ftruncate(pidfile_fd, 0) < 0 ||
+	   write(pidfile_fd, buf, len) != (ssize_t)len)
+		ilog(L_MAIN, "Error writing pid file %s: %s", pidfile_path, strerror(errno));
 #endif
 }
 
@@ -490,8 +537,8 @@ cleanup_pidfile(void)
 		pidfile_fd = -1;
 	}
 #endif
-	if(pidFileName != NULL)
-		unlink(pidFileName);
+	if(pidfile_path != NULL)
+		unlink(pidfile_path);
 }
 
 /* -------------------------------------------------------------------------
