@@ -373,7 +373,7 @@ read_packet(op_fde_t *F, void *data)
 		/* Flood check: drop clients whose receive queue is too deep. */
 		if(!IsAnyServer(client_p) &&
 		   op_linebuf_alloclen(&client_p->localClient->buf_recvq) >
-		   ConfigFileEntry.client_flood_max_lines)
+		   (size_t)ConfigFileEntry.client_flood_max_lines)
 		{
 			if(!(ConfigFileEntry.no_oper_flood && IsOperGeneral(client_p)))
 			{
