@@ -888,8 +888,10 @@ ms_sjoin(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 			if(fl & CHFL_VOICE)  { *ptr_uid++ = '+'; len_uid++; }
 		}
 
-		const int len = snprintf(ptr_uid, buf_uid + BUFSIZE - ptr_uid,
+		const int len = snprintf(ptr_uid, (size_t)(buf_uid + BUFSIZE - ptr_uid),
 		                          "%s ", use_id(target_p));
+		if (len <= 0)
+			goto nextnick;
 		ptr_uid += len;
 		len_uid += len;
 

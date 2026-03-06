@@ -235,7 +235,8 @@ m_stats(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		return;
 
 	if(tolower(statchar) != 'l')
-		/* FIXME */
+		/* NULL name is intentional: non-'l' stats are not target-specific.
+		 * Hook handlers must handle a NULL arg1. */
 		did_stats = stats_spy(source_p, statchar, NULL);
 
 	/* if did_stats is true, a module grabbed this STATS request */

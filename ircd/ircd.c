@@ -204,8 +204,13 @@ check_loop_lag(void *unused)
 
 	if(loop_lag_last.tv_sec != 0)
 	{
-		long elapsed_ms = (now.tv_sec  - loop_lag_last.tv_sec)  * 1000L
-		                + (now.tv_nsec - loop_lag_last.tv_nsec) / 1000000L;
+		time_t sec_diff  = now.tv_sec - loop_lag_last.tv_sec;
+		long   nsec_diff = now.tv_nsec - loop_lag_last.tv_nsec;
+		/* Clamp before multiplying to avoid overflow on 32-bit long
+		 * (mirrors the Windows ULONGLONG→LONG_MAX clamp above). */
+		long elapsed_ms = (sec_diff > (time_t)(LONG_MAX / 1000L))
+		                ? LONG_MAX
+		                : sec_diff * 1000L + nsec_diff / 1000000L;
 		long lag_ms = elapsed_ms - 1000L;
 		if(lag_ms > 0)
 		{
