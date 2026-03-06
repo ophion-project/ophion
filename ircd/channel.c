@@ -610,6 +610,7 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 	/* Sentinel: not yet in any flat hot array.  sendmask starts at 0
 	 * (op_bh_alloc zeroes memory); channel_recompute_membership() will
 	 * overwrite these with real indices if the member is eligible. */
+	msptr->local_idx = UINT32_MAX;
 	msptr->ops_idx   = UINT32_MAX;
 	msptr->voice_idx = UINT32_MAX;
 	msptr->talk_idx  = UINT32_MAX;
@@ -629,6 +630,7 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 						      new_cap * sizeof(membership_hot_t));
 			chptr->local_cap = new_cap;
 		}
+		msptr->local_idx = chptr->local_count;
 		chptr->local_hot[chptr->local_count].client_p = client_p;
 		chptr->local_hot[chptr->local_count].msptr    = msptr;
 		chptr->local_count++;
@@ -639,16 +641,19 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 	channel_recompute_membership(msptr);
 }
 
-/* Remove a client from the channel's flat hot array (swap-with-last). */
+/* Remove a membership from the channel's flat hot array.
+ * O(1) swap-delete using the stored local_idx (mirrors ops/voice/talk removal). */
 static void
-remove_from_local_hot(struct Channel *chptr, const struct Client *client_p)
+remove_from_local_hot(struct Channel *chptr, struct membership *msptr)
 {
-	for(uint32_t i = 0; i < chptr->local_count; i++) {
-		if(chptr->local_hot[i].client_p == client_p) {
-			chptr->local_hot[i] = chptr->local_hot[--chptr->local_count];
-			return;
-		}
+	uint32_t idx  = msptr->local_idx;
+	uint32_t last = --chptr->local_count;
+
+	if(idx < last) {
+		chptr->local_hot[idx] = chptr->local_hot[last];
+		chptr->local_hot[idx].msptr->local_idx = idx;
 	}
+	msptr->local_idx = UINT32_MAX;
 }
 
 /* Unlink a membership record and destroy the channel if it becomes empty. */
@@ -673,7 +678,7 @@ remove_user_from_channel(struct membership *msptr)
 
 	if(client_p->servptr == &me) {
 		op_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
-		remove_from_local_hot(chptr, client_p);
+		remove_from_local_hot(chptr, msptr);
 	}
 
 	if(!(chptr->mode.mode & MODE_PERMANENT) &&
@@ -706,7 +711,7 @@ remove_user_from_channels(struct Client *client_p)
 
 		if(is_local) {
 			op_dlinkDelete(&msptr->locchannode, &chptr->locmembers);
-			remove_from_local_hot(chptr, client_p);
+			remove_from_local_hot(chptr, msptr);
 		}
 
 		if(!(chptr->mode.mode & MODE_PERMANENT) &&

@@ -249,7 +249,7 @@ op_rawbuf_get(rawbuf_head_t *rb, void *data, size_t len)
 	{
 		rb->written = 0;
 		op_rawbuf_done(rb, buf);
-		rb->len -= len;
+		rb->len -= cpylen;
 		return (int)cpylen;
 	}
 
