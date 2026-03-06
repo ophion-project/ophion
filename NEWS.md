@@ -5,6 +5,15 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ## Ophion
 
+### License header restoration (2026)
+
+Restored original BSD 3-clause, ISC, and GPL copyright headers that were
+incorrectly removed in a prior commit.  Files derived from ircd-ratbox,
+charybdis, and related upstream projects retain their original copyright
+notices and license terms.  Copyright holders include the ircd-ratbox
+development team, the charybdis development team, William Pitcock, Jilles
+Tjoelker, Lee Hardy, Elizabeth Myers, and other upstream contributors.
+
 ### Ophion-specific additions (since charybdis fork)
 
 #### Windows native support — MSVC / IOCP (2026)
