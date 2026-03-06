@@ -246,7 +246,7 @@ free_oper_conf(struct oper_conf *oper_p)
 
 	if(oper_p->passwd)
 	{
-		memset(oper_p->passwd, 0, strlen(oper_p->passwd));
+		memset(oper_p->passwd, 0, strlen(oper_p->passwd) + 1);
 		op_free(oper_p->passwd);
 	}
 
@@ -319,13 +319,13 @@ free_server_conf(struct server_conf *server_p)
 
 	if(!EmptyString(server_p->passwd))
 	{
-		memset(server_p->passwd, 0, strlen(server_p->passwd));
+		memset(server_p->passwd, 0, strlen(server_p->passwd) + 1);
 		op_free(server_p->passwd);
 	}
 
 	if(!EmptyString(server_p->spasswd))
 	{
-		memset(server_p->spasswd, 0, strlen(server_p->spasswd));
+		memset(server_p->spasswd, 0, strlen(server_p->spasswd) + 1);
 		op_free(server_p->spasswd);
 	}
 
@@ -672,6 +672,13 @@ valid_temp_time(const char *p)
 
 		result = result * 10 + ((*p) & 0xF);
 		p++;
+
+		/* Cap early so result never overflows time_t before the final check. */
+		if(result > (60 * 24 * 7 * 52))
+		{
+			result = (60 * 24 * 7 * 52);
+			break;
+		}
 	}
 
 	if(result > (60 * 24 * 7 * 52))
