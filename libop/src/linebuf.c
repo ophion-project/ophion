@@ -486,7 +486,6 @@ void
 op_linebuf_unref(buf_line_t *restrict line)
 {
 	line->refcount--;
-	lop_assert(line->refcount >= 0);
 	if (__builtin_expect(line->refcount == 0, 1))
 	{
 		--bufline_count;
@@ -556,7 +555,7 @@ op_linebuf_flush(op_fde_t *restrict F, buf_head_t *restrict bufhead)
 	{
 		op_dlink_node *ptr;
 		int x = 0, y;
-		int xret;
+		size_t sxret;
 		static struct op_iovec vec[OP_UIO_MAXIOV];
 
 		memset(vec, 0, sizeof(vec));
@@ -598,9 +597,10 @@ op_linebuf_flush(op_fde_t *restrict F, buf_head_t *restrict bufhead)
 			return -1;
 		}
 
-		xret = retval = op_writev(F, vec, x);
+		retval = op_writev(F, vec, x);
 		if (retval <= 0)
 			return retval;
+		sxret = (size_t)retval;
 
 		ptr = bufhead->list.head;
 
@@ -609,16 +609,16 @@ op_linebuf_flush(op_fde_t *restrict F, buf_head_t *restrict bufhead)
 			bufline = ptr->data;
 			size_t remaining = (size_t)bufline->len - bufhead->writeofs;
 
-			if (xret >= remaining)
+			if (sxret >= remaining)
 			{
-				xret -= remaining;
+				sxret -= remaining;
 				ptr = ptr->next;
 				op_linebuf_done_line(bufhead, bufline, bufhead->list.head);
 				bufhead->writeofs = 0;
 			}
 			else
 			{
-				bufhead->writeofs += (size_t)xret;
+				bufhead->writeofs += sxret;
 				break;
 			}
 		}

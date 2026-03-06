@@ -52,6 +52,31 @@ allocations where you just want a zeroed block.
 For high-churn objects (clients, channels, ban entries) prefer the block
 heap allocator (`op_bh_*`) described below.
 
+## Type conventions
+
+libop uses the following type conventions throughout its public API:
+
+- **Buffer sizes and byte counts** — `size_t`.  All length parameters on
+  `op_rawbuf_append`, `op_rawbuf_get`, `op_base64_encode/decode`,
+  `op_inet_ntop`, and similar functions accept `size_t` rather than `int`.
+  `op_rawbuf_length` returns `size_t`.
+
+- **Collection sizes** — `size_t`.  `op_dictionary_size` and
+  `op_radixtree_size` return `size_t`.
+
+- **Struct fields that represent counts or offsets** — `size_t` or
+  `unsigned int`, never signed `int`.  This applies to
+  `_rawbuf_head::{len,written}`, `_rawbuf::len`, `buf_head_t::alloclen`,
+  `buf_head_t::writeofs`, `buf_head_t::numlines`, and `buf_line_t::refcount`.
+
+- **Functions that flush I/O** — still return `int` (negative on error,
+  positive bytes written) to interoperate with the POSIX `write`/`writev`
+  convention and the rest of the fd layer.
+
+- **Assertions** — always use `lop_assert()`, not the bare POSIX `assert()`.
+  `lop_assert` is wired to libop's logging and restart hooks; bare `assert`
+  is not.
+
 ## Thread safety
 
 Most of this library is **not thread-safe**.  Do not use it from multiple
