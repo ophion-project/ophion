@@ -391,7 +391,10 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 				forward[-1] = '$';
 
 			*mbuf++ = (char)mchar;
-			const int arglen = snprintf(pbuf, (size_t)(parabuf + BUFSIZE - pbuf), "%s ", s);
+			const size_t pbuf_remaining = (size_t)(parabuf + BUFSIZE - pbuf);
+			const int arglen = snprintf(pbuf, pbuf_remaining, "%s ", s);
+			if(arglen <= 0 || (size_t)arglen >= pbuf_remaining)
+				break;
 			pbuf      += arglen;
 			plen      += arglen;
 			modecount++;
