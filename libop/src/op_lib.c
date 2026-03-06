@@ -409,7 +409,7 @@ op_base64_decode(const unsigned char *str, size_t length, int *ret)
 		switch (i % 4)
 		{
 		case 1:
-			free(result);
+			op_free(result);
 			return NULL;
 		case 2:
 			k++;

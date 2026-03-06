@@ -32,7 +32,7 @@
 #include <poll.h>
 
 /* URING_F_PENDING: set in F->pflags when a POLL_ADD sqe is in-flight. */
-#define URING_F_PENDING  (1 << 16)
+#define URING_F_PENDING  (1U << 16)
 
 /* Ring depth — must be power-of-two.  4096 covers max IRC connections easily. */
 #define URING_RING_DEPTH 4096

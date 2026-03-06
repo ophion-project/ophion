@@ -371,7 +371,7 @@ op_kqueue_unsched_event(struct ev_entry *event)
 {
 	struct kevent kev;
 	EV_SET(&kev, (uintptr_t)event, EVFILT_TIMER, EV_DELETE, 0, 0, event);
-	kevent(kq, &kev, 1, NULL, 0, NULL);
+	(void)kevent(kq, &kev, 1, NULL, 0, NULL);
 }
 
 void
