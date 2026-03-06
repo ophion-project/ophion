@@ -418,6 +418,7 @@ ophion-mkfingerprint spki_sha512 client.crt
 |------|------|-----------|-------------|
 | `+i` | Invisible | No | Hidden from NAMES/WHO unless sharing a channel |
 | `+w` | Wallop | No | Receive WALLOPS |
+| `+x` | Cloaked | No | Display cloaked hostname instead of real IP/hostname |
 | `+g` | Callerid strict | No | Block messages not on ACCEPT list |
 | `+B` | Callerid relaxed | No | Block messages from non-shared-channel non-accepted users |
 | `+R` | Regonly | No | Block messages from unregistered users |
@@ -425,14 +426,17 @@ ophion-mkfingerprint spki_sha512 client.crt
 | `+D` | Deaf | No | Ignore all channel messages |
 | `+Q` | Noforward | No | Unaffected by channel forwarding (`+f`) |
 | `+Z` | SSL | No | Connected via TLS (auto-set) |
+| `+o` | IRC operator | Yes | Grants IRC operator status (set on oper-up) |
 | `+z` | GAG | Yes | Silenced globally (IRCX) |
-| `+G` | God mode | Yes | Oper channel immunity |
-| `+K` | Anon-kill | Yes | KILL notices show `SYSTEM` |
-| `+a` | Admin | Yes | Admin badge in WHOIS |
-| `+l` | Locops | Yes | Receive LOCOPS |
-| `+s` | Servnotice | Yes | Receive server notices |
-| `+p` | Override | Yes | Override channel restrictions |
-| `+S` | Service | Yes | Marks client as a network service |
+| `+G` | God mode | Yes | Oper channel immunity (requires `mode:god`) |
+| `+H` | Hide oper | Yes | Hide oper/admin status from WHOIS (auto-cleared on deoper) |
+| `+K` | Anon-kill | Yes | KILL notices show `SYSTEM` (requires `mode:anonkill`) |
+| `+M` | Operpeace | Yes | Immune to kick/mode/deop while `+G` is active |
+| `+a` | Admin | Yes | Admin badge in WHOIS (requires `oper:admin`) |
+| `+l` | Locops | Yes | Receive LOCOPS notices |
+| `+s` | Servnotice | Yes | Receive server notices (enables snomask) |
+| `+p` | Override | Yes | Override channel restrictions (requires `mode:override`) |
+| `+S` | Service | Yes | Marks client as a network service (set by `make_pseudo_client`) |
 
 ---
 
@@ -540,83 +544,82 @@ SVCRESUME [GLOBAL]   — resume enforcement
 
 ---
 
-## News Bot (newsd)
+## News Bot (m_news)
 
-`newsd` is a standalone async IRC bot that delivers news headlines from 35+ RSS sources to channels on demand or on a timer.  It connects as a regular IRC client and can optionally oper-up for flood immunity and kick protection.
+`m_news` is an **in-process** Python module that runs inside the ircd — no external bot process or IRC connection needed. It introduces a `NewsBot` pseudo-client that responds to `!news` commands in any channel it has joined, fetching RSS headlines from 19 sources in background threads.
 
-### Quick start
+Load and unload like any other module:
 
-```sh
-# Install (built automatically when Python is available)
-meson setup build -Dnewsd=enabled && ninja -C build install
-
-# Or run directly from the source tree
-python3 newsd/newsd.py /etc/ophion/newsd.conf
-
-# Optional: install feedparser for more reliable RSS parsing
-pip3 install feedparser
+```
+/modload m_news.py
+/modunload m_news.py
 ```
 
-Copy `doc/newsd.conf.example` to `/etc/ophion/newsd.conf` and set at minimum `host`, `nick`, and `autojoin`.
+### Commands
 
-### Commands (in channel or PM)
+**User commands** (channel or PM to NewsBot):
 
 | Command | Description |
 |---------|-------------|
-| `!news [topic] [leaning] [source]` | Fetch headlines; all arguments optional |
-| `!sources [topic\|leaning]` | List available source keys |
-| `!newshelp` | Show command usage |
-| `!newsjoin #channel` | Make bot join a channel (oper nicks only) |
-| `!newsleave #channel` | Make bot leave a channel (oper nicks only) |
+| `!news [N] [topic] [leaning] [source]` | Fetch up to N headlines (default 5, max 15) |
+| `!sources [filter]` | List available source keys; filter by topic or leaning |
+| `!newshelp` | Show usage summary |
 
-**Topics:** `world` (default), `us`, `politics`, `tech`, `science`, `business`, `finance`, `sports`, `health`, `environment`, `climate`, `entertainment`, `uk`, `europe`
+**Oper-only commands** (IRC oper required):
 
-**Leanings:** `left`, `center-left`, `center`, `center-right`, `right`, `libertarian`, `liberal`, `conservative`, `neutral`
+| Command | Description |
+|---------|-------------|
+| `!newsjoin #channel` | Have NewsBot join a channel |
+| `!newspart #channel` | Have NewsBot leave a channel |
+| `!newsstatus` | Show per-source cache status |
+| `!refresh [source]` | Force-refresh one or all sources |
+| `!newsoper` | Show this list (PM only) |
+
+**Topics:** `world` (default), `us`, `uk`, `politics`, `tech`, `science`, `business`, `finance`, `sports`, `health`, `environment`, `entertainment`
+
+**Leanings:** `left`, `center-left`, `center`, `center-right`, `right`
+
+**Sources:** `ap`, `reuters`, `bbc`, `aljazeera`, `guardian`, `nyt`, `npr`, `politico`, `hill`, `fox`, `ars`, `verge`, `wired`, `techcrunch`, `sciam`, `wsj`, `cnbc`, `espn`, `cbssports`
 
 **Examples:**
 
 ```
-!news                     → 5 world headlines (default)
-!news tech                → TechCrunch, Ars Technica, Wired, …
-!news politics left       → NPR, Guardian, The Intercept
-!news us right            → Fox News, NY Post
+!news                     → 5 world headlines (default mix)
+!news 10 tech             → 10 technology headlines
 !news bbc                 → BBC only
-!sources environment      → list environment-topic sources
+!news politics center-left → filtered by topic + leaning
+!sources tech             → list tech-topic sources with cache status
 ```
 
-### Oper integration (recommended)
+### Configuration
 
-Create a minimal privset and operator block in `ircd.conf`:
+Create `etc/news.conf` (done automatically by `setup.py --manage`):
 
+```json
+{
+    "service_nick":       "NewsBot",
+    "service_channels":   ["#news"],
+    "max_headlines":      5,
+    "cache_ttl":          300,
+    "auto_post_interval": 0,
+    "auto_post_channels": [],
+    "auto_post_topic":    "world",
+    "fetch_timeout":      15
+}
 ```
-privset "service" {
-    privs = oper:info;
-};
 
-operator "newsbot" {
-    user     = "newsbot@127.0.0.1";
-    password = "secret-oper-password";
-    privset  = "service";
-};
-```
+| Key | Default | Description |
+|-----|---------|-------------|
+| `service_nick` | `NewsBot` | Pseudo-client nickname shown in channels |
+| `service_channels` | `[]` | Channels to auto-join on module load |
+| `max_headlines` | `5` | Headlines returned per `!news` query |
+| `cache_ttl` | `300` | Seconds before re-fetching a source |
+| `fetch_timeout` | `15` | curl `--max-time` timeout per feed in seconds |
+| `auto_post_interval` | `0` | Seconds between scheduled auto-posts (0 = off) |
+| `auto_post_channels` | `[]` | Channels to receive auto-posts |
+| `auto_post_topic` | `world` | Topic used for auto-posts |
 
-Then set `oper_name` and `oper_pass` in `newsd.conf`.  Oper status grants flood-limit immunity and prevents the bot from being kicked permanently.
-
-### Key configuration options
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `host` | `127.0.0.1` | IRC server address |
-| `port` | `6667` | IRC server port |
-| `ssl` | `false` | Use TLS |
-| `nick` | `NewsBot` | Bot nickname |
-| `autojoin` | `["#news"]` | Channels to join on startup |
-| `max_headlines` | `5` | Headlines per `!news` command |
-| `auto_post_interval` | `0` | Seconds between auto-posts (0 = disabled) |
-| `cache_ttl` | `300` | Feed cache lifetime in seconds |
-| `command_prefix` | `!` | Command trigger character |
-
-See `doc/newsd.conf.example` for the full option reference.
+Configuration is reloaded when the module is unloaded and reloaded (`/modreload m_news.py`). Missing keys fall back to the built-in defaults above; unknown keys are ignored.
 
 ---
 
