@@ -161,6 +161,7 @@ _LEANINGS = {"left", "center-left", "center", "center-right", "right"}
 _cache: Dict[str, dict] = {}
 _bot = None                     # ophion.PseudoClient (set in modinit)
 _cache_lock = threading.Lock()
+_in_flight: set = set()         # keys currently being fetched (guarded by _cache_lock)
 
 # ---------------------------------------------------------------------------
 # RSS / Atom parser helpers
@@ -292,20 +293,34 @@ def _get_items(keys: List[str], limit: int) -> List[Tuple[str, str, str]]:
 
 
 def _refresh_key(key: str) -> None:
-    """Fetch *key* in a background thread and update the cache."""
+    """Fetch *key* in a background thread and update the cache.
+
+    No-ops if a fetch for *key* is already in progress, preventing thread
+    pile-up when the network is slow or unreachable.
+    """
+    with _cache_lock:
+        if key in _in_flight:
+            return
+        _in_flight.add(key)
+
     def _worker():
-        items = _fetch_source(key)
-        with _cache_lock:
-            if items:
-                _cache[key] = {"items": items, "fetched_at": time.monotonic()}
-            elif key in _cache:
-                # Fetch failed — keep existing headlines, bump timestamp to
-                # avoid a rapid retry storm while the feed is temporarily down.
-                _cache[key]["fetched_at"] = time.monotonic()
-            else:
-                # First-ever fetch failed; store empty so callers get the
-                # "try again" message rather than triggering a new refresh.
-                _cache[key] = {"items": [], "fetched_at": time.monotonic()}
+        try:
+            items = _fetch_source(key)
+            with _cache_lock:
+                if items:
+                    _cache[key] = {"items": items, "fetched_at": time.monotonic()}
+                elif key in _cache:
+                    # Fetch failed — keep existing headlines, bump timestamp to
+                    # avoid a rapid retry storm while the feed is temporarily down.
+                    _cache[key]["fetched_at"] = time.monotonic()
+                else:
+                    # First-ever fetch failed; store empty so callers get the
+                    # "try again" message rather than triggering a new refresh.
+                    _cache[key] = {"items": [], "fetched_at": time.monotonic()}
+        finally:
+            with _cache_lock:
+                _in_flight.discard(key)
+
     t = threading.Thread(target=_worker, name=f"news-fetch-{key}", daemon=True)
     t.start()
 
