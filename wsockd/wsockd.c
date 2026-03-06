@@ -607,8 +607,6 @@ conn_mod_process_large(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	uint8_t  maskval[WEBSOCKET_MASK_LENGTH];
 	int      dolen;
 
-	memset(msg, 0, sizeof msg);
-
 	dolen = op_rawbuf_get(conn->modbuf_in, &msglen, sizeof(msglen));
 	if(!dolen)
 	{
@@ -617,6 +615,14 @@ conn_mod_process_large(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	}
 
 	msglen = ntohs(msglen);
+
+	/* A valid IRC message (even with IRCv3 tags) never approaches READBUF_SIZE.
+	 * Reject oversized frames early rather than risking buffer overflow. */
+	if(msglen >= READBUF_SIZE)
+	{
+		close_conn(conn, true, "websocket error: extended-payload frame too large (%u bytes)", msglen);
+		return;
+	}
 
 	if(masked)
 	{

@@ -1031,7 +1031,8 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 	else if(dir == MODE_DEL)
 	{
 		struct Ban *removed;
-		static char buf[BANLEN * MAXMODEPARAMS];
+		/* Size for MAXMODEPARAMSSERV server bans, each at most BANLEN chars + NUL. */
+		static char buf[(BANLEN + 1) * MAXMODEPARAMSSERV];
 		int old_removed_mask_pos = removed_mask_pos;
 		if((removed = del_id(chptr, mask, list, mode_type)) == NULL)
 		{
@@ -1041,9 +1042,28 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
 		}
 
 		if(removed && removed->forward)
-			removed_mask_pos += snprintf(buf + old_removed_mask_pos, sizeof(buf) - old_removed_mask_pos, "%s$%s", removed->banstr, removed->forward) + 1;
+		{
+			/* snprintf returns would-be length (pre-truncation); cap to actual
+			 * bytes written so removed_mask_pos never overshoots the buffer. */
+			int n = snprintf(buf + old_removed_mask_pos,
+			                 sizeof(buf) - (size_t)old_removed_mask_pos,
+			                 "%s$%s", removed->banstr, removed->forward);
+			if(n < 0)
+				n = 0;
+			else if((size_t)n >= sizeof(buf) - (size_t)old_removed_mask_pos)
+				n = (int)(sizeof(buf) - (size_t)old_removed_mask_pos) - 1;
+			removed_mask_pos += n + 1;
+		}
 		else
-			removed_mask_pos += op_strlcpy(buf + old_removed_mask_pos, removed ? removed->banstr : mask, sizeof(buf) - old_removed_mask_pos) + 1;
+		{
+			/* op_strlcpy returns strlen(src) regardless of truncation; cap too. */
+			size_t n = op_strlcpy(buf + old_removed_mask_pos,
+			                      removed ? removed->banstr : mask,
+			                      sizeof(buf) - (size_t)old_removed_mask_pos);
+			if(n >= sizeof(buf) - (size_t)old_removed_mask_pos)
+				n = sizeof(buf) - (size_t)old_removed_mask_pos - 1;
+			removed_mask_pos += (int)n + 1;
+		}
 		if(removed)
 			free_ban(removed);
 

@@ -245,6 +245,7 @@ struct membership {
 	 * buckets.  Remote members always have sendmask == 0.
 	 * --------------------------------------------------------------------- */
 	op_dlink_node  bucket_all_node;    /* link in chptr->send_all (dlist) */
+	uint32_t       local_idx;          /* index in chptr->local_hot[]     */
 	uint32_t       ops_idx;            /* index in chptr->ops_hot[]       */
 	uint32_t       voice_idx;          /* index in chptr->voice_hot[]     */
 	uint32_t       talk_idx;           /* index in chptr->talk_hot[]      */

@@ -358,23 +358,23 @@ find_dnsbl(const char *host)
 static void
 unref_dnsbl(dnsbl_entry_t *bl)
 {
-	bl->refcount--;
-	if(bl->deleted && bl->refcount <= 0)
+	if(bl->refcount <= 0)
+		return;			/* guard: already at zero, nothing to release */
+	if(--bl->refcount != 0 || !bl->deleted)
+		return;
+
+	op_dlink_node *ptr, *nptr;
+	OP_DLINK_FOREACH_SAFE(ptr, nptr, bl->filters.head)
 	{
-		op_dlink_node *ptr, *nptr;
-
-		OP_DLINK_FOREACH_SAFE(ptr, nptr, bl->filters.head)
-		{
-			op_dlinkDelete(ptr, &bl->filters);
-			/* op_dlink_node is embedded inside dnsbl_filter_t; freeing
-			 * ptr->data (the struct) also frees the embedded node.
-			 * Do NOT call op_free(ptr) — it is an interior pointer. */
-			op_free(ptr->data);
-		}
-
-		op_dlinkFindDestroy(bl, &dnsbl_list);
-		op_free(bl);
+		op_dlinkDelete(ptr, &bl->filters);
+		/* op_dlink_node is embedded inside dnsbl_filter_t; freeing
+		 * ptr->data (the struct) also frees the embedded node.
+		 * Do NOT call op_free(ptr) — it is an interior pointer. */
+		op_free(ptr->data);
 	}
+
+	op_dlinkFindDestroy(bl, &dnsbl_list);
+	op_free(bl);
 }
 
 static bool
@@ -830,11 +830,15 @@ add_dnsbl_entry(const char *host, const char *reason,
 	if(dnsbl_stats == NULL)
 		dnsbl_stats = op_dictionary_create("dnsbl statistics", op_dict_strcasecmp);
 
-	struct DNSBLEntryStats *stats = op_malloc(sizeof(*stats));
-	stats->host   = op_strdup(host);
+	struct DNSBLEntryStats *stats = op_dictionary_retrieve(dnsbl_stats, host);
+	if(stats == NULL)
+	{
+		stats = op_malloc(sizeof(*stats));
+		stats->host   = op_strdup(host);
+		stats->hits   = 0;
+		op_dictionary_add(dnsbl_stats, stats->host, stats);
+	}
 	stats->iptype = iptype;
-	stats->hits   = 0;
-	op_dictionary_add(dnsbl_stats, stats->host, stats);
 
 	/* Main DNSBL entry */
 	dnsbl_entry_t *bl = find_dnsbl(host);

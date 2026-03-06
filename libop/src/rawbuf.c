@@ -75,7 +75,6 @@ op_rawbuf_flush_writev(rawbuf_head_t *rb, op_fde_t *F)
 	int retval;
 	size_t sxret;
 	struct op_iovec vec[OP_UIO_MAXIOV];
-	memset(vec, 0, sizeof(vec));
 
 	if(rb->list.head == NULL)
 	{
@@ -249,7 +248,7 @@ op_rawbuf_get(rawbuf_head_t *rb, void *data, size_t len)
 	{
 		rb->written = 0;
 		op_rawbuf_done(rb, buf);
-		rb->len -= len;
+		rb->len -= cpylen;
 		return (int)cpylen;
 	}
 

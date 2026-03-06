@@ -587,7 +587,15 @@ recv_buf_grow(struct LocalUser *lc, size_t needed)
 
 	size_t new_cap = lc->msgpack_recv_cap;
 	while(new_cap < required)
-		new_cap *= 2;
+	{
+		size_t doubled = new_cap * 2;
+		if(doubled < new_cap)          /* overflow: clamp and stop */
+		{
+			new_cap = SIZE_MAX;
+			break;
+		}
+		new_cap = doubled;
+	}
 
 	lc->msgpack_recv_buf = op_realloc(lc->msgpack_recv_buf, new_cap);
 	lc->msgpack_recv_cap = new_cap;

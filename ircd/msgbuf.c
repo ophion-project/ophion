@@ -369,7 +369,7 @@ int
 msgbuf_unparse_prefix(char *buf, size_t *buflen,
 		      const struct MsgBuf *msgbuf, unsigned int capmask)
 {
-	memset(buf, 0, *buflen);
+	buf[0] = '\0';
 
 	/* Tags occupy at most TAGSLEN + 1 bytes. */
 	size_t tags_buflen = (*buflen > TAGSLEN + 1) ? TAGSLEN + 1 : *buflen;
