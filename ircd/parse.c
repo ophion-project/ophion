@@ -113,13 +113,13 @@ static int  handle_command(struct Message *, struct MsgBuf *, struct Client *, s
 char *
 reconstruct_parv(int parc, const char *parv[])
 {
-	static char tmpbuf[BUFSIZE];
+	static char tmpbuf[EXT_BUFSIZE];
 
-	op_strlcpy(tmpbuf, parv[0], BUFSIZE);
+	op_strlcpy(tmpbuf, parv[0], EXT_BUFSIZE);
 	for (int i = 1; i < parc; i++)
 	{
-		op_strlcat(tmpbuf, " ",    BUFSIZE);
-		op_strlcat(tmpbuf, parv[i], BUFSIZE);
+		op_strlcat(tmpbuf, " ",     EXT_BUFSIZE);
+		op_strlcat(tmpbuf, parv[i], EXT_BUFSIZE);
 	}
 	return tmpbuf;
 }

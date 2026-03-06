@@ -86,7 +86,7 @@ typedef struct
 typedef struct
 {
 	char host[IRCD_RES_HOSTLEN + 1];
-	char reason[BUFSIZE];
+	char reason[BANREASONLEN + 1];
 	uint8_t iptype;
 	uint8_t action;       /* DNSBL_ACTION_* from authproc.h */
 	time_t  duration;     /* kline duration in seconds (0 → 3600) */
@@ -111,11 +111,15 @@ typedef struct
 	op_dlink_node node;
 } iplist_cidr_t;
 
+/* Maximum URL length for an iplist download source.  URLs are not IRC
+ * messages and have no relationship to the wire-protocol BUFSIZE limit. */
+#define IPLIST_URL_MAX 511
+
 typedef struct
 {
-	char url[BUFSIZE];
+	char url[IPLIST_URL_MAX + 1];
 	char name[128];
-	char reason[BUFSIZE];
+	char reason[BANREASONLEN + 1];
 	uint8_t action;
 	time_t  duration;
 	time_t  refresh;   /* seconds between re-downloads (0 = startup only) */
@@ -139,7 +143,7 @@ typedef struct
 	char ip[HOSTIPLEN + 1];
 	bool blocked;
 	char bl_host[IRCD_RES_HOSTLEN + 1];
-	char reason[BUFSIZE];
+	char reason[BANREASONLEN + 1];
 	time_t expires;
 	op_dlink_node node;
 } dnsbl_cache_t;
@@ -189,7 +193,7 @@ struct client_auth_state
 	bool dnsbl_done;
 	bool dnsbl_blocked;
 	char dnsbl_bl_host[IRCD_RES_HOSTLEN + 1];
-	char dnsbl_reason[BUFSIZE];
+	char dnsbl_reason[BANREASONLEN + 1];
 	uint8_t dnsbl_action;   /* action from the matching zone */
 	time_t  dnsbl_duration; /* kline duration from the matching zone */
 	bool    dnsbl_log;      /* whether to send SNO_REJ on rejection */
@@ -197,7 +201,7 @@ struct client_auth_state
 	/* iplist */
 	bool iplist_blocked;
 	char iplist_name[128];
-	char iplist_reason[BUFSIZE];
+	char iplist_reason[BANREASONLEN + 1];
 	uint8_t iplist_action;
 	time_t  iplist_duration;
 	bool    iplist_log;
@@ -1246,7 +1250,8 @@ iplist_fetch(iplist_entry_t *il)
 		return;  /* already downloading */
 
 #ifndef _WIN32
-	op_strlcpy(il->fetch_tmp, "/tmp/ophion-iplist-XXXXXX", sizeof(il->fetch_tmp));
+	snprintf(il->fetch_tmp, sizeof(il->fetch_tmp), "%s%cophion-iplist-XXXXXX",
+	         ircd_paths[IRCD_PATH_LOG], OP_PATH_SEPARATOR);
 	int tmpfd = mkstemp(il->fetch_tmp);
 	if(tmpfd < 0)
 	{

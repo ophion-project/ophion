@@ -1,6 +1,12 @@
 /* This code is in the public domain.
  */
 
+/* Maximum length of a config error/warning message sent to opers and logged.
+ * Config messages are administrative text, not IRC wire messages, so they
+ * are not bounded by BUFSIZE (512).  1024 bytes is sufficient for all
+ * real-world config diagnostics including long DNSBL reject_reason strings. */
+#define CONF_MSG_MAXLEN 1024
+
 #include "stdinc.h"
 #include "authproc.h"
 
@@ -2008,7 +2014,7 @@ conf_set_channel_autochanmodes(void *data)
 	}
 }
 
-/* XXX for below */
+/* Forward declarations: defined below in the iplist/DNSBL section. */
 static void conf_set_dnsbl_entry_reason(void *data);
 static int conf_end_iplist(struct TopConf *tc);
 
@@ -2533,10 +2539,10 @@ void
 conf_report_error(const char *fmt, ...)
 {
 	va_list ap;
-	char msg[BUFSIZE + 1] = { 0 };
+	char msg[CONF_MSG_MAXLEN + 1] = { 0 };
 
 	va_start(ap, fmt);
-	vsnprintf(msg, BUFSIZE, fmt, ap);
+	vsnprintf(msg, CONF_MSG_MAXLEN, fmt, ap);
 	va_end(ap);
 
 	if (testing_conf)
@@ -2553,10 +2559,10 @@ void
 conf_report_warning(const char *fmt, ...)
 {
 	va_list ap;
-	char msg[BUFSIZE + 1] = { 0 };
+	char msg[CONF_MSG_MAXLEN + 1] = { 0 };
 
 	va_start(ap, fmt);
-	vsnprintf(msg, BUFSIZE, fmt, ap);
+	vsnprintf(msg, CONF_MSG_MAXLEN, fmt, ap);
 	va_end(ap);
 
 	if (testing_conf)
@@ -2792,6 +2798,7 @@ static struct ConfEntry conf_serverinfo_table[] =
 	{ "ssl_dh_params",      CF_QSTRING, NULL, 0, &ServerInfo.ssl_dh_params },
 	{ "ssl_cipher_list",	CF_QSTRING, NULL, 0, &ServerInfo.ssl_cipher_list },
 	{ "ssld_count",		CF_INT,	    NULL, 0, &ServerInfo.ssld_count },
+	{ "wsockd_count",	CF_INT,	    NULL, 0, &ServerInfo.wsockd_count },
 	{ "ssl_client_cert",	CF_YESNO,   NULL, 0, &ServerInfo.ssl_client_cert },
 
 	{ "default_max_clients",CF_INT,     NULL, 0, &ServerInfo.default_max_clients },
