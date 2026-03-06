@@ -410,7 +410,6 @@ open_pidfile_locked(const char *filename)
 {
 	if(filename == NULL)
 		return;
-	pidfile_path = filename;
 
 #ifdef _WIN32
 	pidfile_handle = CreateFileA(filename,
@@ -479,6 +478,9 @@ open_pidfile_locked(const char *filename)
 	/* Lock acquired.  The fd is left open; flock is released automatically
 	 * when the process exits (even via SIGKILL). */
 #endif
+
+	/* Set only after the lock is held so it doubles as an "open" flag. */
+	pidfile_path = filename;
 }
 
 /* Called after daemonization so that the PID written is the child's. */
@@ -486,34 +488,26 @@ static void
 write_pidfile_locked(void)
 {
 	char buf[32];
-	int len;
-#ifdef _WIN32
-	DWORD written;
-#endif
 
 	if(pidfile_path == NULL)
 		return;
 
-	len = snprintf(buf, sizeof(buf), "%u\n",
 #ifdef _WIN32
-		(unsigned)GetCurrentProcessId()
+	unsigned pid = (unsigned)GetCurrentProcessId();
 #else
-		(unsigned)getpid()
+	unsigned pid = (unsigned)getpid();
 #endif
-	);
+	int len = snprintf(buf, sizeof(buf), "%u\n", pid);
 
 #ifdef _WIN32
-	if(pidfile_handle == INVALID_HANDLE_VALUE)
-		return;
-	SetFilePointer(pidfile_handle, 0, NULL, FILE_BEGIN);
-	if(!SetEndOfFile(pidfile_handle) ||
+	DWORD written;
+	if(SetFilePointer(pidfile_handle, 0, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
+	   !SetEndOfFile(pidfile_handle) ||
 	   !WriteFile(pidfile_handle, buf, (DWORD)len, &written, NULL) ||
 	   (int)written != len)
 		ilog(L_MAIN, "Error writing pid file %s: error %lu",
 			pidfile_path, (unsigned long)GetLastError());
 #else
-	if(pidfile_fd < 0)
-		return;
 	if(lseek(pidfile_fd, 0, SEEK_SET) < 0 ||
 	   ftruncate(pidfile_fd, 0) < 0 ||
 	   write(pidfile_fd, buf, len) != (ssize_t)len)
@@ -524,6 +518,9 @@ write_pidfile_locked(void)
 static void
 cleanup_pidfile(void)
 {
+	if(pidfile_path == NULL)
+		return;
+
 #ifdef _WIN32
 	if(pidfile_handle != INVALID_HANDLE_VALUE)
 	{
@@ -537,8 +534,8 @@ cleanup_pidfile(void)
 		pidfile_fd = -1;
 	}
 #endif
-	if(pidfile_path != NULL)
-		unlink(pidfile_path);
+	unlink(pidfile_path);
+	pidfile_path = NULL;
 }
 
 /* -------------------------------------------------------------------------
