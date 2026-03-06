@@ -231,7 +231,7 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 void
 msgbuf_reconstruct_tail(struct MsgBuf *msgbuf, size_t n)
 {
-	if (msgbuf->endp == NULL || n > msgbuf->n_para)
+	if (msgbuf->endp == NULL || n >= msgbuf->n_para)
 		return;
 
 	/* Find where para[n] should begin. */
