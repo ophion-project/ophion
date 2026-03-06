@@ -28,6 +28,7 @@
  *
  * ircd -> discordd:
  *   C <token> <guild_id>              Configure (sent on start and rehash)
+ *   B <channel_id> <irc_channel>      Register a channel mapping
  *   M <channel_id> <nick> :<text>     Relay IRC message to a Discord channel
  *   T <channel_id>                    Relay typing indicator
  *
@@ -37,7 +38,8 @@
  *                                     Discord message received
  *   Y <channel_id> <user_id> <nick>   Typing start
  *   D <channel_id> <msgid>            Message deleted
- *   E <channel_id> <msgid> :<text>    Message edited
+ *   E <channel_id> <msgid> <user_id> <nick> :<text>
+ *                                     Message edited
  *   W <level> :<message>              Log/warning (level: D I W C)
  *
  * Field notes:
