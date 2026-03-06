@@ -426,6 +426,28 @@ and the per-listener MOTD against a live server instance.
   and heap corruption in `unref_dnsbl()` fixed.  Transport-pending stall
   and hook use-after-free under module unload also resolved.
 
+- **Python module bridge: reference leaks in hook data extractors**
+  (`ircd/pymod.c`): the seven `hook_data_*` C functions that unpack IRC hook
+  data into Python dicts used `Py_DECREF` on objects that could be `NULL` on
+  early-exit error paths, causing refcount underflow and silent interpreter
+  state corruption.  All affected paths now use `Py_XDECREF`; each function
+  also gains an explicit `if (!dict) return NULL;` guard immediately after
+  `PyDict_New()` so subsequent `PyDict_SetItemString` calls are never reached
+  with a NULL dict.
+
+- **Python module bridge: NULL guards for all fallible Python API calls**
+  (`ircd/pymod.c`): every `PyDict_New()`, `PyList_New()`,
+  `PyUnicode_FromString()`, `PyLong_FromLong()`, and `PySys_GetObject()`
+  call now has an explicit NULL check so that OOM or interpreter errors
+  propagate cleanly instead of dereferencing NULL.  Affected sites:
+  `py_cmd_dispatch` (parv list allocation), `get_or_create_hook_slot`
+  (handler list — slot is released and -1 returned on failure),
+  `register_commands_from_module` (dispatch-table key and per-slot cleanup
+  entry both guarded), `register_hooks_from_module` (slot tracking tuple
+  guarded), `pymod_load` (sys.path insert, state list allocation — bails out
+  and frees state on any failure), and `pymod_init` (command dispatch table,
+  sys.path insert).
+
 #### startup banner (2026)
 
 - **I/O backend and feature summary at startup** (`ircd/ircd.c`): a third
