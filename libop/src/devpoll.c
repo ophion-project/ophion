@@ -144,7 +144,7 @@ devpoll_update_events(op_fde_t *F, short filter, PF * handler)
 int
 op_init_netio_devpoll(void)
 {
-	dpfd = open("/dev/poll", O_RDWR);
+	dpfd = open("/dev/poll", O_RDWR | O_CLOEXEC);
 	if(dpfd < 0)
 	{
 		return errno;

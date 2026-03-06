@@ -79,7 +79,7 @@ op_strdup(const char *x)
 	char *ret = malloc(strlen(x) + 1);
 	if(op_unlikely(ret == NULL))
 		op_outofmemory();
-	strcpy(ret, x);
+	memcpy(ret, x, strlen(x) + 1);
 	return (ret);
 }
 
