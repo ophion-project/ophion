@@ -329,7 +329,6 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 	if(mlen < 0 || mlen >= BUFSIZE)
 		return;
 	char *mbuf = modebuf + mlen;
-	char *pbuf = parabuf;
 	parabuf[0] = '\0';
 
 	int plen      = 0;
@@ -377,13 +376,13 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 			if (mlen + MAXMODEPARAMS + plen + tlen > BUFSIZE - 5 ||
 			    modecount >= MAXMODEPARAMS) {
 				*mbuf = '\0';
-				*(pbuf - 1) = '\0';
+				parabuf[plen - 1] = '\0'; /* strip trailing space */
 				sendto_channel_local(fakesource_p, mems, chptr,
 				                     "%s %s", modebuf, parabuf);
-				mbuf      = modebuf + mlen;
-				pbuf      = parabuf;
-				plen      = 0;
-				modecount = 0;
+				mbuf        = modebuf + mlen;
+				parabuf[0]  = '\0';
+				plen        = 0;
+				modecount   = 0;
 			}
 
 			/* Restore the '$' separator before transmitting. */
@@ -391,12 +390,10 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 				forward[-1] = '$';
 
 			*mbuf++ = (char)mchar;
-			const size_t pbuf_remaining = (size_t)(parabuf + BUFSIZE - pbuf);
-			const int arglen = snprintf(pbuf, pbuf_remaining, "%s ", s);
-			if(arglen <= 0 || (size_t)arglen >= pbuf_remaining)
+			int arglen = op_snprintf_append(parabuf, BUFSIZE, "%s ", s);
+			if(arglen <= 0 || plen + arglen >= BUFSIZE)
 				break;
-			pbuf      += arglen;
-			plen      += arglen;
+			plen += arglen;
 			modecount++;
 		}
 
@@ -414,7 +411,7 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 
 	if (modecount) {
 		*mbuf = '\0';
-		*(pbuf - 1) = '\0';
+		parabuf[plen - 1] = '\0'; /* strip trailing space */
 		sendto_channel_local(fakesource_p, mems, chptr,
 		                     "%s %s", modebuf, parabuf);
 	}
