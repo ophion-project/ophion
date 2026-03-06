@@ -280,8 +280,7 @@ ircd_shutdown(const char *reason)
 	ilog(L_MAIN, "Server Terminating. %s", reason);
 	close_logfiles();
 
-	if(pidFileName != NULL)
-		unlink(pidFileName);
+	cleanup_pidfile();
 
 	exit(0);
 }
@@ -374,66 +373,169 @@ make_daemon(void)
 
 /* -------------------------------------------------------------------------
  * PID file management
+ *
+ * We use an advisory lock held for the entire process lifetime instead of
+ * the traditional read-pid-then-kill(pid,0) approach.  Benefits:
+ *
+ *  - No TOCTOU window: the lock is acquired before daemonization and the
+ *    PID is written atomically under it, so a second instance starting
+ *    concurrently cannot slip through.
+ *  - Automatic stale-file handling: the OS releases the lock when the
+ *    process exits (including SIGKILL / crash), so the next start never
+ *    needs to decide whether a PID is still alive.
+ *
+ * POSIX: flock(2) with LOCK_EX|LOCK_NB.  The fd is kept open for the
+ *   process lifetime.  After fork() the child inherits the open-file-
+ *   description (and therefore the lock); the parent's exit does not
+ *   release it.  write_pidfile_locked() is called after make_daemon() so
+ *   the PID written is the child's.
+ *
+ * Windows: CreateFile with FILE_SHARE_READ (no write sharing).  Any
+ *   concurrent attempt to open the file for writing returns
+ *   ERROR_SHARING_VIOLATION.  The HANDLE is held until process exit.
  * ---------------------------------------------------------------------- */
 
+/* Path stored on first open; used by write_pidfile_locked/cleanup_pidfile
+ * so callers do not need to pass it through every call site. */
+static const char *pidfile_path = NULL;
+
+#ifdef _WIN32
+static HANDLE pidfile_handle = INVALID_HANDLE_VALUE;
+#else
+static int pidfile_fd = -1;
+#endif
+
 static void
-write_pidfile(const char *filename)
+open_pidfile_locked(const char *filename)
 {
 	if(filename == NULL)
 		return;
 
-	FILE *fb = fopen(filename, "w");
-	if(fb == NULL)
+#ifdef _WIN32
+	pidfile_handle = CreateFileA(filename,
+		GENERIC_READ | GENERIC_WRITE,
+		FILE_SHARE_READ,   /* others may read but not write */
+		NULL,
+		OPEN_ALWAYS,
+		FILE_ATTRIBUTE_NORMAL,
+		NULL);
+
+	if(pidfile_handle == INVALID_HANDLE_VALUE)
 	{
-		ilog(L_MAIN, "Error opening pid file %s: %s", filename, strerror(errno));
-		return;
+		DWORD err = GetLastError();
+		if(err == ERROR_SHARING_VIOLATION)
+		{
+			/* Re-open for reading to retrieve the incumbent PID. */
+			char buf[32] = {0};
+			HANDLE rh = CreateFileA(filename,
+				GENERIC_READ,
+				FILE_SHARE_READ | FILE_SHARE_WRITE,
+				NULL, OPEN_EXISTING,
+				FILE_ATTRIBUTE_NORMAL, NULL);
+			if(rh != INVALID_HANDLE_VALUE)
+			{
+				DWORD nr;
+				if(ReadFile(rh, buf, sizeof(buf) - 1, &nr, NULL) && nr > 0)
+					buf[strcspn(buf, "\n")] = '\0';
+				CloseHandle(rh);
+			}
+			fprintf(stderr, "ircd: daemon is already running (pid %s)\n",
+				buf[0] ? buf : "unknown");
+		}
+		else
+		{
+			fprintf(stderr, "ircd: cannot open pid file %s: error %lu\n",
+				filename, (unsigned long)err);
+		}
+		exit(EXIT_FAILURE);
+	}
+#else
+	pidfile_fd = open(filename, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+	if(pidfile_fd < 0)
+	{
+		fprintf(stderr, "ircd: cannot open pid file %s: %s\n",
+			filename, strerror(errno));
+		exit(EXIT_FAILURE);
 	}
 
-	fprintf(fb, "%u\n", (unsigned int)getpid());
-	fclose(fb);
+	if(flock(pidfile_fd, LOCK_EX | LOCK_NB) < 0)
+	{
+		if(errno == EWOULDBLOCK)
+		{
+			/* Read the incumbent PID for the diagnostic message. */
+			char buf[32] = {0};
+			(void)read(pidfile_fd, buf, sizeof(buf) - 1);
+			buf[strcspn(buf, "\n")] = '\0';
+			fprintf(stderr, "ircd: daemon is already running (pid %s)\n",
+				buf[0] ? buf : "unknown");
+		}
+		else
+		{
+			fprintf(stderr, "ircd: flock(%s): %s\n", filename, strerror(errno));
+		}
+		exit(EXIT_FAILURE);
+	}
+	/* Lock acquired.  The fd is left open; flock is released automatically
+	 * when the process exits (even via SIGKILL). */
+#endif
+
+	/* Set only after the lock is held so it doubles as an "open" flag. */
+	pidfile_path = filename;
+}
+
+/* Called after daemonization so that the PID written is the child's. */
+static void
+write_pidfile_locked(void)
+{
+	char buf[32];
+
+	if(pidfile_path == NULL)
+		return;
+
+#ifdef _WIN32
+	unsigned pid = (unsigned)GetCurrentProcessId();
+#else
+	unsigned pid = (unsigned)getpid();
+#endif
+	int len = snprintf(buf, sizeof(buf), "%u\n", pid);
+
+#ifdef _WIN32
+	DWORD written;
+	if(SetFilePointer(pidfile_handle, 0, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
+	   !SetEndOfFile(pidfile_handle) ||
+	   !WriteFile(pidfile_handle, buf, (DWORD)len, &written, NULL) ||
+	   (int)written != len)
+		ilog(L_MAIN, "Error writing pid file %s: error %lu",
+			pidfile_path, (unsigned long)GetLastError());
+#else
+	if(lseek(pidfile_fd, 0, SEEK_SET) < 0 ||
+	   ftruncate(pidfile_fd, 0) < 0 ||
+	   write(pidfile_fd, buf, len) != (ssize_t)len)
+		ilog(L_MAIN, "Error writing pid file %s: %s", pidfile_path, strerror(errno));
+#endif
 }
 
 static void
-check_pidfile(const char *filename)
+cleanup_pidfile(void)
 {
-	if(filename == NULL)
+	if(pidfile_path == NULL)
 		return;
 
-	FILE *fb = fopen(filename, "r");
-	if(fb == NULL)
-		return;
-
-	char buff[32];
-	if(fgets(buff, sizeof(buff), fb) == NULL)
+#ifdef _WIN32
+	if(pidfile_handle != INVALID_HANDLE_VALUE)
 	{
-		fclose(fb);
-		return;
+		CloseHandle(pidfile_handle);
+		pidfile_handle = INVALID_HANDLE_VALUE;
 	}
-	fclose(fb);
-
-	pid_t pid = (pid_t)strtol(buff, NULL, 10);
-	if(pid <= 0)
+#else
+	if(pidfile_fd >= 0)
 	{
-		printf("ircd: removing corrupt PID file %s\n", filename);
-		unlink(filename);
-		return;
+		close(pidfile_fd);
+		pidfile_fd = -1;
 	}
-
-	if(op_kill(pid, 0) == 0)
-	{
-		printf("ircd: daemon is already running (pid %d)\n", (int)pid);
-		exit(-1);
-	}
-	if(errno == EPERM)
-	{
-		printf("ircd: daemon is already running (pid %d, permission denied)\n", (int)pid);
-		exit(-1);
-	}
-
-	/* ESRCH: stale PID file. */
-	printf("ircd: removing stale PID file %s (pid %d no longer exists)\n",
-		filename, (int)pid);
-	unlink(filename);
+#endif
+	unlink(pidfile_path);
+	pidfile_path = NULL;
 }
 
 /* -------------------------------------------------------------------------
@@ -467,8 +569,7 @@ ircd_die_cb(const char *str)
 		inotice("libop fatal error — aborting");
 	}
 
-	if(pidFileName != NULL)
-		unlink(pidFileName);
+	cleanup_pidfile();
 
 	exit(EXIT_FAILURE);
 }
@@ -736,7 +837,7 @@ ophion_main(int argc, char * const argv[])
 
 	if(!testing_conf)
 	{
-		check_pidfile(pidFileName);
+		open_pidfile_locked(pidFileName);
 		inotice("starting %s ...", ircd_version);
 		inotice("%s", op_lib_version());
 #ifndef _WIN32
@@ -892,7 +993,7 @@ ophion_main(int argc, char * const argv[])
 
 	/* --- Final startup --- */
 	check_class();
-	write_pidfile(pidFileName);
+	write_pidfile_locked();
 	load_help();
 	open_logfiles();
 	services_init();

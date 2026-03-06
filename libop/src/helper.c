@@ -27,7 +27,6 @@
 
 struct _op_helper
 {
-	char *path;
 	buf_head_t sendq;
 	buf_head_t recvq;
 	op_fde_t *ifd;
@@ -69,6 +68,8 @@ op_helper_child(op_helper_cb * read_cb, op_helper_cb * error_cb, log_cb * ilog,
 			close(x);
 	}
 	x = open("/dev/null", O_RDWR);
+	if(x < 0)
+		return NULL;
 	if(ifd != 0 && ofd != 0)
 		dup2(x, 0);
 	if(ifd != 1 && ofd != 1)

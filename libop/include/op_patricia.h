@@ -75,9 +75,6 @@ void op_patricia_process(op_patricia_tree_t *patricia, void (*func) (op_prefix_t
 void op_init_patricia(void);
 
 
-#if 0
-op_prefix_t *ascii2prefix(int family, char *string);
-#endif
 op_patricia_node_t *make_and_lookup(op_patricia_tree_t *tree, const char *string);
 op_patricia_node_t *make_and_lookup_ip(op_patricia_tree_t *tree, struct sockaddr *, int bitlen);
 

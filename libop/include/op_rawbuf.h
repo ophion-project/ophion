@@ -36,9 +36,9 @@ typedef struct _rawbuf_head rawbuf_head_t;
 void op_init_rawbuffers(int heapsize);
 void op_free_rawbuffer(rawbuf_head_t *);
 rawbuf_head_t *op_new_rawbuffer(void);
-int op_rawbuf_get(rawbuf_head_t *, void *data, int len);
-void op_rawbuf_append(rawbuf_head_t *, void *data, int len);
+int op_rawbuf_get(rawbuf_head_t *, void *data, size_t len);
+void op_rawbuf_append(rawbuf_head_t *, void *data, size_t len);
 int op_rawbuf_flush(rawbuf_head_t *, op_fde_t *F);
-int op_rawbuf_length(rawbuf_head_t * rb);
+size_t op_rawbuf_length(rawbuf_head_t *rb);
 
 #endif /* LIBOP_RAWBUF_H */

@@ -155,9 +155,9 @@ int op_setup_ssl_server_sni(const char *hostname, const char *cert, const char *
 int op_ssl_listen(op_fde_t *, int backlog, int defer_accept);
 int op_listen(op_fde_t *, int backlog, int defer_accept);
 
-const char *op_inet_ntop(int af, const void *src, char *dst, unsigned int size);
+const char *op_inet_ntop(int af, const void *src, char *dst, size_t size);
 int op_inet_pton(int af, const char *src, void *dst);
-const char *op_inet_ntop_sock(const struct sockaddr *src, char *dst, unsigned int size);
+const char *op_inet_ntop_sock(const struct sockaddr *src, char *dst, size_t size);
 int op_inet_pton_sock(const char *src, struct sockaddr_storage *dst);
 int op_getmaxconnect(void);
 int op_get_open_fd_count(void);

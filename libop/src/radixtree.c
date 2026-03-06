@@ -360,7 +360,8 @@ op_radixtree_elem_find(op_radixtree *tree, const char *key, int fuzzy)
 	char *heapbuf = NULL;
 	const char *ckey;
 	op_radixtree_elem *cur;
-	int keylen, nibble;
+	size_t keylen;
+	int nibble;
 
 	lop_assert(tree != NULL);
 	lop_assert(key != NULL);
@@ -371,7 +372,7 @@ op_radixtree_elem_find(op_radixtree *tree, const char *key, int fuzzy)
 	{
 		ckey = key;
 	}
-	else if (keylen < (int)sizeof(stackbuf))
+	else if (keylen < sizeof(stackbuf))
 	{
 		op_strlcpy(stackbuf, key, sizeof stackbuf);
 		tree->canonize_cb(stackbuf);
@@ -388,7 +389,7 @@ op_radixtree_elem_find(op_radixtree *tree, const char *key, int fuzzy)
 
 	while (cur != NULL && !IS_LEAF(cur))
 	{
-		nibble = cur->nibnum / 2 < keylen ? NIBBLE_VAL(ckey, cur->nibnum) : 0;
+		nibble = (size_t)(cur->nibnum / 2) < keylen ? NIBBLE_VAL(ckey, cur->nibnum) : 0;
 		cur    = cur->node.down[nibble];
 	}
 
@@ -405,7 +406,8 @@ op_radixtree_elem_add(op_radixtree *tree, const char *key, void *data)
 {
 	char *ckey;
 	op_radixtree_elem *cur, *prev, *newnode, **slot;
-	int nibble, keylen, i, j;
+	size_t keylen;
+	int nibble, i, j;
 
 	lop_assert(tree != NULL);
 	lop_assert(key != NULL);
@@ -428,7 +430,7 @@ op_radixtree_elem_add(op_radixtree *tree, const char *key, void *data)
 	while (cur != NULL && !IS_LEAF(cur))
 	{
 		prev   = cur;
-		nibble = cur->nibnum / 2 < keylen ? NIBBLE_VAL(ckey, cur->nibnum) : 0;
+		nibble = (size_t)(cur->nibnum / 2) < keylen ? NIBBLE_VAL(ckey, cur->nibnum) : 0;
 		cur    = cur->node.down[nibble];
 	}
 
@@ -657,7 +659,7 @@ op_radixtree_elem_get_data(op_radixtree_leaf *leaf)
 	return leaf->data;
 }
 
-unsigned int
+size_t
 op_radixtree_size(op_radixtree *tree)
 {
 	lop_assert(tree != NULL);

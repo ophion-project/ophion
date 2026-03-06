@@ -676,7 +676,7 @@ __attribute__((cold))
 int
 op_init_netio_epoll(void)
 {
-	return ENOSYS;
+	return -1;
 }
 
 __attribute__((cold))

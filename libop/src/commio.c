@@ -1453,7 +1453,7 @@ op_fake_writev(op_fde_t *F, const struct op_iovec *vp, size_t vpcount)
 
 	while(vpcount-- > 0)
 	{
-		ssize_t written = op_write(F, vp->iov_base, vp->iov_len);
+		ssize_t written = op_write(F, vp->iov_base, (int)vp->iov_len);
 
 		if(written <= 0)
 		{
@@ -1582,8 +1582,8 @@ inetntoa(const char *in)
  * sizeof(int) < 4.  sizeof(int) > 4 is fine; all the world's not a VAX.
  */
 
-static const char *inet_ntop4(const unsigned char *src, char *dst, unsigned int size);
-static const char *inet_ntop6(const unsigned char *src, char *dst, unsigned int size);
+static const char *inet_ntop4(const unsigned char *src, char *dst, size_t size);
+static const char *inet_ntop6(const unsigned char *src, char *dst, size_t size);
 
 /* const char *
  * inet_ntop4(src, dst, size)
@@ -1597,7 +1597,7 @@ static const char *inet_ntop6(const unsigned char *src, char *dst, unsigned int 
  *	Paul Vixie, 1996.
  */
 static const char *
-inet_ntop4(const unsigned char *src, char *dst, unsigned int size)
+inet_ntop4(const unsigned char *src, char *dst, size_t size)
 {
 	if(size < 16)
 		return NULL;
@@ -1612,7 +1612,7 @@ inet_ntop4(const unsigned char *src, char *dst, unsigned int size)
  *	Paul Vixie, 1996.
  */
 static const char *
-inet_ntop6(const unsigned char *src, char *dst, unsigned int size)
+inet_ntop6(const unsigned char *src, char *dst, size_t size)
 {
 	/*
 	 * Note that int32_t and int16_t need only be "at least" large enough
@@ -1709,7 +1709,7 @@ inet_ntop6(const unsigned char *src, char *dst, unsigned int size)
 	 * Check for overflow, copy, and we're done.
 	 */
 
-	if((unsigned int)(tp - tmp) > size)
+	if((size_t)(tp - tmp) > size)
 	{
 		return (NULL);
 	}
@@ -1738,7 +1738,7 @@ op_inet_pton_sock(const char *src, struct sockaddr_storage *dst)
 }
 
 const char *
-op_inet_ntop_sock(const struct sockaddr *src, char *dst, unsigned int size)
+op_inet_ntop_sock(const struct sockaddr *src, char *dst, size_t size)
 {
 	switch (src->sa_family)
 	{
@@ -1761,7 +1761,7 @@ op_inet_ntop_sock(const struct sockaddr *src, char *dst, unsigned int size)
  *	Paul Vixie, 1996.
  */
 const char *
-op_inet_ntop(int af, const void *src, char *dst, unsigned int size)
+op_inet_ntop(int af, const void *src, char *dst, size_t size)
 {
 	switch (af)
 	{
