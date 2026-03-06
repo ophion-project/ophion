@@ -568,6 +568,7 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 			op_get_errno();
 			op_lib_log("op_accept: Couldn't set FD %d non blocking!", new_F->fd);
 			op_close(new_F);
+			continue;  /* don't pass a closed fd to the accept callback */
 		}
 
 		/* For plain TCP connections: disable Nagle (low latency for small
