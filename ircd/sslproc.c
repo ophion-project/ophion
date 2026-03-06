@@ -368,7 +368,7 @@ ssl_process_open_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 
 	if(ctl_buf->buflen < 5)
 	{
-		ilog(L_SSL, "ssl_process_open_fd: short message (len=%d, need 5)", ctl_buf->buflen);
+		ilog(L_SSL, "ssl_process_open_fd: short message (len=%zu, need 5)", ctl_buf->buflen);
 		return;
 	}
 
@@ -396,7 +396,7 @@ ssl_process_dead_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 
 	if(ctl_buf->buflen < 6)
 	{
-		ilog(L_SSL, "ssl_process_dead_fd: short message (len=%d, need 6)", ctl_buf->buflen);
+		ilog(L_SSL, "ssl_process_dead_fd: short message (len=%zu, need 6)", ctl_buf->buflen);
 		return;
 	}
 
@@ -448,7 +448,7 @@ ssl_process_cipher_string(ssl_ctl_t *ctl, ssl_ctl_buf_t *ctl_buf)
 
 	if(ctl_buf->buflen < 6)
 	{
-		ilog(L_SSL, "ssl_process_cipher_string: short message (len=%d, need 6)", ctl_buf->buflen);
+		ilog(L_SSL, "ssl_process_cipher_string: short message (len=%zu, need 6)", ctl_buf->buflen);
 		return;
 	}
 

@@ -335,7 +335,7 @@ ws_process_dead_fd(ws_ctl_t * ctl, const ws_ctl_buf_t * ctl_buf)
 
 	if(ctl_buf->buflen < 6)
 	{
-		ilog(L_MAIN, "ws_process_dead_fd: short message (len=%d, need 6)", ctl_buf->buflen);
+		ilog(L_MAIN, "ws_process_dead_fd: short message (len=%zu, need 6)", ctl_buf->buflen);
 		return;
 	}
 
