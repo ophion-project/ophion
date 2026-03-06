@@ -71,7 +71,8 @@ format_time(time_t ts)
 	if(ts == 0)
 		return "never";
 
-	struct tm *tm_p = gmtime(&ts);
+	struct tm tm_buf;
+	struct tm *tm_p = gmtime_r(&ts, &tm_buf);
 	if(tm_p == NULL)
 		return "unknown";
 

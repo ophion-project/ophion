@@ -87,14 +87,13 @@ date(void)
 	struct tm *lt;
 	struct tm *gm;
 	struct tm gmbuf;
+	struct tm ltbuf;
 	time_t lclock;
 	int minswest;
 
 	lclock = op_current_time();
-	gm = gmtime(&lclock);
-	memcpy((void *) &gmbuf, (void *) gm, sizeof(gmbuf));
-	gm = &gmbuf;
-	lt = localtime(&lclock);
+	gm = gmtime_r(&lclock, &gmbuf);
+	lt = localtime_r(&lclock, &ltbuf);
 
 	if(lt->tm_yday == gm->tm_yday)
 		minswest = (gm->tm_hour - lt->tm_hour) * 60 + (gm->tm_min - lt->tm_min);

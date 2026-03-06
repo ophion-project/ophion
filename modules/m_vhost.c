@@ -403,6 +403,7 @@ m_vhofferlist(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 	op_dlink_node *ptr, *next_ptr;
 	int n = 0;
 	struct tm *tm_p;
+	struct tm tm_buf;
 	char datebuf[32];
 
 	if (!services.enabled)
@@ -432,7 +433,7 @@ m_vhofferlist(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 	{
 		struct svc_vhost_offer *o = ptr->data;
 		time_t ts = o->offered_ts;
-		tm_p = gmtime(&ts);
+		tm_p = gmtime_r(&ts, &tm_buf);
 		strftime(datebuf, sizeof(datebuf), "%Y-%m-%d", tm_p);
 
 		svc_notice(source_p, "HostServ",

@@ -326,7 +326,8 @@ mo_jupelist(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	{
 		struct jupe_entry *j = ptr->data;
 		char timebuf[32];
-		struct tm *tm_p = gmtime(&j->set_ts);
+		struct tm tm_buf;
+		struct tm *tm_p = gmtime_r(&j->set_ts, &tm_buf);
 		strftime(timebuf, sizeof(timebuf), "%Y-%m-%d %H:%M:%S UTC", tm_p);
 
 		sendto_one_notice(source_p,

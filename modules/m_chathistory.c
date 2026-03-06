@@ -344,7 +344,8 @@ static void
 format_timestamp(char *buf, size_t buflen, time_t ts, int msec)
 {
 	buf[0] = '\0';
-	struct tm *tm = gmtime(&ts);
+	struct tm tm_buf;
+	struct tm *tm = gmtime_r(&ts, &tm_buf);
 	if (tm == NULL)
 		return;
 	if (strftime(buf, buflen, "%Y-%m-%dT%H:%M:%S.", tm) == 0)
@@ -388,10 +389,10 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 		return false;
 
 	/* Adjust for UTC: mktime interprets as local, so compute offset */
-	struct tm *gm = gmtime(&epoch_local);
+	struct tm gm_copy;
+	struct tm *gm = gmtime_r(&epoch_local, &gm_copy);
 	if (gm == NULL)
 		return false;
-	struct tm gm_copy = *gm;
 	time_t utc_as_local = mktime(&gm_copy);
 	*ts_out = epoch_local + (epoch_local - utc_as_local);
 
