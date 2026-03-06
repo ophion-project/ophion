@@ -657,7 +657,7 @@ op_radixtree_elem_get_data(op_radixtree_leaf *leaf)
 	return leaf->data;
 }
 
-unsigned int
+size_t
 op_radixtree_size(op_radixtree *tree)
 {
 	lop_assert(tree != NULL);

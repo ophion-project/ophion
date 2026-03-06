@@ -62,8 +62,6 @@ static __attribute__((hot)) buf_line_t *
 op_linebuf_new_line(buf_head_t *restrict bufhead)
 {
 	buf_line_t *bufline = op_linebuf_allocate();
-	if (__builtin_expect(bufline == NULL, 0))
-		return NULL;
 	++bufline_count;
 
 	/* Stick it at the end of the buf list */

@@ -160,7 +160,7 @@ extern void *op_dictionary_delete(op_dictionary *dtree, const void *key);
 /*
  * op_dictionary_size() returns the number of elements in a dictionary tree.
  */
-extern unsigned int op_dictionary_size(op_dictionary *dtree);
+extern size_t op_dictionary_size(op_dictionary *dtree);
 
 void op_dictionary_stats(op_dictionary *dict, void (*cb)(const char *line, void *privdata), void *privdata);
 void op_dictionary_stats_walk(void (*cb)(const char *line, void *privdata), void *privdata);

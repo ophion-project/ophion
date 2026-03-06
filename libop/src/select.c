@@ -206,7 +206,6 @@ op_select_select(long delay)
 		op_set_time();
 		/* error! */
 		return -1;
-		/* NOTREACHED */
 	}
 	op_set_time();
 
@@ -250,7 +249,7 @@ op_select_select(long delay)
 int
 op_init_netio_select(void)
 {
-	return ENOSYS;
+	return -1;
 }
 
 void

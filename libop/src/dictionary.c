@@ -747,7 +747,7 @@ void *op_dictionary_retrieve(op_dictionary *dtree, const void *key)
  * Side Effects:
  *     - none
  */
-unsigned int op_dictionary_size(op_dictionary *dict)
+size_t op_dictionary_size(op_dictionary *dict)
 {
 	lop_assert(dict != NULL);
 

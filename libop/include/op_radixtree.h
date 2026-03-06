@@ -138,7 +138,7 @@ const char *op_radixtree_elem_get_key(op_radixtree_leaf *elem);
 void op_radixtree_elem_set_data(op_radixtree_leaf *elem, void *data);
 void *op_radixtree_elem_get_data(op_radixtree_leaf *elem);
 
-unsigned int op_radixtree_size(op_radixtree *dict);
+size_t op_radixtree_size(op_radixtree *dict);
 void op_radixtree_stats(op_radixtree *dict, void (*cb)(const char *line, void *privdata), void *privdata);
 void op_radixtree_stats_walk(void (*cb)(const char *line, void *privdata), void *privdata);
 
