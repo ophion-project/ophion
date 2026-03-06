@@ -421,12 +421,13 @@ h_event_umode_changed(void *vdata)
 		return;
 
 	{
-		const char *newmodes = format_umodes(source_p->umodes);
+		char newstr[64];
 		char oldstr[64];
+		op_strlcpy(newstr, format_umodes(source_p->umodes), sizeof(newstr));
 		op_strlcpy(oldstr, format_umodes(data->oldumodes), sizeof(oldstr));
 		DISPATCH_USER(EVENT_USER, source_p,
 			"MODE %s %s (was %s)",
-			source_p->name, newmodes, oldstr);
+			source_p->name, newstr, oldstr);
 	}
 }
 
