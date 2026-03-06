@@ -542,11 +542,12 @@ _ircd_hook_data_client(PyObject *self, PyObject *args)
 	PyObject *c = client_to_capsule(d->client);
 	PyObject *t = client_to_capsule(d->target);
 	PyObject *ch = channel_to_capsule(d->chptr);
+	PyObject *approved = PyLong_FromLong(d->approved);
 	PyDict_SetItemString(dict, "client",   c);
 	PyDict_SetItemString(dict, "target",   t);
 	PyDict_SetItemString(dict, "chptr",    ch);
-	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
-	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch);
+	PyDict_SetItemString(dict, "approved", approved);
+	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch); Py_DECREF(approved);
 	return dict;
 }
 
@@ -606,12 +607,15 @@ _ircd_hook_data_privmsg_channel(PyObject *self, PyObject *args)
 	PyObject *dict = PyDict_New();
 	PyObject *src = client_to_capsule(d->source_p);
 	PyObject *ch  = channel_to_capsule(d->chptr);
+	PyObject *text     = d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None);
+	PyObject *msgtype  = PyLong_FromLong(d->msgtype);
+	PyObject *approved = PyLong_FromLong(d->approved);
 	PyDict_SetItemString(dict, "source_p", src);
 	PyDict_SetItemString(dict, "chptr",    ch);
-	PyDict_SetItemString(dict, "text",     d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None));
-	PyDict_SetItemString(dict, "msgtype",  PyLong_FromLong(d->msgtype));
-	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
-	Py_DECREF(src); Py_DECREF(ch);
+	PyDict_SetItemString(dict, "text",     text);
+	PyDict_SetItemString(dict, "msgtype",  msgtype);
+	PyDict_SetItemString(dict, "approved", approved);
+	Py_DECREF(src); Py_DECREF(ch); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
 	return dict;
 }
 
@@ -629,12 +633,15 @@ _ircd_hook_data_privmsg_user(PyObject *self, PyObject *args)
 	PyObject *dict = PyDict_New();
 	PyObject *src = client_to_capsule(d->source_p);
 	PyObject *tgt = client_to_capsule(d->target_p);
+	PyObject *text     = d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None);
+	PyObject *msgtype  = PyLong_FromLong(d->msgtype);
+	PyObject *approved = PyLong_FromLong(d->approved);
 	PyDict_SetItemString(dict, "source_p", src);
 	PyDict_SetItemString(dict, "target_p", tgt);
-	PyDict_SetItemString(dict, "text",     d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None));
-	PyDict_SetItemString(dict, "msgtype",  PyLong_FromLong(d->msgtype));
-	PyDict_SetItemString(dict, "approved", PyLong_FromLong(d->approved));
-	Py_DECREF(src); Py_DECREF(tgt);
+	PyDict_SetItemString(dict, "text",     text);
+	PyDict_SetItemString(dict, "msgtype",  msgtype);
+	PyDict_SetItemString(dict, "approved", approved);
+	Py_DECREF(src); Py_DECREF(tgt); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
 	return dict;
 }
 
