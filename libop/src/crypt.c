@@ -482,15 +482,25 @@ op_sha256_crypt_r(const char *key, const char *salt, char *buffer, int buflen)
 static char *
 op_sha256_crypt(const char *key, const char *salt)
 {
+	static char *buffer;
+	static int buflen;
+
 	int needed = (sizeof(sha256_salt_prefix) - 1
 		      + sizeof(sha256_rounds_prefix) + 9 + 1
 		      + strlen(salt) + 1 + 43 + 1);
 
-	char *buffer = (char *)malloc(needed);
-	if (buffer == NULL)
-		return NULL;
+	/* Use a growable static buffer (mirrors op_sha512_crypt) so callers
+	 * never need to free the returned pointer. */
+	if (buflen < needed)
+	{
+		char *new_buffer = (char *)realloc(buffer, needed);
+		if (new_buffer == NULL)
+			return NULL;
+		buffer = new_buffer;
+		buflen = needed;
+	}
 
-	return op_sha256_crypt_r(key, salt, buffer, needed);
+	return op_sha256_crypt_r(key, salt, buffer, buflen);
 }
 
 /* -------------------------------------------------------------------------

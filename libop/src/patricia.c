@@ -162,7 +162,7 @@ ascii2prefix(int family, const char *restrict string)
 	if ((cp = strchr(string, '/')) != NULL)
 	{
 		bitlen = atol(cp + 1);
-		assert(cp - string < MAXLINE);
+		lop_assert(cp - string < MAXLINE);
 		memcpy(save, string, (size_t)(cp - string));
 		save[cp - string] = '\0';
 		string = save;
@@ -205,9 +205,9 @@ Deref_Prefix(op_prefix_t *restrict prefix)
 {
 	if (__builtin_expect(prefix == NULL, 0))
 		return;
-	assert(prefix->ref_count > 0);
+	lop_assert(prefix->ref_count > 0);
 	prefix->ref_count--;
-	assert(prefix->ref_count >= 0);
+	lop_assert(prefix->ref_count >= 0);
 	if (prefix->ref_count <= 0)
 		op_free(prefix);
 }
@@ -227,7 +227,7 @@ op_new_patricia(int maxbits)
 	patricia->maxbits        = (unsigned int)maxbits;
 	patricia->head           = NULL;
 	patricia->num_active_node = 0;
-	assert(maxbits <= OP_PATRICIA_MAXBITS);
+	lop_assert(maxbits <= OP_PATRICIA_MAXBITS);
 	num_active_patricia++;
 	return patricia;
 }
@@ -242,7 +242,7 @@ __attribute__((cold))
 void
 op_clear_patricia(op_patricia_tree_t *restrict patricia, void (*func)(void *))
 {
-	assert(patricia);
+	lop_assert(patricia);
 
 	if (patricia->head)
 	{
@@ -263,7 +263,7 @@ op_clear_patricia(op_patricia_tree_t *restrict patricia, void (*func)(void *))
 			}
 			else
 			{
-				assert(Xrn->data == NULL);
+				lop_assert(Xrn->data == NULL);
 			}
 			op_free(Xrn);
 			patricia->num_active_node--;
@@ -288,7 +288,7 @@ op_clear_patricia(op_patricia_tree_t *restrict patricia, void (*func)(void *))
 			}
 		}
 	}
-	assert(patricia->num_active_node == 0);
+	lop_assert(patricia->num_active_node == 0);
 	op_free(patricia);
 }
 
@@ -312,7 +312,7 @@ op_patricia_process(op_patricia_tree_t *restrict patricia,
                     void (*func)(op_prefix_t *, void *))
 {
 	op_patricia_node_t *node;
-	assert(func);
+	lop_assert(func);
 
 	OP_PATRICIA_WALK(patricia->head, node)
 	{
@@ -343,9 +343,9 @@ op_patricia_search_exact(op_patricia_tree_t *restrict patricia,
 	const uint8_t *addr;
 	unsigned int bitlen;
 
-	assert(patricia);
-	assert(prefix);
-	assert(prefix->bitlen <= patricia->maxbits);
+	lop_assert(patricia);
+	lop_assert(prefix);
+	lop_assert(prefix->bitlen <= patricia->maxbits);
 
 	if (__builtin_expect(patricia->head == NULL, 0))
 		return NULL;
@@ -374,8 +374,8 @@ op_patricia_search_exact(op_patricia_tree_t *restrict patricia,
 	if (node->bit > bitlen || node->prefix == NULL)
 		return NULL;
 
-	assert(node->bit == bitlen);
-	assert(node->bit == node->prefix->bitlen);
+	lop_assert(node->bit == bitlen);
+	lop_assert(node->bit == node->prefix->bitlen);
 
 	if (comp_with_mask(prefix_tochar(node->prefix), prefix_tochar(prefix), bitlen))
 		return node;
@@ -402,9 +402,9 @@ op_patricia_search_best2(op_patricia_tree_t *restrict patricia,
 	unsigned int bitlen;
 	int cnt = 0;
 
-	assert(patricia);
-	assert(prefix);
-	assert(prefix->bitlen <= patricia->maxbits);
+	lop_assert(patricia);
+	lop_assert(prefix);
+	lop_assert(prefix->bitlen <= patricia->maxbits);
 
 	if (__builtin_expect(patricia->head == NULL, 0))
 		return NULL;
@@ -477,9 +477,9 @@ op_patricia_lookup(op_patricia_tree_t *restrict patricia,
 	unsigned int bitlen, check_bit, differ_bit;
 	unsigned int i, j, r;
 
-	assert(patricia);
-	assert(prefix);
-	assert(prefix->bitlen <= patricia->maxbits);
+	lop_assert(patricia);
+	lop_assert(prefix);
+	lop_assert(prefix->bitlen <= patricia->maxbits);
 
 	if (__builtin_expect(patricia->head == NULL, 0))
 	{
@@ -515,10 +515,10 @@ op_patricia_lookup(op_patricia_tree_t *restrict patricia,
 			__builtin_prefetch(node->l, 0, 1);
 			node = node->l;
 		}
-		assert(node);
+		lop_assert(node);
 	}
 
-	assert(node->prefix);
+	lop_assert(node->prefix);
 
 	test_addr  = op_prefix_touchar(node->prefix);
 	check_bit  = (node->bit < bitlen) ? node->bit : bitlen;
@@ -556,7 +556,7 @@ op_patricia_lookup(op_patricia_tree_t *restrict patricia,
 		if (node->prefix)
 			return node;
 		node->prefix = Ref_Prefix(prefix);
-		assert(node->data == NULL);
+		lop_assert(node->data == NULL);
 		return node;
 	}
 
@@ -574,12 +574,12 @@ op_patricia_lookup(op_patricia_tree_t *restrict patricia,
 		if (node->bit < patricia->maxbits &&
 		    BIT_TEST(addr[node->bit >> 3], 0x80 >> (node->bit & 0x07)))
 		{
-			assert(node->r == NULL);
+			lop_assert(node->r == NULL);
 			node->r = new_node;
 		}
 		else
 		{
-			assert(node->l == NULL);
+			lop_assert(node->l == NULL);
 			node->l = new_node;
 		}
 		return new_node;
@@ -598,7 +598,7 @@ op_patricia_lookup(op_patricia_tree_t *restrict patricia,
 
 		if (node->parent == NULL)
 		{
-			assert(patricia->head == node);
+			lop_assert(patricia->head == node);
 			patricia->head = new_node;
 		}
 		else if (node->parent->r == node)
@@ -635,7 +635,7 @@ op_patricia_lookup(op_patricia_tree_t *restrict patricia,
 
 		if (node->parent == NULL)
 		{
-			assert(patricia->head == node);
+			lop_assert(patricia->head == node);
 			patricia->head = glue;
 		}
 		else if (node->parent->r == node)
@@ -662,8 +662,8 @@ op_patricia_remove(op_patricia_tree_t *restrict patricia,
 {
 	op_patricia_node_t *parent, *child;
 
-	assert(patricia);
-	assert(node);
+	lop_assert(patricia);
+	lop_assert(node);
 
 	if (node->r && node->l)
 	{
@@ -708,7 +708,7 @@ op_patricia_remove(op_patricia_tree_t *restrict patricia,
 		/* Remove the now-childless glue parent too */
 		if (parent->parent == NULL)
 		{
-			assert(patricia->head == parent);
+			lop_assert(patricia->head == parent);
 			patricia->head = child;
 		}
 		else if (parent->parent->r == parent)
@@ -717,7 +717,7 @@ op_patricia_remove(op_patricia_tree_t *restrict patricia,
 		}
 		else
 		{
-			assert(parent->parent->l == parent);
+			lop_assert(parent->parent->l == parent);
 			parent->parent->l = child;
 		}
 		child->parent = parent->parent;

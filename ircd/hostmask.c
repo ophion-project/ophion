@@ -798,7 +798,7 @@ show_iline_prefix(struct Client *source_p, struct ConfItem *aconf, char *name)
 	if (IsOper(source_p) && IsConfExemptLimits(aconf))
 		*prefix_ptr++ = '>';
 	*prefix_ptr = '\0';
-	op_strlcpy(prefix_ptr, name, USERLEN + 1);
+	op_strlcpy(prefix_ptr, name, (size_t)(prefix_of_host + sizeof(prefix_of_host) - prefix_ptr));
 	return prefix_of_host;
 }
 

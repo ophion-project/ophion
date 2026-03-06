@@ -385,17 +385,19 @@ msgbuf_unparse_prefix(char *buf, size_t *buflen,
 
 	const char *origin = msgbuf->origin ? msgbuf->origin : me.name;
 
+	/* op_snprintf_append returns the total bytes now in buf (cumulative),
+	 * so assign (not accumulate) after each call. */
 	int ret = op_snprintf_append(buf, *buflen, ":%s ", origin);
-	if (ret > 0) used += ret;
+	if (ret > 0) used = (size_t)ret;
 
 	if (msgbuf->cmd != NULL) {
 		ret = op_snprintf_append(buf, *buflen, "%s ", msgbuf->cmd);
-		if (ret > 0) used += ret;
+		if (ret > 0) used = (size_t)ret;
 	}
 
 	if (msgbuf->target != NULL) {
 		ret = op_snprintf_append(buf, *buflen, "%s ", msgbuf->target);
-		if (ret > 0) used += ret;
+		if (ret > 0) used = (size_t)ret;
 	}
 
 	if (used > data_bufmax - 1)

@@ -39,7 +39,6 @@ static void ssl_read_ctl(op_fde_t * F, void *data);
 static int ssld_count;
 
 static char tmpbuf[READBUF_SIZE];
-static char nul = '\0';
 
 #define MAXPASSFD 4
 #define READSIZE 1024
@@ -856,18 +855,7 @@ send_listener_sni_certs_one(ssl_ctl_t *ctl)
 			continue;
 		}
 
-		int ret = snprintf(tmpbuf, sizeof(tmpbuf), "K%c%s%c%s%c%s%c%s%c%d%c%s",
-		                   nul,
-		                   cert,       nul,
-		                   key,        nul,
-		                   dhparam,    nul,
-		                   cipherlist, nul,
-		                   ServerInfo.ssl_client_cert,
-		                   nul,
-		                   hostname);
-		/* snprintf stops at the first nul in the format — build by hand */
-		(void)ret;
-
+		/* snprintf cannot handle embedded NULs — build the message by hand. */
 		char *p = tmpbuf;
 		size_t off = 0;
 		*p++ = 'K'; off++;
