@@ -365,12 +365,14 @@ add_reject(struct Client *client_p, const char *mask1, const char *mask2, struct
 	else
 	{
 		reject_hent_t *hent = reject_htab_get(addr, addrlen);
+		if(!hent)
+			return; /* Probe chain full; can't insert — skip rather than
+			         * creating an entry that check_reject() can never find. */
 		rdata = op_malloc(sizeof(reject_t));
 		memset(rdata, 0, sizeof(*rdata));
 		memcpy(rdata->addr, addr, addrlen);
 		rdata->addrlen = (uint8_t)addrlen;
-		if(hent)
-			hent->rdata = rdata;
+		hent->rdata = rdata;
 		op_dlinkAddTail(rdata, &rdata->rnode, &reject_list);
 		rdata->time   = op_current_time();
 		rdata->count  = 1;
