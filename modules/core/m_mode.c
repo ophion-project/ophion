@@ -391,8 +391,9 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 
 			*mbuf++ = (char)mchar;
 			int arglen = op_snprintf_append(parabuf, BUFSIZE, "%s ", s);
-			/* op_snprintf_append returns total buffer length, not the delta;
-			 * assign directly rather than accumulating. */
+			/* op_snprintf_append returns total bytes in buffer (orig+appended).
+			 * Assign, don't accumulate: plen += arglen would double-count
+			 * the existing prefix on every iteration. */
 			if(arglen <= 0 || arglen >= BUFSIZE)
 				break;
 			plen = arglen;
@@ -413,7 +414,7 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 
 	if (modecount) {
 		*mbuf = '\0';
-		parabuf[plen - 1] = '\0'; /* strip trailing space */
+		if (plen > 0) parabuf[plen - 1] = '\0'; /* strip trailing space */
 		sendto_channel_local(fakesource_p, mems, chptr,
 		                     "%s %s", modebuf, parabuf);
 	}
