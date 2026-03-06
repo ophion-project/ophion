@@ -18,6 +18,105 @@ extensions/*.c, and various core ircd/ and libop/ source files.
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### Windows native support — MSVC / IOCP (2026)
+
+Ophion now builds and runs on Windows natively using the **MSVC** toolchain
+(Visual Studio 2019+). No compatibility layer, Cygwin, or MSYS2 is required.
+
+**I/O model:** A dedicated `iocploop.c` backend implements the event loop on
+top of Windows I/O Completion Ports (IOCP), replacing the POSIX `epoll` /
+`kqueue` / `poll` path on Windows. IOCP is registered as a first-class
+`op_eventloop_t` alongside the existing POSIX backends; the correct backend
+is selected at compile time.
+
+**Socket layer:** Winsock2 (`ws2_32`) and `mswsock` replace the BSD socket
+API. The connection accept loop uses `AcceptEx` (from `mswsock`) to post
+overlapped accepts, and all I/O operations use `WSARecv` / `WSASend` via
+overlapped completion instead of `read` / `write`. `SIO_LOOPBACK_FAST_PATH`
+is set on loopback sockets.
+
+**Process model changes:**
+- `fork()` / `setsid()` / `sigaction()` replaced with Windows equivalents
+  (`CreateProcess`, `SetConsoleCtrlHandler`).  Daemonisation uses
+  `FreeConsole()` and `CREATE_NO_WINDOW`.
+- `getpwuid()` / `getpwnam()` stubs return the Windows login name via
+  `GetUserName()`.
+- Server uptime is measured with `GetTickCount64()` instead of `clock_gettime`.
+- `pipe()` replaced with `CreatePipe()` for ssld/wsockd helper IPC.
+
+**Module loading:** shared modules are `.dll` files loaded via `LoadLibraryA`
+/ `GetProcAddress` instead of `dlopen` / `dlsym`.  The modules and extensions
+directories work identically to the POSIX build.
+
+**Features not available on Windows:**
+- `io_uring` — Linux-only; pass `-Dio-uring=disabled` (auto-disabled).
+- GeoIP (`libmaxminddb`) — not in vcpkg; pass `-Dgeoip=disabled`.
+- `ssld` and `wsockd` helper daemons are not built on Windows; TLS and
+  WebSocket support follow the same native IOCP path as the main daemon.
+
+**Build:** see the Windows (MSVC) section of README.md for the full step-by-step
+including wolfSSL cmake build, vcpkg dependencies, and `meson setup` flags.
+
+---
+
+#### m_news fixes (2026)
+
+- **Crash under network outage (`python_modules/m_news.py`)**: when external
+  RSS feeds became unreachable, `_refresh_all()` spawned one thread per source
+  (19 threads) with each blocked for up to 30 s waiting on a subprocess
+  timeout.  The timer fired again before those threads finished, layering
+  another 19 threads on top.  Once the OS thread limit was hit, the next
+  `threading.Thread.start()` raised an unhandled `RuntimeError` that propagated
+  through the Python bridge and crashed the ircd process.
+
+  Fixed by adding a per-key `_in_flight` set (guarded by `_cache_lock`).
+  `_refresh_key()` now no-ops immediately if a fetch is already in progress
+  for that source.  At most one thread per source can exist at any time
+  regardless of how many timer cycles pile up during a network outage.
+
+- **JSON config file (`etc/news.conf`)**: module configuration is now stored
+  in a proper JSON file at `<prefix>/etc/news.conf` rather than edited inline
+  in the module source.  The file is created by `setup.py --mode manage` or
+  written manually.  Missing keys fall back silently to built-in defaults;
+  unknown keys are ignored.  The config is loaded once at `modinit()`.
+
+- **`/MODUNLOAD m_news.py` and `/MODRELOAD m_news.py`** now work correctly.
+  Previously the module name was tracked without the `.py` extension internally,
+  causing the unload/reload lookup to fail with "module not loaded".
+
+---
+
+#### EVENT USER MODE — static buffer corruption (2026)
+
+`h_event_umode_changed` in `modules/m_ircx_event.c` called `format_umodes()`
+twice in the same expression:
+
+```c
+const char *newmodes = format_umodes(source_p->umodes);   // → static buf
+op_strlcpy(oldstr, format_umodes(data->oldumodes), ...);  // overwrites static buf
+// newmodes now points to the old mode string
+```
+
+`format_umodes` returns a pointer into a `static char buf[64]`.  The second
+call to populate `oldstr` overwrote the buffer that `newmodes` was still
+pointing into, making both the before and after fields identical in the emitted
+event:
+
+```
+EVENT USER MODE kain +Zailoswx (was +Zailoswx)   ← was wrong; modes were not different
+```
+
+Fixed by copying both results into separate `char[64]` local arrays before
+either call can clobber the other:
+
+```c
+char newstr[64], oldstr[64];
+op_strlcpy(newstr, format_umodes(source_p->umodes),  sizeof(newstr));
+op_strlcpy(oldstr, format_umodes(data->oldumodes),   sizeof(oldstr));
+```
+
+---
+
 #### INFO and STATS m cleanup (2026)
 
 **INFO (`m_info.c`)** — The compile-time constants table (`m_info.h`,

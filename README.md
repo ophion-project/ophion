@@ -23,6 +23,7 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 - **Per-listener TLS/SNI** — distinct certificate and server identity per `listen{}` block
 - **Ban persistence** — K/D/X-lines, RESVs, GAGs stored in SQLite; survive restarts
 - **Interactive setup tool** — `setup.py` edits `ircd.conf` without destroying formatting
+- **Windows native** — builds with MSVC; I/O Completion Ports (IOCP) event loop; modules loaded as `.dll`
 - Dotless server names, built-in reserved name list, automatic nick collision rename on server link
 
 ---
@@ -223,16 +224,16 @@ After `meson setup` completes, Meson prints a dependency summary. Confirm that w
 | Option | Default | Description |
 |--------|---------|-------------|
 | `filter` | `auto` | PCRE2 regex spam filter extension (requires libpcre2-8) |
-| `io-uring` | `auto` | io_uring async I/O — Linux only (requires liburing) |
+| `io-uring` | `auto` | io_uring async I/O — **Linux only**; auto-disabled on macOS, FreeBSD, Windows |
 | `python` | `auto` | Python 3 module bridge and setup wizard |
-| `geoip` | `auto` | GeoIP lookups via libmaxminddb |
+| `geoip` | `auto` | GeoIP lookups via libmaxminddb — not available on Windows via vcpkg; pass `-Dgeoip=disabled` |
 | `discord` | `auto` | Discord bridge daemon (requires Python) |
 | `newsd` | `auto` | News bot daemon (requires Python) |
 | `nicklen` | `32` | Max nickname length (9–64) |
 | `topiclen` | `390` | Max topic length (80–1024) |
 | `whowas-history-length` | `15000` | WHOWAS ring size |
 | `b_lto` | `true` | Link-time optimisation |
-| `b_pie` | `true` | Position-independent executable |
+| `b_pie` | `true` | Position-independent executable (ignored by MSVC) |
 
 ```sh
 # Example: production install to /opt/ophion with all optional features forced on
@@ -253,12 +254,14 @@ bin/
   newsd                 — News bot daemon (optional)
 etc/
   ircd.conf             — server configuration
-  newsd.conf.example    — news bot configuration template
+  news.conf             — news bot JSON configuration (created by setup.py or manually)
   ban.db                — persistent bans (K/D/X-lines, RESVs, GAGs)
   services.db           — services database
   tls/                  — TLS certificates
-lib/ophion/modules/     — loadable modules (.so / .dll)
-lib/ophion/extensions/  — optional extensions (.so / .dll)
+modules/                — loadable modules (.so on POSIX, .dll on Windows)
+modules/autoload/       — modules loaded automatically on startup
+modules/extensions/     — optional extension modules
+modules/python/         — Python (.py) modules
 logs/                   — log directory
 ```
 
