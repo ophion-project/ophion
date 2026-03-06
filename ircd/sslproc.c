@@ -493,8 +493,11 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 
 	/* Validate the embedded length against the actual message size so
 	 * that a malicious/buggy ssld cannot cause len*2 to wrap and produce
-	 * an undersized allocation followed by a heap write past the buffer. */
-	if(len != ctl_buf->buflen - 13)
+	 * an undersized allocation followed by a heap write past the buffer.
+	 * The lower-bound check is required to avoid size_t underflow in the
+	 * subtraction (the upper-bound guard above only rejects oversized
+	 * messages). */
+	if(ctl_buf->buflen < 13 || len != ctl_buf->buflen - 13)
 		return;
 
 	certfp = (uint8_t *)&ctl_buf->buf[13];
