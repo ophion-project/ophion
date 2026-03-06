@@ -1040,9 +1040,13 @@ validate_conf(void)
 
 	if(ServerInfo.ssld_count < 1)
 		ServerInfo.ssld_count = 1;
+	else if(ServerInfo.ssld_count > 256)
+		ServerInfo.ssld_count = 256;
 
 	if(ServerInfo.wsockd_count < 1)
 		ServerInfo.wsockd_count = 1;
+	else if(ServerInfo.wsockd_count > 256)
+		ServerInfo.wsockd_count = 256;
 
 	if(!op_setup_ssl_server(ServerInfo.ssl_cert, ServerInfo.ssl_private_key, ServerInfo.ssl_dh_params, ServerInfo.ssl_cipher_list, ServerInfo.ssl_client_cert))
 	{
