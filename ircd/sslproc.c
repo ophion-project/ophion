@@ -490,6 +490,13 @@ ssl_process_certfp(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 	fd = buf_to_uint32(&ctl_buf->buf[1]);
 	certfp_method = buf_to_uint32(&ctl_buf->buf[5]);
 	len = buf_to_uint32(&ctl_buf->buf[9]);
+
+	/* Validate the embedded length against the actual message size so
+	 * that a malicious/buggy ssld cannot cause len*2 to wrap and produce
+	 * an undersized allocation followed by a heap write past the buffer. */
+	if(len != ctl_buf->buflen - 13)
+		return;
+
 	certfp = (uint8_t *)&ctl_buf->buf[13];
 	client_p = find_cli_connid_hash(fd);
 	if(client_p == NULL)

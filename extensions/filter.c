@@ -258,7 +258,8 @@ parse_flags(const char *str, const char **errmsg)
 	char     tmp[64];
 	op_strlcpy(tmp, str, sizeof tmp);
 
-	for (char *tok = strtok(tmp, ","); tok; tok = strtok(NULL, ",")) {
+	char *strtok_state;
+	for (char *tok = strtok_r(tmp, ",", &strtok_state); tok; tok = strtok_r(NULL, ",", &strtok_state)) {
 		if      (!strcasecmp(tok, "drop"))  actions |= ACT_DROP;
 		else if (!strcasecmp(tok, "kill"))  actions |= ACT_KILL;
 		else if (!strcasecmp(tok, "alarm")) actions |= ACT_ALARM;

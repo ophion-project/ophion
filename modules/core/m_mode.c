@@ -324,8 +324,10 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 	static char modebuf[BUFSIZE];
 	static char parabuf[BUFSIZE];
 
-	const int mlen = sprintf(modebuf, ":%s MODE %s +",
-	                         fakesource_p->name, chptr->chname);
+	const int mlen = snprintf(modebuf, BUFSIZE, ":%s MODE %s +",
+	                          fakesource_p->name, chptr->chname);
+	if(mlen < 0 || mlen >= BUFSIZE)
+		return;
 	char *mbuf = modebuf + mlen;
 	char *pbuf = parabuf;
 	parabuf[0] = '\0';
@@ -389,7 +391,7 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 				forward[-1] = '$';
 
 			*mbuf++ = (char)mchar;
-			const int arglen = sprintf(pbuf, "%s ", s);
+			const int arglen = snprintf(pbuf, (size_t)(parabuf + BUFSIZE - pbuf), "%s ", s);
 			pbuf      += arglen;
 			plen      += arglen;
 			modecount++;

@@ -942,7 +942,7 @@ proxy_v2_read_cb(op_fde_t *F, void *data)
 			else
 				op_strlcpy(errbuf, "ERROR :You have been D-lined.\r\n", sizeof(errbuf));
 
-			op_write(F, errbuf, strlen(errbuf));
+			(void)op_write(F, errbuf, strlen(errbuf));
 			exit_client(client_p, client_p, &me, "D-lined");
 			return;
 		}
@@ -955,7 +955,7 @@ proxy_v2_read_cb(op_fde_t *F, void *data)
 
 		if(throttle_add(real_addr))
 		{
-			op_write(F, toofast, strlen(toofast));
+			(void)op_write(F, toofast, strlen(toofast));
 			exit_client(client_p, client_p, &me, "Throttled");
 			return;
 		}
@@ -1047,7 +1047,7 @@ accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, voi
 			last_oper_notice = op_current_time();
 		}
 
-		op_write(F, "ERROR :All connections in use\r\n", 31);
+		(void)op_write(F, "ERROR :All connections in use\r\n", 31);
 		op_close(F);
 		return 0;
 	}
@@ -1104,7 +1104,7 @@ accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, voi
 		else
 			op_strlcpy(buf, "ERROR :You have been D-lined.\r\n", sizeof(buf));
 
-		op_write(F, buf, strlen(buf));
+		(void)op_write(F, buf, strlen(buf));
 		op_close(F);
 		return 0;
 	}
@@ -1115,7 +1115,7 @@ accept_precallback(op_fde_t *F, struct sockaddr *addr, op_socklen_t addrlen, voi
 
 	if(throttle_add(addr))
 	{
-		op_write(F, toofast, strlen(toofast));
+		(void)op_write(F, toofast, strlen(toofast));
 		op_close(F);
 		return 0;
 	}

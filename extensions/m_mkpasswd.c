@@ -133,7 +133,8 @@ make_md5_salt(int length)
 	salt[0] = '$';
 	salt[1] = '1';
 	salt[2] = '$';
-	generate_random_salt(&salt[3], length);
+	if (generate_random_salt(&salt[3], length) == NULL)
+		return NULL;
 	salt[length + 3] = '$';
 	salt[length + 4] = '\0';
 	return salt;
@@ -148,7 +149,8 @@ make_sha256_salt(int length)
 	salt[0] = '$';
 	salt[1] = '5';
 	salt[2] = '$';
-	generate_random_salt(&salt[3], length);
+	if (generate_random_salt(&salt[3], length) == NULL)
+		return NULL;
 	salt[length + 3] = '$';
 	salt[length + 4] = '\0';
 	return salt;
@@ -163,7 +165,8 @@ make_sha512_salt(int length)
 	salt[0] = '$';
 	salt[1] = '6';
 	salt[2] = '$';
-	generate_random_salt(&salt[3], length);
+	if (generate_random_salt(&salt[3], length) == NULL)
+		return NULL;
 	salt[length + 3] = '$';
 	salt[length + 4] = '\0';
 	return salt;
@@ -184,18 +187,14 @@ generate_poor_salt(char *salt, int length)
 		return salt;
 	}
 
-	/* Last resort: time-seeded PRNG */
-	srand((unsigned)time(NULL));
-	for (int i = 0; i < length; i++)
-		salt[i] = saltChars[rand() % 64];
-
-	return salt;
+	/* op_get_random() failed — refuse to produce a weak salt. */
+	return NULL;
 }
 
 static char *
 generate_random_salt(char *salt, int length)
 {
-	int fd = open("/dev/urandom", O_RDONLY);
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
 		return generate_poor_salt(salt, length);
 

@@ -157,7 +157,7 @@ op_event_frequency(time_t frequency)
 	if (__builtin_expect(frequency < 0, 0))
 	{
 		const time_t two_third = (2 * labs(frequency)) / 3;
-		frequency = two_third + ((rand() % 1000) * two_third) / 1000;
+		frequency = two_third + ((time_t)(arc4random() % 1000u) * two_third) / 1000;
 	}
 	return frequency;
 }
