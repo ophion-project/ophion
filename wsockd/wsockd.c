@@ -607,8 +607,6 @@ conn_mod_process_large(conn_t *conn, ws_frame_hdr_t *hdr, int masked)
 	uint8_t  maskval[WEBSOCKET_MASK_LENGTH];
 	int      dolen;
 
-	memset(msg, 0, sizeof msg);
-
 	dolen = op_rawbuf_get(conn->modbuf_in, &msglen, sizeof(msglen));
 	if(!dolen)
 	{

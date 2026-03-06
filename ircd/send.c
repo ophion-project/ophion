@@ -218,17 +218,12 @@ send_queued(struct Client *to)
 		while((retlen = (int)zstd_send_queued(to)) > 0) {
 			ClearFlush(to);
 
-			to->localClient->sendB += retlen;
-			me.localClient->sendB  += retlen;
-
-			if(to->localClient->sendB > 1023) {
-				to->localClient->sendK += (to->localClient->sendB >> 10);
-				to->localClient->sendB &= 0x03ff;
-			}
-			if(me.localClient->sendB > 1023) {
-				me.localClient->sendK += (me.localClient->sendB >> 10);
-				me.localClient->sendB &= 0x03ff;
-			}
+			uint32_t rb = (uint32_t)to->localClient->sendB + (uint32_t)retlen;
+			to->localClient->sendK += rb >> 10;
+			to->localClient->sendB  = (uint16_t)(rb & 0x03ff);
+			uint32_t mb = (uint32_t)me.localClient->sendB + (uint32_t)retlen;
+			me.localClient->sendK  += mb >> 10;
+			me.localClient->sendB   = (uint16_t)(mb & 0x03ff);
 
 			flushed += (size_t)retlen;
 			if(flushed >= SEND_MAX_FLUSH_BYTES_PER_TICK)
@@ -244,17 +239,12 @@ send_queued(struct Client *to)
 		while((retlen = (int)msgpack_send_queued(to)) > 0) {
 			ClearFlush(to);
 
-			to->localClient->sendB += retlen;
-			me.localClient->sendB  += retlen;
-
-			if(to->localClient->sendB > 1023) {
-				to->localClient->sendK += (to->localClient->sendB >> 10);
-				to->localClient->sendB &= 0x03ff;
-			}
-			if(me.localClient->sendB > 1023) {
-				me.localClient->sendK += (me.localClient->sendB >> 10);
-				me.localClient->sendB &= 0x03ff;
-			}
+			uint32_t rb = (uint32_t)to->localClient->sendB + (uint32_t)retlen;
+			to->localClient->sendK += rb >> 10;
+			to->localClient->sendB  = (uint16_t)(rb & 0x03ff);
+			uint32_t mb = (uint32_t)me.localClient->sendB + (uint32_t)retlen;
+			me.localClient->sendK  += mb >> 10;
+			me.localClient->sendB   = (uint16_t)(mb & 0x03ff);
 
 			flushed += (size_t)retlen;
 			if(flushed >= SEND_MAX_FLUSH_BYTES_PER_TICK)
@@ -266,17 +256,12 @@ send_queued(struct Client *to)
 	while((retlen = op_sendbuf_flush(&to->localClient->buf_sendq, F)) > 0) {
 		ClearFlush(to);
 
-		to->localClient->sendB += retlen;
-		me.localClient->sendB  += retlen;
-
-		if(to->localClient->sendB > 1023) {
-			to->localClient->sendK += (to->localClient->sendB >> 10);
-			to->localClient->sendB &= 0x03ff;
-		}
-		if(me.localClient->sendB > 1023) {
-			me.localClient->sendK += (me.localClient->sendB >> 10);
-			me.localClient->sendB &= 0x03ff;
-		}
+		uint32_t rb = (uint32_t)to->localClient->sendB + (uint32_t)retlen;
+		to->localClient->sendK += rb >> 10;
+		to->localClient->sendB  = (uint16_t)(rb & 0x03ff);
+		uint32_t mb = (uint32_t)me.localClient->sendB + (uint32_t)retlen;
+		me.localClient->sendK  += mb >> 10;
+		me.localClient->sendB   = (uint16_t)(mb & 0x03ff);
 
 		flushed += (size_t)retlen;
 		if(flushed >= SEND_MAX_FLUSH_BYTES_PER_TICK)
