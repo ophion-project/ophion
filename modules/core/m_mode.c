@@ -376,7 +376,7 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 			if (mlen + MAXMODEPARAMS + plen + tlen > BUFSIZE - 5 ||
 			    modecount >= MAXMODEPARAMS) {
 				*mbuf = '\0';
-				parabuf[plen - 1] = '\0'; /* strip trailing space */
+				if (plen > 0) parabuf[plen - 1] = '\0'; /* strip trailing space */
 				sendto_channel_local(fakesource_p, mems, chptr,
 				                     "%s %s", modebuf, parabuf);
 				mbuf        = modebuf + mlen;
@@ -391,9 +391,11 @@ ms_bmask(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 
 			*mbuf++ = (char)mchar;
 			int arglen = op_snprintf_append(parabuf, BUFSIZE, "%s ", s);
-			if(arglen <= 0 || plen + arglen >= BUFSIZE)
+			/* op_snprintf_append returns total buffer length, not the delta;
+			 * assign directly rather than accumulating. */
+			if(arglen <= 0 || arglen >= BUFSIZE)
 				break;
-			plen += arglen;
+			plen = arglen;
 			modecount++;
 		}
 
