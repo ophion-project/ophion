@@ -949,12 +949,18 @@ hook_discord_account_login(void *vdata)
 	if (discord_account_cache == NULL)
 		return;
 
-	/* Update or insert the mapping. */
-	char *old_account = op_dictionary_retrieve(discord_account_cache, discord_uid);
-	if (old_account != NULL)
+	/* Update or insert the mapping.
+	 * op_dictionary_delete frees only the element node, not the key or value;
+	 * we must free both ourselves.  Retrieve the element first so we can free
+	 * the stored key (op_strdup'd on a previous add) before discarding it. */
+	op_dictionary_element *old_elem = op_dictionary_find(discord_account_cache, discord_uid);
+	if (old_elem != NULL)
 	{
-		op_free(old_account);
+		void *old_key  = (void *)old_elem->key;
+		char *old_acct = old_elem->data;
 		op_dictionary_delete(discord_account_cache, discord_uid);
+		op_free(old_acct);
+		op_free(old_key);
 	}
 	op_dictionary_add(discord_account_cache,
 			  op_strdup(discord_uid),

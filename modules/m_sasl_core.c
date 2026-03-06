@@ -186,6 +186,7 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 		};
 
 		ret = sess->mech->step_fn(sess, &inbuf, &outbuf);
+		op_free(decbuf);
 	}
 
 	unsigned char *encbuf    = op_base64_encode(outbuf.buf, outbuf.len);
