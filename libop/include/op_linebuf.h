@@ -51,16 +51,16 @@ typedef struct _buf_line
 	uint8_t terminated;	/* Whether we've terminated the buffer */
 	uint8_t raw;		/* Whether this linebuf may hold 8-bit data */
 	int len;		/* How much data we've got */
-	int refcount;		/* how many linked lists are we in? */
+	unsigned int refcount;	/* how many linked lists are we in? */
 } buf_line_t;
 
 typedef struct _buf_head
 {
 	op_dlink_list list;	/* the actual dlink list */
 	int len;		/* length of all the data */
-	int alloclen;		/* Actual allocated data length */
-	int writeofs;		/* offset in the first line for the write */
-	int numlines;		/* number of lines */
+	size_t alloclen;	/* Actual allocated data length */
+	size_t writeofs;	/* offset in the first line for the write */
+	unsigned int numlines;	/* number of lines */
 } buf_head_t;
 
 /* they should be functions, but .. */

@@ -51,7 +51,7 @@ __attribute__((hot))
 void
 op_free_dlink_node(op_dlink_node *restrict ptr)
 {
-	assert(ptr != NULL);
+	lop_assert(ptr != NULL);
 	op_bh_free(dnode_heap, ptr);
 }
 
@@ -302,9 +302,9 @@ op_snprintf_append(char *restrict str, size_t len, const char *restrict format, 
 	if (__builtin_expect(len == 0, 0))
 		return -1;
 
-	int orig_len = (int)strlen(str);
+	size_t orig_len = strlen(str);
 
-	if ((int)len < orig_len)
+	if (len <= orig_len)
 	{
 		str[len - 1] = '\0';
 		return (int)(len - 1);
@@ -312,13 +312,13 @@ op_snprintf_append(char *restrict str, size_t len, const char *restrict format, 
 
 	va_list ap;
 	va_start(ap, format);
-	int append_len = vsnprintf(str + orig_len, len - (size_t)orig_len, format, ap);
+	int append_len = vsnprintf(str + orig_len, len - orig_len, format, ap);
 	va_end(ap);
 
 	if (append_len < 0)
 		return append_len;
 
-	return (orig_len + append_len);
+	return (int)(orig_len + (size_t)append_len);
 }
 
 int
@@ -327,9 +327,9 @@ op_snprintf_try_append(char *restrict str, size_t len, const char *restrict form
 	if (__builtin_expect(len == 0, 0))
 		return -1;
 
-	int orig_len = (int)strlen(str);
+	size_t orig_len = strlen(str);
 
-	if ((int)len < orig_len)
+	if (len <= orig_len)
 	{
 		str[len - 1] = '\0';
 		return -1;
@@ -337,19 +337,19 @@ op_snprintf_try_append(char *restrict str, size_t len, const char *restrict form
 
 	va_list ap;
 	va_start(ap, format);
-	int append_len = vsnprintf(str + orig_len, len - (size_t)orig_len, format, ap);
+	int append_len = vsnprintf(str + orig_len, len - orig_len, format, ap);
 	va_end(ap);
 
 	if (append_len < 0)
 		return append_len;
 
-	if (orig_len + append_len > (int)(len - 1))
+	if (orig_len + (size_t)append_len >= len)
 	{
 		str[orig_len] = '\0';
 		return -1;
 	}
 
-	return (orig_len + append_len);
+	return (int)(orig_len + (size_t)append_len);
 }
 
 /* -------------------------------------------------------------------------

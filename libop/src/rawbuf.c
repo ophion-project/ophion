@@ -30,15 +30,15 @@ struct _rawbuf
 {
 	op_dlink_node node;
 	uint8_t data[RAWBUF_SIZE];
-	int len;
+	size_t len;
 	uint8_t flushing;
 };
 
 struct _rawbuf_head
 {
 	op_dlink_list list;
-	int len;
-	int written;
+	size_t len;
+	size_t written;
 };
 
 static op_bh *rawbuf_heap;
@@ -72,7 +72,8 @@ op_rawbuf_flush_writev(rawbuf_head_t *rb, op_fde_t *F)
 	op_dlink_node *ptr, *next;
 	rawbuf_t *buf;
 	int x = 0, y = 0;
-	int xret, retval;
+	int retval;
+	size_t sxret;
 	struct op_iovec vec[OP_UIO_MAXIOV];
 	memset(vec, 0, sizeof(vec));
 
@@ -103,9 +104,10 @@ op_rawbuf_flush_writev(rawbuf_head_t *rb, op_fde_t *F)
 		errno = EAGAIN;
 		return -1;
 	}
-	xret = retval = op_writev(F, vec, x);
+	retval = op_writev(F, vec, x);
 	if(retval <= 0)
 		return retval;
+	sxret = (size_t)retval;
 
 	OP_DLINK_FOREACH_SAFE(ptr, next, rb->list.head)
 	{
@@ -114,26 +116,26 @@ op_rawbuf_flush_writev(rawbuf_head_t *rb, op_fde_t *F)
 			break;
 		if(buf->flushing)
 		{
-			if(xret >= buf->len - rb->written)
+			if(sxret >= buf->len - rb->written)
 			{
-				xret -= buf->len - rb->written;
+				sxret -= buf->len - rb->written;
 				rb->len -= buf->len - rb->written;
 				op_rawbuf_done(rb, buf);
 				continue;
 			}
 		}
 
-		if(xret >= buf->len)
+		if(sxret >= buf->len)
 		{
-			xret -= buf->len;
+			sxret -= buf->len;
 			rb->len -= buf->len;
 			op_rawbuf_done(rb, buf);
 		}
 		else
 		{
 			buf->flushing = 1;
-			rb->written = xret;
-			rb->len -= xret;
+			rb->written = sxret;
+			rb->len -= sxret;
 			break;
 		}
 	}
@@ -162,28 +164,27 @@ op_rawbuf_flush(rawbuf_head_t *rb, op_fde_t *F)
 		rb->written = 0;
 	}
 
-	retval = op_write(F, buf->data + rb->written, buf->len - rb->written);
+	retval = op_write(F, buf->data + rb->written, (int)(buf->len - rb->written));
 	if(retval <= 0)
 		return retval;
 
-	rb->written += retval;
+	rb->written += (size_t)retval;
 	if(rb->written == buf->len)
 	{
 		rb->written = 0;
 		op_dlinkDelete(&buf->node, &rb->list);
 		op_bh_free(rawbuf_heap, buf);
 	}
-	rb->len -= retval;
-	lop_assert(rb->len >= 0);
+	rb->len -= (size_t)retval;
 	return retval;
 }
 
 
 void
-op_rawbuf_append(rawbuf_head_t *rb, void *data, int len)
+op_rawbuf_append(rawbuf_head_t *rb, void *data, size_t len)
 {
 	rawbuf_t *buf = NULL;
-	int clen;
+	size_t clen;
 	void *ptr;
 
 	if(rb->list.tail != NULL)
@@ -224,10 +225,10 @@ op_rawbuf_append(rawbuf_head_t *rb, void *data, int len)
 
 
 int
-op_rawbuf_get(rawbuf_head_t *rb, void *data, int len)
+op_rawbuf_get(rawbuf_head_t *rb, void *data, size_t len)
 {
 	rawbuf_t *buf;
-	int cpylen;
+	size_t cpylen;
 	void *ptr;
 
 	if(rb->list.head == NULL)
@@ -240,10 +241,7 @@ op_rawbuf_get(rawbuf_head_t *rb, void *data, int len)
 	else
 		ptr = buf->data;
 
-	if(len > buf->len)
-		cpylen = buf->len;
-	else
-		cpylen = len;
+	cpylen = (len > buf->len) ? buf->len : len;
 
 	memcpy(data, ptr, cpylen);
 
@@ -252,17 +250,17 @@ op_rawbuf_get(rawbuf_head_t *rb, void *data, int len)
 		rb->written = 0;
 		op_rawbuf_done(rb, buf);
 		rb->len -= len;
-		return cpylen;
+		return (int)cpylen;
 	}
 
 	buf->flushing = 1;
 	buf->len -= cpylen;
 	rb->len -= cpylen;
 	rb->written += cpylen;
-	return cpylen;
+	return (int)cpylen;
 }
 
-int
+size_t
 op_rawbuf_length(rawbuf_head_t *rb)
 {
 	if(op_dlink_list_length(&rb->list) == 0 && lop_assert(rb->len == 0))

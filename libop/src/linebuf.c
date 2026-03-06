@@ -94,7 +94,6 @@ op_linebuf_done_line(buf_head_t *restrict bufhead, buf_line_t *restrict bufline,
 	bufhead->numlines--;
 
 	bufline->refcount--;
-	lop_assert(bufline->refcount >= 0);
 
 	if (__builtin_expect(bufline->refcount == 0, 1))
 	{
@@ -578,7 +577,7 @@ op_linebuf_flush(op_fde_t *restrict F, buf_head_t *restrict bufhead)
 		}
 
 		vec[x].iov_base = bufline->buf + bufhead->writeofs;
-		vec[x++].iov_len = (size_t)(bufline->len - bufhead->writeofs);
+		vec[x++].iov_len = (size_t)bufline->len - bufhead->writeofs;
 		ptr = ptr->next;
 
 		/* Batch up to OP_UIO_MAXIOV contiguous terminated lines */
@@ -608,7 +607,7 @@ op_linebuf_flush(op_fde_t *restrict F, buf_head_t *restrict bufhead)
 		for (y = 0; y < x; y++)
 		{
 			bufline = ptr->data;
-			int remaining = bufline->len - bufhead->writeofs;
+			size_t remaining = (size_t)bufline->len - bufhead->writeofs;
 
 			if (xret >= remaining)
 			{
@@ -619,7 +618,7 @@ op_linebuf_flush(op_fde_t *restrict F, buf_head_t *restrict bufhead)
 			}
 			else
 			{
-				bufhead->writeofs += xret;
+				bufhead->writeofs += (size_t)xret;
 				break;
 			}
 		}
@@ -644,14 +643,14 @@ op_linebuf_flush(op_fde_t *restrict F, buf_head_t *restrict bufhead)
 	}
 
 	retval = op_write(F, bufline->buf + bufhead->writeofs,
-	                  bufline->len - bufhead->writeofs);
+	                  (int)((size_t)bufline->len - bufhead->writeofs));
 
 	if (retval <= 0)
 		return retval;
 
-	bufhead->writeofs += retval;
+	bufhead->writeofs += (size_t)retval;
 
-	if (bufhead->writeofs == bufline->len)
+	if (bufhead->writeofs == (size_t)bufline->len)
 	{
 		bufhead->writeofs = 0;
 		lop_assert(bufhead->len >= 0);
