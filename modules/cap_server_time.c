@@ -61,6 +61,7 @@ cap_server_time_process(hook_data *data)
 	static char buf[BUFSIZE];
 	struct MsgBuf *msgbuf = data->arg1;
 	struct timeval tv;
+	struct tm tm_buf;
 
 	/*
 	 * Skip injection if another module has already placed a time= tag
@@ -75,7 +76,7 @@ cap_server_time_process(hook_data *data)
 
 	if (!op_gettimeofday(&tv, NULL)) {
 		if (strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S.",
-		             gmtime(&tv.tv_sec)) == 0)
+		             gmtime_r(&tv.tv_sec, &tm_buf)) == 0)
 			return;
 
 		if (op_snprintf_append(buf, sizeof(buf), "%03uZ",

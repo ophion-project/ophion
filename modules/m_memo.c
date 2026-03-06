@@ -191,10 +191,11 @@ memo_list(struct Client *source_p)
 		char datebuf[32];
 		char preview[44];
 		struct tm *tm_p;
+		struct tm tm_buf;
 		time_t ts;
 
 		ts    = m->sent_ts;
-		tm_p  = gmtime(&ts);
+		tm_p  = gmtime_r(&ts, &tm_buf);
 		if (tm_p != NULL)
 			strftime(datebuf, sizeof(datebuf), "%Y-%m-%d %H:%M", tm_p);
 		else
@@ -236,6 +237,7 @@ memo_read(struct Client *source_p, int parc, const char *parv[])
 	op_dlink_node *ptr, *next_ptr;
 	struct svc_memo *found = NULL;
 	struct tm *tm_p;
+	struct tm tm_buf;
 	char datebuf[32];
 
 	if (parc < 3)
@@ -277,7 +279,7 @@ memo_read(struct Client *source_p, int parc, const char *parv[])
 	else
 	{
 		time_t ts = found->sent_ts;
-		tm_p = gmtime(&ts);
+		tm_p = gmtime_r(&ts, &tm_buf);
 		if (tm_p != NULL)
 			strftime(datebuf, sizeof(datebuf), "%Y-%m-%d %H:%M:%S UTC", tm_p);
 		else
