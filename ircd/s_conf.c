@@ -1041,8 +1041,8 @@ validate_conf(void)
 	if(ServerInfo.ssld_count < 1)
 		ServerInfo.ssld_count = 1;
 
-	/* XXX: configurable? */
-	ServerInfo.wsockd_count = 1;
+	if(ServerInfo.wsockd_count < 1)
+		ServerInfo.wsockd_count = 1;
 
 	if(!op_setup_ssl_server(ServerInfo.ssl_cert, ServerInfo.ssl_private_key, ServerInfo.ssl_dh_params, ServerInfo.ssl_cipher_list, ServerInfo.ssl_client_cert))
 	{
@@ -1342,12 +1342,12 @@ expire_prop_bans(void *unused)
 				(aconf->hold <= now &&
 				 !(aconf->status & CONF_ILLEGAL)))
 		{
-			/* Alert opers that a TKline expired - Hwy */
-			/* XXX show what type of ban it is */
+			/* Alert opers that a TKline expired */
 			if(ConfigFileEntry.tkline_expire_notices &&
 					!(aconf->status & CONF_ILLEGAL))
 				sendto_realops_snomask(SNO_GENERAL, L_ALL,
-						     "Propagated ban for [%s%s%s] expired",
+						     "Propagated %c-line for [%s%s%s] expired",
+						     (aconf->status & CONF_DLINE) ? 'D' : 'K',
 						     aconf->user ? aconf->user : "",
 						     aconf->user ? "@" : "",
 						     aconf->host ? aconf->host : "*");
@@ -1552,14 +1552,6 @@ read_conf_files(bool cold)
 
 	filename = ConfigFileEntry.configfile;
 
-	/* We need to know the initial filename for the yyerror() to report
-	   FIXME: The full path is in conffilenamebuf first time since we
-	   dont know anything else
-
-	   - Gozem 2002-07-21
-
-
-	 */
 	op_strlcpy(conffilebuf, filename, sizeof(conffilebuf));
 
 	if((conf_fbfile_in = fopen(filename, "r")) == NULL)
@@ -1773,10 +1765,7 @@ conf_add_d_conf(struct ConfItem *aconf)
 
 	aconf->user = NULL;
 
-	/* XXX - Should 'd' ever be in the old conf? For new conf we don't
-	 *       need this anyway, so I will disable it for now... -A1kmm
-	 */
-
+	/* D-lines from the legacy flat-file config path. */
 	if(parse_netmask(aconf->host, NULL, NULL) == HM_HOST)
 	{
 		ilog(L_MAIN, "Invalid Dline %s ignored", aconf->host);
