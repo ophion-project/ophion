@@ -428,6 +428,7 @@ struct dns_req {
 static op_dlink_list        req_list = { NULL, NULL, 0 };
 static int                  ns_failures[IRCD_MAXNS];
 static op_fde_t            *res_fd       = NULL;
+static int                  res_fd_family = AF_INET;
 static struct ev_entry     *timeout_ev   = NULL;
 
 /* =========================================================================
@@ -584,6 +585,25 @@ send_dns_query(struct dns_req *req)
 	int ns         = choose_ns(attempt);
 	if (ns < 0 || ns >= irc_nscount)
 		return;
+
+	/*
+	 * The UDP socket was created for res_fd_family.  Scan forward from the
+	 * chosen server to find one whose address family matches the socket; a
+	 * sendto() to a mismatched family would fail with EAFNOSUPPORT.
+	 */
+	{
+		int found = -1;
+		for (int i = 0; i < irc_nscount; i++) {
+			int candidate = (ns + i) % irc_nscount;
+			if (GET_SS_FAMILY(&irc_nsaddr_list[candidate]) == res_fd_family) {
+				found = candidate;
+				break;
+			}
+		}
+		if (found < 0)
+			return;   /* no configured server matches this socket's family */
+		ns = found;
+	}
 
 	const struct op_sockaddr_storage *sa = &irc_nsaddr_list[ns];
 	ssize_t sent = sendto(op_get_fd(res_fd), buf, (size_t)pktlen, 0,
@@ -918,6 +938,7 @@ start_resolver(void)
 			iwarn("res: could not create DNS UDP socket");
 			return;
 		}
+		res_fd_family = family;
 		op_setselect(res_fd, OP_SELECT_READ, res_read_reply, NULL);
 		timeout_ev = op_event_add("dns_timeout", timeout_resolver,
 		                          NULL, DNS_TIMER_INTERVAL);
