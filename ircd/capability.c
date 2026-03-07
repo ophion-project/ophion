@@ -47,7 +47,7 @@ capability_get(struct CapabilityIndex *idx, const char *cap, void **ownerdata)
 	{
 		if (ownerdata != NULL)
 			*ownerdata = entry->ownerdata;
-		return (1 << entry->value);
+		return (1u << entry->value);
 	}
 
 	return 0;
@@ -69,7 +69,7 @@ capability_put(struct CapabilityIndex *idx, const char *cap, void *ownerdata)
 			s_assert(entry->ownerdata == NULL);
 			entry->ownerdata = ownerdata;
 		}
-		return (1 << entry->value);
+		return (1u << entry->value);
 	}
 
 	entry = op_malloc(sizeof(struct CapabilityEntry));
@@ -84,7 +84,7 @@ capability_put(struct CapabilityIndex *idx, const char *cap, void *ownerdata)
 	if (idx->highest_bit % (sizeof(unsigned int) * 8) == 0)
 		idx->highest_bit = 0;
 
-	return (1 << entry->value);
+	return (1u << entry->value);
 }
 
 unsigned int
@@ -94,7 +94,7 @@ capability_put_anonymous(struct CapabilityIndex *idx)
 	if (!idx->highest_bit)
 		return 0xFFFFFFFF;
 
-	unsigned int value = 1 << idx->highest_bit;
+	unsigned int value = 1u << idx->highest_bit;
 	idx->highest_bit++;
 	if (idx->highest_bit % (sizeof(unsigned int) * 8) == 0)
 		idx->highest_bit = 0;
@@ -174,7 +174,7 @@ capability_index_list(struct CapabilityIndex *idx, unsigned int cap_mask)
 	struct CapabilityEntry *entry;
 	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
-		if ((1 << entry->value) & cap_mask)
+		if ((1u << entry->value) & cap_mask)
 		{
 			size_t cap_len = strlen(entry->cap);
 			/* +1 for space; stop before overflowing */
@@ -206,7 +206,7 @@ capability_index_mask(struct CapabilityIndex *idx)
 	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
 		if (!(entry->flags & CAP_ORPHANED))
-			mask |= (1 << entry->value);
+			mask |= (1u << entry->value);
 	}
 
 	return mask;
@@ -224,7 +224,7 @@ capability_index_get_required(struct CapabilityIndex *idx)
 	OP_DICTIONARY_FOREACH(entry, &iter, idx->cap_dict)
 	{
 		if (!(entry->flags & CAP_ORPHANED) && (entry->flags & CAP_REQUIRED))
-			mask |= (1 << entry->value);
+			mask |= (1u << entry->value);
 	}
 
 	return mask;
