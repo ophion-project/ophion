@@ -265,7 +265,10 @@ check_client(struct Client *client_p, struct Client *source_p, const char *usern
 
 	case NOT_AUTHORISED:
 		{
-			int port = ntohs(GET_SS_PORT(&source_p->localClient->listener->addr[0]));
+			const struct Listener *lst = source_p->localClient
+			                             ? source_p->localClient->listener : NULL;
+			int port = lst ? ntohs(GET_SS_PORT(&lst->addr[0])) : 0;
+			const char *lname = lst ? lst->name : "unknown";
 
 			ServerStats.is_ref++;
 			sendto_realops_snomask(SNO_UNAUTH, L_ALL,
@@ -274,13 +277,13 @@ check_client(struct Client *client_p, struct Client *source_p, const char *usern
 					source_p->name, IsGotId(source_p) ? "" : "~",
 					source_p->username, source_p->host,
 					source_p->sockhost,
-					source_p->localClient->listener->name, port);
+					lname, port);
 
 			ilog(L_FUSER,
 				"Unauthorised client connection from %s!%s%s@%s on [%s/%u].",
 				source_p->name, IsGotId(source_p) ? "" : "~",
 				source_p->username, source_p->sockhost,
-				source_p->localClient->listener->name, port);
+				lname, port);
 			add_reject(client_p, NULL, NULL, NULL, "You are not authorised to use this server.");
 			exit_client(client_p, source_p, &me, "You are not authorised to use this server.");
 			break;
