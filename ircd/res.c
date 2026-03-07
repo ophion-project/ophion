@@ -80,6 +80,7 @@
 #define DNS_INITIAL_TIMEOUT  4   /* seconds before first retry        */
 #define DNS_MAX_RETRIES      3   /* retries before giving up          */
 #define DNS_TIMER_INTERVAL   1   /* seconds between timeout-loop runs */
+#define DNS_MAX_ANSWERS     64   /* cap on answer RRs parsed per reply */
 
 /*
  * High bit of dns_req.type is used internally to mark a forward-confirmation
@@ -662,11 +663,9 @@ process_answer(struct dns_req *req,
 		return 1;
 	}
 
-	/* Skip question section */
-	size_t   off     = DNS_HDR_SIZE;
-	uint16_t qdcount = HDR_QDCOUNT(pkt);
-
-	for (uint16_t qi = 0; qi < qdcount; qi++) {
+	/* Skip the single question entry (QDCOUNT validated == 1 above) */
+	size_t off = DNS_HDR_SIZE;
+	{
 		int n = dns_name_skip(pkt, pktlen, off);
 		if (n < 0)
 			return 0;
@@ -678,6 +677,8 @@ process_answer(struct dns_req *req,
 
 	/* Process answer RRs */
 	uint16_t ancount = HDR_ANCOUNT(pkt);
+	if (ancount > DNS_MAX_ANSWERS)
+		ancount = DNS_MAX_ANSWERS;
 	int      base_type = req->type & ~DNS_FLAG_FCRDNS;
 	char     cname_target[IRCD_RES_HOSTLEN + 1];
 	cname_target[0] = '\0';
