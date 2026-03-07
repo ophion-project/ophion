@@ -45,7 +45,8 @@ struct DNSQuery {
 /* ---- nameserver list (exported for STATS d) ----------------------------- */
 
 extern struct op_sockaddr_storage irc_nsaddr_list[IRCD_MAXNS];
-extern int irc_nscount;
+extern int irc_nscount;    /* total nameservers — all address families */
+extern int irc_v4nscount;  /* IPv4-only nameserver count */
 
 /* ---- public resolver API ------------------------------------------------ */
 

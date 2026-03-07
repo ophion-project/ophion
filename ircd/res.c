@@ -56,7 +56,7 @@
  * ====================================================================== */
 
 #define DNS_HDR_SIZE     12     /* fixed header size                       */
-#define DNS_MAXPKT       512    /* RFC 1035 §2.3.4 UDP limit without EDNS0 */
+#define DNS_MAXPKT      1232    /* EDNS0 UDP payload size (RFC 8085 §3.2)  */
 #define DNS_MAXLABEL     63     /* max label length                        */
 #define DNS_PTR_HI       0xC0  /* top 2 bits set → compression pointer    */
 #define DNS_CLASS_IN     1
@@ -66,6 +66,8 @@
 #define DNS_TYPE_CNAME   5
 #define DNS_TYPE_PTR     12
 #define DNS_TYPE_AAAA    28
+#define DNS_TYPE_OPT     41    /* EDNS0 OPT pseudo-RR (RFC 6891)          */
+#define DNS_EDNS_PAYLOAD 1232  /* advertised UDP payload size              */
 
 /* Response codes */
 #define DNS_RC_NOERR     0
@@ -78,6 +80,7 @@
 #define DNS_INITIAL_TIMEOUT  4   /* seconds before first retry        */
 #define DNS_MAX_RETRIES      3   /* retries before giving up          */
 #define DNS_TIMER_INTERVAL   1   /* seconds between timeout-loop runs */
+#define DNS_MAX_ANSWERS     64   /* cap on answer RRs parsed per reply */
 
 /*
  * High bit of dns_req.type is used internally to mark a forward-confirmation
@@ -107,6 +110,8 @@ hdr_put_u16(unsigned char *p, uint16_t v)
 #define HDR_QDCOUNT(pkt) hdr_u16((const unsigned char *)(pkt) + 4)
 #define HDR_ANCOUNT(pkt) hdr_u16((const unsigned char *)(pkt) + 6)
 #define HDR_QR(pkt)      (HDR_FLAGS(pkt) >> 15)
+#define HDR_OPCODE(pkt)  ((HDR_FLAGS(pkt) >> 11) & 0xf)
+#define HDR_TC(pkt)      ((HDR_FLAGS(pkt) >> 9) & 1)
 #define HDR_RCODE(pkt)   (HDR_FLAGS(pkt) & 0xf)
 
 /* =========================================================================
@@ -114,7 +119,8 @@ hdr_put_u16(unsigned char *p, uint16_t v)
  * ====================================================================== */
 
 struct op_sockaddr_storage irc_nsaddr_list[IRCD_MAXNS];
-int irc_nscount = 0;
+int irc_nscount   = 0;   /* all configured nameservers (any address family) */
+int irc_v4nscount = 0;   /* IPv4-only nameserver count */
 
 /* Search domain from resolv.conf (static — not exported) */
 static char irc_domain[IRCD_RES_HOSTLEN + 1];
@@ -302,6 +308,16 @@ dns_build_query(unsigned char *buf, size_t buflen,
 	hdr_put_u16(buf + off + 2, DNS_CLASS_IN); /* QCLASS */
 	off += 4;
 
+	/* EDNS0 OPT pseudo-RR (RFC 6891) — advertise larger UDP payload */
+	if ((size_t)off + 11 > buflen)
+		return -1;
+	buf[off] = 0x00;                               /* NAME: root label   */
+	hdr_put_u16(buf + off + 1, DNS_TYPE_OPT);      /* TYPE: OPT (41)     */
+	hdr_put_u16(buf + off + 3, DNS_EDNS_PAYLOAD);  /* CLASS: payload sz  */
+	memset(buf + off + 5, 0, 6);                   /* TTL(4)+RDLEN(2)=0  */
+	off += 11;
+	hdr_put_u16(buf + 10, 1);                      /* ARCOUNT = 1        */
+
 	return off;
 }
 
@@ -328,6 +344,8 @@ add_nameserver(const char *addr_str)
 		memcpy(&irc_nsaddr_list[irc_nscount], res->ai_addr, res->ai_addrlen);
 		SET_SS_LEN(&irc_nsaddr_list[irc_nscount],
 		           (unsigned int)res->ai_addrlen);
+		if (res->ai_family == AF_INET)
+			irc_v4nscount++;
 		irc_nscount++;
 	}
 	freeaddrinfo(res);
@@ -405,6 +423,7 @@ struct dns_req {
 	int                         timeout;    /* current timeout in seconds */
 	int                         last_ns;    /* index of last NS tried */
 	char                        qname[IRCD_RES_HOSTLEN + 1];
+	int                         cname_hops; /* depth of CNAME chain so far */
 	struct op_sockaddr_storage  orig_addr;  /* PTR: original IP to verify */
 	char                        hostname[IRCD_RES_HOSTLEN + 1]; /* PTR result */
 	struct DNSQuery            *query;
@@ -413,6 +432,7 @@ struct dns_req {
 static op_dlink_list        req_list = { NULL, NULL, 0 };
 static int                  ns_failures[IRCD_MAXNS];
 static op_fde_t            *res_fd       = NULL;
+static int                  res_fd_family = AF_INET;
 static struct ev_entry     *timeout_ev   = NULL;
 
 /* =========================================================================
@@ -570,6 +590,25 @@ send_dns_query(struct dns_req *req)
 	if (ns < 0 || ns >= irc_nscount)
 		return;
 
+	/*
+	 * The UDP socket was created for res_fd_family.  Scan forward from the
+	 * chosen server to find one whose address family matches the socket; a
+	 * sendto() to a mismatched family would fail with EAFNOSUPPORT.
+	 */
+	{
+		int found = -1;
+		for (int i = 0; i < irc_nscount; i++) {
+			int candidate = (ns + i) % irc_nscount;
+			if (GET_SS_FAMILY(&irc_nsaddr_list[candidate]) == res_fd_family) {
+				found = candidate;
+				break;
+			}
+		}
+		if (found < 0)
+			return;   /* no configured server matches this socket's family */
+		ns = found;
+	}
+
 	const struct op_sockaddr_storage *sa = &irc_nsaddr_list[ns];
 	ssize_t sent = sendto(op_get_fd(res_fd), buf, (size_t)pktlen, 0,
 	                      (const struct sockaddr *)sa,
@@ -599,6 +638,10 @@ process_answer(struct dns_req *req,
 		return 0;
 	if (HDR_QR(pkt) != 1)
 		return 0;   /* not a reply */
+	if (HDR_OPCODE(pkt) != 0)
+		return 0;   /* not a standard query response */
+	if (HDR_QDCOUNT(pkt) != 1)
+		return 0;   /* must echo exactly one question */
 
 	int rcode = HDR_RCODE(pkt);
 
@@ -609,6 +652,9 @@ process_answer(struct dns_req *req,
 		/* timeout loop will retry */
 		return 1;
 	}
+	if (HDR_TC(pkt))
+		iwarn("res: truncated UDP reply for %s — consider enabling DoT", req->qname);
+
 	if (rcode == DNS_RC_NXDOMAIN) {
 		if (req->last_ns >= 0 && req->last_ns < IRCD_MAXNS)
 			ns_failures[req->last_ns] /= 4;
@@ -620,11 +666,9 @@ process_answer(struct dns_req *req,
 		return 1;
 	}
 
-	/* Skip question section */
-	size_t   off     = DNS_HDR_SIZE;
-	uint16_t qdcount = HDR_QDCOUNT(pkt);
-
-	for (uint16_t qi = 0; qi < qdcount; qi++) {
+	/* Skip the single question entry (QDCOUNT validated == 1 above) */
+	size_t off = DNS_HDR_SIZE;
+	{
 		int n = dns_name_skip(pkt, pktlen, off);
 		if (n < 0)
 			return 0;
@@ -636,7 +680,11 @@ process_answer(struct dns_req *req,
 
 	/* Process answer RRs */
 	uint16_t ancount = HDR_ANCOUNT(pkt);
+	if (ancount > DNS_MAX_ANSWERS)
+		ancount = DNS_MAX_ANSWERS;
 	int      base_type = req->type & ~DNS_FLAG_FCRDNS;
+	char     cname_target[IRCD_RES_HOSTLEN + 1];
+	cname_target[0] = '\0';
 
 	for (uint16_t ai = 0; ai < ancount; ai++) {
 		int n = dns_name_skip(pkt, pktlen, off);
@@ -656,7 +704,11 @@ process_answer(struct dns_req *req,
 			break;
 
 		if (rrtype == DNS_TYPE_CNAME) {
-			off += rdlen;   /* skip; real answer should follow */
+			/* Record first target in case no final answer follows */
+			if (cname_target[0] == '\0')
+				dns_name_decode(pkt, pktlen, off,
+				                cname_target, sizeof cname_target);
+			off += rdlen;
 			continue;
 		}
 
@@ -709,6 +761,24 @@ process_answer(struct dns_req *req,
 		}
 
 		off += rdlen;
+	}
+
+	/* CNAME-only response: re-issue query for the chain target */
+	if (cname_target[0] != '\0') {
+		if (req->cname_hops >= 8) {
+			iwarn("res: CNAME chain too long for %s", req->qname);
+			handle_req_done(req, NULL);
+			return 1;
+		}
+		req->cname_hops++;
+		req->id      = next_query_id();
+		req->retries = DNS_MAX_RETRIES;
+		req->sent_at = op_current_time();
+		req->timeout = DNS_INITIAL_TIMEOUT;
+		req->last_ns = -1;
+		op_strlcpy(req->qname, cname_target, sizeof req->qname);
+		send_dns_query(req);
+		return 1;
 	}
 
 	/* No useful RR found — treat as NXDOMAIN */
@@ -857,11 +927,21 @@ static void
 start_resolver(void)
 {
 	irc_nscount   = 0;
+	irc_v4nscount = 0;
 	irc_domain[0] = '\0';
 	memset(ns_failures, 0, sizeof ns_failures);
 	parse_resolv_conf();
 
 	if (res_fd == NULL) {
+		/*
+		 * Select the socket address family based on irc_nscount (all
+		 * configured nameservers, any address family) — not irc_v4nscount
+		 * (IPv4 only).  This ensures an IPv6-only nameserver configuration
+		 * creates an AF_INET6 socket rather than defaulting to AF_INET.
+		 *
+		 * Guard: irc_nsaddr_list[0] is only accessed when irc_nscount > 0,
+		 * so this is safe even when irc_v4nscount == 0 (no IPv4 servers).
+		 */
 		int family = (irc_nscount > 0)
 		             ? GET_SS_FAMILY(&irc_nsaddr_list[0])
 		             : AF_INET;
@@ -872,6 +952,7 @@ start_resolver(void)
 			iwarn("res: could not create DNS UDP socket");
 			return;
 		}
+		res_fd_family = family;
 		op_setselect(res_fd, OP_SELECT_READ, res_read_reply, NULL);
 		timeout_ev = op_event_add("dns_timeout", timeout_resolver,
 		                          NULL, DNS_TIMER_INTERVAL);
