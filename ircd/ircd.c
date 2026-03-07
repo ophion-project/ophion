@@ -508,7 +508,9 @@ write_pidfile_locked(void)
 	 * opened in open_pidfile_locked().  Detect the stale descriptor via
 	 * fcntl and re-open/re-lock before writing.
 	 */
-	if(pidfile_fd < 0 || fcntl(pidfile_fd, F_GETFD) < 0)
+	struct stat pidfile_st;
+	if(pidfile_fd < 0 || fcntl(pidfile_fd, F_GETFD) < 0 ||
+	   fstat(pidfile_fd, &pidfile_st) < 0 || !S_ISREG(pidfile_st.st_mode))
 	{
 		int newfd = open(pidfile_path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
 		if(newfd < 0)
