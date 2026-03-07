@@ -557,6 +557,8 @@ free_req(struct dns_req *req)
 static int
 choose_ns(int attempt)
 {
+	if (irc_nscount == 0)
+		return -1;
 	for (int i = 0; i < irc_nscount; i++) {
 		int ns = (i + attempt) % irc_nscount;
 		if (ns_failures[ns] == 0)
@@ -575,6 +577,9 @@ send_dns_query(struct dns_req *req)
 		return;
 	}
 #endif
+	if (res_fd == NULL)
+		return;   /* socket not yet created or failed to initialise */
+
 	unsigned char buf[DNS_MAXPKT];
 	uint16_t      qtype = (uint16_t)(req->type & ~DNS_FLAG_FCRDNS);
 
