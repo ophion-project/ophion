@@ -471,7 +471,9 @@ open_pidfile_locked(const char *filename)
 		{
 			/* Read the incumbent PID for the diagnostic message. */
 			char buf[32] = {0};
-			(void)read(pidfile_fd, buf, sizeof(buf) - 1);
+			ssize_t nr = read(pidfile_fd, buf, sizeof(buf) - 1);
+			if(nr > 0)
+				buf[nr] = '\0';
 			buf[strcspn(buf, "\n")] = '\0';
 			fprintf(stderr, "ircd: daemon is already running (pid %s)\n",
 				buf[0] ? buf : "unknown");
@@ -498,6 +500,33 @@ write_pidfile_locked(void)
 
 	if(pidfile_path == NULL)
 		return;
+
+#ifndef _WIN32
+	/*
+	 * op_lib_init() → op_fdlist_init(closeall=1) → op_close_all() closes
+	 * every fd from 3 to maxconnections, which silently closes the fd we
+	 * opened in open_pidfile_locked().  Detect the stale descriptor via
+	 * fcntl and re-open/re-lock before writing.
+	 */
+	if(pidfile_fd < 0 || fcntl(pidfile_fd, F_GETFD) < 0)
+	{
+		int newfd = open(pidfile_path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+		if(newfd < 0)
+		{
+			ilog(L_MAIN, "Error re-opening pid file %s: %s",
+			     pidfile_path, strerror(errno));
+			return;
+		}
+		if(flock(newfd, LOCK_EX | LOCK_NB) < 0)
+		{
+			ilog(L_MAIN, "Error locking pid file %s: %s",
+			     pidfile_path, strerror(errno));
+			close(newfd);
+			return;
+		}
+		pidfile_fd = newfd;
+	}
+#endif
 
 #ifdef _WIN32
 	unsigned pid = (unsigned)GetCurrentProcessId();
