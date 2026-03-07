@@ -63,6 +63,14 @@ void init_dns(void);
 void reload_nameservers(void);
 
 /*
+ * dns_check_servercount — number of usable nameservers.
+ * Returns irc_v4nscount when IPv4 servers are configured; falls back to
+ * irc_nscount (all families) so IPv6-only configurations are not reported
+ * as having zero servers.
+ */
+int dns_check_servercount(void);
+
+/*
  * configure_dot — enable or disable DNS over TLS (DoT, RFC 7858).
  *
  * When enabled, all DNS queries are sent to `server` on `port` (default 853)

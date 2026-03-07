@@ -240,6 +240,21 @@ reload_nameservers(void)
 	rebuild_nameservers();
 }
 
+/*
+ * dns_check_servercount — return the number of usable nameservers.
+ *
+ * Returns irc_v4nscount (IPv4 servers) when any are configured; falls back
+ * to irc_nscount (all families) so that an IPv6-only configuration is not
+ * misreported as having zero servers.
+ */
+int
+dns_check_servercount(void)
+{
+	if (irc_v4nscount > 0)
+		return irc_v4nscount;
+	return irc_nscount;
+}
+
 /* =========================================================================
  * DNS over TLS (RFC 7858) — configure_dot()
  *

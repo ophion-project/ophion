@@ -119,7 +119,8 @@ hdr_put_u16(unsigned char *p, uint16_t v)
  * ====================================================================== */
 
 struct op_sockaddr_storage irc_nsaddr_list[IRCD_MAXNS];
-int irc_nscount = 0;
+int irc_nscount   = 0;   /* all configured nameservers (any address family) */
+int irc_v4nscount = 0;   /* IPv4-only nameserver count */
 
 /* Search domain from resolv.conf (static — not exported) */
 static char irc_domain[IRCD_RES_HOSTLEN + 1];
@@ -343,6 +344,8 @@ add_nameserver(const char *addr_str)
 		memcpy(&irc_nsaddr_list[irc_nscount], res->ai_addr, res->ai_addrlen);
 		SET_SS_LEN(&irc_nsaddr_list[irc_nscount],
 		           (unsigned int)res->ai_addrlen);
+		if (res->ai_family == AF_INET)
+			irc_v4nscount++;
 		irc_nscount++;
 	}
 	freeaddrinfo(res);
@@ -924,11 +927,21 @@ static void
 start_resolver(void)
 {
 	irc_nscount   = 0;
+	irc_v4nscount = 0;
 	irc_domain[0] = '\0';
 	memset(ns_failures, 0, sizeof ns_failures);
 	parse_resolv_conf();
 
 	if (res_fd == NULL) {
+		/*
+		 * Select the socket address family based on irc_nscount (all
+		 * configured nameservers, any address family) — not irc_v4nscount
+		 * (IPv4 only).  This ensures an IPv6-only nameserver configuration
+		 * creates an AF_INET6 socket rather than defaulting to AF_INET.
+		 *
+		 * Guard: irc_nsaddr_list[0] is only accessed when irc_nscount > 0,
+		 * so this is safe even when irc_v4nscount == 0 (no IPv4 servers).
+		 */
 		int family = (irc_nscount > 0)
 		             ? GET_SS_FAMILY(&irc_nsaddr_list[0])
 		             : AF_INET;
