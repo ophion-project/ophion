@@ -628,6 +628,9 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	if(client_p->preClient == NULL || client_p->preClient->auth.cid != 0)
 		return;
 
+	if(client_p->localClient == NULL)
+		return;
+
 	if(auth_disabled)
 	{
 		if(defer)
@@ -1138,6 +1141,9 @@ iplist_cidr_match(const iplist_entry_t *il, const struct op_sockaddr_storage *ip
 static void
 iplist_check_client(struct client_auth_state *state)
 {
+	if(state->client_p->localClient == NULL)
+		return;
+
 	op_dlink_node *ptr;
 
 	OP_DLINK_FOREACH(ptr, iplist_list.head)

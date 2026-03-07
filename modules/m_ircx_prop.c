@@ -556,8 +556,8 @@ ms_tprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	if (creation_ts > prop_match.creation_ts)
 		return;
 
-	/* deletion: empty value */
-	if (!*parv[5])
+	/* deletion: empty or absent value */
+	if (parc < 6 || !*parv[5])
 	{
 		propertyset_delete(prop_match.prop_list, parv[4]);
 
