@@ -109,6 +109,7 @@ hdr_put_u16(unsigned char *p, uint16_t v)
 #define HDR_QDCOUNT(pkt) hdr_u16((const unsigned char *)(pkt) + 4)
 #define HDR_ANCOUNT(pkt) hdr_u16((const unsigned char *)(pkt) + 6)
 #define HDR_QR(pkt)      (HDR_FLAGS(pkt) >> 15)
+#define HDR_OPCODE(pkt)  ((HDR_FLAGS(pkt) >> 11) & 0xf)
 #define HDR_TC(pkt)      ((HDR_FLAGS(pkt) >> 9) & 1)
 #define HDR_RCODE(pkt)   (HDR_FLAGS(pkt) & 0xf)
 
@@ -613,6 +614,10 @@ process_answer(struct dns_req *req,
 		return 0;
 	if (HDR_QR(pkt) != 1)
 		return 0;   /* not a reply */
+	if (HDR_OPCODE(pkt) != 0)
+		return 0;   /* not a standard query response */
+	if (HDR_QDCOUNT(pkt) != 1)
+		return 0;   /* must echo exactly one question */
 
 	int rcode = HDR_RCODE(pkt);
 
