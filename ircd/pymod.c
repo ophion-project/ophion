@@ -926,7 +926,7 @@ _ircd_client_disconnect(PyObject *self, PyObject *args)
 	char safe_reason[512];
 	op_strlcpy(safe_reason, reason, sizeof(safe_reason));
 
-	exit_client(c, &me, &me, safe_reason);
+	exit_client(c, c, &me, safe_reason);
 	Py_RETURN_NONE;
 }
 
@@ -1096,7 +1096,7 @@ _ircd_exit_pseudo_client(PyObject *self, PyObject *args)
 		PyErr_Clear();
 		Py_RETURN_FALSE;
 	}
-	exit_client(c, &me, &me, "Service unloaded");
+	exit_client(c, c, &me, "Service unloaded");
 	Py_RETURN_TRUE;
 }
 
