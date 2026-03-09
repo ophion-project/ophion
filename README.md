@@ -13,7 +13,7 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 - **Built-in services** — NickServ, ChanServ, MemoServ, HostServ, OperServ; no external daemon needed; SQLite-backed
 - **Built-in spam filter** (`m_spamfilter`) — scored multi-rule matching (glob + POSIX ERE), four action levels, live management via `SPAMFILTER` without REHASH
 - **Self-contained async DNS** — forward-confirmed reverse DNS, DNS over TLS (`secure_dns = yes`), DNSBL with per-zone actions, `iplist{}` CIDR blocklists
-- **Python 3 module bridge** — IRC modules written in Python using the same decorator API as C `.so` modules
+- **Python 3 module bridge** — IRC modules written in Python using the same decorator API as C `.so` modules; full access to client/channel manipulation, kick/invite, pseudo-clients, timers, and hook filtering
 - **Discord bridge** (`discordd`) — bidirectional Discord ↔ IRC gateway
 - **Automatic SID generation** — zero-config server linking; SVSSID collision negotiation
 - **Server-link transport upgrades** — zstd compression and MessagePack binary framing
@@ -721,7 +721,7 @@ Drop a `.py` file in `{prefix}/modules/python/` and load it like a C module:
 
 ```python
 import ophion
-from ophion import me, log
+from ophion import me, log, find_channel
 
 version     = "1.0"
 description = "Example module"
@@ -735,11 +735,24 @@ def moddeinit():
 
 @ophion.command("HELLO", handlers=["user", "oper"], min_params=0)
 def cmd_hello(client, source, parc, parv):
-    client.notice(f"Hello from {me.name}!")
+    client.notice(
+        f"Hello from {me.name}! "
+        f"Uptime: {ophion.uptime_str()} — "
+        f"you are {client.hostmask}"
+    )
+
+@ophion.hook("privmsg_channel")
+def filter_msg(data):
+    # data.approved = 0 writes back to the C struct — message is actually blocked
+    if "badword" in (data.text or "").lower():
+        data.approved = 0
 
 @ophion.hook("channel_join")
 def on_join(data):
     log(f"{data.client.name} joined {data.chptr.name}")
+    # Kick banned accounts immediately
+    if data.client.suser == "spammer":
+        data.chptr.kick(data.client, "Account banned")
 
 @ophion.timer(interval=300, name="heartbeat")
 def heartbeat():
@@ -750,17 +763,36 @@ def heartbeat():
 
 **Lookups:** `find_client(nick)`, `find_named_client(name)`, `find_channel(name)`
 
-**Send:** `sendto_one(client, text)`, `sendto_channel(channel, text)`, `snote(msg)`, `log(msg)`
+**Send / server:** `sendto_one(client, text)`, `sendto_channel(channel, text)`, `broadcast(text)`, `snote(msg)`, `log(msg)`, `uptime()` → int, `uptime_str()` → str
 
-**Client properties:** `name`, `host`, `sockhost`, `username`, `info`, `id`, `suser`, `is_oper`, `is_person`, `is_local`
+**Client properties:** `name`, `host`, `sockhost`, `username`, `info`, `id`, `suser`, `is_oper`, `is_person`, `is_local`, `is_ssl`, `is_service`, `server`, `realhost`, `ts`, `hostmask`, `userhost`
 
-**Client methods:** `send(text)`, `notice(text)`, `numeric(num, *args)`, `set_suser(account)`, `set_vhost(host)`, `disconnect(reason)`
+**Client methods:** `send(text)`, `notice(text)`, `numeric(num, *args)`, `set_suser(account)`, `set_vhost(host)`, `disconnect(reason)`, `membership_in(channel)` → CHFL_\* flags
 
-**Channel:** `name`, `topic`, `member_count`, `send(text)`, `set_topic(text, setter=None)`
+**Channel properties:** `name`, `topic`, `member_count`, `modes`, `ts`, `topic_info`, `topic_time`
 
-**Timers:** `@ophion.timer(interval, name)`, `schedule(name, fn, interval)`, `schedule_once(name, fn, delay)`, `cancel_timer(name)` — up to 64 active timers; auto-cancelled on module unload
+**Channel methods:** `send(text)`, `members()`, `local_members()`, `is_member(client)`, `kick(target, reason, kicker=None)`, `invite(target)`, `set_topic(text, setter=None)`
 
-**Hook data fields:** `client`, `chptr`, `source_p`, `target_p`, `target`, `text`, `account_name`, `approved`
+**Network lists:** `clients()`, `local_clients()`, `channels()`
+
+**Timers:** `@ophion.timer(interval, name)`, `schedule(name, fn, interval)`, `schedule_once(name, fn, delay)`, `cancel_timer(name)`, `active_timers()` — up to 64 active; auto-cancelled on unload
+
+**Hook data:** fields `client`, `chptr`, `source_p`, `target_p`, `target`, `text`, `account_name`, `comment`, `approved`; setting `data.approved = 0` blocks the action in the C dispatch loop
+
+**Membership flags:** `CHFL_VOICE` (+v), `CHFL_CHANOP` (+o), `CHFL_OWNER` (+q)
+
+**Pseudo-clients (service bots):**
+
+```python
+bot = ophion.PseudoClient.create("BotName", "bots.example.net", "My Bot")
+bot.join("#channel")
+bot.say("#channel", "Hello!")
+bot.op_in("#channel")      # give +o
+bot.deop_in("#channel")    # remove +o
+bot.quit("Goodbye")
+```
+
+See `doc/technical/pymod.txt` for the complete reference.
 
 ---
 

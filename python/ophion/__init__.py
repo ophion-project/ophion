@@ -46,8 +46,7 @@ Hook data
 ---------
 The `data` argument passed to hook handlers is a HookData object.
 Its available attributes depend on which hook fired; the most common
-ones are listed here.  Accessing an attribute that does not exist for
-a particular hook returns None rather than raising AttributeError.
+ones are listed here.
 
 Common attributes across most hooks:
   data.client    — Client that triggered the hook (may be None)
@@ -59,15 +58,23 @@ Common attributes across most hooks:
   data.account_name  — Account name (account_login hook)
   data.approved  — Approval flag (int); set to 0 to block
 
+client_exit hook fields:
+  data.target    — the client that disconnected (data.client also works)
+  data.local_link — local link struct client (may be same as target)
+  data.comment   — quit message
+
 Sending messages
 ----------------
 Use source.send(text) or ophion.sendto_one(client, text).
 text must be a complete IRC protocol line (no trailing CRLF needed).
 
-Channel iteration
------------------
-    ophion.channels()         — list of Channel proxies for all channels
-    ophion.find_channel(name) — Channel proxy or None
+Channel and client iteration
+----------------------------
+    ophion.channels()          — list of Channel proxies for all channels
+    ophion.clients()           — list of Client proxies for all persons
+    ophion.local_clients()     — list of Client proxies for locally connected persons
+    ophion.find_channel(name)  — Channel proxy or None
+    ophion.find_client(nick)   — Client proxy or None (also searches by UID)
 
 Timer / scheduler API
 ---------------------
@@ -82,6 +89,7 @@ Or imperatively (e.g. from modinit):
     ophion.schedule("nick_check", enforce_nicks, interval=30)
     ophion.schedule_once("startup_msg", greet_opers, delay=5)
     ophion.cancel_timer("nick_check")
+    ophion.active_timers()     — list of currently active timer names
 
 Timers registered by a module are automatically cancelled when the
 module is unloaded.  interval/delay must be between 1 and 86400 seconds.
@@ -96,6 +104,26 @@ Mutable Client properties
 Mutable Channel properties
 ---------------------------
     channel.set_topic("New topic", setter="NickServ!services@services")
+    channel.kick(target_client, "reason")       # kick a user
+    channel.invite(target_client)               # send an invite
+
+Blocking actions in hooks
+--------------------------
+    @ophion.hook("privmsg_channel")
+    def filter_msg(data):
+        if "badword" in (data.text or "").lower():
+            data.approved = 0   # sets the C struct field; blocks the message
+
+Membership flags (returned by client.membership_in(channel))
+-------------------------------------------------------------
+    ophion.CHFL_VOICE    — +v voiced
+    ophion.CHFL_CHANOP   — +o channel operator
+    ophion.CHFL_OWNER    — +q channel owner
+
+Server utilities
+----------------
+    ophion.uptime()              — seconds the server has been running (int)
+    ophion.broadcast(text)       — send raw IRC line to all local clients
 """
 
 import functools
@@ -109,6 +137,14 @@ except ImportError as _e:            # running outside the ircd (e.g. tests)
     _ircd_import_error = _e
 else:
     _ircd_import_error = None
+
+# ---------------------------------------------------------------------------
+# Expose membership flag constants at package level for user convenience.
+# ---------------------------------------------------------------------------
+
+CHFL_VOICE  = getattr(_ircd, "CHFL_VOICE",  0x0001)
+CHFL_CHANOP = getattr(_ircd, "CHFL_CHANOP", 0x0002)
+CHFL_OWNER  = getattr(_ircd, "CHFL_OWNER",  0x0004)
 
 # ---------------------------------------------------------------------------
 # Module-level decorator registries.
@@ -231,10 +267,6 @@ def timer(interval: int, name: str = None, *, once: bool = False):
     """
     def decorator(fn):
         timer_name = name if name is not None else fn.__name__
-        # Inject _ophion_timers into the calling module's namespace so that
-        # pymod.c can read it via PyObject_GetAttrString(py_module, ...).
-        # Do not call _ircd.schedule() here; pymod.c's register_timers_from_module
-        # handles C-level registration after modinit() completes.
         caller_globals = inspect.currentframe().f_back.f_globals
         if '_ophion_timers' not in caller_globals:
             caller_globals['_ophion_timers'] = []
@@ -255,15 +287,10 @@ def schedule(name: str, fn, interval: int) -> None:
               exists it is replaced.
     fn        Callable invoked with no arguments each time the timer fires.
     interval  Repeat interval in seconds (1–86400).
-
-    The timer name is recorded in _ophion_timers so it is automatically
-    cancelled when the module is unloaded.  You can also cancel it
-    explicitly with cancel_timer(name).
     """
     if _ircd is None:
         return
     _ircd.schedule(name, fn, interval)
-    # Track for module-unload cleanup (avoid duplicates)
     for i, entry in enumerate(_ophion_timers):
         if entry[0] == name:
             _ophion_timers[i] = (name, fn, interval, False)
@@ -279,8 +306,6 @@ def schedule_once(name: str, fn, delay: int) -> None:
     name   Unique timer name.
     fn     Callable invoked with no arguments when the timer fires.
     delay  Delay in seconds before the first (and only) call (1–86400).
-
-    The slot is freed automatically after the timer fires.
     """
     if _ircd is None:
         return
@@ -295,10 +320,8 @@ def schedule_once(name: str, fn, delay: int) -> None:
 def cancel_timer(name: str) -> bool:
     """Cancel a previously registered timer by name.
 
-    Returns True if the timer was found and cancelled, False if it was
-    not found (already fired, already cancelled, or never registered).
+    Returns True if the timer was found and cancelled, False otherwise.
     """
-    # Remove from the tracking list
     for i, entry in enumerate(_ophion_timers):
         if entry[0] == name:
             del _ophion_timers[i]
@@ -308,8 +331,15 @@ def cancel_timer(name: str) -> bool:
     return bool(_ircd.cancel_timer(name))
 
 
+def active_timers() -> list:
+    """Return a list of currently active timer names (across all Python modules)."""
+    if _ircd is None:
+        return []
+    return _ircd.active_timers()
+
+
 # ---------------------------------------------------------------------------
-# Helper: log
+# Helper: log / snote
 # ---------------------------------------------------------------------------
 
 def log(msg: str, level: str = "main"):
@@ -354,10 +384,18 @@ class Client:
         if self._cap is None:
             raise RuntimeError("Client capsule is None")
 
-    # Attribute accessors -----------------------------------------------
+    # ------------------------------------------------------------------
+    # Read-only identity attributes
+    # ------------------------------------------------------------------
 
     @property
     def name(self) -> str:
+        self._check()
+        return _ircd.client_name(self._cap)
+
+    @property
+    def nick(self) -> str:
+        """Alias for name (IRC nick)."""
         self._check()
         return _ircd.client_name(self._cap)
 
@@ -368,16 +406,25 @@ class Client:
 
     @property
     def sockhost(self) -> str:
+        """Real IP address / socket hostname."""
+        self._check()
+        return _ircd.client_sockhost(self._cap)
+
+    @property
+    def ip(self) -> str:
+        """Alias for sockhost — the client's real IP address."""
         self._check()
         return _ircd.client_sockhost(self._cap)
 
     @property
     def info(self) -> str:
+        """Real-name / GECOS field."""
         self._check()
         return _ircd.client_info(self._cap)
 
     @property
     def id(self) -> str:
+        """UID (server-unique identifier)."""
         self._check()
         return _ircd.client_id(self._cap)
 
@@ -386,14 +433,45 @@ class Client:
         self._check()
         return _ircd.client_username(self._cap)
 
-    # nick is an alias for name in IRC terminology
-    nick = name
-
     @property
     def suser(self) -> str:
         """Services account name, or empty string if not logged in."""
         self._check()
         return _ircd.client_suser(self._cap)
+
+    @property
+    def server(self) -> str:
+        """Name of the server this client is connected to."""
+        self._check()
+        return _ircd.client_server_name(self._cap)
+
+    @property
+    def realhost(self) -> str:
+        """Original hostname before any dynamic vhost spoofing."""
+        self._check()
+        return _ircd.client_realhost(self._cap)
+
+    @property
+    def ts(self) -> int:
+        """Nick timestamp (tsinfo) — Unix epoch when the nick was registered."""
+        self._check()
+        return _ircd.client_ts(self._cap)
+
+    @property
+    def hostmask(self) -> str:
+        """Formatted nick!user@host mask."""
+        self._check()
+        return f"{_ircd.client_name(self._cap)}!{_ircd.client_username(self._cap)}@{_ircd.client_host(self._cap)}"
+
+    @property
+    def userhost(self) -> str:
+        """Formatted user@host."""
+        self._check()
+        return f"{_ircd.client_username(self._cap)}@{_ircd.client_host(self._cap)}"
+
+    # ------------------------------------------------------------------
+    # Boolean predicates
+    # ------------------------------------------------------------------
 
     @property
     def is_oper(self) -> bool:
@@ -415,7 +493,66 @@ class Client:
         self._check()
         return _ircd.client_is_myconnect(self._cap)
 
-    # Convenience send --------------------------------------------------
+    @property
+    def is_service(self) -> bool:
+        """True if this client is a network service (FLAGS_SERVICE set)."""
+        self._check()
+        return _ircd.client_is_service(self._cap)
+
+    @property
+    def is_ssl(self) -> bool:
+        """True if this local client is connected via TLS/SSL."""
+        self._check()
+        return _ircd.client_is_ssl(self._cap)
+
+    # ------------------------------------------------------------------
+    # Channel membership
+    # ------------------------------------------------------------------
+
+    def channels(self) -> list:
+        """Return a list of Channel proxies for every channel this client is in."""
+        self._check()
+        return [Channel(cap) for cap in _ircd.client_channels(self._cap)]
+
+    def membership_in(self, channel) -> int:
+        """Return the membership flags (CHFL_*) for this client in *channel*.
+
+        Returns -1 if the client is not a member, 0 for a plain member,
+        or a bitmask of CHFL_VOICE / CHFL_CHANOP / CHFL_OWNER.
+
+        Parameters
+        ----------
+        channel  A Channel proxy or a channel name string.
+        """
+        self._check()
+        if isinstance(channel, str):
+            channel = find_channel(channel)
+            if channel is None:
+                return -1
+        return _ircd.client_membership_flags(self._cap, channel._cap)
+
+    def is_in_channel(self, channel) -> bool:
+        """Return True if this client is a member of *channel*.
+
+        Parameters
+        ----------
+        channel  A Channel proxy or a channel name string.
+        """
+        return self.membership_in(channel) >= 0
+
+    def is_voiced_in(self, channel) -> bool:
+        """Return True if this client has +v or higher in *channel*."""
+        flags = self.membership_in(channel)
+        return flags >= 0 and bool(flags & (CHFL_VOICE | CHFL_CHANOP | CHFL_OWNER))
+
+    def is_op_in(self, channel) -> bool:
+        """Return True if this client is a channel operator (+o/+q) in *channel*."""
+        flags = self.membership_in(channel)
+        return flags >= 0 and bool(flags & (CHFL_CHANOP | CHFL_OWNER))
+
+    # ------------------------------------------------------------------
+    # Sending
+    # ------------------------------------------------------------------
 
     def send(self, text: str):
         """Send a raw IRC protocol line to this client."""
@@ -430,13 +567,31 @@ class Client:
         """Send a numeric reply.  Formats automatically: NUMERIC nick args."""
         self.send(f":{me.name} {num:03d} {self.name} {' '.join(str(a) for a in args)}")
 
-    # Mutating methods ---------------------------------------------------
+    def privmsg(self, source, text: str):
+        """Send a PRIVMSG to this client appearing to come from *source*.
+
+        Parameters
+        ----------
+        source  A Client proxy (or any object with .name, .username, .host),
+                or a plain string used as the mask (e.g. "Server.name").
+        text    Message body.
+        """
+        if isinstance(source, Client):
+            mask = f"{source.name}!{source.username}@{source.host}"
+        elif isinstance(source, str):
+            mask = source
+        else:
+            mask = me.name
+        self.send(f":{mask} PRIVMSG {self.name} :{text}")
+
+    # ------------------------------------------------------------------
+    # Mutating methods
+    # ------------------------------------------------------------------
 
     def set_suser(self, account: str) -> None:
         """Set (or clear) the services account for this local client.
 
-        Fires the account_login hook so that downstream subsystems
-        (Discord bridge, property restore, etc.) react appropriately.
+        Fires the account_login hook so that downstream subsystems react.
 
         Parameters
         ----------
@@ -451,8 +606,7 @@ class Client:
     def set_vhost(self, host: str) -> None:
         """Change the displayed hostname of this local client.
 
-        Broadcasts a CHGHOST message (or QUIT+JOIN sequences for clients
-        without the chghost capability) to all channels the client is in.
+        Broadcasts a CHGHOST message to all channels the client is in.
 
         Parameters
         ----------
@@ -469,10 +623,6 @@ class Client:
         After calling this method the underlying C struct is freed;
         do not access this Client object again.
 
-        Parameters
-        ----------
-        reason  Quit message shown to other users (max ~500 chars).
-
         Raises ValueError for remote clients.
         """
         self._check()
@@ -483,6 +633,14 @@ class Client:
             return f"<Client {self.name!r}>"
         except Exception:
             return "<Client (invalid)>"
+
+    def __eq__(self, other):
+        if isinstance(other, Client):
+            return self._cap is other._cap
+        return NotImplemented
+
+    def __hash__(self):
+        return id(self._cap)
 
 
 # ---------------------------------------------------------------------------
@@ -508,8 +666,11 @@ class Channel:
         self._check()
         return _ircd.channel_name(self._cap)
 
-    # chname is the traditional accessor name
-    chname = name
+    @property
+    def chname(self) -> str:
+        """Alias for name — traditional accessor name."""
+        self._check()
+        return _ircd.channel_name(self._cap)
 
     @property
     def topic(self) -> str:
@@ -521,10 +682,105 @@ class Channel:
         self._check()
         return _ircd.channel_member_count(self._cap)
 
+    @property
+    def modes(self) -> str:
+        """Mode string for this channel, e.g. '+nts'."""
+        self._check()
+        return _ircd.channel_modes(self._cap)
+
+    @property
+    def ts(self) -> int:
+        """Channel creation timestamp (Unix epoch)."""
+        self._check()
+        return _ircd.channel_ts(self._cap)
+
+    @property
+    def topic_info(self) -> str:
+        """'nick!user@host' string of whoever last set the topic, or ''."""
+        self._check()
+        return _ircd.channel_topic_info(self._cap)
+
+    @property
+    def topic_time(self) -> int:
+        """Unix timestamp when the topic was last set (0 if no topic)."""
+        self._check()
+        return _ircd.channel_topic_time(self._cap)
+
+    def members(self) -> list:
+        """Return a list of Client proxies for every member of this channel."""
+        self._check()
+        return [Client(cap) for cap in _ircd.channel_members(self._cap)]
+
+    def local_members(self) -> list:
+        """Return a list of Client proxies for locally connected members only.
+
+        More efficient than members() when you only need to send to local clients,
+        as it avoids iterating the full (global) member list.
+        """
+        self._check()
+        return [Client(cap) for cap in _ircd.channel_local_members(self._cap)]
+
+    def is_member(self, client) -> bool:
+        """Return True if *client* is currently a member of this channel.
+
+        Parameters
+        ----------
+        client  A Client proxy or a nick string.
+        """
+        self._check()
+        if isinstance(client, str):
+            client = find_client(client)
+            if client is None:
+                return False
+        if not isinstance(client, Client):
+            return False
+        return _ircd.client_membership_flags(client._cap, self._cap) >= 0
+
     def send(self, text: str):
         """Send a raw IRC line to all local members of this channel."""
         self._check()
         _ircd.sendto_channel_local(self._cap, text)
+
+    def kick(self, target, reason: str = "Requested", kicker=None) -> bool:
+        """Kick *target* from this channel.
+
+        Parameters
+        ----------
+        target   A Client proxy or nick string.  Must be a member of the channel.
+        reason   Kick reason shown to other users (default "Requested").
+        kicker   The Client whose hostmask appears in the KICK line.
+                 Defaults to the server itself (kicker=None).
+
+        Returns True if the kick was broadcast, False if target is not in channel.
+        """
+        self._check()
+        if isinstance(target, str):
+            target = find_client(target)
+            if target is None:
+                return False
+        if not isinstance(target, Client):
+            raise TypeError("target must be a Client proxy or nick string")
+        kicker_cap = kicker._cap if isinstance(kicker, Client) else None
+        return bool(_ircd.kick_from_channel(kicker_cap, target._cap, self.name, reason))
+
+    def invite(self, target) -> bool:
+        """Send an INVITE for this channel to *target*.
+
+        Parameters
+        ----------
+        target  A Client proxy or nick string.  Must be a locally connected user.
+
+        Returns True if the invite was sent, False if the client was already
+        invited, is not local, or cannot be found.
+        """
+        self._check()
+        if isinstance(target, str):
+            target = find_client(target)
+            if target is None:
+                return False
+        if not isinstance(target, Client):
+            raise TypeError("target must be a Client proxy or nick string")
+        return bool(_ircd.invite_to_channel(None, target._cap, self.name))
 
     def set_topic(self, text: str, setter: str = None) -> None:
         """Set the channel topic and notify all local members.
@@ -536,9 +792,7 @@ class Channel:
         setter  String shown as the topic setter, e.g. "NickServ!svc@services"
                 or just "NickServ".  Defaults to the server name.
 
-        The change is local-only; it does not propagate to remote servers
-        via S2S.  Use a server-to-server TOPIC burst if network-wide
-        propagation is needed.
+        The change is local-only; it does not propagate to remote servers.
         """
         self._check()
         if setter is None:
@@ -551,6 +805,14 @@ class Channel:
         except Exception:
             return "<Channel (invalid)>"
 
+    def __eq__(self, other):
+        if isinstance(other, Channel):
+            return self._cap is other._cap
+        return NotImplemented
+
+    def __hash__(self):
+        return id(self._cap)
+
 
 # ---------------------------------------------------------------------------
 # Hook data proxy
@@ -560,17 +822,16 @@ class HookData:
     """Thin proxy wrapping the opaque hookdata* capsule.
 
     Attributes are extracted lazily using the appropriate _ircd unpacker
-    function based on what the hook handler requests.  Accessing a field
-    that isn't present in the underlying C struct returns None.
-    """
+    function based on which hook fired.
 
-    # Map from attribute name to the _ircd extractor to call
-    _CLIENT_FIELDS      = frozenset({"client", "target", "chptr", "approved"})
-    _CHAN_ACT_FIELDS     = frozenset({"client", "chptr", "key"})
-    _PRIVMSG_CHAN_FIELDS = frozenset({"source_p", "chptr", "text", "msgtype", "approved"})
-    _PRIVMSG_USR_FIELDS = frozenset({"source_p", "target_p", "text", "msgtype", "approved"})
-    _ACCOUNT_FIELDS     = frozenset({"source_p", "account_name"})
-    _EXIT_FIELDS        = frozenset({"local_link", "target", "from", "comment"})
+    For hooks where a field naturally maps to another name (e.g. client_exit
+    exposes 'target' but callers expect 'client'), aliases are provided so
+    both spellings work.
+
+    Accessing an attribute that isn't present returns None (not AttributeError)
+    to allow generic handlers to probe without try/except.  Use ``in`` to check
+    for a field explicitly:  ``if 'text' in data: ...``
+    """
 
     def __init__(self, cap, hook_name: str = ""):
         self._cap       = cap
@@ -610,22 +871,26 @@ class HookData:
         for k, v in raw.items():
             if v is None:
                 result[k] = None
-            elif hasattr(_ircd, "client_name"):
-                # Heuristic: try to wrap as Client or Channel by capsule name
-                try:
-                    # PyCapsule names are not directly accessible from Python;
-                    # attempt both wrappers and catch ValueError
-                    try:
-                        result[k] = _wrap_client(v)
-                    except (ValueError, TypeError):
-                        try:
-                            result[k] = _wrap_channel(v)
-                        except (ValueError, TypeError):
-                            result[k] = v
-                except Exception:
-                    result[k] = v
             else:
-                result[k] = v
+                try:
+                    result[k] = _wrap_client(v)
+                except (ValueError, TypeError):
+                    try:
+                        result[k] = _wrap_channel(v)
+                    except (ValueError, TypeError):
+                        result[k] = v
+
+        # Convenience alias: client_exit stores the departing client in 'target'
+        # but most hook handlers expect it in 'client'.
+        if hn in ("client_exit", "after_client_exit"):
+            if "client" not in result or result["client"] is None:
+                result["client"] = result.get("target")
+
+        # Convenience alias: privmsg hooks use source_p; expose as 'client' too.
+        if hn in ("privmsg_channel", "notice_channel", "tagmsg_channel",
+                  "privmsg_user", "notice_user", "account_login"):
+            if "client" not in result or result["client"] is None:
+                result["client"] = result.get("source_p")
 
         self._cache = result
         return result
@@ -638,18 +903,38 @@ class HookData:
     def __setattr__(self, name, value):
         if name.startswith("_"):
             object.__setattr__(self, name, value)
+        elif name == "approved":
+            # Write back to the underlying C hook_data struct so the ircd
+            # dispatch loop sees the change.  Without this, setting
+            # data.approved = 0 only modifies the Python cache dict and the
+            # action being filtered is never actually blocked.
+            self._unpack()[name] = value
+            if _ircd is not None and self._cap is not None:
+                try:
+                    _ircd.hook_data_set_approved(self._cap, self._hook_name, int(value))
+                except (ValueError, TypeError):
+                    pass  # hook type doesn't support approved; cache-only is fine
         else:
             self._unpack()[name] = value
 
+    def __contains__(self, name):
+        return name in self._unpack()
+
+    def keys(self):
+        """Return the available field names for this hook's data."""
+        return self._unpack().keys()
+
     def __repr__(self):
-        return f"<HookData hook={self._hook_name!r}>"
+        fields = ", ".join(
+            f"{k}={v!r}" for k, v in self._unpack().items() if v is not None
+        )
+        return f"<HookData hook={self._hook_name!r} {fields}>"
 
 
 def _wrap_client(cap):
     """Return a Client proxy if cap is a client capsule, else raise ValueError."""
     if cap is None:
         return None
-    # Try accessing a client attribute; if it raises ValueError the cap is wrong
     _ircd.client_name(cap)
     return Client(cap)
 
@@ -718,15 +1003,62 @@ def find_channel(name: str):
     return Channel(cap)
 
 
-def channels():
-    """Return a list of Channel proxies for every channel on this server.
-
-    Useful for timers that need to broadcast to all channels, e.g. a
-    news-bot module that auto-posts headlines on a schedule.
-    """
+def channels() -> list:
+    """Return a list of Channel proxies for every channel on this server."""
     if _ircd is None:
         return []
     return [Channel(cap) for cap in _ircd.all_channels()]
+
+
+def clients() -> list:
+    """Return a list of Client proxies for every person (user) on the network.
+
+    Includes remote users.  For local users only, use local_clients().
+    """
+    if _ircd is None:
+        return []
+    return [Client(cap) for cap in _ircd.all_clients()]
+
+
+def local_clients() -> list:
+    """Return a list of Client proxies for locally connected users."""
+    if _ircd is None:
+        return []
+    return [Client(cap) for cap in _ircd.local_clients()]
+
+
+def broadcast(text: str) -> None:
+    """Send a raw IRC protocol line to every locally connected user.
+
+    Use this for server-wide announcements.  The line must be a complete
+    IRC protocol string (no trailing CRLF needed), e.g.::
+
+        ophion.broadcast(f":{ophion.me.name} NOTICE * :Server restarting soon")
+    """
+    if _ircd is None:
+        return
+    _ircd.broadcast_local(text)
+
+
+def uptime() -> int:
+    """Return the number of seconds the server has been running."""
+    if _ircd is None:
+        return 0
+    return _ircd.uptime()
+
+
+def uptime_str() -> str:
+    """Return a human-readable uptime string, e.g. '3d 2h 14m 07s'."""
+    secs = uptime()
+    d, secs = divmod(secs, 86400)
+    h, secs = divmod(secs, 3600)
+    m, s    = divmod(secs, 60)
+    parts = []
+    if d: parts.append(f"{d}d")
+    if h: parts.append(f"{h}h")
+    if m: parts.append(f"{m}m")
+    parts.append(f"{s:02d}s")
+    return " ".join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -764,11 +1096,47 @@ class PseudoClient:
     def __init__(self, cap):
         self._cap = cap  # ophion.client* PyCapsule
 
+    def _check(self):
+        if self._cap is None:
+            raise RuntimeError("PseudoClient has already exited")
+
     @property
     def name(self) -> str:
         if _ircd is None or self._cap is None:
             return ""
         return _ircd.client_name(self._cap)
+
+    @property
+    def nick(self) -> str:
+        return self.name
+
+    @property
+    def id(self) -> str:
+        if _ircd is None or self._cap is None:
+            return ""
+        return _ircd.client_id(self._cap)
+
+    @property
+    def host(self) -> str:
+        if _ircd is None or self._cap is None:
+            return ""
+        return _ircd.client_host(self._cap)
+
+    @property
+    def username(self) -> str:
+        if _ircd is None or self._cap is None:
+            return ""
+        return _ircd.client_username(self._cap)
+
+    @property
+    def info(self) -> str:
+        if _ircd is None or self._cap is None:
+            return ""
+        return _ircd.client_info(self._cap)
+
+    # ------------------------------------------------------------------
+    # Channel operations
+    # ------------------------------------------------------------------
 
     def join(self, channel: str) -> bool:
         """Make this pseudo-client join *channel*.  Returns True on success."""
@@ -782,28 +1150,106 @@ class PseudoClient:
             return False
         return bool(_ircd.pseudo_client_part(self._cap, channel, reason))
 
+    def is_in_channel(self, channel: str) -> bool:
+        """Return True if this pseudo-client is currently in *channel*."""
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.pseudo_client_is_member(self._cap, channel))
+
+    def channels(self) -> list:
+        """Return a list of Channel proxies for every channel this bot is in."""
+        if _ircd is None or self._cap is None:
+            return []
+        return [Channel(cap) for cap in _ircd.client_channels(self._cap)]
+
+    def voice_in(self, channel: str) -> bool:
+        """Give this pseudo-client +v in *channel*.
+
+        Returns True on success, False if the client or channel is not found.
+        """
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.channel_set_voice(self._cap, channel))
+
+    def op_in(self, channel: str) -> bool:
+        """Give this pseudo-client +o (channel operator) in *channel*.
+
+        Returns True on success, False if the client or channel is not found
+        or the client is not a member of the channel.
+        """
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.channel_set_op(self._cap, channel))
+
+    def deop_in(self, channel: str) -> bool:
+        """Remove +o (and +q) from this pseudo-client in *channel*.
+
+        Returns True on success, False if the client is not found or is
+        not a member of the channel.
+        """
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.channel_remove_op(self._cap, channel))
+
+    # ------------------------------------------------------------------
+    # Messaging
+    # ------------------------------------------------------------------
+
+    def send(self, text: str):
+        """Send a raw IRC protocol line directly to this pseudo-client's output.
+
+        Rarely needed; prefer privmsg() for sending to users/channels.
+        """
+        if _ircd is None or self._cap is None:
+            return
+        _ircd.sendto_one(self._cap, text)
+
     def privmsg(self, target: str, text: str) -> bool:
         """Send a PRIVMSG from this pseudo-client to *target* (nick or #channel)."""
         if _ircd is None or self._cap is None:
             return False
         return bool(_ircd.pseudo_client_privmsg(self._cap, target, text))
 
-    def is_in_channel(self, channel: str) -> bool:
-        """Return True if this pseudo-client is currently a member of *channel*."""
-        if _ircd is None or self._cap is None:
-            return False
-        return bool(_ircd.pseudo_client_is_member(self._cap, channel))
+    def notice(self, target: str, text: str) -> None:
+        """Send a NOTICE from this pseudo-client to *target* (nick or #channel).
 
-    def voice_in(self, channel: str) -> bool:
-        """Give this pseudo-client +v in *channel*.
-
-        Sets the voice flag, updates the channel's hot-member table, and
-        broadcasts MODE +v to all local members and linked servers.
-        Returns True on success, False if the client or channel is not found.
+        Parameters
+        ----------
+        target  Nick or channel name string.
+        text    Notice body.
         """
         if _ircd is None or self._cap is None:
-            return False
-        return bool(_ircd.channel_set_voice(self._cap, channel))
+            return
+        n = self.name
+        h = self.host
+        u = self.username
+        tgt_client = find_client(target) if not target.startswith(("#", "&")) else None
+        chan = find_channel(target) if target.startswith(("#", "&")) else None
+        line = f":{n}!{u}@{h} NOTICE {target} :{text}"
+        if chan is not None:
+            _ircd.sendto_channel_local(chan._cap, line)
+        elif tgt_client is not None:
+            _ircd.sendto_one(tgt_client._cap, line)
+
+    def numeric(self, target_client, num: int, *args):
+        """Send a numeric reply from this pseudo-client to *target_client*.
+
+        Parameters
+        ----------
+        target_client  A Client proxy.
+        num            Numeric code (e.g. 001).
+        *args          Parameters appended after the target nick.
+        """
+        if _ircd is None or self._cap is None:
+            return
+        if isinstance(target_client, Client):
+            _ircd.sendto_one(target_client._cap,
+                             f":{self.name} {num:03d} {target_client.name} "
+                             f"{' '.join(str(a) for a in args)}")
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
 
     def exit(self, reason: str = "Service unloaded") -> None:
         """Remove this pseudo-client from the network."""
@@ -811,6 +1257,16 @@ class PseudoClient:
             return
         _ircd.exit_pseudo_client(self._cap)
         self._cap = None
+
+    def as_client(self):
+        """Return a Client proxy for this pseudo-client (same underlying pointer).
+
+        Useful for passing to APIs that expect a Client.
+        Warning: the Client proxy becomes invalid after exit() is called.
+        """
+        if self._cap is None:
+            return None
+        return Client(self._cap)
 
     def __repr__(self):
         return f"<PseudoClient {self.name!r}>"

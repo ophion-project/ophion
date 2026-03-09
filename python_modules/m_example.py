@@ -7,6 +7,7 @@ Shows how to:
   - Use the ophion API (sendto_one, find_channel, log, me, etc.)
   - Schedule repeating and one-shot timers
   - Mutate client/channel state (set_vhost, set_suser, set_topic, disconnect)
+  - Iterate channels and clients (ophion.channels(), ophion.clients(), etc.)
   - Perform setup and teardown in modinit / moddeinit
 
 Load with:   /modload m_example.py
@@ -16,6 +17,9 @@ Once loaded, any connected client can try:
   /PYPING                → replies with a PONG
   /PYINFO                → server, runtime and Python module overview
   /PYINFO MODULES        → list loaded Ophion Python modules with commands/hooks/timers
+  /PYINFO CHANNELS       → list all channels with member counts and modes
+  /PYINFO USERS          → list all users currently on the network
+  /PYINFO TIMERS         → list active timer names
   /PYSET VHOST <host>    → change your own displayed hostname (oper only)
   /PYSET TOPIC <#chan> <text>  → set a channel topic (oper only)
 """
@@ -27,7 +31,7 @@ from ophion import me, log, find_client, find_channel
 # Module metadata — read by pymod.c and shown in MODLIST output.
 # Use plain 'version' and 'description', not the dunder forms.
 # ---------------------------------------------------------------------------
-version     = "0.2"
+version     = "0.4"
 description = "Example Python module for Ophion"
 
 
@@ -104,7 +108,44 @@ def cmd_pyinfo(client, source, parc, parv):
 
     subcommand = parv[1].upper() if parc > 1 else ""
 
-    if subcommand == "MODULES":
+    if subcommand == "CHANNELS":
+        chans = ophion.channels()
+        if not chans:
+            client.notice("No channels currently exist on this server.")
+            return
+        client.notice(f"--- Channels: {len(chans)} ---")
+        for ch in sorted(chans, key=lambda c: c.member_count, reverse=True):
+            client.notice(
+                f"  {ch.name}  [{ch.member_count} members]  modes:{ch.modes}"
+                + (f"  topic:{ch.topic[:40]}" if ch.topic else "")
+            )
+        return
+
+    elif subcommand == "USERS":
+        all_users = ophion.clients()
+        local_users = ophion.local_clients()
+        client.notice(f"--- Users: {len(all_users)} total, {len(local_users)} local ---")
+        for u in sorted(local_users, key=lambda c: c.name.lower()):
+            flags = []
+            if u.is_oper:   flags.append("oper")
+            if u.is_ssl:    flags.append("ssl")
+            if u.is_service: flags.append("svc")
+            if u.suser:     flags.append(f"acct:{u.suser}")
+            client.notice(
+                f"  {u.name}!{u.username}@{u.host}  [{u.server}]"
+                + (f"  ({', '.join(flags)})" if flags else "")
+            )
+        return
+
+    elif subcommand == "TIMERS":
+        names = ophion.active_timers()
+        if not names:
+            client.notice("No active Python timers.")
+        else:
+            client.notice(f"Active Python timers ({len(names)}): {', '.join(names)}")
+        return
+
+    elif subcommand == "MODULES":
         # Collect every sys.modules entry that looks like an Ophion Python module.
         py_mods = sorted(
             (name, mod)
@@ -138,6 +179,7 @@ def cmd_pyinfo(client, source, parc, parv):
     rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
     client.notice(f"Server   : {me.name}  (SID {me.id})")
+    client.notice(f"Uptime   : {ophion.uptime_str()}")
     client.notice(
         f"Python   : {sys.version.split()[0]}"
         f"  [{platform.python_implementation()} {platform.python_version()}]"
@@ -148,10 +190,17 @@ def cmd_pyinfo(client, source, parc, parv):
     )
     client.notice(f"PID      : {os.getpid()}")
     client.notice(f"Peak RSS : {rss_kb} KB")
+    local_count = len(ophion.local_clients())
+    total_count = len(ophion.clients())
+    chan_count   = len(ophion.channels())
+    client.notice(
+        f"Network  : {total_count} users ({local_count} local), {chan_count} channels"
+    )
     client.notice(
         f"PyMods   : {py_mod_count} loaded"
         + ("  (PYINFO MODULES for details)" if py_mod_count else "")
     )
+    client.notice("Subcommands: MODULES, CHANNELS, USERS, TIMERS")
     client.notice(f"Modpath  : {', '.join(p for p in sys.path if p)}")
 
 
@@ -162,6 +211,7 @@ def cmd_pyinfo(client, source, parc, parv):
 #   /PYSET VHOST <new-hostname>         — change your own vhost
 #   /PYSET TOPIC <#channel> <text>      — set a channel topic
 #   /PYSET SUSER <account>              — pretend to log in as account
+#   /PYSET KICK <#channel> <nick> [reason]  — kick a user from a channel
 # ---------------------------------------------------------------------------
 
 @ophion.command("PYSET", handlers=["oper"], min_params=2)
@@ -175,7 +225,10 @@ def cmd_pyset(client, source, parc, parv):
             return
         try:
             client.set_vhost(parv[2])
-            client.notice(f"Your hostname is now: {parv[2]}")
+            client.notice(
+                f"Your hostname is now: {parv[2]}"
+                f"  (real: {client.realhost})"
+            )
         except ValueError as e:
             client.notice(f"PYSET VHOST error: {e}")
 
@@ -188,7 +241,7 @@ def cmd_pyset(client, source, parc, parv):
             client.notice(f"No such channel: {parv[2]}")
             return
         try:
-            chan.set_topic(parv[3], setter=f"{client.name}!{client.username}@{client.host}")
+            chan.set_topic(parv[3], setter=client.hostmask)
             client.notice(f"Topic set on {chan.name}")
         except ValueError as e:
             client.notice(f"PYSET TOPIC error: {e}")
@@ -206,8 +259,22 @@ def cmd_pyset(client, source, parc, parv):
         except ValueError as e:
             client.notice(f"PYSET SUSER error: {e}")
 
+    elif sub == "KICK":
+        if parc < 4:
+            client.notice("Usage: PYSET KICK <#channel> <nick> [reason]")
+            return
+        chan = find_channel(parv[2])
+        if chan is None:
+            client.notice(f"No such channel: {parv[2]}")
+            return
+        reason = parv[4] if parc > 4 else "Requested by oper"
+        if chan.kick(parv[3], reason, kicker=client):
+            client.notice(f"Kicked {parv[3]} from {chan.name}")
+        else:
+            client.notice(f"{parv[3]} is not in {chan.name}")
+
     else:
-        client.notice("PYSET subcommands: VHOST, TOPIC, SUSER")
+        client.notice("PYSET subcommands: VHOST, TOPIC, SUSER, KICK")
 
 
 # ---------------------------------------------------------------------------
@@ -234,7 +301,12 @@ def on_channel_join(data):
 
 @ophion.hook("client_exit")
 def on_client_exit(data):
-    """Log client disconnections."""
-    client = data.client
+    """Log client disconnections.
+
+    The client_exit hook exposes the departing client as data.target
+    (or equivalently data.client — the API provides both spellings).
+    """
+    client = data.target   # data.client also works (alias provided by HookData)
     if client is not None:
-        log(f"m_example: {client.name} disconnected", level="main")
+        comment = data.comment or ""
+        log(f"m_example: {client.name} disconnected ({comment})", level="main")
