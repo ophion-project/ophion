@@ -107,6 +107,7 @@ static struct {
 	int      hook_id;
 	PyObject *handlers;   /* Python list of callables */
 	bool     active;
+	bool     dispatching; /* reentrancy guard — set while handlers are running */
 } py_hook_registry[PY_MAX_HOOK_NAMES];
 static int py_hook_count = 0;
 
@@ -239,7 +240,15 @@ py_log_exception(const char *context)
 	PyErr_Fetch(&type, &value, &tb);
 	PyErr_NormalizeException(&type, &value, &tb);
 
+	/*
+	 * PyObject_Str() can itself trigger Python code (e.g. __str__ methods).
+	 * If we're already in a RecursionError context with limited headroom,
+	 * this call may fail and leave a new exception pending.  Clear any such
+	 * secondary exception so it doesn't propagate to the caller.
+	 */
 	PyObject *str = PyObject_Str(value);
+	if (str == NULL)
+		PyErr_Clear();
 	const char *msg = str ? PyUnicode_AsUTF8(str) : "(unknown error)";
 
 	ilog(L_MAIN, "Python error in %s: %s", context, msg);
@@ -250,6 +259,8 @@ py_log_exception(const char *context)
 	Py_XDECREF(type);
 	Py_XDECREF(value);
 	Py_XDECREF(tb);
+	/* Ensure no exception leaks out of this function. */
+	PyErr_Clear();
 }
 
 /* =========================================================================
@@ -1434,6 +1445,19 @@ py_hook_dispatch(int slot, void *data)
 	if (slot < 0 || slot >= py_hook_count)
 		return;
 
+	/*
+	 * Reentrancy guard: if a Python hook handler calls back into an IRC
+	 * function that re-fires this same hook (e.g. a channel_join handler
+	 * that calls _bot.join(), or a set_suser handler that calls set_suser
+	 * again), we would recurse infinitely through py_hook_dispatch.
+	 * Drop the re-entrant call instead of crashing.
+	 */
+	if (py_hook_registry[slot].dispatching) {
+		ilog(L_MAIN, "pymod: dropping re-entrant call to hook '%s'",
+		     py_hook_registry[slot].name);
+		return;
+	}
+
 	PyObject *handlers = py_hook_registry[slot].handlers;
 	if (handlers == NULL)
 		return;
@@ -1482,6 +1506,7 @@ py_hook_dispatch(int slot, void *data)
 		Py_INCREF(hookdata);
 	}
 
+	py_hook_registry[slot].dispatching = true;
 	Py_ssize_t n = PyList_GET_SIZE(handlers);
 	for (Py_ssize_t i = 0; i < n; i++) {
 		PyObject *fn = PyList_GET_ITEM(handlers, i);
@@ -1490,6 +1515,7 @@ py_hook_dispatch(int slot, void *data)
 			py_log_exception("IRC hook handler");
 		Py_XDECREF(result);
 	}
+	py_hook_registry[slot].dispatching = false;
 
 	Py_DECREF(hookdata);
 	Py_DECREF(data_cap);
