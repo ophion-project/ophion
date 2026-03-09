@@ -1852,7 +1852,21 @@ error_exit_client(struct Client *client_p, int error)
 	char errmsg[255];
 	int current_error = op_get_sockerr(client_p->localClient->F);
 
-	SetIOError(client_p);
+	/*
+	 * For a real socket error (error != 0) mark IOError immediately so
+	 * close_connection() skips the send_queued() attempt on a broken
+	 * socket (a write would fail and produce a spurious dead_link entry).
+	 *
+	 * For a clean EOF (error == 0) the remote has half-closed the TCP
+	 * connection but can still receive data.  Deferring IOError until
+	 * close_connection() allows the queued "ERROR :Closing Link" message
+	 * to be delivered before the socket is shut down.  Without this the
+	 * client receives a bare EOF with no reason string, which IRC client
+	 * software reports as "reading data on socket: error 0 (connection
+	 * closed by peer)".
+	 */
+	if (error != 0)
+		SetIOError(client_p);
 
 	if (IsServer(client_p) || IsHandshake(client_p))
 	{

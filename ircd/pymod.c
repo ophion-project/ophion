@@ -111,6 +111,19 @@ static struct {
 } py_hook_registry[PY_MAX_HOOK_NAMES];
 static int py_hook_count = 0;
 
+/*
+ * Global Python dispatch depth counter.  Incremented by py_hook_dispatch()
+ * and py_cmd_dispatch() on entry, decremented on exit.  All Python callbacks
+ * (hooks and commands) run synchronously in the ircd event-loop thread, so
+ * a plain int is sufficient.
+ *
+ * When the depth would exceed PY_MAX_DISPATCH_DEPTH we drop the invocation
+ * and log a warning rather than letting an unconstrained call chain exhaust
+ * CPython's C-recursion budget and trigger _Py_FatalErrorFunc / SIGABRT.
+ */
+static int py_dispatch_depth = 0;
+#define PY_MAX_DISPATCH_DEPTH 50
+
 /* Forward declaration */
 static void py_hook_dispatch(int slot, void *data);
 
@@ -183,7 +196,9 @@ py_timer_fire(void *arg)
 	if (!t->active || t->callable == NULL)
 		return;
 
+	py_dispatch_depth++;
 	PyObject *result = PyObject_CallNoArgs(t->callable);
+	py_dispatch_depth--;
 	if (result == NULL)
 		py_log_exception("timer callback");
 	Py_XDECREF(result);
@@ -1949,6 +1964,13 @@ py_cmd_dispatch(int handler_type,
 	if (py_cmd_table == NULL || msgbuf_p == NULL || msgbuf_p->cmd == NULL)
 		return;
 
+	if (py_dispatch_depth >= PY_MAX_DISPATCH_DEPTH) {
+		ilog(L_MAIN, "pymod: dropping command '%s' — dispatch depth limit "
+		     "(%d) reached",
+		     msgbuf_p->cmd ? msgbuf_p->cmd : "?", PY_MAX_DISPATCH_DEPTH);
+		return;
+	}
+
 	/* Build uppercase command name */
 	char ucmd[32];
 	op_strlcpy(ucmd, msgbuf_p->cmd, sizeof ucmd);
@@ -1978,9 +2000,11 @@ py_cmd_dispatch(int handler_type,
 	PyObject *py_client = client_to_capsule(client_p);
 	PyObject *py_source = client_to_capsule(source_p);
 
+	py_dispatch_depth++;
 	PyObject *result = PyObject_CallFunction(handler, "OOiO",
 	                                         py_client, py_source,
 	                                         parc, py_parv);
+	py_dispatch_depth--;
 	if (result == NULL)
 		py_log_exception("IRC command handler");
 
@@ -2036,6 +2060,21 @@ py_hook_dispatch(int slot, void *data)
 		return;
 	}
 
+	/*
+	 * Global depth guard: detect cross-hook call chains that escape the
+	 * per-slot reentrancy check above.  A handler for hook A may call an
+	 * IRC function that fires hook B, whose handler fires hook C, and so
+	 * on.  Each level adds C stack frames; beyond PY_MAX_DISPATCH_DEPTH
+	 * nested levels we would exhaust CPython's C-recursion budget and
+	 * trigger a fatal abort.  Drop the call and log a warning instead.
+	 */
+	if (py_dispatch_depth >= PY_MAX_DISPATCH_DEPTH) {
+		ilog(L_MAIN, "pymod: dropping hook '%s' — dispatch depth limit "
+		     "(%d) reached", py_hook_registry[slot].name,
+		     PY_MAX_DISPATCH_DEPTH);
+		return;
+	}
+
 	PyObject *handlers = py_hook_registry[slot].handlers;
 	if (handlers == NULL)
 		return;
@@ -2085,6 +2124,7 @@ py_hook_dispatch(int slot, void *data)
 	}
 
 	py_hook_registry[slot].dispatching = true;
+	py_dispatch_depth++;
 	Py_ssize_t n = PyList_GET_SIZE(handlers);
 	for (Py_ssize_t i = 0; i < n; i++) {
 		PyObject *fn = PyList_GET_ITEM(handlers, i);
@@ -2093,6 +2133,7 @@ py_hook_dispatch(int slot, void *data)
 			py_log_exception("IRC hook handler");
 		Py_XDECREF(result);
 	}
+	py_dispatch_depth--;
 	py_hook_registry[slot].dispatching = false;
 
 	Py_DECREF(hookdata);
