@@ -65,34 +65,87 @@ The bridge has three layers:
    wraps these into a clean Python API.
 
    Methods in ophion._ircd:
-       sendto_one(client_cap, text)          → None
-       sendto_channel_local(chan_cap, text)   → None
-       find_client(nick)                      → Client capsule or None
-       find_named_client(name)                → Client capsule or None
-       find_channel(name)                     → Channel capsule or None
-       me_name()                              → str
-       me_id()                                → str
-       ilog(level_int, text)                  → None
-       snote(text)                            → None
-       client_name(cap)      client_host(cap)
-       client_sockhost(cap)  client_info(cap)
-       client_id(cap)        client_username(cap)
-       client_suser(cap)     client_is_oper(cap)
-       client_is_server(cap) client_is_person(cap)
+
+   Messaging:
+       sendto_one(client_cap, text)              → None
+       sendto_channel_local(chan_cap, text)       → None
+       broadcast_local(text)                      → None  (all local IsPerson clients)
+
+   Lookups:
+       find_client(nick)                          → Client capsule or None
+       find_named_client(name)                    → Client capsule or None
+       find_channel(name)                         → Channel capsule or None
+
+   Server identity:
+       me_name()                                  → str
+       me_id()                                    → str
+       uptime()                                   → int  (seconds since startup_time)
+
+   Logging:
+       ilog(level_int, text)                      → None
+       snote(text)                                → None
+       L_MAIN, L_SERVER                           → ilogfile enum values
+
+   Network enumeration:
+       all_clients()                              → list of Client capsules (all persons)
+       local_clients()                            → list of Client capsules (local only)
+       channel_members(ch_cap)                    → list of Client capsules
+       channel_local_members(ch_cap)              → list of Client capsules (local only)
+
+   Client attributes:
+       client_name(cap)       client_host(cap)
+       client_sockhost(cap)   client_info(cap)
+       client_id(cap)         client_username(cap)
+       client_suser(cap)      client_is_oper(cap)
+       client_is_server(cap)  client_is_person(cap)
        client_is_myconnect(cap)
-       channel_name(cap)     channel_topic(cap)
+       client_is_service(cap)                     → bool
+       client_is_ssl(cap)                         → bool
+       client_server_name(cap)                    → str
+       client_channels(cap)                       → list of Channel capsules
+       client_membership_flags(cap, ch_cap)       → int  (CHFL_* bitmask)
+       client_ts(cap)                             → int  (tsinfo / nick timestamp)
+       client_realhost(cap)                       → str  (orighost before vhost)
+
+   Channel attributes:
+       channel_name(cap)      channel_topic(cap)
        channel_member_count(cap)
+       channel_modes(cap)                         → str  (e.g. "+nts")
+       channel_ts(cap)                            → int  (channelts, creation timestamp)
+       channel_topic_info(cap)                    → str  ("nick!user@host" of setter)
+       channel_topic_time(cap)                    → int  (Unix timestamp of topic set)
+
+   Channel privilege manipulation:
+       channel_set_op(client_cap, chname)         → bool  (give +o, broadcast MODE)
+       channel_remove_op(client_cap, chname)      → bool  (take +o/+q, broadcast MODE)
+
+   Channel actions:
+       kick_from_channel(kicker_cap, target_cap,
+                         chname, reason)          → bool  (KICK + S2S + remove_user)
+       invite_to_channel(source_cap, target_cap,
+                         chname)                  → bool  (record invite + notify)
+
+   Hook data unpackers:
        hook_data_generic(cap)              → {'client': cap}
        hook_data_client(cap)               → {'client': cap, 'target': cap}
        hook_data_channel_activity(cap)     → {'client': cap, 'chptr': cap}
-       hook_data_privmsg_channel(cap)      → {'source_p': cap, 'chptr': cap,
-                                              'text': str, 'approved': int}
-       hook_data_privmsg_user(cap)         → {'source_p': cap, 'target_p': cap,
-                                              'text': str, 'approved': int}
-       hook_data_account_login(cap)        → {'client': cap,
-                                              'account_name': str}
+       hook_data_privmsg_channel(cap)      → {'msgtype': int, 'source_p': cap,
+                                              'chptr': cap, 'text': str,
+                                              'approved': int}
+       hook_data_privmsg_user(cap)         → {'msgtype': int, 'source_p': cap,
+                                              'target_p': cap, 'text': str,
+                                              'approved': int}
+       hook_data_account_login(cap)        → {'client': cap, 'account_name': str}
        hook_data_client_exit(cap)          → {'client': cap, 'comment': str}
-       L_MAIN, L_SERVER                    → ilogfile enum values
+
+   Hook approved write-back:
+       hook_data_set_approved(cap, hook_name, value) → None
+           Write the 'approved' int field back into the underlying C
+           hook_data_* struct.  Called automatically by HookData.__setattr__
+           when setting data.approved; do not call directly.
+           Supported hook names: privmsg_channel, notice_channel,
+           tagmsg_channel, privmsg_user, notice_user, doing_whois,
+           doing_whois_global, server_introduced, channel_ban, can_kick.
 
 
 Module lifecycle
@@ -180,24 +233,73 @@ Decorators:
 
 Client proxy (ophion.Client):
     Properties:  name, host, sockhost, info, id, username, suser,
-                 is_oper, is_server, is_person, is_local
-    Methods:     send(text)          — send a raw IRC line
-                 notice(text)        — NOTICE from server
-                 numeric(num, *args) — send numeric reply
+                 is_oper, is_server, is_person, is_local, is_service, is_ssl,
+                 server,        — name of the server this client is on
+                 realhost,      — hostname before dynamic vhost spoofing (orighost)
+                 ts,            — nick timestamp (tsinfo)
+                 hostmask,      — "nick!user@host"
+                 userhost       — "user@host"
+    Methods:     send(text)            — send a raw IRC line
+                 notice(text)          — NOTICE from server
+                 numeric(num, *args)   — send numeric reply
+                 set_vhost(host)       — change displayed hostname
+                 set_suser(account)    — set/clear services account name
+                 disconnect(reason)    — disconnect the client
+                 membership_in(ch)     — CHFL_* bitmask for channel membership
 
 Channel proxy (ophion.Channel):
-    Properties:  name (alias: chname), topic, member_count
-    Methods:     send(text)          — raw line to all local members
+    Properties:  name (alias: chname), topic, member_count, modes,
+                 ts,           — channel creation timestamp
+                 topic_info,   — "nick!user@host" of last topic setter
+                 topic_time    — Unix timestamp when topic was last set
+    Methods:     send(text)                    — raw line to all local members
+                 members()                     — list of Client proxies (all)
+                 local_members()               — list of Client proxies (local only)
+                 is_member(client)             — bool
+                 kick(target, reason, kicker)  — kick a user from the channel
+                 invite(target)                — send INVITE to a local user
+                 set_topic(text, setter)       — set the channel topic
+
+PseudoClient (returned by ophion.PseudoClient.create(...)):
+    Properties:  name, host, info, id, ident
+    Methods:     join(channel)        — join a channel
+                 part(channel)        — part a channel
+                 say(channel, text)   — PRIVMSG to channel
+                 notice(channel, t)   — NOTICE to channel
+                 send_to(client, t)   — PRIVMSG to a client
+                 voice_in(channel)    — give +v
+                 op_in(channel)       — give +o
+                 deop_in(channel)     — remove +o/+q
+                 quit(reason)         — remove the pseudo-client
 
 Server / utility:
     me.name, me.id
-    find_client(nick)           → Client or None
-    find_named_client(name)     → Client or None (includes servers)
-    find_channel(name)          → Channel or None
-    sendto_one(client, text)    → None
+    find_client(nick)             → Client or None
+    find_named_client(name)       → Client or None (includes servers)
+    find_channel(name)            → Channel or None
+    clients()                     → list of Client proxies (all persons on net)
+    local_clients()               → list of Client proxies (local only)
+    channels()                    → list of Channel proxies
+    active_timers()               → list of active timer names (str)
+    sendto_one(client, text)      → None
     sendto_channel(channel, text) → None
-    log(msg, level="main")      — write to ircd log (level: "main"|"server")
-    snote(msg)                  — SNO_GENERAL broadcast to opers
+    broadcast(text)               → None  (all local users)
+    uptime()                      → int   (seconds)
+    uptime_str()                  → str   (e.g. "3d 2h 14m 07s")
+    log(msg, level="main")        — write to ircd log (level: "main"|"server")
+    snote(msg)                    — SNO_GENERAL broadcast to opers
+    schedule(name, fn, interval)  — register a repeating timer
+    schedule_once(name, fn, delay)— register a one-shot timer
+    cancel_timer(name)            — cancel a timer by name
+
+Hook data (data.approved write-back):
+    Setting data.approved = 0 inside a hook handler writes the value directly
+    into the underlying C hook_data_* struct via hook_data_set_approved().
+    The action is blocked as seen by the ircd dispatch loop.  Supported hooks:
+        privmsg_channel  notice_channel  tagmsg_channel
+        privmsg_user     notice_user
+        doing_whois      doing_whois_global  server_introduced
+        channel_ban      can_kick
 
 
 Constraints and thread safety
@@ -250,26 +352,41 @@ Load / unload:
     /MODLOAD m_example.py
     /MODUNLOAD m_example.py
 
-Commands registered by the example:
+Commands registered by the example (v0.4):
 
     PYPING [text]
         Echoes text back to the caller as a server NOTICE.  If no argument
         is given, replies with "pong".
 
-    PYINFO [MODULES]
+    PYINFO [subcommand]
         Without argument — sends a runtime overview to the caller:
             Server   : server name  (SID sid)
+            Uptime   : human-readable uptime ("3d 2h 14m 07s")
             Python   : version  [implementation]
             Platform : OS release  (arch)
             PID      : ircd process id
             Peak RSS : peak resident set size in KB
+            Network  : total users (local), channel count
             PyMods   : count of loaded Ophion Python modules
             Modpath  : Python module search path
 
-        With argument MODULES — lists every currently loaded Ophion
-        Python module (identified by _ophion_commands / _ophion_hooks
-        attributes in sys.modules) with its version, description,
-        registered command names, and registered hook names.
+        MODULES — lists every currently loaded Ophion Python module
+            (identified by _ophion_commands / _ophion_hooks attributes in
+            sys.modules) with version, description, command names, hook
+            names, and timer names.
+
+        CHANNELS — summary of all active channels (name, member count, topic).
+
+        USERS — list of locally connected users with host, account, SSL flag.
+
+        TIMERS — names of currently active Python timers.
+
+    PYSET <subcommand> ...   (oper only)
+        VHOST <host>              — change your own displayed hostname
+                                    (reply shows real host alongside new host)
+        TOPIC <#channel> <text>   — set a channel topic (setter = your hostmask)
+        SUSER <account>           — set or clear a services account name
+        KICK <#channel> <nick> [reason]  — kick a user from a channel
 
 Hooks registered by the example:
 

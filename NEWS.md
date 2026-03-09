@@ -48,7 +48,78 @@ including wolfSSL cmake build, vcpkg dependencies, and `meson setup` flags.
 
 ---
 
-#### m_news fixes (2026)
+#### Python module bridge — second-wave API improvements (2026)
+
+The `ophion` Python package has been substantially extended with new C extension
+functions and Python-layer wrappers.
+
+**Critical bug fix — `data.approved` write-back**
+
+Setting `data.approved = 0` inside a `@ophion.hook` handler now correctly
+blocks the underlying action.  Previously the assignment only modified the
+Python cache dict; the C dispatch loop reads `hook_data_*.approved` from the
+C struct directly after calling Python, so the block was silently ignored.
+A new `_ircd.hook_data_set_approved(cap, hook_name, value)` C function selects
+the correct struct type by hook name and writes into C memory.  The following
+hooks support a writable `approved` field:
+  - `privmsg_channel`, `notice_channel`, `tagmsg_channel`
+  - `privmsg_user`, `notice_user`
+  - `doing_whois`, `doing_whois_global`, `server_introduced`,
+    `channel_ban`, `can_kick`
+
+**New channel operations**
+
+- `channel.kick(target, reason="Requested", kicker=None)` — broadcast a KICK
+  line to all local members, propagate to linked servers via S2S, and remove
+  the user from the channel membership list.  Accepts a `Client` proxy or nick
+  string; `kicker=None` uses the server itself as the kicker source.
+- `channel.invite(target)` — record an invite in the channel's `invites` list
+  and the user's `invited` list, then notify the target with an INVITE message.
+  Accepts a `Client` proxy or nick string.  Only local targets are supported.
+- `channel.local_members()` — return `Client` proxies for locally connected
+  members only by iterating `ch->locmembers` instead of the full network-wide
+  member list.  Significantly more efficient when only local sends are needed.
+
+**New channel properties**
+
+- `channel.ts` — channel creation timestamp (`channelts`, Unix epoch).
+- `channel.topic_info` — `"nick!user@host"` string of the last topic setter.
+- `channel.topic_time` — Unix timestamp when the topic was last set.
+
+**New client properties**
+
+- `client.realhost` — original hostname before any dynamic vhost spoofing
+  (`orighost` field on `struct Client`).
+- `client.ts` — nick timestamp (`tsinfo`).
+- `client.hostmask` — convenience property returning `"nick!user@host"`.
+- `client.userhost` — convenience property returning `"user@host"`.
+
+**Channel privilege manipulation (for service/bot pseudo-clients)**
+
+- `pseudoclient.op_in(channel)` — give `+o` in the named channel; broadcasts
+  `MODE +o` locally and propagates to linked servers.
+- `pseudoclient.deop_in(channel)` — remove `+o`/`+q`; broadcasts `MODE -o`
+  (or `-qo` if the client also holds `+q`).
+
+**Server-level utilities**
+
+- `ophion.uptime()` — integer seconds the server has been running.
+- `ophion.uptime_str()` — human-readable string, e.g. `"3d 2h 14m 07s"`.
+- `ophion.broadcast(text)` — send a raw IRC protocol line to every locally
+  connected user (wraps `sendto_one` over `lclient_list`).
+
+**m_example.py (v0.4)**
+
+- `PYINFO` default view now shows server uptime and a network summary
+  (total users, local users, channel count).
+- `PYSET TOPIC` uses `client.hostmask` instead of a manual format string.
+- `PYSET VHOST` shows the real hostname alongside the new vhost.
+- New `PYSET KICK <#channel> <nick> [reason]` subcommand demonstrates
+  `channel.kick()`.
+
+---
+
+
 
 - **Crash under network outage (`python_modules/m_news.py`)**: when external
   RSS feeds became unreachable, `_refresh_all()` spawned one thread per source
