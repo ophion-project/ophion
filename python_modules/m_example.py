@@ -7,6 +7,7 @@ Shows how to:
   - Use the ophion API (sendto_one, find_channel, log, me, etc.)
   - Schedule repeating and one-shot timers
   - Mutate client/channel state (set_vhost, set_suser, set_topic, disconnect)
+  - Iterate channels and clients (ophion.channels(), ophion.clients(), etc.)
   - Perform setup and teardown in modinit / moddeinit
 
 Load with:   /modload m_example.py
@@ -16,6 +17,9 @@ Once loaded, any connected client can try:
   /PYPING                → replies with a PONG
   /PYINFO                → server, runtime and Python module overview
   /PYINFO MODULES        → list loaded Ophion Python modules with commands/hooks/timers
+  /PYINFO CHANNELS       → list all channels with member counts and modes
+  /PYINFO USERS          → list all users currently on the network
+  /PYINFO TIMERS         → list active timer names
   /PYSET VHOST <host>    → change your own displayed hostname (oper only)
   /PYSET TOPIC <#chan> <text>  → set a channel topic (oper only)
 """
@@ -27,7 +31,7 @@ from ophion import me, log, find_client, find_channel
 # Module metadata — read by pymod.c and shown in MODLIST output.
 # Use plain 'version' and 'description', not the dunder forms.
 # ---------------------------------------------------------------------------
-version     = "0.2"
+version     = "0.3"
 description = "Example Python module for Ophion"
 
 
@@ -104,7 +108,44 @@ def cmd_pyinfo(client, source, parc, parv):
 
     subcommand = parv[1].upper() if parc > 1 else ""
 
-    if subcommand == "MODULES":
+    if subcommand == "CHANNELS":
+        chans = ophion.channels()
+        if not chans:
+            client.notice("No channels currently exist on this server.")
+            return
+        client.notice(f"--- Channels: {len(chans)} ---")
+        for ch in sorted(chans, key=lambda c: c.member_count, reverse=True):
+            client.notice(
+                f"  {ch.name}  [{ch.member_count} members]  modes:{ch.modes}"
+                + (f"  topic:{ch.topic[:40]}" if ch.topic else "")
+            )
+        return
+
+    elif subcommand == "USERS":
+        all_users = ophion.clients()
+        local_users = ophion.local_clients()
+        client.notice(f"--- Users: {len(all_users)} total, {len(local_users)} local ---")
+        for u in sorted(local_users, key=lambda c: c.name.lower()):
+            flags = []
+            if u.is_oper:   flags.append("oper")
+            if u.is_ssl:    flags.append("ssl")
+            if u.is_service: flags.append("svc")
+            if u.suser:     flags.append(f"acct:{u.suser}")
+            client.notice(
+                f"  {u.name}!{u.username}@{u.host}  [{u.server}]"
+                + (f"  ({', '.join(flags)})" if flags else "")
+            )
+        return
+
+    elif subcommand == "TIMERS":
+        names = ophion.active_timers()
+        if not names:
+            client.notice("No active Python timers.")
+        else:
+            client.notice(f"Active Python timers ({len(names)}): {', '.join(names)}")
+        return
+
+    elif subcommand == "MODULES":
         # Collect every sys.modules entry that looks like an Ophion Python module.
         py_mods = sorted(
             (name, mod)
@@ -152,6 +193,7 @@ def cmd_pyinfo(client, source, parc, parv):
         f"PyMods   : {py_mod_count} loaded"
         + ("  (PYINFO MODULES for details)" if py_mod_count else "")
     )
+    client.notice("Subcommands: MODULES, CHANNELS, USERS, TIMERS")
     client.notice(f"Modpath  : {', '.join(p for p in sys.path if p)}")
 
 
@@ -234,7 +276,12 @@ def on_channel_join(data):
 
 @ophion.hook("client_exit")
 def on_client_exit(data):
-    """Log client disconnections."""
-    client = data.client
+    """Log client disconnections.
+
+    The client_exit hook exposes the departing client as data.target
+    (or equivalently data.client — the API provides both spellings).
+    """
+    client = data.target   # data.client also works (alias provided by HookData)
     if client is not None:
-        log(f"m_example: {client.name} disconnected", level="main")
+        comment = data.comment or ""
+        log(f"m_example: {client.name} disconnected ({comment})", level="main")

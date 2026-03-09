@@ -1280,6 +1280,181 @@ _ircd_pseudo_client_privmsg(PyObject *self, PyObject *args)
 	Py_RETURN_TRUE;
 }
 
+/* _ircd.all_clients() → list of capsules for every person on the network.
+ * Iterates global_client_list and returns persons (IsPerson) only. */
+static PyObject *
+_ircd_all_clients(PyObject *self, PyObject *args)
+{
+	(void)self; (void)args;
+	PyObject *list = PyList_New(0);
+	if (!list) return NULL;
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, global_client_list.head) {
+		struct Client *c = ptr->data;
+		if (!IsPerson(c)) continue;
+		PyObject *cap = client_to_capsule(c);
+		if (cap) {
+			PyList_Append(list, cap);
+			Py_DECREF(cap);
+		}
+	}
+	return list;
+}
+
+/* _ircd.local_clients() → list of capsules for locally connected persons. */
+static PyObject *
+_ircd_local_clients(PyObject *self, PyObject *args)
+{
+	(void)self; (void)args;
+	PyObject *list = PyList_New(0);
+	if (!list) return NULL;
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, lclient_list.head) {
+		struct Client *c = ptr->data;
+		if (!IsPerson(c)) continue;
+		PyObject *cap = client_to_capsule(c);
+		if (cap) {
+			PyList_Append(list, cap);
+			Py_DECREF(cap);
+		}
+	}
+	return list;
+}
+
+/* _ircd.channel_members(ch_cap) → list of client capsules for all members. */
+static PyObject *
+_ircd_channel_members(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+
+	PyObject *list = PyList_New(0);
+	if (!list) return NULL;
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, ch->members.head) {
+		struct membership *ms = ptr->data;
+		if (!ms || !ms->client_p) continue;
+		PyObject *ccap = client_to_capsule(ms->client_p);
+		if (ccap) {
+			PyList_Append(list, ccap);
+			Py_DECREF(ccap);
+		}
+	}
+	return list;
+}
+
+/* _ircd.client_is_service(cap) → bool — True if FLAGS_SERVICE is set. */
+static PyObject *
+_ircd_client_is_service(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	return PyBool_FromLong((c->flags & FLAGS_SERVICE) ? 1 : 0);
+}
+
+/* _ircd.client_server_name(cap) → str — name of the server this client is on. */
+static PyObject *
+_ircd_client_server_name(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	const char *sname = (c->servptr && c->servptr->name) ? c->servptr->name : "";
+	return PyUnicode_FromString(sname);
+}
+
+/* _ircd.client_channels(cap) → list of channel capsules the client is in. */
+static PyObject *
+_ircd_client_channels(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+
+	PyObject *list = PyList_New(0);
+	if (!list) return NULL;
+	if (!c->user) return list;  /* not a person */
+
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, c->user->channel.head) {
+		struct membership *ms = ptr->data;
+		if (!ms || !ms->chptr) continue;
+		PyObject *chcap = channel_to_capsule(ms->chptr);
+		if (chcap) {
+			PyList_Append(list, chcap);
+			Py_DECREF(chcap);
+		}
+	}
+	return list;
+}
+
+/* _ircd.channel_modes(ch_cap) → str — mode string for the channel (e.g. "+nts"). */
+static PyObject *
+_ircd_channel_modes(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+	/* channel_modes() from channel.h — returns a static buffer string */
+	const char *modes = channel_modes(ch, &me);
+	return PyUnicode_FromString(modes ? modes : "");
+}
+
+/* _ircd.active_timers() → list of active timer name strings. */
+static PyObject *
+_ircd_active_timers(PyObject *self, PyObject *args)
+{
+	(void)self; (void)args;
+	PyObject *list = PyList_New(0);
+	if (!list) return NULL;
+	for (int i = 0; i < py_timer_count; i++) {
+		if (!py_timer_slots[i].active) continue;
+		PyObject *nm = PyUnicode_FromString(py_timer_slots[i].name);
+		if (nm) {
+			PyList_Append(list, nm);
+			Py_DECREF(nm);
+		}
+	}
+	return list;
+}
+
+/* _ircd.client_is_ssl(cap) → bool — True if the client connected via TLS. */
+static PyObject *
+_ircd_client_is_ssl(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	/* IsSSL dereferences localClient; only valid for local connections. */
+	bool ssl = MyConnect(c) && c->localClient && (c->localClient->localflags & LFLAGS_SSL);
+	return PyBool_FromLong(ssl ? 1 : 0);
+}
+
+/* _ircd.client_membership_flags(client_cap, channel_cap) → int
+ * Returns the CHFL_* membership flags for the client in the channel,
+ * or -1 if the client is not a member. */
+static PyObject *
+_ircd_client_membership_flags(PyObject *self, PyObject *args)
+{
+	PyObject *ccap, *chcap; (void)self;
+	if (!PyArg_ParseTuple(args, "OO", &ccap, &chcap)) return NULL;
+	struct Client  *c  = capsule_to_client(ccap);
+	struct Channel *ch = capsule_to_channel(chcap);
+	if (!c)  { PyErr_SetString(PyExc_ValueError, "invalid client");  return NULL; }
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+	struct membership *ms = find_channel_membership(ch, c);
+	if (!ms) return PyLong_FromLong(-1L);
+	return PyLong_FromLong((long)(ms->flags & (CHFL_VOICE | CHFL_CHANOP | CHFL_OWNER)));
+}
+
 static PyMethodDef ircd_methods[] = {
 	{ "sendto_one",                   _ircd_sendto_one,                   METH_VARARGS, NULL },
 	{ "sendto_channel_local",         _ircd_sendto_channel_local,         METH_VARARGS, NULL },
@@ -1330,6 +1505,20 @@ static PyMethodDef ircd_methods[] = {
 	{ "pseudo_client_privmsg",        _ircd_pseudo_client_privmsg,        METH_VARARGS, NULL },
 	{ "pseudo_client_is_member",      _ircd_pseudo_client_is_member,      METH_VARARGS, NULL },
 	{ "channel_set_voice",            _ircd_channel_set_voice,            METH_VARARGS, NULL },
+	/* Network enumeration */
+	{ "all_clients",                  _ircd_all_clients,                  METH_NOARGS,  NULL },
+	{ "local_clients",                _ircd_local_clients,                METH_NOARGS,  NULL },
+	{ "channel_members",              _ircd_channel_members,              METH_VARARGS, NULL },
+	/* Additional client attributes */
+	{ "client_is_service",            _ircd_client_is_service,            METH_VARARGS, NULL },
+	{ "client_server_name",           _ircd_client_server_name,           METH_VARARGS, NULL },
+	{ "client_channels",              _ircd_client_channels,              METH_VARARGS, NULL },
+	{ "client_is_ssl",                _ircd_client_is_ssl,                METH_VARARGS, NULL },
+	{ "client_membership_flags",      _ircd_client_membership_flags,      METH_VARARGS, NULL },
+	/* Additional channel attributes */
+	{ "channel_modes",                _ircd_channel_modes,                METH_VARARGS, NULL },
+	/* Timer introspection */
+	{ "active_timers",                _ircd_active_timers,                METH_NOARGS,  NULL },
 	{ NULL, NULL, 0, NULL }
 };
 
@@ -1352,9 +1541,14 @@ PyInit_ophion_ircd(void)
 	if (m == NULL)
 		return NULL;
 
-	/* Expose log-file destination constants (ilogfile enum) */
+	/* Log-file destination constants */
 	PyModule_AddIntConstant(m, "L_MAIN",   L_MAIN);
 	PyModule_AddIntConstant(m, "L_SERVER", L_SERVER);
+
+	/* Membership flag constants (returned by client_membership_flags) */
+	PyModule_AddIntConstant(m, "CHFL_VOICE",   CHFL_VOICE);
+	PyModule_AddIntConstant(m, "CHFL_CHANOP",  CHFL_CHANOP);
+	PyModule_AddIntConstant(m, "CHFL_OWNER",   CHFL_OWNER);
 
 	return m;
 }
