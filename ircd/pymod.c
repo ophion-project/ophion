@@ -1280,6 +1280,373 @@ _ircd_pseudo_client_privmsg(PyObject *self, PyObject *args)
 	Py_RETURN_TRUE;
 }
 
+/* =========================================================================
+ * Approved write-back
+ * =========================================================================
+ *
+ * Many hooks expose an 'approved' int that controls whether an action is
+ * allowed to proceed.  Python code writing data.approved = 0 must reach
+ * back into the C hook_data struct; modifying only the Python cache dict
+ * is silently ignored by the C dispatch loop.
+ *
+ * We select the correct struct type by matching the hook name string that
+ * py_hook_dispatch() already passes into _make_hookdata().
+ */
+
+/* _ircd.hook_data_set_approved(cap, hook_name, value) */
+static PyObject *
+_ircd_hook_data_set_approved(PyObject *self, PyObject *args)
+{
+	PyObject   *cap;
+	const char *hook_name;
+	int         value;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "Osi", &cap, &hook_name, &value))
+		return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr)
+		return NULL;  /* PyCapsule_GetPointer already set an exception */
+
+	if (strcmp(hook_name, "privmsg_channel") == 0 ||
+	    strcmp(hook_name, "notice_channel")  == 0 ||
+	    strcmp(hook_name, "tagmsg_channel")  == 0) {
+		((hook_data_privmsg_channel *)ptr)->approved = value;
+	} else if (strcmp(hook_name, "privmsg_user") == 0 ||
+	           strcmp(hook_name, "notice_user")  == 0) {
+		((hook_data_privmsg_user *)ptr)->approved = value;
+	} else if (strcmp(hook_name, "doing_whois")        == 0 ||
+	           strcmp(hook_name, "doing_whois_global")  == 0 ||
+	           strcmp(hook_name, "server_introduced")   == 0 ||
+	           strcmp(hook_name, "channel_ban")         == 0 ||
+	           strcmp(hook_name, "can_kick")            == 0) {
+		((hook_data_client *)ptr)->approved = value;
+	} else {
+		PyErr_Format(PyExc_ValueError,
+		             "hook '%s' does not have a writable 'approved' field",
+		             hook_name);
+		return NULL;
+	}
+	Py_RETURN_NONE;
+}
+
+/* =========================================================================
+ * kick / invite
+ * ====================================================================== */
+
+/*
+ * _ircd.kick_from_channel(kicker_cap, target_cap, chname, reason)
+ *
+ * Kick *target* from the named channel as if *kicker* issued the KICK.
+ * kicker_cap may be a client capsule or None (uses &me as kicker).
+ * Returns True on success, False if target not in channel or lookup fails.
+ */
+static PyObject *
+_ircd_kick_from_channel(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject   *kicker_cap, *target_cap;
+	const char *chname, *reason;
+	if (!PyArg_ParseTuple(args, "OOss", &kicker_cap, &target_cap, &chname, &reason))
+		return NULL;
+
+	struct Client *kicker = (kicker_cap == Py_None)
+	    ? &me : capsule_to_client(kicker_cap);
+	struct Client *target = capsule_to_client(target_cap);
+
+	if (!target) { PyErr_SetString(PyExc_ValueError, "invalid target capsule"); return NULL; }
+	if (!kicker) { PyErr_SetString(PyExc_ValueError, "invalid kicker capsule"); return NULL; }
+
+	struct Channel *chptr = find_channel(chname);
+	if (!chptr) Py_RETURN_FALSE;
+
+	struct membership *msptr = find_channel_membership(chptr, target);
+	if (!msptr) Py_RETURN_FALSE;  /* not in channel */
+
+	char safe_reason[REASONLEN + 1];
+	op_strlcpy(safe_reason, reason, sizeof(safe_reason));
+
+	/* Broadcast KICK to local members. */
+	sendto_channel_local(kicker, ALL_MEMBERS, chptr,
+	                     ":%s!%s@%s KICK %s %s :%s",
+	                     kicker->name, kicker->username, kicker->host,
+	                     chname, target->name, safe_reason);
+
+	/* Propagate to linked servers. */
+	sendto_server(kicker, chptr, CAP_TS6, NOCAPS,
+	              ":%s KICK %s %s :%s",
+	              use_id(kicker), chname, use_id(target), safe_reason);
+
+	remove_user_from_channel(msptr);
+	Py_RETURN_TRUE;
+}
+
+/*
+ * _ircd.invite_to_channel(source_cap, target_cap, chname)
+ *
+ * Record an invitation from *source* to *target* for the named channel
+ * and notify the target.  source_cap may be None to send from &me.
+ * Returns True if the invite was recorded, False if target already invited.
+ */
+static PyObject *
+_ircd_invite_to_channel(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject   *source_cap, *target_cap;
+	const char *chname;
+	if (!PyArg_ParseTuple(args, "OOs", &source_cap, &target_cap, &chname))
+		return NULL;
+
+	struct Client *source = (source_cap == Py_None)
+	    ? &me : capsule_to_client(source_cap);
+	struct Client *target = capsule_to_client(target_cap);
+
+	if (!source) { PyErr_SetString(PyExc_ValueError, "invalid source capsule"); return NULL; }
+	if (!target || !target->user) {
+		PyErr_SetString(PyExc_ValueError, "invalid target capsule or non-person target");
+		return NULL;
+	}
+	if (!MyConnect(target)) Py_RETURN_FALSE;  /* can only invite local clients */
+
+	/* Check if already invited (avoid duplicates). */
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, target->user->invited.head) {
+		struct Channel *ch = ptr->data;
+		if (ch && irccmp(ch->chname, chname) == 0)
+			Py_RETURN_FALSE;  /* already invited */
+	}
+
+	struct Channel *chptr = find_channel(chname);
+	if (!chptr) Py_RETURN_FALSE;
+
+	/* Record the invite in both lists. */
+	op_dlinkAddAlloc(target, &chptr->invites);
+	op_dlinkAddAlloc(chptr, &target->user->invited);
+
+	/* Notify the target. */
+	sendto_one(target, ":%s!%s@%s INVITE %s :%s",
+	           source->name, source->username, source->host,
+	           target->name, chname);
+	Py_RETURN_TRUE;
+}
+
+/* =========================================================================
+ * Additional client / channel metadata accessors
+ * ====================================================================== */
+
+/* _ircd.client_ts(cap) → int — tsinfo (nick timestamp / signon TS). */
+static PyObject *
+_ircd_client_ts(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	return PyLong_FromLongLong((long long)c->tsinfo);
+}
+
+/* _ircd.client_realhost(cap) → str — hostname before dynamic spoofing. */
+static PyObject *
+_ircd_client_realhost(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Client *c = capsule_to_client(cap);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
+	return PyUnicode_FromString(c->orighost[0] ? c->orighost : c->host);
+}
+
+/* _ircd.channel_ts(cap) → int — channel creation timestamp. */
+static PyObject *
+_ircd_channel_ts(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+	return PyLong_FromLongLong((long long)ch->channelts);
+}
+
+/* _ircd.channel_topic_info(cap) → str — "setter!user@host" string for topic. */
+static PyObject *
+_ircd_channel_topic_info(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+	return PyUnicode_FromString(ch->topic_info ? ch->topic_info : "");
+}
+
+/* _ircd.channel_topic_time(cap) → int — Unix timestamp when topic was set. */
+static PyObject *
+_ircd_channel_topic_time(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+	return PyLong_FromLongLong((long long)ch->topic_time);
+}
+
+/* _ircd.channel_local_members(ch_cap) → list of capsules for local members only. */
+static PyObject *
+_ircd_channel_local_members(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+	struct Channel *ch = capsule_to_channel(cap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel"); return NULL; }
+
+	PyObject *list = PyList_New(0);
+	if (!list) return NULL;
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, ch->locmembers.head) {
+		struct membership *ms = ptr->data;
+		if (!ms || !ms->client_p) continue;
+		PyObject *ccap = client_to_capsule(ms->client_p);
+		if (ccap) {
+			PyList_Append(list, ccap);
+			Py_DECREF(ccap);
+		}
+	}
+	return list;
+}
+
+/* =========================================================================
+ * Channel op/deop (for pseudo-client service bots)
+ * ====================================================================== */
+
+/*
+ * _ircd.channel_set_op(client_cap, chname) → bool
+ *
+ * Give +o (channel operator) to the client in the named channel.
+ * Broadcasts MODE +o and propagates to linked servers.
+ */
+static PyObject *
+_ircd_channel_set_op(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	const char *chname;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &chname)) return NULL;
+
+	struct Client *c = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
+	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
+
+	struct Channel *chptr = find_channel(chname);
+	if (!chptr) Py_RETURN_FALSE;
+
+	struct membership *msptr = find_channel_membership(chptr, c);
+	if (!msptr) Py_RETURN_FALSE;
+
+	if (msptr->flags & CHFL_CHANOP) Py_RETURN_TRUE;  /* already op */
+
+	msptr->flags |= CHFL_CHANOP;
+	channel_recompute_membership(msptr);
+
+	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
+	                     ":%s MODE %s +o %s",
+	                     me.name, chptr->chname, c->name);
+	sendto_server(NULL, chptr, CAP_TS6, NOCAPS,
+	              ":%s MODE %s +o %s",
+	              me.id, chptr->chname, c->id);
+	Py_RETURN_TRUE;
+}
+
+/*
+ * _ircd.channel_remove_op(client_cap, chname) → bool
+ *
+ * Remove +o (and +q/+v) from the client in the named channel.
+ */
+static PyObject *
+_ircd_channel_remove_op(PyObject *self, PyObject *args)
+{
+	(void)self;
+	PyObject *cap;
+	const char *chname;
+	if (!PyArg_ParseTuple(args, "Os", &cap, &chname)) return NULL;
+
+	struct Client *c = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
+	if (!c) { PyErr_Clear(); Py_RETURN_FALSE; }
+
+	struct Channel *chptr = find_channel(chname);
+	if (!chptr) Py_RETURN_FALSE;
+
+	struct membership *msptr = find_channel_membership(chptr, c);
+	if (!msptr) Py_RETURN_FALSE;
+
+	if (!(msptr->flags & (CHFL_CHANOP | CHFL_OWNER))) Py_RETURN_TRUE;  /* not op */
+
+	/* Build mode string for exactly the flags being removed */
+	char modestr[4] = "+";
+	char params[NICKLEN * 2 + 4];
+	int  mlen = 1;
+	params[0] = '\0';
+
+	if (msptr->flags & CHFL_OWNER)  { modestr[mlen++] = 'q'; }
+	if (msptr->flags & CHFL_CHANOP) { modestr[mlen++] = 'o'; }
+	modestr[0] = '-';
+	modestr[mlen] = '\0';
+
+	msptr->flags &= ~(CHFL_CHANOP | CHFL_OWNER);
+	channel_recompute_membership(msptr);
+
+	/* Build repeated nick/id params */
+	char nick_params[NICKLEN * 3 + 8];
+	char id_params[IDLEN * 3 + 8];
+	nick_params[0] = id_params[0] = '\0';
+	for (int i = 1; i < mlen; i++) {
+		if (nick_params[0]) op_strlcat(nick_params, " ", sizeof(nick_params));
+		op_strlcat(nick_params, c->name, sizeof(nick_params));
+		if (id_params[0])   op_strlcat(id_params,  " ", sizeof(id_params));
+		op_strlcat(id_params, c->id,   sizeof(id_params));
+	}
+	(void)params;
+
+	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
+	                     ":%s MODE %s %s %s",
+	                     me.name, chptr->chname, modestr, nick_params);
+	sendto_server(NULL, chptr, CAP_TS6, NOCAPS,
+	              ":%s MODE %s %s %s",
+	              me.id, chptr->chname, modestr, id_params);
+	Py_RETURN_TRUE;
+}
+
+/* =========================================================================
+ * Server-level utilities
+ * ====================================================================== */
+
+/* _ircd.uptime() → int — seconds elapsed since server started. */
+static PyObject *
+_ircd_uptime(PyObject *self, PyObject *args)
+{
+	(void)self; (void)args;
+	return PyLong_FromLongLong((long long)(op_current_time() - startup_time));
+}
+
+/*
+ * _ircd.broadcast_local(text)
+ *
+ * Send a raw IRC line to every locally connected person.
+ */
+static PyObject *
+_ircd_broadcast_local(PyObject *self, PyObject *args)
+{
+	const char *text;
+	(void)self;
+	if (!PyArg_ParseTuple(args, "s", &text))
+		return NULL;
+
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, lclient_list.head) {
+		struct Client *c = ptr->data;
+		if (IsPerson(c))
+			sendto_one(c, "%s", text);
+	}
+	Py_RETURN_NONE;
+}
+
 /* _ircd.all_clients() → list of capsules for every person on the network.
  * Iterates global_client_list and returns persons (IsPerson) only. */
 static PyObject *
@@ -1509,14 +1876,31 @@ static PyMethodDef ircd_methods[] = {
 	{ "all_clients",                  _ircd_all_clients,                  METH_NOARGS,  NULL },
 	{ "local_clients",                _ircd_local_clients,                METH_NOARGS,  NULL },
 	{ "channel_members",              _ircd_channel_members,              METH_VARARGS, NULL },
+	{ "channel_local_members",        _ircd_channel_local_members,        METH_VARARGS, NULL },
 	/* Additional client attributes */
 	{ "client_is_service",            _ircd_client_is_service,            METH_VARARGS, NULL },
 	{ "client_server_name",           _ircd_client_server_name,           METH_VARARGS, NULL },
 	{ "client_channels",              _ircd_client_channels,              METH_VARARGS, NULL },
 	{ "client_is_ssl",                _ircd_client_is_ssl,                METH_VARARGS, NULL },
 	{ "client_membership_flags",      _ircd_client_membership_flags,      METH_VARARGS, NULL },
+	{ "client_ts",                    _ircd_client_ts,                    METH_VARARGS, NULL },
+	{ "client_realhost",              _ircd_client_realhost,              METH_VARARGS, NULL },
 	/* Additional channel attributes */
 	{ "channel_modes",                _ircd_channel_modes,                METH_VARARGS, NULL },
+	{ "channel_ts",                   _ircd_channel_ts,                   METH_VARARGS, NULL },
+	{ "channel_topic_info",           _ircd_channel_topic_info,           METH_VARARGS, NULL },
+	{ "channel_topic_time",           _ircd_channel_topic_time,           METH_VARARGS, NULL },
+	/* Channel privilege manipulation */
+	{ "channel_set_op",               _ircd_channel_set_op,               METH_VARARGS, NULL },
+	{ "channel_remove_op",            _ircd_channel_remove_op,            METH_VARARGS, NULL },
+	/* Kick / invite */
+	{ "kick_from_channel",            _ircd_kick_from_channel,            METH_VARARGS, NULL },
+	{ "invite_to_channel",            _ircd_invite_to_channel,            METH_VARARGS, NULL },
+	/* Hook data write-back */
+	{ "hook_data_set_approved",       _ircd_hook_data_set_approved,       METH_VARARGS, NULL },
+	/* Server utilities */
+	{ "uptime",                       _ircd_uptime,                       METH_NOARGS,  NULL },
+	{ "broadcast_local",              _ircd_broadcast_local,              METH_VARARGS, NULL },
 	/* Timer introspection */
 	{ "active_timers",                _ircd_active_timers,                METH_NOARGS,  NULL },
 	{ NULL, NULL, 0, NULL }

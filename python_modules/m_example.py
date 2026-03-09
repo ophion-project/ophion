@@ -31,7 +31,7 @@ from ophion import me, log, find_client, find_channel
 # Module metadata — read by pymod.c and shown in MODLIST output.
 # Use plain 'version' and 'description', not the dunder forms.
 # ---------------------------------------------------------------------------
-version     = "0.3"
+version     = "0.4"
 description = "Example Python module for Ophion"
 
 
@@ -179,6 +179,7 @@ def cmd_pyinfo(client, source, parc, parv):
     rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
     client.notice(f"Server   : {me.name}  (SID {me.id})")
+    client.notice(f"Uptime   : {ophion.uptime_str()}")
     client.notice(
         f"Python   : {sys.version.split()[0]}"
         f"  [{platform.python_implementation()} {platform.python_version()}]"
@@ -189,6 +190,12 @@ def cmd_pyinfo(client, source, parc, parv):
     )
     client.notice(f"PID      : {os.getpid()}")
     client.notice(f"Peak RSS : {rss_kb} KB")
+    local_count = len(ophion.local_clients())
+    total_count = len(ophion.clients())
+    chan_count   = len(ophion.channels())
+    client.notice(
+        f"Network  : {total_count} users ({local_count} local), {chan_count} channels"
+    )
     client.notice(
         f"PyMods   : {py_mod_count} loaded"
         + ("  (PYINFO MODULES for details)" if py_mod_count else "")
@@ -204,6 +211,7 @@ def cmd_pyinfo(client, source, parc, parv):
 #   /PYSET VHOST <new-hostname>         — change your own vhost
 #   /PYSET TOPIC <#channel> <text>      — set a channel topic
 #   /PYSET SUSER <account>              — pretend to log in as account
+#   /PYSET KICK <#channel> <nick> [reason]  — kick a user from a channel
 # ---------------------------------------------------------------------------
 
 @ophion.command("PYSET", handlers=["oper"], min_params=2)
@@ -217,7 +225,10 @@ def cmd_pyset(client, source, parc, parv):
             return
         try:
             client.set_vhost(parv[2])
-            client.notice(f"Your hostname is now: {parv[2]}")
+            client.notice(
+                f"Your hostname is now: {parv[2]}"
+                f"  (real: {client.realhost})"
+            )
         except ValueError as e:
             client.notice(f"PYSET VHOST error: {e}")
 
@@ -230,7 +241,7 @@ def cmd_pyset(client, source, parc, parv):
             client.notice(f"No such channel: {parv[2]}")
             return
         try:
-            chan.set_topic(parv[3], setter=f"{client.name}!{client.username}@{client.host}")
+            chan.set_topic(parv[3], setter=client.hostmask)
             client.notice(f"Topic set on {chan.name}")
         except ValueError as e:
             client.notice(f"PYSET TOPIC error: {e}")
@@ -248,8 +259,22 @@ def cmd_pyset(client, source, parc, parv):
         except ValueError as e:
             client.notice(f"PYSET SUSER error: {e}")
 
+    elif sub == "KICK":
+        if parc < 4:
+            client.notice("Usage: PYSET KICK <#channel> <nick> [reason]")
+            return
+        chan = find_channel(parv[2])
+        if chan is None:
+            client.notice(f"No such channel: {parv[2]}")
+            return
+        reason = parv[4] if parc > 4 else "Requested by oper"
+        if chan.kick(parv[3], reason, kicker=client):
+            client.notice(f"Kicked {parv[3]} from {chan.name}")
+        else:
+            client.notice(f"{parv[3]} is not in {chan.name}")
+
     else:
-        client.notice("PYSET subcommands: VHOST, TOPIC, SUSER")
+        client.notice("PYSET subcommands: VHOST, TOPIC, SUSER, KICK")
 
 
 # ---------------------------------------------------------------------------
