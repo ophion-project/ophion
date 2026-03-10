@@ -120,9 +120,19 @@ static int py_hook_count = 0;
  * When the depth would exceed PY_MAX_DISPATCH_DEPTH we drop the invocation
  * and log a warning rather than letting an unconstrained call chain exhaust
  * CPython's C-recursion budget and trigger _Py_FatalErrorFunc / SIGABRT.
+ *
+ * CPython 3.12+ tracks C-level Python call depth with c_recursion_remaining,
+ * starting at C_RECURSION_LIMIT (500).  Each Python method call through C
+ * machinery (method_vectorcall_NOARGS etc.) decrements this counter.  A
+ * typical hook dispatch cycle — _make_hookdata(), the handler itself, and
+ * the attribute lookups the handler performs on the HookData object — uses
+ * roughly 10–20 units.  Setting the depth limit at 50 therefore exhausted
+ * the entire 500-unit budget, causing _Py_CheckRecursiveCall to call
+ * Py_FatalError.  A limit of 20 keeps the budget consumption well below the
+ * fatal threshold while still permitting deeply nested legitimate callbacks.
  */
 static int py_dispatch_depth = 0;
-#define PY_MAX_DISPATCH_DEPTH 50
+#define PY_MAX_DISPATCH_DEPTH 20
 
 /* Forward declaration */
 static void py_hook_dispatch(int slot, void *data);
@@ -196,12 +206,20 @@ py_timer_fire(void *arg)
 	if (!t->active || t->callable == NULL)
 		return;
 
+	if (Py_EnterRecursiveCall(" in Ophion timer dispatch")) {
+		PyErr_Clear();
+		ilog(L_MAIN, "pymod: dropping timer '%s' — Python recursion budget exhausted",
+		     t->name);
+		return;
+	}
+
 	py_dispatch_depth++;
 	PyObject *result = PyObject_CallNoArgs(t->callable);
 	py_dispatch_depth--;
 	if (result == NULL)
 		py_log_exception("timer callback");
 	Py_XDECREF(result);
+	Py_LeaveRecursiveCall();
 
 	/*
 	 * For one-shot timers the ircd event loop frees the ev_entry after
@@ -253,18 +271,31 @@ py_log_exception(const char *context)
 
 	PyObject *type, *value, *tb;
 	PyErr_Fetch(&type, &value, &tb);
-	PyErr_NormalizeException(&type, &value, &tb);
 
 	/*
-	 * PyObject_Str() can itself trigger Python code (e.g. __str__ methods).
-	 * If we're already in a RecursionError context with limited headroom,
-	 * this call may fail and leave a new exception pending.  Clear any such
-	 * secondary exception so it doesn't propagate to the caller.
+	 * When the exception is a RecursionError we may be inside CPython's
+	 * recursion headroom zone (c_recursion_remaining near zero).  Calling
+	 * PyErr_NormalizeException() or PyObject_Str() in that state executes
+	 * Python bytecode and can itself trigger _Py_CheckRecursiveCall →
+	 * Py_FatalError → re-entrant fatal_error → SIGABRT (the exact crash
+	 * pattern seen in the Valgrind trace).  Bypass those calls and use a
+	 * static message instead.
 	 */
-	PyObject *str = PyObject_Str(value);
-	if (str == NULL)
-		PyErr_Clear();
-	const char *msg = str ? PyUnicode_AsUTF8(str) : "(unknown error)";
+	bool is_recursion = (type != NULL &&
+	                     PyErr_GivenExceptionMatches(type, PyExc_RecursionError));
+
+	const char *msg = "(unknown error)";
+	PyObject *str = NULL;
+	if (!is_recursion) {
+		PyErr_NormalizeException(&type, &value, &tb);
+		str = PyObject_Str(value);
+		if (str == NULL)
+			PyErr_Clear();
+		if (str)
+			msg = PyUnicode_AsUTF8(str);
+	} else {
+		msg = "maximum recursion depth exceeded";
+	}
 
 	ilog(L_MAIN, "Python error in %s: %s", context, msg);
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
@@ -1971,6 +2002,13 @@ py_cmd_dispatch(int handler_type,
 		return;
 	}
 
+	if (Py_EnterRecursiveCall(" in Ophion command dispatch")) {
+		PyErr_Clear();
+		ilog(L_MAIN, "pymod: dropping command '%s' — Python recursion budget exhausted",
+		     msgbuf_p->cmd ? msgbuf_p->cmd : "?");
+		return;
+	}
+
 	/* Build uppercase command name */
 	char ucmd[32];
 	op_strlcpy(ucmd, msgbuf_p->cmd, sizeof ucmd);
@@ -1982,16 +2020,26 @@ py_cmd_dispatch(int handler_type,
 	PyObject *key      = PyTuple_Pack(2, py_ucmd, py_htype);
 	Py_XDECREF(py_ucmd);
 	Py_XDECREF(py_htype);
-	if (key == NULL) { py_log_exception("py_cmd_dispatch key build"); return; }
+	if (key == NULL) {
+		py_log_exception("py_cmd_dispatch key build");
+		Py_LeaveRecursiveCall();
+		return;
+	}
 
 	PyObject *handler = PyDict_GetItem(py_cmd_table, key);
 	Py_DECREF(key);
-	if (handler == NULL)
+	if (handler == NULL) {
+		Py_LeaveRecursiveCall();
 		return; /* No Python handler registered — shouldn't happen */
+	}
 
 	/* Build parv list */
 	PyObject *py_parv = PyList_New(parc);
-	if (py_parv == NULL) { py_log_exception("py_cmd_dispatch parv"); return; }
+	if (py_parv == NULL) {
+		py_log_exception("py_cmd_dispatch parv");
+		Py_LeaveRecursiveCall();
+		return;
+	}
 	for (int i = 0; i < parc; i++) {
 		PyList_SET_ITEM(py_parv, i,
 		                PyUnicode_FromString(parv[i] ? parv[i] : ""));
@@ -2012,6 +2060,7 @@ py_cmd_dispatch(int handler_type,
 	Py_DECREF(py_client);
 	Py_DECREF(py_source);
 	Py_DECREF(py_parv);
+	Py_LeaveRecursiveCall();
 }
 
 /* Six trampolines — one per HandlerType */
@@ -2079,10 +2128,26 @@ py_hook_dispatch(int slot, void *data)
 	if (handlers == NULL)
 		return;
 
+	/*
+	 * Ask Python's own recursion tracker whether it is safe to enter
+	 * another Python call frame.  Py_EnterRecursiveCall() decrements
+	 * c_recursion_remaining and returns -1 (setting RecursionError) if the
+	 * budget is exhausted.  Catching it here converts what would otherwise
+	 * become an unrecoverable Py_FatalError → SIGABRT into a logged drop.
+	 * Py_LeaveRecursiveCall() must be called on every subsequent exit path.
+	 */
+	if (Py_EnterRecursiveCall(" in Ophion hook dispatch")) {
+		PyErr_Clear();
+		ilog(L_MAIN, "pymod: dropping hook '%s' — Python recursion budget exhausted",
+		     py_hook_registry[slot].name);
+		return;
+	}
+
 	/* Wrap raw data pointer as an opaque capsule */
 	PyObject *data_cap = PyCapsule_New(data, "ophion.hookdata*", NULL);
 	if (data_cap == NULL) {
 		py_log_exception("py_hook_dispatch capsule");
+		Py_LeaveRecursiveCall();
 		return;
 	}
 
@@ -2115,6 +2180,7 @@ py_hook_dispatch(int slot, void *data)
 		if (hookdata == NULL) {
 			py_log_exception("py_hook_dispatch make_hookdata");
 			Py_DECREF(data_cap);
+			Py_LeaveRecursiveCall();
 			return;
 		}
 	} else {
@@ -2138,6 +2204,7 @@ py_hook_dispatch(int slot, void *data)
 
 	Py_DECREF(hookdata);
 	Py_DECREF(data_cap);
+	Py_LeaveRecursiveCall();
 }
 
 /* =========================================================================
