@@ -1777,7 +1777,7 @@ _ircd_client_server_name(PyObject *self, PyObject *args)
 	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
 	struct Client *c = capsule_to_client(cap);
 	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client"); return NULL; }
-	const char *sname = (c->servptr && c->servptr->name) ? c->servptr->name : "";
+	const char *sname = c->servptr ? c->servptr->name : "";
 	return PyUnicode_FromString(sname);
 }
 
