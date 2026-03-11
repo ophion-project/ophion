@@ -79,6 +79,13 @@ struct Message who_msgtab = {
 	{mg_unreg, {m_who, 2}, mg_ignore, mg_ignore, mg_ignore, {m_who, 2}}
 };
 
+/* WHOX as a standalone command alias — some clients send WHOX directly
+ * instead of WHO with %-format flags.  Both commands are identical here. */
+struct Message whox_msgtab = {
+	"WHOX", 0, 0, 0, 0,
+	{mg_unreg, {m_who, 2}, mg_ignore, mg_ignore, mg_ignore, {m_who, 2}}
+};
+
 static int
 _modinit(void)
 {
@@ -92,7 +99,7 @@ _moddeinit(void)
 	delete_isupport("WHOX");
 }
 
-mapi_clist_av1 who_clist[] = { &who_msgtab, NULL };
+mapi_clist_av1 who_clist[] = { &who_msgtab, &whox_msgtab, NULL };
 DECLARE_MODULE_AV2(who, _modinit, _moddeinit, who_clist, NULL, NULL, NULL, NULL, who_desc);
 
 /*
