@@ -2537,17 +2537,59 @@ pymod_load(const char *path, struct module *mod)
 		PyList_Insert(sys_path, 0, dir_obj);
 	Py_XDECREF(dir_obj);
 
-	/* Import the Python file as a module */
+	/*
+	 * Import the Python file as a module.
+	 *
+	 * Module loading is a Python entry point just like hook/command dispatch:
+	 * the import machinery calls __import__, executes the module body, and
+	 * may trigger attribute lookups, metaclass calls, and descriptor protocol
+	 * steps — all of which are mediated by Py_EnterRecursiveCall internally.
+	 * Complex stdlib imports (threading, subprocess, typing, …) chain through
+	 * many importlib frames; each frame and each internal Py_EnterRecursiveCall
+	 * use decrements c_recursion_remaining.  If enough of those accumulate,
+	 * _Py_CheckRecursiveCall fires the C-level fatal path (→ SIGABRT) before
+	 * the Python-frame limit (Py_SetRecursionLimit) can raise the catchable
+	 * RecursionError.
+	 *
+	 * Wrapping with Py_EnterRecursiveCall here mirrors the identical guard in
+	 * py_hook_dispatch / py_cmd_dispatch / py_timer_fire and catches any
+	 * near-exhaustion of c_recursion_remaining before we hand control to
+	 * Python, converting a fatal abort into a logged load failure.
+	 */
+	if (Py_EnterRecursiveCall(" in Ophion module import")) {
+		PyErr_Clear();
+		ilog(L_MAIN, "pymod: aborting import of %s — "
+		     "Python C-recursion budget exhausted before module load", base);
+		return false;
+	}
 	PyObject *py_module = PyImport_ImportModule(base);
+	Py_LeaveRecursiveCall();
 	if (py_module == NULL) {
 		py_log_exception("pymod_load import");
 		return false;
 	}
 
-	/* Call modinit() if present */
+	/* Call modinit() if present.
+	 *
+	 * modinit() is user Python code that may call any ophion API function,
+	 * schedule timers, or invoke IRC functions that fire hook chains.  Protect
+	 * it with Py_EnterRecursiveCall for the same reason the dispatch entry
+	 * points are protected: if the C-recursion budget is near zero we would
+	 * otherwise trigger a fatal abort inside _Py_CheckRecursiveCall rather
+	 * than a catchable RecursionError.
+	 */
 	PyObject *modinit = PyObject_GetAttrString(py_module, "modinit");
 	if (modinit != NULL) {
+		if (Py_EnterRecursiveCall(" in Ophion modinit")) {
+			PyErr_Clear();
+			ilog(L_MAIN, "pymod: aborting modinit() for %s — "
+			     "Python C-recursion budget exhausted", base);
+			Py_DECREF(modinit);
+			Py_DECREF(py_module);
+			return false;
+		}
 		PyObject *ret = PyObject_CallNoArgs(modinit);
+		Py_LeaveRecursiveCall();
 		Py_DECREF(modinit);
 		if (ret == NULL) {
 			py_log_exception("pymod modinit");
