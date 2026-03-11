@@ -2189,11 +2189,36 @@ py_hook_dispatch(int slot, void *data)
 		Py_INCREF(hookdata);
 	}
 
+	/*
+	 * Snapshot the handler list before iterating.
+	 *
+	 * A hook handler may call an IRC function that triggers pymod_unload()
+	 * on the module that owns some of the handlers in this slot's list.
+	 * pymod_unload() calls PyList_SetSlice() to remove those items, which
+	 * shrinks the list in place.  If we iterated the live list with a
+	 * pre-captured length, PyList_GET_ITEM() would read past the new end —
+	 * into freed memory — once the list has been shortened.
+	 *
+	 * Taking a shallow copy (PyList_GetSlice) gives us a stable, reference-
+	 * counted snapshot.  Each item in the snapshot is INCREF'd by the copy,
+	 * so an unload that DECREF's and removes the original callable does not
+	 * free the object while we still hold a reference to it.  We call
+	 * Py_DECREF on the snapshot when done to release all those references.
+	 */
+	PyObject *snapshot = PyList_GetSlice(handlers, 0, PyList_GET_SIZE(handlers));
+	if (snapshot == NULL) {
+		py_log_exception("py_hook_dispatch snapshot");
+		Py_DECREF(hookdata);
+		Py_DECREF(data_cap);
+		Py_LeaveRecursiveCall();
+		return;
+	}
+
 	py_hook_registry[slot].dispatching = true;
 	py_dispatch_depth++;
-	Py_ssize_t n = PyList_GET_SIZE(handlers);
+	Py_ssize_t n = PyList_GET_SIZE(snapshot);
 	for (Py_ssize_t i = 0; i < n; i++) {
-		PyObject *fn = PyList_GET_ITEM(handlers, i);
+		PyObject *fn = PyList_GET_ITEM(snapshot, i);
 		PyObject *result = PyObject_CallFunction(fn, "O", hookdata);
 		if (result == NULL)
 			py_log_exception("IRC hook handler");
@@ -2201,6 +2226,8 @@ py_hook_dispatch(int slot, void *data)
 	}
 	py_dispatch_depth--;
 	py_hook_registry[slot].dispatching = false;
+
+	Py_DECREF(snapshot);
 
 	Py_DECREF(hookdata);
 	Py_DECREF(data_cap);
@@ -2321,7 +2348,16 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			if (!callable || !py_minp) continue;
 
 			long min_params = PyLong_AsLong(py_minp);
-			if (min_params < 0) min_params = 0;
+			/* PyLong_AsLong() sets a TypeError and returns -1 when
+			 * py_minp is not an integer.  Clear the exception so it
+			 * does not leak into the subsequent PyDict_SetItem calls
+			 * and silently cause them to fail. */
+			if (PyErr_Occurred()) {
+				PyErr_Clear();
+				min_params = 0;
+			} else if (min_params < 0) {
+				min_params = 0;
+			}
 
 			/* Store in global dispatch table */
 			PyObject *py_cname  = PyUnicode_FromString(cname);
@@ -2650,12 +2686,20 @@ pymod_load(const char *path, struct module *mod)
 	PyObject *ver_obj  = PyObject_GetAttrString(py_module, "version");
 	PyObject *desc_obj = PyObject_GetAttrString(py_module, "description");
 
-	mod->version     = ver_obj  ? op_strdup(PyUnicode_AsUTF8(ver_obj))  : op_strdup("<python>");
-	mod->description = desc_obj ? op_strdup(PyUnicode_AsUTF8(desc_obj)) : op_strdup("<Python module>");
+	/* PyUnicode_AsUTF8() returns NULL when the attribute exists but is not
+	 * a str (e.g. version = 1 or version = b"1.0").  Passing NULL to
+	 * op_strdup() calls strdup(NULL) which is UB and typically crashes.
+	 * Guard both conversions and clear any resulting exception. */
+	{
+		const char *vs = ver_obj  ? PyUnicode_AsUTF8(ver_obj)  : NULL;
+		const char *ds = desc_obj ? PyUnicode_AsUTF8(desc_obj) : NULL;
+		PyErr_Clear(); /* clear TypeError / AttributeError from either call */
+		mod->version     = op_strdup(vs ? vs : "<python>");
+		mod->description = op_strdup(ds ? ds : "<Python module>");
+	}
 
 	Py_XDECREF(ver_obj);
 	Py_XDECREF(desc_obj);
-	PyErr_Clear(); /* clear AttributeError if version/description absent */
 
 	ilog(L_MAIN, "Loaded Python module %s (%s)", base, mod->description);
 	return true;
@@ -2671,14 +2715,29 @@ pymod_unload(struct module *mod)
 	if (state == NULL)
 		return;
 
-	/* Call moddeinit() if present */
+	/* Call moddeinit() if present.
+	 *
+	 * Guard with Py_EnterRecursiveCall for the same reason modinit() is
+	 * guarded: moddeinit() is a Python entry point that may trigger
+	 * hook chains, IRC functions, or heavy stdlib teardown.  If the C
+	 * recursion budget is near zero when /modreload is issued from inside
+	 * a command or hook handler, the bare PyObject_CallNoArgs() path hits
+	 * _Py_CheckRecursiveCall → Py_FatalError → SIGABRT.  The guard
+	 * converts that fatal path into a logged skip instead. */
 	PyObject *moddeinit = PyObject_GetAttrString(state->module_obj, "moddeinit");
 	if (moddeinit != NULL) {
-		PyObject *ret = PyObject_CallNoArgs(moddeinit);
-		Py_XDECREF(ret);
+		if (Py_EnterRecursiveCall(" in Ophion moddeinit")) {
+			PyErr_Clear();
+			ilog(L_MAIN, "pymod: skipping moddeinit() — "
+			     "Python C-recursion budget exhausted");
+		} else {
+			PyObject *ret = PyObject_CallNoArgs(moddeinit);
+			Py_LeaveRecursiveCall();
+			Py_XDECREF(ret);
+			if (PyErr_Occurred())
+				py_log_exception("pymod moddeinit");
+		}
 		Py_DECREF(moddeinit);
-		if (PyErr_Occurred())
-			py_log_exception("pymod moddeinit");
 	} else {
 		PyErr_Clear();
 	}
