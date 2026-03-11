@@ -28,7 +28,7 @@
  */
 
 /*
- * NAMESX — legacy multi-prefix NAMES support via PROTOCTL.
+ * NAMESX — legacy multi-prefix NAMES support via PROTOCTL or direct command.
  *
  * Pre-IRCv3 clients (e.g. mIRC with the IRCX plugin) use:
  *
@@ -37,6 +37,13 @@
  * to request all applicable status prefixes per user in RPL_NAMREPLY,
  * rather than only the highest-ranking prefix.  This is the behavioural
  * equivalent of the modern IRCv3 "multi-prefix" capability.
+ *
+ * Some clients send NAMESX directly as a command:
+ *
+ *   NAMESX [#channel]
+ *
+ * This enables multi-prefix for the session and optionally sends a fresh
+ * NAMES reply for the given channel.
  *
  * IRCX behaviour modification:
  *   Clients that have also negotiated IRCX (sent the IRCX command) have
@@ -54,23 +61,36 @@
 
 #include "stdinc.h"
 #include "client.h"
+#include "channel.h"
+#include "hash.h"
+#include "numeric.h"
+#include "send.h"
 #include "msg.h"
 #include "parse.h"
 #include "modules.h"
 #include "supported.h"
 
 static const char namesx_desc[] =
-	"Provides PROTOCTL NAMESX — legacy multi-prefix NAMES support";
+	"Provides PROTOCTL NAMESX and NAMESX command — legacy multi-prefix NAMES support";
 
 static void m_protoctl(struct MsgBuf *, struct Client *, struct Client *,
 		       int, const char **);
+static void m_namesx(struct MsgBuf *, struct Client *, struct Client *,
+		     int, const char **);
 
 struct Message protoctl_msgtab = {
 	"PROTOCTL", 0, 0, 0, 0,
 	{mg_unreg, {m_protoctl, 0}, mg_ignore, mg_ignore, mg_ignore, {m_protoctl, 0}}
 };
 
-mapi_clist_av1 namesx_clist[] = { &protoctl_msgtab, NULL };
+/* NAMESX as a standalone command — enables multi-prefix for this session and
+ * optionally returns a fresh NAMES reply for the given channel. */
+struct Message namesx_msgtab = {
+	"NAMESX", 0, 0, 0, 0,
+	{mg_unreg, {m_namesx, 0}, mg_ignore, mg_ignore, mg_ignore, {m_namesx, 0}}
+};
+
+mapi_clist_av1 namesx_clist[] = { &protoctl_msgtab, &namesx_msgtab, NULL };
 
 static int  namesx_modinit(void);
 static void namesx_moddeinit(void);
@@ -108,5 +128,27 @@ m_protoctl(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	for (int i = 1; i < parc; i++) {
 		if (irccmp(parv[i], "NAMESX") == 0)
 			SetNAMESX(source_p);
+	}
+}
+
+/*
+ * m_namesx - handle NAMESX [#channel]
+ *
+ * Enables multi-prefix NAMES for this session (equivalent to PROTOCTL NAMESX)
+ * and, if a channel name is provided, sends a fresh RPL_NAMREPLY for it.
+ */
+static void
+m_namesx(struct MsgBuf *msgbuf_p, struct Client *client_p,
+	 struct Client *source_p, int parc, const char **parv)
+{
+	SetNAMESX(source_p);
+
+	if (parc > 1 && !EmptyString(parv[1])) {
+		struct Channel *chptr = find_channel(parv[1]);
+		if (chptr != NULL)
+			channel_member_names(chptr, source_p, 1);
+		else
+			sendto_one(source_p, form_str(RPL_ENDOFNAMES),
+			           me.name, source_p->name, parv[1]);
 	}
 }

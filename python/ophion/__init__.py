@@ -205,14 +205,29 @@ def command(cmd: str,
         if cmd_upper not in mod_cmds:
             mod_cmds[cmd_upper] = {}
 
+        # py_cmd_dispatch() in pymod.c calls the stored callable with
+        # (client_cap, source_cap, parc, parv) where the first two
+        # arguments are raw PyCapsule objects wrapping struct Client*.
+        # Wrap fn in a shim that converts those capsules to Client proxy
+        # objects so that handlers can use the full Client API (e.g.
+        # client.notice(), client.name, etc.) without receiving a bare
+        # capsule that has no Python methods.
+        def _make_cmd_shim(handler):
+            @functools.wraps(handler)
+            def _cmd_shim(client_cap, source_cap, parc, parv):
+                client = Client(client_cap) if client_cap is not None else None
+                source = Client(source_cap) if source_cap is not None else None
+                return handler(client, source, parc, parv)
+            return _cmd_shim
+
         for slot in handlers:
-            mod_cmds[cmd_upper][slot] = (fn, min_params)
+            mod_cmds[cmd_upper][slot] = (_make_cmd_shim(fn), min_params)
 
         if server_handler is not None:
-            mod_cmds[cmd_upper]["server"] = (server_handler, min_params)
+            mod_cmds[cmd_upper]["server"] = (_make_cmd_shim(server_handler), min_params)
 
         if unregistered_handler is not None:
-            mod_cmds[cmd_upper]["unregistered"] = (unregistered_handler, 0)
+            mod_cmds[cmd_upper]["unregistered"] = (_make_cmd_shim(unregistered_handler), 0)
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):

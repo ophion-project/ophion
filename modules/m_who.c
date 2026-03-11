@@ -39,6 +39,7 @@
 #include "s_newconf.h"
 #include "ratelimit.h"
 #include "supported.h"
+#include "chmode.h"
 
 #define FIELD_CHANNEL    0x0001
 #define FIELD_HOP        0x0002
@@ -64,6 +65,7 @@ struct who_format
 };
 
 static void m_who(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
+static void m_whox(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
 
 static void do_who_on_channel(struct Client *source_p, struct Channel *chptr,
 			      int server_oper, int member,
@@ -72,10 +74,25 @@ static void who_global(struct Client *source_p, const char *mask, int server_ope
 static void do_who(struct Client *source_p,
 		   struct Client *target_p, struct membership *msptr,
 		   struct who_format *fmt);
+static void execute_who_query(struct Client *source_p, int parc, const char *parv[],
+			      struct who_format *fmt);
+
+/* Default WHOX field set: channel, user, host, server, nick, flags, hop, realname.
+ * Used when WHOX is sent without an explicit %-format string. */
+#define WHOX_DEFAULT_FIELDS \
+	(FIELD_CHANNEL | FIELD_USER | FIELD_HOST | FIELD_SERVER | \
+	 FIELD_NICK | FIELD_FLAGS | FIELD_HOP | FIELD_INFO)
 
 struct Message who_msgtab = {
 	"WHO", 0, 0, 0, 0,
 	{mg_unreg, {m_who, 2}, mg_ignore, mg_ignore, mg_ignore, {m_who, 2}}
+};
+
+/* WHOX always uses 354 RPL_WHOSPCRPL format.  If no %-fields are specified
+ * the full standard field set is used rather than falling back to 352. */
+struct Message whox_msgtab = {
+	"WHOX", 0, 0, 0, 0,
+	{mg_unreg, {m_whox, 2}, mg_ignore, mg_ignore, mg_ignore, {m_whox, 2}}
 };
 
 static int
@@ -91,70 +108,85 @@ _moddeinit(void)
 	delete_isupport("WHOX");
 }
 
-mapi_clist_av1 who_clist[] = { &who_msgtab, NULL };
+mapi_clist_av1 who_clist[] = { &who_msgtab, &whox_msgtab, NULL };
 DECLARE_MODULE_AV2(who, _modinit, _moddeinit, who_clist, NULL, NULL, NULL, NULL, who_desc);
 
 /*
-** m_who
-**      parv[1] = nickname mask list
-**      parv[2] = additional selection flag and format options
-*/
+ * parse_who_format - parse %-format fields from a WHO/WHOX flags string.
+ *
+ * Fills in fmt->fields and fmt->querytype from the part of flags_str
+ * starting after '%'.  No-op if flags_str is NULL or has no '%'.
+ * Returns true if a '%' format was found and parsed.
+ */
+static bool
+parse_who_format(const char *flags_str, struct who_format *fmt)
+{
+	if (flags_str == NULL)
+		return false;
+
+	const char *s = strchr(flags_str, '%');
+	if (s == NULL)
+		return false;
+
+	s++;
+	for (; *s != '\0'; s++)
+	{
+		switch (*s)
+		{
+			case 'c': fmt->fields |= FIELD_CHANNEL;   break;
+			case 'd': fmt->fields |= FIELD_HOP;       break;
+			case 'f': fmt->fields |= FIELD_FLAGS;     break;
+			case 'h': fmt->fields |= FIELD_HOST;      break;
+			case 'i': fmt->fields |= FIELD_IP;        break;
+			case 'l': fmt->fields |= FIELD_IDLE;      break;
+			case 'n': fmt->fields |= FIELD_NICK;      break;
+			case 'r': fmt->fields |= FIELD_INFO;      break;
+			case 's': fmt->fields |= FIELD_SERVER;    break;
+			case 't': fmt->fields |= FIELD_QUERYTYPE; break;
+			case 'u': fmt->fields |= FIELD_USER;      break;
+			case 'a': fmt->fields |= FIELD_ACCOUNT;   break;
+			case 'o': fmt->fields |= FIELD_OPLEVEL;   break;
+			case ',':
+				s++;
+				fmt->querytype = s;
+				s += strlen(s);
+				s--;
+				break;
+		}
+	}
+
+	if (EmptyString(fmt->querytype) || strlen(fmt->querytype) > 3)
+		fmt->querytype = "0";
+
+	return true;
+}
+
+/*
+ * execute_who_query - shared query engine for WHO and WHOX.
+ *
+ * parv[1] = mask (channel name, nick, or pattern)
+ * parv[2] = optional flag/format string
+ * fmt     = pre-filled format (fields/querytype already set by caller)
+ */
 static void
-m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+execute_who_query(struct Client *source_p, int parc, const char *parv[],
+		  struct who_format *fmt)
 {
 	static time_t last_used = 0;
 	struct Client *target_p;
 	struct membership *msptr;
-	char *mask;
 	op_dlink_node *lp;
 	struct Channel *chptr = NULL;
-	int server_oper = parc > 2 ? (*parv[2] == 'o') : 0;	/* Show OPERS only */
+	int server_oper = parc > 2 ? (*parv[2] == 'o') : 0;
 	int member;
 	int operspy = 0;
-	struct who_format fmt;
-	const char *s;
 	char maskcopy[512];
 
-	fmt.fields = 0;
-	fmt.querytype = NULL;
-	if (parc > 2 && (s = strchr(parv[2], '%')) != NULL)
-	{
-		s++;
-		for (; *s != '\0'; s++)
-		{
-			switch (*s)
-			{
-				case 'c': fmt.fields |= FIELD_CHANNEL; break;
-				case 'd': fmt.fields |= FIELD_HOP; break;
-				case 'f': fmt.fields |= FIELD_FLAGS; break;
-				case 'h': fmt.fields |= FIELD_HOST; break;
-				case 'i': fmt.fields |= FIELD_IP; break;
-				case 'l': fmt.fields |= FIELD_IDLE; break;
-				case 'n': fmt.fields |= FIELD_NICK; break;
-				case 'r': fmt.fields |= FIELD_INFO; break;
-				case 's': fmt.fields |= FIELD_SERVER; break;
-				case 't': fmt.fields |= FIELD_QUERYTYPE; break;
-				case 'u': fmt.fields |= FIELD_USER; break;
-				case 'a': fmt.fields |= FIELD_ACCOUNT; break;
-				case 'o': fmt.fields |= FIELD_OPLEVEL; break;
-				case ',':
-					  s++;
-					  fmt.querytype = s;
-					  s += strlen(s);
-					  s--;
-					  break;
-			}
-		}
-		if (EmptyString(fmt.querytype) || strlen(fmt.querytype) > 3)
-			fmt.querytype = "0";
-	}
-
 	op_strlcpy(maskcopy, parv[1], sizeof maskcopy);
-	mask = maskcopy;
-
+	char *mask = maskcopy;
 	collapse(mask);
 
-	/* '/who *' */
+	/* '/who *' — first channel the requester is in */
 	if((*(mask + 1) == '\0') && (*mask == '*'))
 	{
 		if(source_p->user == NULL)
@@ -163,7 +195,7 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 		if((lp = source_p->user->channel.head) != NULL)
 		{
 			msptr = lp->data;
-			do_who_on_channel(source_p, msptr->chptr, server_oper, true, &fmt);
+			do_who_on_channel(source_p, msptr->chptr, server_oper, true, fmt);
 		}
 
 		sendto_one(source_p, form_str(RPL_ENDOFWHO),
@@ -187,7 +219,6 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	/* '/who #some_channel' */
 	if(IsChannelName(mask))
 	{
-		/* List all users on a given channel */
 		chptr = find_channel(parv[1] + operspy);
 
 		if(chptr != NULL)
@@ -205,9 +236,9 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 				report_operspy(source_p, "WHO", chptr->chname);
 
 			if(IsMember(source_p, chptr) || operspy)
-				do_who_on_channel(source_p, chptr, server_oper, true, &fmt);
+				do_who_on_channel(source_p, chptr, server_oper, true, fmt);
 			else if(!SecretChannel(chptr))
-				do_who_on_channel(source_p, chptr, server_oper, false, &fmt);
+				do_who_on_channel(source_p, chptr, server_oper, false, fmt);
 		}
 
 		sendto_one(source_p, form_str(RPL_ENDOFWHO),
@@ -216,34 +247,25 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	}
 
 	/* '/who nick' */
-
 	if(((target_p = find_named_person(mask)) != NULL) &&
 	   (!server_oper || SeesOper(target_p, source_p)))
 	{
-		int isinvis = 0;
-
-		isinvis = IsInvisible(target_p);
+		int isinvis = IsInvisible(target_p);
 		OP_DLINK_FOREACH(lp, target_p->user->channel.head)
 		{
 			msptr = lp->data;
 			chptr = msptr->chptr;
-
 			member = IsMember(source_p, chptr);
-
 			if(isinvis && !member)
 				continue;
-
 			if(member || (!isinvis && PubChannel(chptr)))
 				break;
 		}
 
-		/* if we stopped midlist, lp->data is the membership for
-		 * target_p of chptr
-		 */
 		if(lp != NULL)
-			do_who(source_p, target_p, lp->data, &fmt);
+			do_who(source_p, target_p, lp->data, fmt);
 		else
-			do_who(source_p, target_p, NULL, &fmt);
+			do_who(source_p, target_p, NULL, fmt);
 
 		sendto_one(source_p, form_str(RPL_ENDOFWHO),
 			   me.name, source_p->name, mask);
@@ -253,7 +275,7 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	if(!IsFloodDone(source_p))
 		flood_endgrace(source_p);
 
-	/* it has to be a global who at this point, limit it */
+	/* Global WHO — rate-limited for non-opers. */
 	if(!IsOperGeneral(source_p))
 	{
 		if((last_used + ConfigFileEntry.pace_wait) > op_current_time() || !ratelimit_client(source_p, 1))
@@ -268,22 +290,58 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 			last_used = op_current_time();
 	}
 
-	/* Note: operspy_dont_care_user_info does not apply to
-	 * who on channels */
 	if(IsOperSpy(source_p) && ConfigFileEntry.operspy_dont_care_user_info)
 		operspy = 1;
 
-	/* '/who 0' for a global list.  this forces clients to actually
-	 * request a full list.  I presume its because of too many typos
-	 * with "/who" ;) --fl
-	 */
 	if((*(mask + 1) == '\0') && (*mask == '0'))
-		who_global(source_p, NULL, server_oper, 0, &fmt);
+		who_global(source_p, NULL, server_oper, 0, fmt);
 	else
-		who_global(source_p, mask, server_oper, operspy, &fmt);
+		who_global(source_p, mask, server_oper, operspy, fmt);
 
 	sendto_one(source_p, form_str(RPL_ENDOFWHO),
 		   me.name, source_p->name, mask);
+}
+
+/*
+** m_who
+**      parv[1] = nickname mask list
+**      parv[2] = additional selection flag and format options
+**
+** Uses 352 RPL_WHOREPLY by default; 354 RPL_WHOSPCRPL when %-fields given.
+*/
+static void
+m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+{
+	struct who_format fmt = { .fields = 0, .querytype = NULL };
+
+	if (parc > 2)
+		parse_who_format(parv[2], &fmt);
+
+	execute_who_query(source_p, parc, parv, &fmt);
+}
+
+/*
+** m_whox
+**      parv[1] = nickname mask list
+**      parv[2] = %-format fields (e.g. "%hnrsufc,42")
+**
+** Always uses 354 RPL_WHOSPCRPL.  If no %-fields are specified the full
+** standard field set is used so clients always get extended replies.
+*/
+static void
+m_whox(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+{
+	struct who_format fmt = { .fields = 0, .querytype = NULL };
+
+	if (parc > 2)
+		parse_who_format(parv[2], &fmt);
+
+	/* WHOX always produces 354; if the client gave no %-fields, use the
+	 * default field set so do_who() never falls back to 352. */
+	if (fmt.fields == 0)
+		fmt.fields = WHOX_DEFAULT_FIELDS;
+
+	execute_who_query(source_p, parc, parv, &fmt);
 }
 
 /* who_common_channel
@@ -306,6 +364,19 @@ who_common_channel(struct Client *source_p, struct Channel *chptr,
 	struct Client *target_p;
 	op_dlink_node *ptr;
 
+	/*
+	 * Auditorium (+x): non-op members are hidden from other non-ops
+	 * even in a global/common-channel WHO scan.
+	 */
+	bool auditorium = false;
+	if(chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
+	   !IsOperGeneral(source_p))
+	{
+		struct membership *my_msptr = find_channel_membership(chptr, source_p);
+		if(my_msptr != NULL && !is_chanop_voiced(my_msptr))
+			auditorium = true;
+	}
+
 	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		msptr = ptr->data;
@@ -315,6 +386,10 @@ who_common_channel(struct Client *source_p, struct Channel *chptr,
 			continue;
 
 		if(server_oper && !SeesOper(target_p, source_p))
+			continue;
+
+		/* Auditorium: hide non-op members from other non-ops. */
+		if(auditorium && !is_chanop_voiced(msptr) && target_p != source_p)
 			continue;
 
 		SetMark(target_p);
@@ -430,12 +505,29 @@ do_who_on_channel(struct Client *source_p, struct Channel *chptr,
 	struct membership *msptr;
 	op_dlink_node *ptr;
 
+	/*
+	 * Auditorium (+x): non-op members may not see other non-op members.
+	 * Opers always see everyone.
+	 */
+	bool auditorium = false;
+	if(chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
+	   !IsOperGeneral(source_p))
+	{
+		struct membership *my_msptr = find_channel_membership(chptr, source_p);
+		if(my_msptr != NULL && !is_chanop_voiced(my_msptr))
+			auditorium = true;
+	}
+
 	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		msptr = ptr->data;
 		target_p = msptr->client_p;
 
 		if(server_oper && !SeesOper(target_p, source_p))
+			continue;
+
+		/* Auditorium: hide non-op members from other non-ops. */
+		if(auditorium && !is_chanop_voiced(msptr) && target_p != source_p)
 			continue;
 
 		if(member || !IsInvisible(target_p))
