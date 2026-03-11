@@ -2769,17 +2769,53 @@ pymod_unload(struct module *mod)
 void
 pymod_init(void)
 {
-	/* Register the built-in _ircd extension before Py_Initialize so that
-	 * "import _ophion_ircd" works from within the interpreter. */
+	/* Register the built-in _ircd extension before any Python init step
+	 * so that "import _ophion_ircd" works from within the interpreter.
+	 * This must be called before Py_InitializeFromConfig(). */
 	if (PyImport_AppendInittab("_ophion_ircd", PyInit_ophion_ircd) < 0) {
 		ilog(L_MAIN, "pymod: could not register _ophion_ircd extension");
 		return;
 	}
 
-	Py_Initialize();
+	/*
+	 * Use the structured PyConfig / Py_InitializeFromConfig() API
+	 * (available since Python 3.8) rather than the legacy Py_Initialize().
+	 *
+	 * Python 3.14 introduced stricter GIL / thread-state invariant checks
+	 * inside the CPython bootstrapping path.  Py_Initialize() trips these
+	 * assertions — specifically around _PyThreadState_Init() — because it
+	 * internally reaches code that now asserts "must be called with the GIL
+	 * held, after Python init" before that state has been fully established.
+	 * The result is an unconditional Py_FatalError → abort() → SIGABRT
+	 * at startup, visible in the core as:
+	 *
+	 *   pymod_init → Py_Initialize → <libpython fatal path> → abort
+	 *
+	 * Py_InitializeFromConfig() routes through the newer initialisation
+	 * machinery that correctly sequences GIL creation, thread-state setup,
+	 * and bootstrap imports, avoiding the assertion.  It is the recommended
+	 * embedding entry point for Python 3.12+ and the required one for 3.14+.
+	 */
+	PyConfig config;
+	PyConfig_InitPythonConfig(&config);
+
+	PyStatus status = Py_InitializeFromConfig(&config);
+	PyConfig_Clear(&config);
+
+	if (PyStatus_Exception(status)) {
+		ilog(L_MAIN, "pymod: Py_InitializeFromConfig() failed%s%s — "
+		     "Python modules disabled",
+		     status.err_msg ? ": " : "",
+		     status.err_msg ? status.err_msg : "");
+		/* PyStatus_IsExit() means a clean "--help" / "--version" exit;
+		 * PyStatus_IsError() means a real failure.  Either way we cannot
+		 * continue with Python support. */
+		return;
+	}
 
 	if (!Py_IsInitialized()) {
-		ilog(L_MAIN, "pymod: Py_Initialize() failed — Python modules disabled");
+		ilog(L_MAIN, "pymod: Python interpreter did not initialise — "
+		     "Python modules disabled");
 		return;
 	}
 
