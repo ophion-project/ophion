@@ -2741,6 +2741,24 @@ pymod_init(void)
 		return;
 	}
 
+	/*
+	 * Lower the Python-level recursion limit to a value that triggers a
+	 * catchable RecursionError well before CPython's C-level fatal
+	 * threshold (c_recursion_remaining, capped at 500 in CPython 3.12+).
+	 *
+	 * Without this, deeply nested Python calls exhaust the C-level counter
+	 * and Py_FatalError() is invoked unconditionally.  That fatal-error
+	 * handler then tries to flush stdout/stderr via a Python method call,
+	 * which hits the still-exhausted counter, triggers a second
+	 * Py_FatalError, and finally calls abort() — producing the SIGABRT
+	 * seen in the Valgrind trace.
+	 *
+	 * Setting the Python limit to 200 ensures RecursionError (catchable,
+	 * handled safely by py_log_exception) fires at ≤ 200 frames, leaving
+	 * ≥ 300 C-recursion units as headroom for CPython's own machinery.
+	 */
+	Py_SetRecursionLimit(200);
+
 	py_cmd_table = PyDict_New();
 	if (py_cmd_table == NULL) {
 		ilog(L_MAIN, "pymod: failed to allocate command dispatch table");
