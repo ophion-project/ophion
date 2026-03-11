@@ -44,6 +44,7 @@
 #include "tgchange.h"
 #include "inline/stringops.h"
 #include "propertyset.h"
+#include "chmode.h"
 
 static const char message_desc[] =
 	"Provides the PRIVMSG and NOTICE commands to send messages to users and channels";
@@ -540,7 +541,17 @@ msg_channel(enum message_type msgtype,
 		if(can_send_result == CAN_SEND_OPV ||
 		   !flood_attack_channel(msgtype, source_p, chptr))
 		{
-			sendto_channel_flags(client_p, ALL_MEMBERS, source_p, chptr,
+			/*
+			 * Auditorium (+x): messages from non-elevated senders are
+			 * only delivered to ops/owners.  Elevated senders (op,
+			 * voice, owner) broadcast to all members as normal.
+			 */
+			int aud_audience = ALL_MEMBERS;
+			if(chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
+			   can_send_result != CAN_SEND_OPV)
+				aud_audience = ONLY_CHANOPS;
+
+			sendto_channel_flags(client_p, aud_audience, source_p, chptr,
 			                     "%s %s :%s", cmdname[msgtype], chname, text);
 
 			/* IRCX LAG: per-channel fake lag, draft-pfenning-irc-extensions-04 §8.3 */

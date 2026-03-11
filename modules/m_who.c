@@ -39,6 +39,7 @@
 #include "s_newconf.h"
 #include "ratelimit.h"
 #include "supported.h"
+#include "chmode.h"
 
 #define FIELD_CHANNEL    0x0001
 #define FIELD_HOP        0x0002
@@ -306,6 +307,19 @@ who_common_channel(struct Client *source_p, struct Channel *chptr,
 	struct Client *target_p;
 	op_dlink_node *ptr;
 
+	/*
+	 * Auditorium (+x): non-op members are hidden from other non-ops
+	 * even in a global/common-channel WHO scan.
+	 */
+	bool auditorium = false;
+	if(chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
+	   !IsOperGeneral(source_p))
+	{
+		struct membership *my_msptr = find_channel_membership(chptr, source_p);
+		if(my_msptr != NULL && !is_chanop_voiced(my_msptr))
+			auditorium = true;
+	}
+
 	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		msptr = ptr->data;
@@ -315,6 +329,10 @@ who_common_channel(struct Client *source_p, struct Channel *chptr,
 			continue;
 
 		if(server_oper && !SeesOper(target_p, source_p))
+			continue;
+
+		/* Auditorium: hide non-op members from other non-ops. */
+		if(auditorium && !is_chanop_voiced(msptr) && target_p != source_p)
 			continue;
 
 		SetMark(target_p);
@@ -430,12 +448,29 @@ do_who_on_channel(struct Client *source_p, struct Channel *chptr,
 	struct membership *msptr;
 	op_dlink_node *ptr;
 
+	/*
+	 * Auditorium (+x): non-op members may not see other non-op members.
+	 * Opers always see everyone.
+	 */
+	bool auditorium = false;
+	if(chmode_flags['x'] && (chptr->mode.mode & chmode_flags['x']) &&
+	   !IsOperGeneral(source_p))
+	{
+		struct membership *my_msptr = find_channel_membership(chptr, source_p);
+		if(my_msptr != NULL && !is_chanop_voiced(my_msptr))
+			auditorium = true;
+	}
+
 	OP_DLINK_FOREACH(ptr, chptr->members.head)
 	{
 		msptr = ptr->data;
 		target_p = msptr->client_p;
 
 		if(server_oper && !SeesOper(target_p, source_p))
+			continue;
+
+		/* Auditorium: hide non-op members from other non-ops. */
+		if(auditorium && !is_chanop_voiced(msptr) && target_p != source_p)
 			continue;
 
 		if(member || !IsInvisible(target_p))
