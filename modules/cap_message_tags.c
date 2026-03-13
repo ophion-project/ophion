@@ -209,8 +209,13 @@ m_tagmsg(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 				           target_p->name);
 			}
 		} else {
-			/* Forward to remote server; remote server will decide delivery */
-			sendto_one_prefix(target_p, source_p, "TAGMSG", "%s", "");
+			/*
+			 * Forward to remote server; the remote will decide delivery.
+			 * TAGMSG carries no message body — the payload is entirely in
+			 * message tags — so we send only the target parameter.
+			 */
+			sendto_one_prefix(target_p, source_p, "TAGMSG", ":%s",
+			                  target_p->name);
 		}
 
 		/* Echo back to sender if they have echo-message and it's not self */

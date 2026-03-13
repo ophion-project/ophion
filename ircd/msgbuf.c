@@ -131,14 +131,23 @@ msgbuf_parse(struct MsgBuf *msgbuf, char *line)
 		char *tags_end   = NULL;
 
 		/* Single forward scan: locate end-of-tags space and enforce limit. */
-		char *p = tags_start;
+		char *p          = tags_start;
+		char *last_delim = NULL; /* last ';' seen — safe truncation point */
 		while (*p != '\0' && *p != ' ') {
 			if ((size_t)(p - line) >= TAGSLEN - 1) {
-				/* Truncate overlong tags block. */
-				*p = '\0';
-				tags_end = p;
+				/*
+				 * Tags block exceeds the wire limit.  Truncate at
+				 * the last complete tag boundary (the ';' before the
+				 * current tag) rather than mid-tag, so the tokeniser
+				 * below never sees a partial key or value.
+				 */
+				char *cut = (last_delim != NULL) ? last_delim : p;
+				*cut = '\0';
+				tags_end = cut;
 				break;
 			}
+			if (*p == ';')
+				last_delim = p;
 			p++;
 		}
 

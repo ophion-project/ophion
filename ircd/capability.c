@@ -240,7 +240,19 @@ capability_index_stats(void (*cb)(const char *line, void *privdata), void *privd
 	{
 		struct CapabilityIndex *idx = node->data;
 
-		snprintf(buf, sizeof buf, "'%s': allocated bits - %d", idx->name, (idx->highest_bit - 1));
+		const unsigned int total_bits = sizeof(unsigned int) * 8;
+		/*
+		 * highest_bit wraps to 0 when the index is completely full (all 31
+		 * allocatable bits used — bit 0 is reserved as the sentinel).
+		 * Guard against unsigned underflow in both the "allocated" and
+		 * "remaining" display values.
+		 */
+		const unsigned int allocated = (idx->highest_bit > 0)
+			? (idx->highest_bit - 1) : (total_bits - 1);
+		const unsigned int remaining = (idx->highest_bit > 0)
+			? (total_bits - idx->highest_bit) : 0;
+
+		snprintf(buf, sizeof buf, "'%s': allocated bits - %u", idx->name, allocated);
 		cb(buf, privdata);
 
 		op_dictionary_iter iter;
@@ -251,8 +263,7 @@ capability_index_stats(void (*cb)(const char *line, void *privdata), void *privd
 			cb(buf, privdata);
 		}
 
-		snprintf(buf, sizeof buf, "'%s': remaining bits - %u", idx->name,
-			    (unsigned int)((sizeof(unsigned int) * 8) - (idx->highest_bit - 1)));
+		snprintf(buf, sizeof buf, "'%s': remaining bits - %u", idx->name, remaining);
 		cb(buf, privdata);
 	}
 
