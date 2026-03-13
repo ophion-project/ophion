@@ -2150,8 +2150,8 @@ _ircd_client_away(PyObject *self, PyObject *args)
 	if (!PyArg_ParseTuple(args, "O", &cap_obj)) return NULL;
 	struct Client *c = capsule_to_client(cap_obj);
 	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client capsule"); return NULL; }
-	if (!c->away) Py_RETURN_NONE;
-	return PyUnicode_FromString(c->away);
+	if (!c->user || !c->user->away) Py_RETURN_NONE;
+	return PyUnicode_FromString(c->user->away);
 }
 
 /* -----------------------------------------------------------------------
