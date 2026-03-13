@@ -269,44 +269,108 @@ py_log_exception(const char *context)
 	if (!PyErr_Occurred())
 		return;
 
-	PyObject *type, *value, *tb;
-	PyErr_Fetch(&type, &value, &tb);
-
+#if PY_VERSION_HEX >= 0x030c0000
 	/*
+	 * Python 3.12+: use the new single-exception API.  PyErr_Fetch /
+	 * PyErr_NormalizeException are deprecated and their internal layout
+	 * changed; using the new API avoids the deprecated-API path and is
+	 * more robust against the re-entrant-fatal crash pattern.
+	 */
+	PyObject *exc = PyErr_GetRaisedException();  /* new reference, clears indicator */
+	if (exc == NULL)
+		return;
+
+	bool is_recursion = PyErr_GivenExceptionMatches(exc, PyExc_RecursionError);
+
+	const char *type_name = "(unknown)";
+	const char *msg       = "(unknown error)";
+	PyObject *type_str = NULL, *val_str = NULL;
+
+	if (!is_recursion) {
+		/* Extract type name safely */
+		PyObject *tp = PyObject_Type(exc);
+		if (tp != NULL) {
+			type_str = PyObject_GetAttrString(tp, "__name__");
+			Py_DECREF(tp);
+			if (type_str == NULL) PyErr_Clear();
+		}
+		if (type_str)
+			type_name = PyUnicode_AsUTF8(type_str);
+
+		/* Extract message from str(exc) */
+		val_str = PyObject_Str(exc);
+		if (val_str == NULL)
+			PyErr_Clear();
+		if (val_str)
+			msg = PyUnicode_AsUTF8(val_str);
+	} else {
+		type_name = "RecursionError";
+		msg       = "maximum recursion depth exceeded";
+	}
+
+	ilog(L_MAIN, "Python error in %s: %s: %s", context, type_name, msg);
+	sendto_realops_snomask(SNO_GENERAL, L_ALL,
+	                       "Python error in %s: %s: %s", context, type_name, msg);
+
+	Py_XDECREF(type_str);
+	Py_XDECREF(val_str);
+	Py_XDECREF(exc);
+	PyErr_Clear();
+
+#else
+	/*
+	 * Python 3.8–3.11: use the classic PyErr_Fetch / Normalize API.
+	 *
 	 * When the exception is a RecursionError we may be inside CPython's
 	 * recursion headroom zone (c_recursion_remaining near zero).  Calling
 	 * PyErr_NormalizeException() or PyObject_Str() in that state executes
 	 * Python bytecode and can itself trigger _Py_CheckRecursiveCall →
-	 * Py_FatalError → re-entrant fatal_error → SIGABRT (the exact crash
-	 * pattern seen in the Valgrind trace).  Bypass those calls and use a
-	 * static message instead.
+	 * Py_FatalError → re-entrant fatal_error → SIGABRT.  Bypass those
+	 * calls and use a static message instead.
 	 */
+	PyObject *type, *value, *tb;
+	PyErr_Fetch(&type, &value, &tb);
+
 	bool is_recursion = (type != NULL &&
 	                     PyErr_GivenExceptionMatches(type, PyExc_RecursionError));
 
-	const char *msg = "(unknown error)";
-	PyObject *str = NULL;
+	const char *type_name = "(unknown)";
+	const char *msg       = "(unknown error)";
+	PyObject *type_name_str = NULL, *val_str = NULL;
+
 	if (!is_recursion) {
 		PyErr_NormalizeException(&type, &value, &tb);
-		str = PyObject_Str(value);
-		if (str == NULL)
+
+		/* Extract type __name__ */
+		if (type != NULL) {
+			type_name_str = PyObject_GetAttrString(type, "__name__");
+			if (type_name_str == NULL) PyErr_Clear();
+		}
+		if (type_name_str)
+			type_name = PyUnicode_AsUTF8(type_name_str);
+
+		val_str = PyObject_Str(value);
+		if (val_str == NULL)
 			PyErr_Clear();
-		if (str)
-			msg = PyUnicode_AsUTF8(str);
+		if (val_str)
+			msg = PyUnicode_AsUTF8(val_str);
 	} else {
-		msg = "maximum recursion depth exceeded";
+		type_name = "RecursionError";
+		msg       = "maximum recursion depth exceeded";
 	}
 
-	ilog(L_MAIN, "Python error in %s: %s", context, msg);
+	ilog(L_MAIN, "Python error in %s: %s: %s", context, type_name, msg);
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
-	                       "Python error in %s: %s", context, msg);
+	                       "Python error in %s: %s: %s", context, type_name, msg);
 
-	Py_XDECREF(str);
+	Py_XDECREF(type_name_str);
+	Py_XDECREF(val_str);
 	Py_XDECREF(type);
 	Py_XDECREF(value);
 	Py_XDECREF(tb);
 	/* Ensure no exception leaks out of this function. */
 	PyErr_Clear();
+#endif
 }
 
 /* =========================================================================
@@ -750,6 +814,92 @@ _ircd_hook_data_client_exit(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "from",       frm);
 	PyDict_SetItemString(dict, "comment",    cmt);
 	Py_DECREF(ll); Py_DECREF(tgt); Py_DECREF(frm); Py_DECREF(cmt);
+	return dict;
+}
+
+/* _ircd.hook_data_umode_changed(data_cap) → dict
+ * Used for the umode_changed hook: client, oldumodes (int), oldsnomask (int). */
+static PyObject *
+_ircd_hook_data_umode_changed(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_umode_changed *d = (hook_data_umode_changed *)ptr;
+	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
+	PyObject *c   = client_to_capsule(d->client);
+	PyObject *old = PyLong_FromUnsignedLong((unsigned long)d->oldumodes);
+	PyObject *osn = PyLong_FromUnsignedLong((unsigned long)d->oldsnomask);
+	PyDict_SetItemString(dict, "client",      c);
+	PyDict_SetItemString(dict, "oldumodes",   old);
+	PyDict_SetItemString(dict, "oldsnomask",  osn);
+	Py_DECREF(c); Py_DECREF(old); Py_DECREF(osn);
+	return dict;
+}
+
+/* _ircd.hook_data_channel_approval(data_cap) → dict
+ * Used for hooks like channel_ban, can_kick, channel_modes_set.
+ * Exposes client, chptr, target, approved, dir, modestr, error fields. */
+static PyObject *
+_ircd_hook_data_channel_approval(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_channel_approval *d = (hook_data_channel_approval *)ptr;
+	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
+	PyObject *cl  = client_to_capsule(d->client);
+	PyObject *ch  = channel_to_capsule(d->chptr);
+	PyObject *tgt = client_to_capsule(d->target);
+	PyObject *app = PyLong_FromLong(d->approved);
+	PyObject *dir = PyLong_FromLong(d->dir);
+	PyObject *ms  = d->modestr ? PyUnicode_FromString(d->modestr)
+	                            : (Py_INCREF(Py_None), Py_None);
+	PyObject *err = d->error   ? PyUnicode_FromString(d->error)
+	                            : (Py_INCREF(Py_None), Py_None);
+	PyDict_SetItemString(dict, "client",   cl);
+	PyDict_SetItemString(dict, "chptr",    ch);
+	PyDict_SetItemString(dict, "target",   tgt);
+	PyDict_SetItemString(dict, "approved", app);
+	PyDict_SetItemString(dict, "dir",      dir);
+	PyDict_SetItemString(dict, "modestr",  ms);
+	PyDict_SetItemString(dict, "error",    err);
+	Py_DECREF(cl); Py_DECREF(ch); Py_DECREF(tgt);
+	Py_DECREF(app); Py_DECREF(dir); Py_DECREF(ms); Py_DECREF(err);
+	return dict;
+}
+
+/* _ircd.hook_data_client_quit(data_cap) → dict
+ * Used for client_quit hook: client, reason, orig_reason strings. */
+static PyObject *
+_ircd_hook_data_client_quit(PyObject *self, PyObject *args)
+{
+	PyObject *cap; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap)) return NULL;
+
+	void *ptr = PyCapsule_GetPointer(cap, "ophion.hookdata*");
+	if (!ptr) return NULL;
+
+	hook_data_client_quit *d = (hook_data_client_quit *)ptr;
+	PyObject *dict = PyDict_New();
+	if (!dict) return NULL;
+	PyObject *c   = client_to_capsule(d->client);
+	PyObject *r   = d->reason      ? PyUnicode_FromString(d->reason)
+	                               : (Py_INCREF(Py_None), Py_None);
+	PyObject *or_ = d->orig_reason ? PyUnicode_FromString(d->orig_reason)
+	                               : (Py_INCREF(Py_None), Py_None);
+	PyDict_SetItemString(dict, "client",      c);
+	PyDict_SetItemString(dict, "reason",      r);
+	PyDict_SetItemString(dict, "orig_reason", or_);
+	Py_DECREF(c); Py_DECREF(r); Py_DECREF(or_);
 	return dict;
 }
 
@@ -1217,14 +1367,15 @@ _ircd_pseudo_client_part(PyObject *self, PyObject *args)
 	struct Channel *chptr = find_channel(chname);
 	if (!chptr) Py_RETURN_FALSE;
 
-	if (!find_channel_membership(chptr, c)) Py_RETURN_TRUE;  /* not in channel */
+	struct membership *msptr = find_channel_membership(chptr, c);
+	if (!msptr) Py_RETURN_TRUE;  /* not in channel */
 
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
 	                     ":%s!%s@%s PART %s :%s",
 	                     c->name, c->username, c->host, chname, reason);
 	sendto_server(c, chptr, CAP_TS6, NOCAPS,
 	              ":%s PART %s :%s", c->id, chname, reason);
-	remove_user_from_channel(find_channel_membership(chptr, c));
+	remove_user_from_channel(msptr);
 	Py_RETURN_TRUE;
 }
 
@@ -1367,6 +1518,8 @@ _ircd_hook_data_set_approved(PyObject *self, PyObject *args)
 	           strcmp(hook_name, "channel_ban")         == 0 ||
 	           strcmp(hook_name, "can_kick")            == 0) {
 		((hook_data_client *)ptr)->approved = value;
+	} else if (strcmp(hook_name, "channel_modes_set") == 0) {
+		((hook_data_channel_approval *)ptr)->approved = value;
 	} else {
 		PyErr_Format(PyExc_ValueError,
 		             "hook '%s' does not have a writable 'approved' field",
@@ -1900,6 +2053,9 @@ static PyMethodDef ircd_methods[] = {
 	{ "hook_data_privmsg_user",       _ircd_hook_data_privmsg_user,       METH_VARARGS, NULL },
 	{ "hook_data_account_login",      _ircd_hook_data_account_login,      METH_VARARGS, NULL },
 	{ "hook_data_client_exit",        _ircd_hook_data_client_exit,        METH_VARARGS, NULL },
+	{ "hook_data_umode_changed",      _ircd_hook_data_umode_changed,      METH_VARARGS, NULL },
+	{ "hook_data_channel_approval",   _ircd_hook_data_channel_approval,   METH_VARARGS, NULL },
+	{ "hook_data_client_quit",        _ircd_hook_data_client_quit,        METH_VARARGS, NULL },
 	/* Timer scheduler */
 	{ "schedule",                     _ircd_schedule,                     METH_VARARGS, NULL },
 	{ "schedule_once",                _ircd_schedule_once,                METH_VARARGS, NULL },
@@ -2009,8 +2165,9 @@ py_cmd_dispatch(int handler_type,
 		return;
 	}
 
-	/* Build uppercase command name */
-	char ucmd[32];
+	/* Build uppercase command name (64 bytes — IRC commands are at most a
+	 * handful of characters but we leave ample room to be safe). */
+	char ucmd[64];
 	op_strlcpy(ucmd, msgbuf_p->cmd, sizeof ucmd);
 	for (char *p = ucmd; *p; p++)
 		*p = (char)toupper((unsigned char)*p);
@@ -2240,10 +2397,16 @@ py_hook_dispatch(int slot, void *data)
 
 /*
  * get_or_create_hook_slot — find or allocate a hook slot for name.
+ *
+ * When creating a new slot the trampoline is registered at the given
+ * priority.  If the slot already exists (another module registered the
+ * same hook earlier) the priority is ignored — the trampoline is already
+ * in the hook chain at whatever priority the first registrant requested.
+ *
  * Returns the slot index, or -1 if the pool is exhausted.
  */
 static int
-get_or_create_hook_slot(const char *name)
+get_or_create_hook_slot(const char *name, enum hook_priority prio)
 {
 	for (int i = 0; i < py_hook_count; i++) {
 		if (strcmp(py_hook_registry[i].name, name) == 0)
@@ -2265,7 +2428,7 @@ get_or_create_hook_slot(const char *name)
 		return -1;
 	}
 	py_hook_registry[slot].active   = true;
-	add_hook(name, py_hook_trampolines[slot]);
+	add_hook_prio(name, py_hook_trampolines[slot], prio);
 	return slot;
 }
 
@@ -2400,6 +2563,23 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
  * Process the _ophion_hooks list collected by the decorator machinery.
  * Structure: [ (hook_name_str, callable, priority_str), ... ]
  */
+/*
+ * Priority name → enum hook_priority mapping.
+ * Must match the strings accepted by the @ophion.hook() priority parameter.
+ */
+static const struct {
+	const char          *name;
+	enum hook_priority   prio;
+} py_hook_prio_map[] = {
+	{ "lowest",  HOOK_LOWEST  },
+	{ "low",     HOOK_LOW     },
+	{ "normal",  HOOK_NORMAL  },
+	{ "high",    HOOK_HIGH    },
+	{ "highest", HOOK_HIGHEST },
+	{ "monitor", HOOK_MONITOR },
+	{ NULL,      HOOK_NORMAL  },  /* sentinel / default */
+};
+
 static bool
 register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 {
@@ -2426,7 +2606,23 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 		if (!hook_name || !PyCallable_Check(callable))
 			continue;
 
-		int slot = get_or_create_hook_slot(hook_name);
+		/* Optional third element is the priority string. */
+		enum hook_priority prio = HOOK_NORMAL;
+		if (PyTuple_GET_SIZE(entry) >= 3) {
+			PyObject *prio_obj = PyTuple_GET_ITEM(entry, 2);
+			const char *pname  = PyUnicode_Check(prio_obj)
+			                     ? PyUnicode_AsUTF8(prio_obj) : NULL;
+			if (pname) {
+				for (int k = 0; py_hook_prio_map[k].name; k++) {
+					if (strcmp(py_hook_prio_map[k].name, pname) == 0) {
+						prio = py_hook_prio_map[k].prio;
+						break;
+					}
+				}
+			}
+		}
+
+		int slot = get_or_create_hook_slot(hook_name, prio);
 		if (slot < 0) continue;
 
 		PyList_Append(py_hook_registry[slot].handlers, callable);
@@ -2857,6 +3053,31 @@ pymod_init(void)
 	 */
 	PyConfig config;
 	PyConfig_InitPythonConfig(&config);
+
+	/*
+	 * Embedding-critical settings:
+	 *
+	 * parse_argv = 0: Do not treat the ircd's command-line arguments as
+	 * Python arguments.  Without this, Python tries to interpret flags
+	 * like "-f /etc/ophion/ophion.conf" as Python options, which can
+	 * cause unexpected failures or crashes inside Py_InitializeFromConfig
+	 * on Python 3.12+ (particularly the path-calculation machinery that
+	 * runs early in _PyThreadState_Init).
+	 *
+	 * install_signal_handlers = 0: Do not let CPython install SIGINT /
+	 * SIGTERM handlers.  The ircd manages its own signal disposition;
+	 * letting Python clobber them would break graceful shutdown and
+	 * SIGTERM handling.
+	 *
+	 * pathconfig_warnings = 0: Suppress warnings about path configuration
+	 * failures.  On some deployments the Python installation layout differs
+	 * from what CPython expects; without this flag the path-config code
+	 * calls Py_FatalError for non-fatal mismatches, causing SIGABRT before
+	 * we even reach the Py_IsInitialized() check.
+	 */
+	config.parse_argv              = 0;
+	config.install_signal_handlers = 0;
+	config.pathconfig_warnings     = 0;
 
 	PyStatus status = Py_InitializeFromConfig(&config);
 	PyConfig_Clear(&config);

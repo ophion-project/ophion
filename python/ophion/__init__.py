@@ -58,10 +58,29 @@ Common attributes across most hooks:
   data.account_name  — Account name (account_login hook)
   data.approved  — Approval flag (int); set to 0 to block
 
-client_exit hook fields:
+client_exit / after_client_exit hook fields:
   data.target    — the client that disconnected (data.client also works)
   data.local_link — local link struct client (may be same as target)
   data.comment   — quit message
+
+umode_changed hook fields:
+  data.client    — the client whose modes changed
+  data.oldumodes — previous umodes bitmask (int)
+  data.oldsnomask — previous snomask bitmask (int)
+
+channel_ban / can_kick / channel_modes_set hook fields:
+  data.client   — the client performing the action
+  data.chptr    — the channel (also accessible as data.channel)
+  data.target   — the target client (for can_kick)
+  data.approved — approval flag; set to 0 to block
+  data.dir      — mode direction (+1 or -1)
+  data.modestr  — mode string being applied
+  data.error    — error string (if any)
+
+client_quit hook fields:
+  data.client    — the client that quit
+  data.reason    — displayed quit reason
+  data.orig_reason — original reason before processing
 
 Sending messages
 ----------------
@@ -302,15 +321,30 @@ def schedule(name: str, fn, interval: int) -> None:
               exists it is replaced.
     fn        Callable invoked with no arguments each time the timer fires.
     interval  Repeat interval in seconds (1–86400).
+
+    The timer is tracked in the calling module's ``_ophion_timers`` list so
+    that pymod.c can cancel it automatically when the module is unloaded.
     """
     if _ircd is None:
         return
     _ircd.schedule(name, fn, interval)
-    for i, entry in enumerate(_ophion_timers):
+
+    # Inject the timer entry into the CALLING MODULE's namespace so that
+    # pymod.c's register_timers_from_module() can find it and add it to
+    # state->registered_timers for automatic cleanup on unload.
+    #
+    # Using f_back.f_globals gives us the global namespace of whatever
+    # function called schedule() — which is always the user module's globals,
+    # regardless of call depth within that module.
+    caller_globals = inspect.currentframe().f_back.f_globals
+    if '_ophion_timers' not in caller_globals:
+        caller_globals['_ophion_timers'] = []
+    timers = caller_globals['_ophion_timers']
+    for i, entry in enumerate(timers):
         if entry[0] == name:
-            _ophion_timers[i] = (name, fn, interval, False)
+            timers[i] = (name, fn, interval, False)
             return
-    _ophion_timers.append((name, fn, interval, False))
+    timers.append((name, fn, interval, False))
 
 
 def schedule_once(name: str, fn, delay: int) -> None:
@@ -321,15 +355,23 @@ def schedule_once(name: str, fn, delay: int) -> None:
     name   Unique timer name.
     fn     Callable invoked with no arguments when the timer fires.
     delay  Delay in seconds before the first (and only) call (1–86400).
+
+    The timer is tracked in the calling module's ``_ophion_timers`` list so
+    that pymod.c can cancel it automatically when the module is unloaded.
     """
     if _ircd is None:
         return
     _ircd.schedule_once(name, fn, delay)
-    for i, entry in enumerate(_ophion_timers):
+
+    caller_globals = inspect.currentframe().f_back.f_globals
+    if '_ophion_timers' not in caller_globals:
+        caller_globals['_ophion_timers'] = []
+    timers = caller_globals['_ophion_timers']
+    for i, entry in enumerate(timers):
         if entry[0] == name:
-            _ophion_timers[i] = (name, fn, delay, True)
+            timers[i] = (name, fn, delay, True)
             return
-    _ophion_timers.append((name, fn, delay, True))
+    timers.append((name, fn, delay, True))
 
 
 def cancel_timer(name: str) -> bool:
@@ -337,10 +379,6 @@ def cancel_timer(name: str) -> bool:
 
     Returns True if the timer was found and cancelled, False otherwise.
     """
-    for i, entry in enumerate(_ophion_timers):
-        if entry[0] == name:
-            del _ophion_timers[i]
-            break
     if _ircd is None:
         return False
     return bool(_ircd.cancel_timer(name))
@@ -519,6 +557,17 @@ class Client:
         """True if this local client is connected via TLS/SSL."""
         self._check()
         return _ircd.client_is_ssl(self._cap)
+
+    @property
+    def is_registered(self) -> bool:
+        """True if this client is a fully registered IRC user (IsPerson).
+
+        Returns False for unregistered connections (pre-NICK/USER),
+        server-to-server links, and pseudo-service clients that have not
+        completed registration.
+        """
+        self._check()
+        return _ircd.client_is_person(self._cap)
 
     # ------------------------------------------------------------------
     # Channel membership
@@ -864,8 +913,10 @@ class HookData:
         try:
             if hn in ("doing_whois", "doing_whois_global",
                       "server_introduced", "channel_ban", "can_kick"):
+                # These hooks pass hook_data_client (client + target + chptr + approved)
                 raw = _ircd.hook_data_client(self._cap)
-            elif hn in ("channel_join", "channel_part"):
+            elif hn in ("channel_join", "channel_part",
+                        "channel_knock"):
                 raw = _ircd.hook_data_channel_activity(self._cap)
             elif hn in ("privmsg_channel", "notice_channel", "tagmsg_channel"):
                 raw = _ircd.hook_data_privmsg_channel(self._cap)
@@ -875,6 +926,14 @@ class HookData:
                 raw = _ircd.hook_data_account_login(self._cap)
             elif hn in ("client_exit", "after_client_exit"):
                 raw = _ircd.hook_data_client_exit(self._cap)
+            elif hn == "umode_changed":
+                raw = _ircd.hook_data_umode_changed(self._cap)
+            elif hn == "channel_modes_set":
+                # hook_data_channel_approval — client, chptr, target, approved,
+                # dir (+1/-1), modestr, error
+                raw = _ircd.hook_data_channel_approval(self._cap)
+            elif hn == "client_quit":
+                raw = _ircd.hook_data_client_quit(self._cap)
             else:
                 # Fallback: treat first field as client pointer
                 raw = _ircd.hook_data_generic(self._cap)
@@ -906,6 +965,12 @@ class HookData:
                   "privmsg_user", "notice_user", "account_login"):
             if "client" not in result or result["client"] is None:
                 result["client"] = result.get("source_p")
+
+        # umode_changed and channel_approval hooks expose 'client' directly.
+        # Expose 'chptr' from channel_approval as channel alias too.
+        if hn in ("channel_ban", "can_kick", "channel_modes_set"):
+            if "channel" not in result:
+                result["channel"] = result.get("chptr")
 
         self._cache = result
         return result
