@@ -64,7 +64,10 @@ static unsigned int CLICAP_READ_MARKER = 0;
 /*
  * Per-client read markers stored in a two-level dictionary:
  *   client_markers: client UID (string) -> struct marker_state *
- *   marker_state->targets: lowercase target name -> timestamp (op_strdup'd)
+ *   marker_state->targets: lowercased target name -> timestamp string (op_strdup'd)
+ *
+ * Target names are always stored and looked up in lowercase so that
+ * "#Test" and "#test" resolve to the same marker entry.
  */
 struct marker_state {
 	op_dictionary *targets;
@@ -194,16 +197,59 @@ moddeinit(void)
 /* ------------------------------------------------------------------ */
 
 /*
+ * validate_markread_timestamp - verify a "timestamp=..." string is valid
+ * ISO 8601 UTC (YYYY-MM-DDThh:mm:ss[.sss]Z).
+ *
+ * Returns true iff the value after "timestamp=" is well-formed.  We do
+ * not attempt to check calendar validity (e.g. February 30th) — we only
+ * ensure the format is correct so that the stored strings compare
+ * lexicographically in chronological order and cannot be injected with
+ * arbitrary garbage.
+ */
+static bool
+validate_markread_timestamp(const char *ts)
+{
+	int year, month, day, hour, min, sec;
+
+	if (strncmp(ts, "timestamp=", 10) != 0)
+		return false;
+	ts += 10;
+
+	/* Require at minimum YYYY-MM-DDThh:mm:ss */
+	if (sscanf(ts, "%4d-%2d-%2dT%2d:%2d:%2d", &year, &month, &day,
+	           &hour, &min, &sec) != 6)
+		return false;
+
+	/* Quick sanity: reject obviously impossible values */
+	if (month < 1 || month > 12 || day < 1 || day > 31 ||
+	    hour > 23 || min > 59 || sec > 60 /* allow leap second */)
+		return false;
+
+	/* Must end with optional .sss and a mandatory 'Z' */
+	ts += 19; /* skip past "YYYY-MM-DDThh:mm:ss" */
+	if (*ts == '.') {
+		ts++;
+		if (*ts < '0' || *ts > '9')
+			return false; /* at least one digit required */
+		while (*ts >= '0' && *ts <= '9')
+			ts++;
+	}
+	return (*ts == 'Z' && *(ts + 1) == '\0');
+}
+
+/*
  * MARKREAD <target> [timestamp=YYYY-MM-DDThh:mm:ss.sssZ]
  *
  * Without a timestamp parameter: query the stored marker.
  * With a timestamp parameter: update the marker (monotonically).
+ *
+ * Target names are normalised to lowercase before storage and lookup so
+ * that "#Test" and "#test" refer to the same marker slot.
  */
 static void
 m_markread(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 	   int parc, const char *parv[])
 {
-	const char *target;
 	const char *timestamp;
 	struct marker_state *ms;
 	const char *stored;
@@ -222,7 +268,16 @@ m_markread(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 	}
 
-	target = parv[1];
+	/*
+	 * Normalise the target to lowercase for storage so that "#Test" and
+	 * "#test" map to the same marker slot regardless of how the client
+	 * spells it in subsequent requests.
+	 */
+	char target_lc[CHANNELLEN + NICKLEN + 2];
+	size_t tlen = op_strlcpy(target_lc, parv[1], sizeof(target_lc));
+	for (size_t ti = 0; ti < tlen; ti++)
+		target_lc[ti] = irctolower(target_lc[ti]);
+	const char *target = target_lc;
 
 	/* GET request */
 	if (parc < 3 || EmptyString(parv[2]))
@@ -231,21 +286,21 @@ m_markread(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		stored = get_stored_timestamp(ms, target);
 		if (stored != NULL)
 			sendto_one(source_p, ":%s MARKREAD %s %s",
-				me.name, target, stored);
+				me.name, parv[1], stored);
 		else
 			sendto_one(source_p, ":%s MARKREAD %s *",
-				me.name, target);
+				me.name, parv[1]);
 		return;
 	}
 
 	/* SET request */
 	timestamp = parv[2];
 
-	if (strncmp(timestamp, "timestamp=", 10) != 0)
+	if (!validate_markread_timestamp(timestamp))
 	{
 		sendto_one(source_p,
-			":%s FAIL MARKREAD INVALID_PARAMS %s :Invalid parameters",
-			me.name, target);
+			":%s FAIL MARKREAD INVALID_PARAMS %s :Invalid timestamp",
+			me.name, parv[1]);
 		return;
 	}
 
@@ -256,13 +311,13 @@ m_markread(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 	if (stored != NULL && strcmp(stored, timestamp) >= 0)
 	{
 		sendto_one(source_p, ":%s MARKREAD %s %s",
-			me.name, target, stored);
+			me.name, parv[1], stored);
 		return;
 	}
 
 	set_stored_timestamp(ms, target, timestamp);
 	sendto_one(source_p, ":%s MARKREAD %s %s",
-		me.name, target, timestamp);
+		me.name, parv[1], timestamp);
 }
 
 /* ------------------------------------------------------------------ */
@@ -287,7 +342,14 @@ hook_channel_join(void *data)
 		return;
 
 	ms = get_marker_state(source_p, false);
-	stored = get_stored_timestamp(ms, chptr->chname);
+
+	/* Lookup always uses a lowercased key to match the storage convention. */
+	char chname_lc[CHANNELLEN + 1];
+	size_t clen = op_strlcpy(chname_lc, chptr->chname, sizeof(chname_lc));
+	for (size_t ci = 0; ci < clen; ci++)
+		chname_lc[ci] = irctolower(chname_lc[ci]);
+
+	stored = get_stored_timestamp(ms, chname_lc);
 
 	if (stored != NULL)
 		sendto_one(source_p, ":%s MARKREAD %s %s",

@@ -522,9 +522,19 @@ send_history_batch(struct Client *target_p, const char *target_name,
 	/*
 	 * Suppress the label on per-line and BATCH END messages.
 	 * Per labeled-response spec the label belongs only on BATCH START.
+	 *
+	 * Also save/restore g_labeled_response_used so that:
+	 *  - BATCH-capable clients: BATCH START consumed the label
+	 *    (used=true set by maybe_inject_label), and we restore that
+	 *    state so parse.c does not send a spurious empty ACK.
+	 *  - Non-BATCH clients: per-line sends are label-suppressed, so
+	 *    used stays false.  We mark it true here because the response
+	 *    was sent (just without label tagging); an empty ACK would be
+	 *    misleading and redundant.
 	 */
 	struct Client *saved_client = g_labeled_response_client;
 	const char    *saved_label  = g_labeled_response_label;
+	bool           saved_used   = g_labeled_response_used;
 	g_labeled_response_client = NULL;
 	g_labeled_response_label  = NULL;
 
@@ -560,6 +570,13 @@ send_history_batch(struct Client *target_p, const char *target_name,
 
 	g_labeled_response_client = saved_client;
 	g_labeled_response_label  = saved_label;
+	/*
+	 * Mark the label as consumed regardless of BATCH capability: a
+	 * response (or batch) was sent, so the client does not need an
+	 * empty ACK from parse.c.
+	 */
+	g_labeled_response_used   = true;
+	(void)saved_used; /* saved in case we need to restore on error paths */
 }
 
 /*
