@@ -19,25 +19,6 @@
  *   - Server discards all messages from gagged users
  */
 
-/*
- * Unified IRCX operator tools per draft-pfenning-irc-extensions-04.
- *
- * Provides:
- *   - GAG user mode (+z): silences a user globally (oper-only set/unset)
- *   - OPFORCE command: unified oper channel force command
- *     OPFORCE JOIN <channel>     - force-join a channel
- *     OPFORCE OP <channel>       - force-op self on channel
- *     OPFORCE KICK <chan> <nick>  - force-kick a user
- *     OPFORCE MODE <chan> <modes> - force-set channel modes
- *   - Hooks into message sending to enforce GAG silently
- *   - Server-to-server propagation of GAG via user mode 'z'
- *
- * Per IRCX spec:
- *   - GAG mode is applied by sysop/sysop manager
- *   - User may NOT be notified when GAG is applied
- *   - Server discards all messages from gagged users
- */
-
 #include "stdinc.h"
 #include "bans_db.h"
 #include "client.h"
