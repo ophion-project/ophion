@@ -126,26 +126,6 @@ static void chm_ircx_secret(struct Client *source_p, struct Channel *chptr,
 	const char **parv, int *errors, int dir, char c, long mode_type);
 
 /*
- * find_free_mode_bit - find an unused channel mode bitmask
- *
- * Replicates the logic of find_cflag_slot() which is static in chmode.c.
- */
-static unsigned int
-find_free_mode_bit(void)
-{
-	unsigned int all_flags = 0;
-
-	for (int i = 0; i < 256; i++)
-		all_flags |= chmode_flags[i];
-
-	unsigned int bit;
-	for (bit = 1; bit && (all_flags & bit); bit <<= 1)
-		;
-
-	return bit;
-}
-
-/*
  * chm_hidden_ircx - HIDDEN channel mode handler (+h)
  *
  * Like chm_simple but enforces mutual exclusivity with +p and +s.
@@ -337,31 +317,20 @@ ircx_modes_init(void)
 	if (MODE_CLONE == 0)
 		return -1;
 
-	/*
-	 * +f and +z are free slots in the base table (forwarding is +y,
-	 * opmoderate is +M).  Just assign directly.
-	 */
-
 	/* +f: NOFORMAT */
-	MODE_NOFORMAT = find_free_mode_bit();
+	MODE_NOFORMAT = cflag_add('f', chm_simple);
 	if (MODE_NOFORMAT == 0)
 		return -1;
-	chmode_table[(unsigned char)'f'].set_func = chm_simple;
-	chmode_table[(unsigned char)'f'].mode_type = MODE_NOFORMAT;
 
 	/* +z: SERVICE (oper-only) */
-	MODE_IRCX_SERVICE = find_free_mode_bit();
+	MODE_IRCX_SERVICE = cflag_add('z', chm_ircx_service);
 	if (MODE_IRCX_SERVICE == 0)
 		return -1;
-	chmode_table[(unsigned char)'z'].set_func = chm_ircx_service;
-	chmode_table[(unsigned char)'z'].mode_type = MODE_IRCX_SERVICE;
 
 	/* +r: REGISTERED (oper/service-only, implies +P persistence) */
-	MODE_REGISTERED = find_free_mode_bit();
+	MODE_REGISTERED = cflag_add('r', chm_ircx_registered);
 	if (MODE_REGISTERED == 0)
 		return -1;
-	chmode_table[(unsigned char)'r'].set_func = chm_ircx_registered;
-	chmode_table[(unsigned char)'r'].mode_type = MODE_REGISTERED;
 
 	/*
 	 * +p and +s: bidirectional mutual exclusivity with +h (HIDDEN).
@@ -372,8 +341,6 @@ ircx_modes_init(void)
 
 	saved_mode_s = chmode_table[(unsigned char)'s'];
 	chmode_table[(unsigned char)'s'].set_func = chm_ircx_secret;
-
-	construct_cflags_strings();
 
 	return 0;
 }
@@ -388,13 +355,10 @@ ircx_modes_deinit(void)
 	cflag_orphan('d');
 	cflag_orphan('E');
 
-	/* Clear +f, +r, and +z (all free slots in base table) */
-	chmode_table[(unsigned char)'f'].set_func = chm_nosuch;
-	chmode_table[(unsigned char)'f'].mode_type = 0;
-	chmode_table[(unsigned char)'r'].set_func = chm_nosuch;
-	chmode_table[(unsigned char)'r'].mode_type = 0;
-	chmode_table[(unsigned char)'z'].set_func = chm_nosuch;
-	chmode_table[(unsigned char)'z'].mode_type = 0;
+	/* Unregister +f, +r, and +z */
+	cflag_orphan('f');
+	cflag_orphan('r');
+	cflag_orphan('z');
 
 	/* Restore original +p and +s handlers */
 	chmode_table[(unsigned char)'p'] = saved_mode_p;
