@@ -1394,10 +1394,11 @@ conf_end_connect(struct TopConf *tc)
 		return 0;
 	}
 
-	if((EmptyString(yy_server->passwd) || EmptyString(yy_server->spasswd)) && EmptyString(yy_server->certfp))
+	if(EmptyString(yy_server->passwd) && EmptyString(yy_server->spasswd) && EmptyString(yy_server->certfp))
 	{
-		conf_report_error("Ignoring connect block for %s -- no fingerprint or password credentials provided.",
-					yy_server->name);
+		conf_report_error("Ignoring connect block for %s -- must specify either "
+		                  "send_password/accept_password or fingerprint.",
+		                  yy_server->name);
 		return 0;
 	}
 

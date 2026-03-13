@@ -317,6 +317,36 @@ try_connections(void *unused)
 	serv_connect(server_p, 0);
 }
 
+/*
+ * check_certfp_match - compare a configured fingerprint string against a
+ * client's available certificate fingerprints.
+ *
+ * For directly-connected peers, all five hash methods are stored in
+ * localClient->certfps[].  We parse the method prefix of configured_fp
+ * and compare against the matching slot, so the connect{} block can use
+ * any fingerprint method regardless of the server-wide certfp_method.
+ * Falls back to client->certfp (the primary auth-method hash) when the
+ * prefix is unrecognised or localClient is not available.
+ */
+static bool
+check_certfp_match(struct Client *client_p, const char *configured_fp)
+{
+	if(client_p->localClient != NULL)
+	{
+		int idx = certfp_prefix_to_idx(configured_fp);
+		if(idx >= 0)
+		{
+			const char *stored = client_p->localClient->certfps[idx];
+			return stored != NULL &&
+			       op_strcasecmp(configured_fp, stored) == 0;
+		}
+	}
+
+	/* Fallback: primary certfp (remote peer, or unrecognised prefix). */
+	return client_p->certfp != NULL &&
+	       op_strcasecmp(configured_fp, client_p->certfp) == 0;
+}
+
 int
 check_server(const char *name, struct Client *client_p)
 {
@@ -385,7 +415,8 @@ check_server(const char *name, struct Client *client_p)
 
 			if(tmp_p->certfp)
 			{
-				if(!client_p->certfp || op_strcasecmp(tmp_p->certfp, client_p->certfp) != 0) {
+				if(!check_certfp_match(client_p, tmp_p->certfp))
+				{
 					certfp_failed = true;
 					continue;
 				}
@@ -1372,16 +1403,16 @@ serv_connect_callback(op_fde_t *F, int status, void *data)
 		return;
 	}
 
-	if(server_p->certfp != NULL &&
-	   (client_p->certfp == NULL ||
-	    op_strcasecmp(server_p->certfp, client_p->certfp) != 0))
+	if(server_p->certfp != NULL && !check_certfp_match(client_p, server_p->certfp))
 	{
 		sendto_realops_snomask(SNO_GENERAL, snomask_scope,
 			"Connection to %s has invalid certificate fingerprint %s",
-			client_p->name, client_p->certfp);
+			client_p->name,
+			client_p->certfp ? client_p->certfp : "(none)");
 		ilog(L_SERVER,
 			"Access denied, invalid certificate fingerprint %s from %s",
-			client_p->certfp, log_client_name(client_p, SHOW_IP));
+			client_p->certfp ? client_p->certfp : "(none)",
+			log_client_name(client_p, SHOW_IP));
 		exit_client(client_p, client_p, &me, "Invalid fingerprint.");
 		return;
 	}
