@@ -49,19 +49,23 @@ mapi_clist_av1 pass_clist[] = { &pass_msgtab, NULL };
 DECLARE_MODULE_AV2(pass, NULL, NULL, pass_clist, NULL, NULL, NULL, NULL, pass_desc);
 
 /*
- * m_pass() - Added Sat, 4 March 1989
+ * mr_pass - PASS message handler (pre-registration only)
  *
+ * For client connections parv[1] may be "user:password" — the part before
+ * the colon becomes auth_user and the remainder becomes the password.  When
+ * no colon is present the whole token is treated as the password.
  *
- * mr_pass - PASS message handler
- *      parv[1] = password
- *      parv[2] = "TS" if this server supports TS.
- *      parv[3] = optional TS version field -- needed for TS6
+ * For server connections the full form is:
+ *   PASS <password> TS <version> :<SID>
+ * where parv[2]="TS", parv[3]=version (≥6 for TS6), parv[4]=SID.
+ * When no send_password is configured the server sends "*" as the password.
  */
 static void
-mr_pass(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+mr_pass(struct MsgBuf *msgbuf_p, struct Client *client_p,
+        struct Client *source_p, int parc, const char *parv[])
 {
-	char *auth_user, *pass, *buf;
-	buf = LOCAL_COPY(parv[1]);
+	char *auth_user, *pass;
+	char *buf = LOCAL_COPY(parv[1]);
 
 	if(client_p->localClient->passwd || client_p->localClient->auth_user)
 		return;
@@ -82,17 +86,9 @@ mr_pass(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	if(auth_user && *auth_user)
 		client_p->localClient->auth_user = op_strndup(auth_user, PASSWDLEN);
 
-	/* These are for servers only */
+	/* Server-only fields: TS marker and SID. */
 	if(parc > 2 && client_p->user == NULL && client_p->preClient != NULL)
 	{
-		/*
-		 * It looks to me as if orabidoo wanted to have more
-		 * than one set of option strings possible here...
-		 * i.e. ":AABBTS" as long as TS was the last two chars
-		 * however, as we are now using CAPAB, I think we can
-		 * safely assume if there is a ":TS" then its a TS server
-		 * -Dianora
-		 */
 		if(irccmp(parv[2], "TS") == 0 && client_p->tsinfo == 0)
 			client_p->tsinfo = TS_DOESTS;
 

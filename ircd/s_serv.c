@@ -453,7 +453,7 @@ check_server(const char *name, struct Client *client_p)
 	}
 	attach_server_conf(client_p, server_p);
 
-	/* clear TB if they support but we dont want it */
+	/* Drop TB cap if this connect{} block has it disabled. */
 	if(!ServerConfTb(server_p))
 		ClearCap(client_p, CAP_TB);
 
@@ -461,12 +461,7 @@ check_server(const char *name, struct Client *client_p)
 }
 
 /*
- * send_capabilities
- *
- * inputs	- Client pointer to send to
- *		- int flag of capabilities that this server has
- * output	- NONE
- * side effects	- send the CAPAB line to a server  -orabidoo
+ * send_capabilities - send CAPAB line to a server during handshake.
  */
 void
 send_capabilities(struct Client *client_p, unsigned int cap_can_send)
@@ -915,7 +910,9 @@ server_estab(struct Client *client_p)
 
 	if(IsUnknown(client_p))
 	{
-		/* the server may be linking based on certificate fingerprint now. --nenolod */
+		/* Initiate outgoing handshake.  Send "*" when no send_password is
+		 * configured (fingerprint-only auth); the remote still needs the
+		 * TS version and our SID that follow. */
 		sendto_one(client_p, "PASS %s TS %d :%s",
 			   EmptyString(server_p->spasswd) ? "*" : server_p->spasswd, TS_CURRENT, me.id);
 
@@ -947,7 +944,7 @@ server_estab(struct Client *client_p)
 		add_to_id_hash(client_p->id, client_p);
 
 	add_to_client_hash(client_p->name, client_p);
-	/* doesnt duplicate client_p->serv if allocated this struct already */
+	/* make_server() is idempotent; safe to call even if already allocated. */
 	make_server(client_p);
 	SetServer(client_p);
 
@@ -962,7 +959,6 @@ server_estab(struct Client *client_p)
 
 	client_p->serv->nameinfo = scache_connect(client_p->name, client_p->info, IsHidden(client_p));
 	client_p->localClient->firsttime = op_current_time();
-	/* fixing eob timings.. -gnp */
 
 	if((op_dlink_list_length(&lclient_list) + op_dlink_list_length(&serv_list)) >
 	   (unsigned long)MaxConnectionCount)
