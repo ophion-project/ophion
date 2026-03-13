@@ -114,12 +114,23 @@ hook_oper_up(void *vdata)
 	if (data->oldumodes & UMODE_OPER)
 		return; /* already was oper — not a new oper-up */
 
-	/* Activate IRCX mode if not already set, and notify the client. */
+	/*
+	 * Activate IRCX mode flags and capabilities.  Save the pre-SetIRCX
+	 * state so we can tell whether the client was already in IRCX mode
+	 * (e.g. it sent the IRCX command before opping up, or this hook was
+	 * called a second time due to introduce_client()'s synthetic
+	 * umode_changed).  Only send RPL_IRCX if we are the first to activate
+	 * IRCX mode; if the client already received RPL_IRCX (from a prior
+	 * IRCX command or from an earlier hook invocation) there is no need
+	 * to send it again — mIRC is already in IRCX mode.
+	 */
+	bool already_ircx = IsIRCX(source_p);
 	SetIRCX(source_p);
 	SetNAMESX(source_p);
 	if (ircx_client_caps)
 		source_p->localClient->caps |= ircx_client_caps;
-	sendto_one_numeric(source_p, RPL_IRCX, form_str(RPL_IRCX));
+	if (!already_ircx)
+		sendto_one_numeric(source_p, RPL_IRCX, form_str(RPL_IRCX));
 }
 
 static int

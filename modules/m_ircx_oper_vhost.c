@@ -108,6 +108,10 @@ h_oper_vhost_umode_changed(void *vdata)
 		if (EmptyString(oper_p->vhost))
 			break;
 
+		/* Already applied (e.g. introduce_client re-fired the hook). */
+		if (!irccmp(source_p->host, oper_p->vhost))
+			break;
+
 		/* orighost is already preserved by the client struct */
 
 		/* propagate the host change to the network */
