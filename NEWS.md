@@ -7,6 +7,92 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### Server linking polish and certfp-only auth (2026)
+
+**Certificate-fingerprint-only server links**
+
+Server links can now be authenticated using a TLS certificate fingerprint alone,
+with no `send_password` / `accept_password` required in either direction.  The
+connecting peer still sends `PASS * TS 6 :<sid>` so that the TS version and SID
+are carried over the wire; the literal `*` is treated as "no password" and the
+certfp check is the sole credential.  The minimal config is:
+
+```
+connect "hub.example.net" {
+    host = "203.0.113.1";
+    port = 6900;
+    hub_mask = "*";
+    class = "server";
+    flags = topicburst;
+    fingerprint = "spki_sha512:<128 hex chars>";  /* sets ssl flag automatically */
+};
+```
+
+The `fingerprint` directive automatically implies the `ssl` flag, so the TLS
+upgrade is enforced without explicitly listing it under `flags`.
+
+**Multi-method fingerprint comparison (`check_certfp_match`)**
+
+The old `check_server()` compared the configured fingerprint string directly
+against `client->certfp`, which is computed with the server-wide `certfp_method`.
+If the configured fingerprint used a different method prefix (e.g. `spki_sha512:`
+while the server default was `cert_sha256`), the comparison always failed.
+
+A new static helper `check_certfp_match()` parses the method prefix from the
+configured fingerprint, selects the matching slot in
+`localClient->certfps[idx]`, and compares there.  Any fingerprint method is
+now usable in a `connect{}` block regardless of the server-wide `certfp_method`
+setting.  For remote peers without `localClient` (and as a fallback) the helper
+falls back to `client->certfp`.
+
+**Encrypted-password certfp bypass bug fixed**
+
+The encrypted-password path inside `check_server()` performed a `break` out of
+the candidate loop on a successful match, skipping the certfp check block that
+follows.  Plaintext passwords correctly fell through, but encrypted ones did not,
+meaning an operator could configure a certfp requirement that was silently ignored
+for encrypted-password blocks.
+
+Both paths now `continue` on failure and fall through on success so that the
+certfp check is always enforced when configured.
+
+**Config validation OR → AND fix**
+
+The validation in `newconf.c` previously rejected a `connect{}` block if either
+`send_password` or `accept_password` was missing *and* no certfp was configured.
+The condition is now an AND: a block is only rejected when all three of
+`send_password`, `accept_password`, and `fingerprint` are absent.
+
+**`mo_connect` wallops notification**
+
+`mo_connect` (operator-issued `CONNECT`) was not sending the wallops / remote
+wallops notice that `ms_connect` (server-relayed `CONNECT`) already sent.
+Operators on remote servers now receive the standard
+`CONNECT <target> <port> from <oper>` wallops when a local oper issues the
+command.
+
+**Operator-notice IP placeholder fixed**
+
+The operator notice emitted when a server connection attempt begins was
+displaying a placeholder IP of `[@255.255.255.255]` for newly connected servers
+whose address had not yet been resolved.  The notice now shows the actual IP
+from `client_p->sockhost`.
+
+**Code and comment cleanup**
+
+- Stale `-orabidoo`, `--nenolod`, `-gnp` attributions removed from `s_serv.c`.
+- `hunt_server` ratbox-era inputs/output/side-effects block replaced with a
+  concise description.
+- Nonsensical inline comments (`/* uh oh */`, `/* doesnt fit at all! */`,
+  `/* cant ever exit... */`, `"doesnt duplicate"`) replaced with clear prose.
+- `m_capab.c`: the `localClient == NULL` guard is now logged via `ilog` rather
+  than silently handled with an unsigned comment; duplicate `GCAP` is also
+  logged.
+- `m_pass.c`: stale 1989-era attribution removed; function signature
+  reformatted; `auth_user`/`pass` variable declaration cleaned up.
+
+---
+
 #### IRCv3 subsystem polish — version 0.14 (2026)
 
 This release contains a comprehensive audit and fix pass across all IRCv3

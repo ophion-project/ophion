@@ -40,7 +40,7 @@
 #include "s_user.h"
 #include "scache.h"
 #include "send.h"
-#include "channel.h"		/* chcap_usage_counts stuff... */
+#include "channel.h"
 #include "hook.h"
 #include "msg.h"
 #include "reject.h"
@@ -57,9 +57,9 @@ int refresh_user_links = 0;
 static char buf[BUFSIZE];
 
 /*
- * list of recognized server capabilities.  "TS" is not on the list
- * because all servers that we talk to already do TS, and the kludged
- * extra argument to "PASS" takes care of checking that.  -orabidoo
+ * Server and client capability index globals.
+ * CAP_CAP and CAP_TS6 are not exchanged via CAPAB keywords; they are set
+ * internally when the peer signals CAP support or TS6 respectively.
  */
 struct CapabilityIndex *serv_capindex = NULL;
 struct CapabilityIndex *cli_capindex = NULL;
@@ -107,7 +107,7 @@ unsigned int CLICAP_STANDARD_REPLIES;
 unsigned int CLICAP_SERVER_TIME;
 
 /*
- * initialize our builtin capability table. --nenolod
+ * init_builtin_capabs - register all known server and client capabilities.
  */
 void
 init_builtin_capabs(void)
@@ -178,23 +178,14 @@ static CNCB serv_connect_ssl_callback;
 static SSL_OPEN_CB serv_connect_ssl_open_callback;
 
 /*
- * hunt_server - Do the basic thing in delivering the message (command)
- *      across the relays to the specific server (server) for
- *      actions.
+ * hunt_server - route a command to the server named in parv[server].
  *
- *      Note:   The command is a format string and *MUST* be
- *              of prefixed style (e.g. ":%s COMMAND %s ...").
- *              Command can have only max 8 parameters.
+ * Returns HUNTED_ISME if the target is this server, HUNTED_PASS if the
+ * message was forwarded, or HUNTED_NOSUCH if no match was found.
  *
- *      server  parv[server] is the parameter identifying the
- *              target server.
- *
- *      *WARNING*
- *              parv[server] is replaced with the pointer to the
- *              real servername from the matched client (I'm lazy
- *              now --msa).
- *
- *      returns: (see #defines)
+ * parv[server] is temporarily replaced with the peer's UID/name before
+ * forwarding, then restored.  command must be a ":%s COMMAND ..." format
+ * string; up to eight additional parameters (parv[1..8]) are substituted.
  */
 int
 hunt_server(struct Client *client_p, struct Client *source_p,
@@ -354,13 +345,15 @@ check_server(const char *name, struct Client *client_p)
 	struct server_conf *tmp_p;
 	op_dlink_node *ptr;
 	int error = -1;
-	const char *encr;
 	bool name_matched = false;
 	bool host_matched = false;
 	bool certfp_failed = false;
 
 	s_assert(client_p != NULL);
 
+	/* A peer that skips PASS entirely carries no TS version or SID;
+	 * reject immediately.  For certfp-only links the peer still sends
+	 * "PASS * TS 6 :<sid>", so passwd is "*" (not NULL) here. */
 	if(client_p->localClient->passwd == NULL)
 		return -2;
 
@@ -395,18 +388,19 @@ check_server(const char *name, struct Client *client_p)
 		{
 			host_matched = true;
 
+			/*
+			 * Verify the password if one is required.  Both plaintext
+			 * and encrypted cases fall through on success so that the
+			 * certfp check below is also enforced when configured.
+			 */
 			if(tmp_p->passwd)
 			{
 				if(ServerConfEncrypted(tmp_p))
 				{
-					encr = op_crypt(client_p->localClient->passwd,
-									tmp_p->passwd);
-					if(encr != NULL && !strcmp(tmp_p->passwd, encr))
-					{
-						server_p = tmp_p;
-						break;
-					}
-					else
+					const char *encr = op_crypt(
+						client_p->localClient->passwd,
+						tmp_p->passwd);
+					if(encr == NULL || strcmp(tmp_p->passwd, encr))
 						continue;
 				}
 				else if(strcmp(tmp_p->passwd, client_p->localClient->passwd))
@@ -528,11 +522,9 @@ burst_ban(struct Client *client_p)
 	}
 }
 
-/* burst_modes_TS6()
- *
- * input	- client to burst to, channel name, list to burst, mode flag
- * output	-
- * side effects - client is sent a list of +b, +e, or +I modes
+/*
+ * burst_modes_TS6 - send a ban/except/invex list to a newly linked server
+ * via BMASK, splitting across multiple messages when the list is large.
  */
 static void
 burst_modes_TS6(struct Client *client_p, struct Channel *chptr,
@@ -555,17 +547,16 @@ burst_modes_TS6(struct Client *client_p, struct Channel *chptr,
 
 		tlen = strlen(banptr->banstr) + (banptr->forward ? strlen(banptr->forward) + 1 : 0) + 1;
 
-		/* uh oh */
 		if(cur_len + tlen > BUFSIZE - 3)
 		{
-			/* the one we're trying to send doesnt fit at all! */
 			if(cur_len == mlen)
 			{
+				/* A single entry exceeds BUFSIZE; should never happen. */
 				s_assert(0);
 				continue;
 			}
 
-			/* chop off trailing space and send.. */
+			/* Flush the current buffer and start a new BMASK line. */
 			*(t-1) = '\0';
 			sendto_one(client_p, "%s", buf);
 			cur_len = mlen;
@@ -580,9 +571,7 @@ burst_modes_TS6(struct Client *client_p, struct Channel *chptr,
 		cur_len += tlen;
 	}
 
-	/* cant ever exit the loop above without having modified buf,
-	 * chop off trailing space and send.
-	 */
+	/* Flush the final (or only) BMASK line. */
 	*(t-1) = '\0';
 	sendto_one(client_p, "%s", buf);
 }

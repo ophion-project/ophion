@@ -663,9 +663,16 @@ Configuration is reloaded when the module is unloaded and reloaded (`/modreload 
 
 Automatic SID generation: if no `sid =` is set, a SID is derived from the server name via FNV-1a. On collision the hub assigns a free SID via `SVSSID` and the leaf reconnects automatically.
 
+### Authentication
+
+Three authentication modes are supported. Both sides of the link must use the same mode.
+
+**Password-based** (plaintext or encrypted with `flags = encrypted`):
+
 ```
-/* hub */
 class "servers" { ping_time = 30; max_number = 20; sendq = 2097152; };
+
+/* hub */
 connect "leaf.example.com" {
     host = "10.0.0.2";
     send_password = "linkpass";
@@ -684,12 +691,61 @@ connect "hub.example.com" {
 };
 ```
 
-Transport upgrades (negotiated after handshake; mutually exclusive):
+**Certificate fingerprint only** (recommended — no password needed; requires TLS):
+
+Generate each server's fingerprint from its TLS certificate:
+
+```sh
+ophion-mkfingerprint spki_sha512 /path/to/ssl.pem
+```
+
+Configure both sides with the other's fingerprint. Setting `fingerprint` automatically enables TLS:
+
+```
+/* hub — configured with leaf's fingerprint */
+connect "leaf.example.com" {
+    host = "10.0.0.2";
+    port = 9999;
+    hub_mask = "*";
+    class = "servers";
+    fingerprint = "spki_sha512:<leaf's 128 hex chars>";
+};
+
+/* leaf — configured with hub's fingerprint */
+connect "hub.example.com" {
+    host = "10.0.0.1";
+    port = 9999;
+    class = "servers";
+    fingerprint = "spki_sha512:<hub's 128 hex chars>";
+};
+```
+
+Any fingerprint method is supported (`spki_sha512`, `cert_sha256`, etc.) regardless of the server-wide `certfp_method` setting.
+
+**TLS + password with pinned fingerprint** (both must match):
+
+```
+connect "peer.example.com" {
+    host = "198.51.100.1";
+    send_password = "linkpass";
+    accept_password = "linkpass";
+    port = 9999;
+    class = "servers";
+    flags = ssl, topicburst;
+    fingerprint = "spki_sha512:<peer's fingerprint>";
+};
+```
+
+### Transport upgrades
+
+Negotiated after handshake (mutually exclusive):
 
 | Capability | Command | Description |
 |------------|---------|-------------|
 | `ZSTD` | `STARTCOMPRESS` | zstd stream compression (requires libzstd) |
 | `MSGPACK` | `STARTMSGPACK` | MessagePack binary framing (always compiled) |
+
+### Server names
 
 Dotless server names (`leaf01`, `ircxserver01`) are fully supported. Built-in reserved names that cannot be used as server names or nicks: `system`, `server`, `services`, `global`, `localhost`, `ircd`.
 
