@@ -48,6 +48,111 @@ including wolfSSL cmake build, vcpkg dependencies, and `meson setup` flags.
 
 ---
 
+#### Python module bridge — CPython stabilization (2026)
+
+A comprehensive stabilization pass over `ircd/pymod.c` and
+`python/ophion/__init__.py` addresses startup crashes, silent data-loss bugs,
+and missing API coverage.
+
+**Startup crash fix — SIGABRT in `_PyThreadState_Init`**
+
+Ophion was aborting during startup on Python 3.12+ and 3.14 with a stack trace
+rooted in `_PyThreadState_Init → Py_FatalError → abort()`.  The root cause was
+that `Py_InitializeFromConfig()` received the ircd's own command-line flags
+(e.g. `-f /etc/ophion/ophion.conf`) as Python arguments, which corrupted the
+path-calculation machinery early in interpreter startup.  Three `PyConfig`
+fields are now set before `Py_InitializeFromConfig()` is called:
+
+- `config.parse_argv = 0` — prevents CPython from treating the ircd's argv as
+  Python arguments (primary crash fix)
+- `config.install_signal_handlers = 0` — prevents CPython from clobbering
+  the ircd's SIGINT/SIGTERM handlers
+- `config.pathconfig_warnings = 0` — converts path-configuration mismatches
+  from fatal aborts into silently ignored warnings
+
+**Improved error reporting**
+
+`py_log_exception()` now includes the exception **type name** in every log
+line, so operators see `Python error in hook handler: ValueError: invalid
+client capsule` instead of just the bare message.  On Python 3.12+ the new
+`PyErr_GetRaisedException()` API replaces the deprecated `PyErr_Fetch` /
+`PyErr_NormalizeException` path, which itself could trigger the recursion-fatal
+crash pattern under high call depth.
+
+**Bug fix — timer leak on module unload**
+
+`ophion.schedule()` and `ophion.schedule_once()` were writing to the `ophion`
+*package's* `_ophion_timers` list instead of the calling user module's list.
+`pymod.c`'s `register_timers_from_module()` reads from the user module's
+namespace, so imperatively scheduled timers were never tracked for cleanup.
+After module unload those timers continued firing and calling into freed Python
+callables.  Both functions now inject the timer entry into the **caller's
+module globals** via `inspect.currentframe().f_back.f_globals`, matching the
+behaviour of the `@ophion.timer` decorator.
+
+**Bug fix — double `find_channel_membership()` call**
+
+`_ircd_pseudo_client_part()` called `find_channel_membership()` twice: once to
+check membership and again inside `remove_user_from_channel()`.  The result is
+now cached in a local pointer and passed directly, eliminating the redundant
+hash lookup.
+
+**Hook priority now honoured**
+
+`get_or_create_hook_slot()` now accepts an `enum hook_priority` and calls
+`add_hook_prio()` instead of always inserting at `HOOK_NORMAL`.
+`register_hooks_from_module()` reads the third element of each hook tuple
+(the priority string from `@ophion.hook(priority=...)`) and maps it via an
+internal table:
+
+  `"lowest"` → `HOOK_LOWEST`, `"low"` → `HOOK_LOW`, `"normal"` → `HOOK_NORMAL`,
+  `"high"` → `HOOK_HIGH`, `"highest"` → `HOOK_HIGHEST`, `"monitor"` → `HOOK_MONITOR`
+
+The priority applies when the hook slot is first created; subsequent modules
+sharing the same trampoline are not affected.
+
+**New hook data extractors**
+
+Three new C extension functions are registered in `_ophion_ircd`:
+
+- `hook_data_umode_changed(cap)` → `{'client': cap, 'oldumodes': int, 'oldsnomask': int}`
+  — for the `umode_changed` hook, exposes the client and both old-mode bitmasks.
+- `hook_data_channel_approval(cap)` → `{'client': cap, 'chptr': cap, 'target': cap,
+  'approved': int, 'dir': int, 'modestr': str, 'error': str}`
+  — for `channel_modes_set`; also extended `hook_data_set_approved()` to
+  support write-back via `hook_data_channel_approval`.
+- `hook_data_client_quit(cap)` → `{'client': cap, 'reason': str, 'orig_reason': str}`
+  — for the `client_quit` hook.
+
+**HookData — expanded hook coverage**
+
+`HookData._unpack()` now routes the following additional hook names to their
+correct struct extractors:
+
+| Hook name | Struct extractor |
+|---|---|
+| `umode_changed` | `hook_data_umode_changed` |
+| `channel_modes_set` | `hook_data_channel_approval` |
+| `channel_knock` | `hook_data_channel_activity` |
+| `client_quit` | `hook_data_client_quit` |
+
+The `channel_modes_set` data dict also exposes a `channel` key as an alias for
+`chptr` for consistency with the rest of the API.
+
+**New `Client.is_registered` property**
+
+`client.is_registered` returns `True` when `IsPerson()` holds — i.e. the
+client has completed `NICK`/`USER` registration and is a fully registered IRC
+user.  Returns `False` for servers, unregistered connections, and
+service-only pseudo-clients that have not gone through registration.
+
+**ucmd buffer expansion**
+
+The command-name buffer in `py_cmd_dispatch()` was expanded from 32 to 64
+bytes as a cheap safety margin.
+
+---
+
 #### Python module bridge — second-wave API improvements (2026)
 
 The `ophion` Python package has been substantially extended with new C extension
