@@ -56,6 +56,14 @@ extern const struct MsgBuf *g_client_msgbuf;
 extern const char    *g_labeled_response_label;
 extern struct Client *g_labeled_response_client;
 
+/*
+ * Set to true by maybe_inject_label() the first time a label= tag is
+ * successfully attached to an outbound message during this dispatch.
+ * parse() uses this to detect when a labeled command produced no output
+ * and must send the mandatory empty ACK response.
+ */
+extern bool g_labeled_response_used;
+
 /* -------------------------------------------------------------------------
  * Client-initiated batch handler
  *

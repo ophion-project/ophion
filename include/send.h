@@ -46,6 +46,7 @@ extern struct Client *remote_rehash_oper_p;
  * Defined in parse.c; also declared in parse.h. */
 extern const char    *g_labeled_response_label;
 extern struct Client *g_labeled_response_client;
+extern bool           g_labeled_response_used;
 
 /* -------------------------------------------------------------------------
  * Queue management

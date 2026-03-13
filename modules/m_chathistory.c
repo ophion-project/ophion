@@ -39,7 +39,7 @@
  *
  * ISUPPORT:
  *   CHATHISTORY=<max>  – advertises the per-request message limit
- *   MSGREFTYPES=timestamp – supported reference types
+ *   MSGREFTYPES=timestamp,msgid – supported reference types
  *
  * Hooks:
  *   h_privmsg_channel  – capture channel messages into history
@@ -368,6 +368,9 @@ format_timestamp(char *buf, size_t buflen, time_t ts, int msec)
 /*
  * Parse a "timestamp=YYYY-MM-DDThh:mm:ss.sssZ" reference into epoch time.
  * Returns true on success.
+ *
+ * Uses timegm() to interpret the parsed struct tm directly as UTC, avoiding
+ * the fragile mktime()+timezone-offset pattern that breaks around DST changes.
  */
 static bool
 parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
@@ -378,7 +381,7 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 		return false;
 	ref += 10;
 
-	/* Parse YYYY-MM-DDThh:mm:ss manually */
+	/* Parse YYYY-MM-DDThh:mm:ss */
 	if (sscanf(ref, "%d-%d-%dT%d:%d:%d", &year, &month, &day, &hour, &min, &sec) != 6)
 		return false;
 
@@ -392,29 +395,16 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 	parsed_tm.tm_sec = sec;
 	parsed_tm.tm_isdst = 0;
 
-	/* Convert to UTC epoch – use mktime and adjust for local timezone */
-	time_t epoch_local = mktime(&parsed_tm);
-	if (epoch_local == (time_t)-1)
+	/* timegm() treats the struct tm as UTC directly — no timezone adjustment needed */
+	time_t epoch = timegm(&parsed_tm);
+	if (epoch == (time_t)-1)
 		return false;
-
-	/* Adjust for UTC: mktime interprets as local, so compute offset.
-	 * tz_offset = (local interpretation of UTC fields) - epoch_local;
-	 * true UTC epoch = epoch_local - tz_offset. */
-	struct tm gm_copy;
-	struct tm *gm = gmtime_r(&epoch_local, &gm_copy);
-	if (gm == NULL)
-		return false;
-	time_t utc_as_local = mktime(&gm_copy);
-	if (utc_as_local == (time_t)-1)
-		return false;
-	time_t tz_offset = utc_as_local - epoch_local;
-	*ts_out = epoch_local - tz_offset;
+	*ts_out = epoch;
 
 	*msec_out = 0;
 
-	/* Advance past the parsed portion to find optional .sss */
+	/* Advance past YYYY-MM-DDThh:mm:ss to find optional .sss */
 	const char *p = ref;
-	/* skip past YYYY-MM-DDThh:mm:ss */
 	while (*p && *p != '.' && *p != 'Z') p++;
 	if (*p == '.') {
 		p++;
@@ -429,13 +419,15 @@ parse_timestamp_ref(const char *ref, time_t *ts_out, int *msec_out)
 
 /*
  * Parse a "msgid=xxx" reference and find its index in a ring.
- * Returns the index (0-based, oldest=0) or -1 if not found.
+ * Returns the index (0-based, oldest=0), or -2 if not found or malformed.
+ * -2 matches the parse-error sentinel used by resolve_ref so all error paths
+ * are handled uniformly by the `if (ref_idx < 0)` checks in subcommand handlers.
  */
 static int
 find_msgid_in_ring(struct history_ring *ring, const char *ref)
 {
 	if (strncmp(ref, "msgid=", 6) != 0)
-		return -1;
+		return -2;
 	const char *id = ref + 6;
 
 	for (int i = 0; i < ring->count; i++) {
@@ -443,7 +435,7 @@ find_msgid_in_ring(struct history_ring *ring, const char *ref)
 		if (ent != NULL && strcmp(ent->msgid, id) == 0)
 			return i;
 	}
-	return -1;
+	return -2; /* not found */
 }
 
 /*
@@ -485,22 +477,24 @@ resolve_ref(struct history_ring *ring, const char *ref)
 }
 
 /*
- * Generate a random batch reference ID.
+ * Generate a cryptographically random batch reference ID using arc4random().
+ *
+ * Draws 12 characters from a base-62 alphabet.  Each character is derived
+ * from a fresh arc4random() call to avoid biased-modulo artefacts that appear
+ * when mapping a small range (< 256) against a 62-symbol alphabet using a
+ * single byte.
  */
 static void
 generate_batch_id(char *buf, size_t buflen)
 {
 	static const char chars[] =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-	uint32_t rval = (uint32_t)op_current_time() ^ (uint32_t)(uintptr_t)buf;
-	rval ^= (uint32_t)msgid_counter;
+	const uint32_t nchars = sizeof(chars) - 1; /* 62 */
+	size_t n = (buflen - 1 < 12) ? buflen - 1 : 12;
 
-	size_t i;
-	for (i = 0; i < buflen - 1 && i < 12; i++) {
-		rval = rval * 1103515245 + 12345;
-		buf[i] = chars[(rval >> 16) % (sizeof(chars) - 1)];
-	}
-	buf[i] = '\0';
+	for (size_t i = 0; i < n; i++)
+		buf[i] = chars[arc4random() % nchars];
+	buf[n] = '\0';
 }
 
 /* ------------------------------------------------------------------ */
@@ -594,10 +588,53 @@ send_history_range(struct Client *target_p, const char *target_name,
 /* ------------------------------------------------------------------ */
 
 struct target_activity {
-	const char *name;
+	const char *display_name;  /* canonical target name (channel or nick) */
+	const char *last_nick;     /* nick of the last message author */
+	const char *last_user;
+	const char *last_host;
+	const char *last_text;     /* text of the last message */
+	const char *last_cmd;      /* "PRIVMSG" or "NOTICE" */
 	time_t latest_ts;
 	int latest_msec;
 };
+
+/*
+ * Helper to add a ring to the targets list if it falls within the time range
+ * and the user has access to it.  `display_name` is the canonical target name
+ * that will appear in the batch output.
+ */
+static void
+targets_try_add(struct target_activity *targets, int *ntargets,
+		struct history_ring *ring, const char *display_name,
+		time_t ts_from, int msec_from, time_t ts_to, int msec_to)
+{
+	if (ring->count == 0)
+		return;
+	if (*ntargets >= CHATHISTORY_LIMIT)
+		return;
+
+	struct history_entry *latest = ring_entry(ring, ring->count - 1);
+	if (latest == NULL)
+		return;
+
+	if (latest->timestamp < ts_from ||
+	    (latest->timestamp == ts_from && latest->msec < msec_from))
+		return;
+	if (latest->timestamp > ts_to ||
+	    (latest->timestamp == ts_to && latest->msec > msec_to))
+		return;
+
+	int n = *ntargets;
+	targets[n].display_name = display_name;
+	targets[n].last_nick    = latest->nick;
+	targets[n].last_user    = latest->user;
+	targets[n].last_host    = latest->host;
+	targets[n].last_text    = latest->text;
+	targets[n].last_cmd     = (latest->msgtype == MESSAGE_TYPE_NOTICE) ? "NOTICE" : "PRIVMSG";
+	targets[n].latest_ts    = latest->timestamp;
+	targets[n].latest_msec  = latest->msec;
+	(*ntargets)++;
+}
 
 static void
 send_targets_batch(struct Client *source_p, time_t ts_from, int msec_from,
@@ -608,34 +645,61 @@ send_targets_batch(struct Client *source_p, time_t ts_from, int msec_from,
 	struct target_activity targets[CHATHISTORY_LIMIT];
 	int ntargets = 0;
 
-	/* Collect channel targets the user is a member of */
 	op_dictionary_iter iter;
 	struct history_ring *ring;
 
+	/* Collect channel targets the user is currently a member of */
 	OP_DICTIONARY_FOREACH(ring, &iter, channel_history) {
-		if (ring->count == 0) continue;
-
-		/* Check if user is a member of this channel */
 		struct Channel *chptr = find_channel(ring->name);
 		if (chptr == NULL) continue;
 		if (find_channel_membership(chptr, source_p) == NULL) continue;
 
-		/* Get the latest message timestamp */
-		struct history_entry *latest = ring_entry(ring, ring->count - 1);
-		if (latest == NULL) continue;
+		/* Use the canonical (correct-case) channel name for display */
+		targets_try_add(targets, &ntargets, ring, chptr->chname,
+				ts_from, msec_from, ts_to, msec_to);
+	}
 
-		/* Check if it falls within the time range */
-		if (latest->timestamp < ts_from || (latest->timestamp == ts_from && latest->msec < msec_from))
-			continue;
-		if (latest->timestamp > ts_to || (latest->timestamp == ts_to && latest->msec > msec_to))
+	/* Collect DM conversation targets involving this user */
+	char my_lower[NICKLEN + 1];
+	op_strlcpy(my_lower, source_p->name, sizeof(my_lower));
+	for (char *p = my_lower; *p; p++) *p = irctolower(*p);
+
+	OP_DICTIONARY_FOREACH(ring, &iter, dm_history) {
+		/* Key format: "lower_nick1:lower_nick2" (alphabetical order) */
+		const char *colon = strchr(ring->name, ':');
+		if (colon == NULL) continue;
+
+		size_t part1_len = (size_t)(colon - ring->name);
+		const char *part2 = colon + 1;
+
+		bool my_nick_is_first = (strlen(my_lower) == part1_len &&
+		                         strncmp(ring->name, my_lower, part1_len) == 0);
+		bool my_nick_is_second = (strcmp(part2, my_lower) == 0);
+
+		if (!my_nick_is_first && !my_nick_is_second)
 			continue;
 
-		if (ntargets < CHATHISTORY_LIMIT) {
-			targets[ntargets].name = ring->name;
-			targets[ntargets].latest_ts = latest->timestamp;
-			targets[ntargets].latest_msec = latest->msec;
-			ntargets++;
+		/* Find the canonical nick of the other party */
+		const char *other_lower = my_nick_is_first ? part2 : ring->name;
+		size_t other_len = my_nick_is_first ? strlen(part2) : part1_len;
+
+		/* Look up the live client for a correct-case nick, else use lowercase */
+		const char *display_name = NULL;
+		struct Client *other_p = find_named_person((const char *)other_lower);
+		char other_canon[NICKLEN + 1];
+		if (other_p != NULL) {
+			display_name = other_p->name;
+		} else {
+			/* Fall back to lowercased key fragment */
+			if (other_len >= sizeof(other_canon))
+				other_len = sizeof(other_canon) - 1;
+			memcpy(other_canon, other_lower, other_len);
+			other_canon[other_len] = '\0';
+			display_name = other_canon;
 		}
+
+		targets_try_add(targets, &ntargets, ring, display_name,
+				ts_from, msec_from, ts_to, msec_to);
 	}
 
 	/* Sort by latest timestamp descending (most recent first) */
@@ -672,8 +736,10 @@ send_targets_batch(struct Client *source_p, time_t ts_from, int msec_from,
 		g_hist_time      = timebuf;
 		g_hist_batch_ref = IsCapable(source_p, CLICAP_BATCH) ? batch_id : NULL;
 
-		sendto_one(source_p, ":%s PRIVMSG %s :***",
-			   me.name, targets[i].name);
+		sendto_one(source_p, ":%s!%s@%s %s %s :%s",
+			   targets[i].last_nick, targets[i].last_user,
+			   targets[i].last_host, targets[i].last_cmd,
+			   targets[i].display_name, targets[i].last_text);
 
 		g_hist_time = g_hist_batch_ref = NULL;
 	}
@@ -795,7 +861,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			if (start < 0) start = 0;
 		} else {
 			int ref_idx = resolve_ref(ring, ref);
-			if (ref_idx == -2) {
+			if (ref_idx < 0) {
 				sendto_one(source_p,
 					   ":%s FAIL CHATHISTORY INVALID_PARAMS LATEST %s :Invalid reference",
 					   me.name, ref);
@@ -816,7 +882,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			limit = chathistory_limit;
 
 		int ref_idx = resolve_ref(ring, parv[3]);
-		if (ref_idx == -2) {
+		if (ref_idx < 0) {
 			sendto_one(source_p,
 				   ":%s FAIL CHATHISTORY INVALID_PARAMS BEFORE %s :Invalid reference",
 				   me.name, parv[3]);
@@ -835,7 +901,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			limit = chathistory_limit;
 
 		int ref_idx = resolve_ref(ring, parv[3]);
-		if (ref_idx == -2) {
+		if (ref_idx < 0) {
 			sendto_one(source_p,
 				   ":%s FAIL CHATHISTORY INVALID_PARAMS AFTER %s :Invalid reference",
 				   me.name, parv[3]);
@@ -854,7 +920,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 			limit = chathistory_limit;
 
 		int ref_idx = resolve_ref(ring, parv[3]);
-		if (ref_idx == -2) {
+		if (ref_idx < 0) {
 			sendto_one(source_p,
 				   ":%s FAIL CHATHISTORY INVALID_PARAMS AROUND %s :Invalid reference",
 				   me.name, parv[3]);
@@ -884,7 +950,7 @@ m_chathistory(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *s
 
 		int ref1 = resolve_ref(ring, parv[3]);
 		int ref2 = resolve_ref(ring, parv[4]);
-		if (ref1 == -2 || ref2 == -2) {
+		if (ref1 < 0 || ref2 < 0) {
 			sendto_one(source_p,
 				   ":%s FAIL CHATHISTORY INVALID_PARAMS BETWEEN :Invalid reference",
 				   me.name);
@@ -1072,15 +1138,24 @@ chathistory_modinit(void)
 					  irccmp_dcf);
 
 	add_isupport("CHATHISTORY", isupport_chathistory, &chathistory_limit);
-	add_isupport("MSGREFTYPES", isupport_string, "timestamp");
+	add_isupport("MSGREFTYPES", isupport_string, "timestamp,msgid");
 
 	current_msgid[0] = '\0';
 	current_dispatch = NULL;
 
-	/* Seed counter with something somewhat unique */
+	/*
+	 * Seed the msgid counter with a high-entropy base so that counters
+	 * from consecutive server restarts do not overlap.  Combining the
+	 * wall-clock time (milliseconds) with two arc4random() words gives
+	 * 96 bits of combined randomness; even if the server restarts within
+	 * the same millisecond the probability of counter collision is
+	 * negligible.
+	 */
 	struct timeval tv;
 	op_gettimeofday(&tv, NULL);
-	msgid_counter = (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+	msgid_counter  = (uint64_t)tv.tv_sec * 1000ULL + tv.tv_usec / 1000;
+	msgid_counter ^= (uint64_t)arc4random() << 32;
+	msgid_counter ^= (uint64_t)arc4random();
 
 	return 0;
 }

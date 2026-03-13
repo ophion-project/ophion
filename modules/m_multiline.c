@@ -198,23 +198,17 @@ destroy_batch(struct ml_batch *batch)
 /* Batch reference ID generator                                        */
 /* ------------------------------------------------------------------ */
 
-static unsigned int batch_id_counter = 0;
-
 static void
 generate_batch_id(char *buf, size_t buflen)
 {
 	static const char chars[] =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-	uint32_t rval = (uint32_t)op_current_time() ^ (uint32_t)(uintptr_t)buf;
-	rval ^= ++batch_id_counter;
+	const uint32_t nchars = sizeof(chars) - 1; /* 62 */
+	size_t n = (buflen - 1 < 12) ? buflen - 1 : 12;
 
-	size_t i;
-	for (i = 0; i < buflen - 1 && i < 12; i++)
-	{
-		rval = rval * 1103515245 + 12345;
-		buf[i] = chars[(rval >> 16) % (sizeof(chars) - 1)];
-	}
-	buf[i] = '\0';
+	for (size_t i = 0; i < n; i++)
+		buf[i] = chars[arc4random() % nchars];
+	buf[n] = '\0';
 }
 
 /* ------------------------------------------------------------------ */

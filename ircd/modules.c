@@ -129,14 +129,46 @@ mod_notify_clicaps(void)
 {
 	unsigned int cur_caps = capability_index_mask(cli_capindex);
 	unsigned int del = prev_caps & ~cur_caps;
-	unsigned int new = cur_caps & ~prev_caps;
+	unsigned int new_caps = cur_caps & ~prev_caps;
+
+	if (!del && !new_caps)
+		return;
+
+	/*
+	 * capability_index_list() returns a pointer to a static buffer, so we
+	 * must snapshot both lists before entering the per-client send loop.
+	 */
+	char del_list[BUFSIZE] = "";
+	char new_list[BUFSIZE] = "";
 
 	if (del)
-		sendto_local_clients_with_capability(CLICAP_CAP_NOTIFY, ":%s CAP * DEL :%s",
-				me.name, capability_index_list(cli_capindex, del));
-	if (new)
-		sendto_local_clients_with_capability(CLICAP_CAP_NOTIFY, ":%s CAP * NEW :%s",
-				me.name, capability_index_list(cli_capindex, new));
+		op_strlcpy(del_list, capability_index_list(cli_capindex, del), sizeof(del_list));
+	if (new_caps)
+		op_strlcpy(new_list, capability_index_list(cli_capindex, new_caps), sizeof(new_list));
+
+	/*
+	 * Per IRCv3 cap-notify spec, CAP NEW/DEL MUST be sent with the
+	 * client's registered nick, not the wildcard "*".  Unregistered
+	 * clients (still in the handshake phase) have not yet chosen a nick,
+	 * so we fall back to "*" only for them.
+	 */
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, lclient_list.head)
+	{
+		struct Client *target_p = ptr->data;
+
+		if (IsAnyDead(target_p) || !IsCapable(target_p, CLICAP_CAP_NOTIFY))
+			continue;
+
+		const char *nick = (!EmptyString(target_p->name)) ? target_p->name : "*";
+
+		if (del)
+			sendto_one(target_p, ":%s CAP %s DEL :%s",
+				   me.name, nick, del_list);
+		if (new_caps)
+			sendto_one(target_p, ":%s CAP %s NEW :%s",
+				   me.name, nick, new_list);
+	}
 }
 
 /* mod_find_path()
