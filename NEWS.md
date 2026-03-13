@@ -7,6 +7,100 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### IRCv3 subsystem polish — version 0.14 (2026)
+
+This release contains a comprehensive audit and fix pass across all IRCv3
+subsystems, plus a user-visible fix for IRCX mode not activating when a client
+authenticates as an IRC oper during connection registration.
+
+**IRCX oper-up auto-activation**
+
+When a client (e.g. mIRC) authenticates as an IRC operator via SASL *during*
+connection registration, `oper_up()` promotes its message handler to
+`OPER_HANDLER` before the connection burst finishes. The client then sends
+`IRCX` after seeing it in `005`, but the old `ircx_msgtab` had
+`mg_ignore` in the `OPER_HANDLER` slot, so the command was silently discarded
+and the client never received `RPL_IRCX` (800) or entered IRCX mode.
+
+Two complementary fixes:
+- `ircx_msgtab[OPER_HANDLER]` is now `{m_ircx, 0}` so opers can send `IRCX`
+  after gaining oper status.
+- A new `umode_changed` hook (`hook_oper_up`) proactively sets IRCX/NAMESX
+  flags and sends `RPL_IRCX` the moment a local client gains oper status,
+  covering clients that oper up mid-session as well as SASL-during-registration
+  flows where the `IRCX` command may already have been processed.
+
+**IRCv3 labeled-response**
+
+- `g_labeled_response_used` boolean now tracks whether a label was consumed by
+  any outbound send during command handling.  An empty `ACK` is emitted in
+  `parse.c` after `handle_command()` only when the label was *not* consumed,
+  matching the IRCv3 spec requirement for commands that produce no output.
+- `maybe_inject_label()` in `send.c` sets `g_labeled_response_used = true`
+  when it injects a label tag, preventing a spurious extra ACK.
+- `m_chathistory.c` saves/restores the labeled-response context around batch
+  playback and marks the label consumed after the batch is sent, preventing a
+  duplicate empty ACK after `CHATHISTORY` replies.
+
+**IRCv3 cap-notify**
+
+`mod_notify_clicaps()` in `ircd/modules.c` was rewritten to iterate
+`lclient_list` and send `CAP NEW` / `CAP DEL` to each client individually,
+using the client's own nick (or `"*"` for pre-registration clients) instead of
+a broadcast with a static `"*"` nick.  This matches the IRCv3 cap-notify spec
+requirement that the nick field reflect the client's current registration state.
+
+**IRCv3 server-time**
+
+Fixed a `%03uZ` format string mismatch in `cap_server_time.c`: the millisecond
+value was cast to `int` but printed with `%u`, causing a compiler warning and
+potential sign-extension on platforms where `int` is signed.  Changed to
+`%03dZ` with an explicit `(int)` cast.
+
+**IRCv3 chathistory — MSGREFTYPES**
+
+`MSGREFTYPES` token in the `CHATHISTORY` ISUPPORT advertisement now includes
+`msgid` in addition to `timestamp` (`"timestamp,msgid"`), accurately
+advertising that `CHATHISTORY` `BEFORE`/`AFTER`/`AROUND` accept either
+reference type.
+
+**IRCv3 read-marker**
+
+- Added ISO 8601 timestamp validation (`validate_markread_timestamp()`) that
+  rejects malformed `timestamp=...` values before they are stored or relayed.
+- Target keys are now normalised to lowercase (`irctolower` loop) before lookup
+  and storage, preventing duplicate read-marker entries for the same target
+  written with different case.
+
+**IRCv3 message-tags — tag truncation**
+
+Tag truncation in `ircd/msgbuf.c` now scans for the last `;` separator before
+the truncation point and cuts there, ensuring the tag string is never severed
+mid-tag (which would produce a malformed key without a value).
+
+**IRCv3 message-tags — TAGMSG S2S forwarding**
+
+`m_tagmsg` was sending an empty string as the parameter when forwarding a
+user-to-user `TAGMSG` to a remote server (`sendto_one_prefix` with `"%s", ""`).
+The target parameter is now correctly `":%s", target_p->name`.
+
+**capability.c stats display**
+
+`capability_index_stats()` had an unsigned-integer underflow when
+`idx->highest_bit` wrapped to 0 after all 31 allocatable bits were used: the
+`allocated` display showed `0 - 1 = 4294967295` and `remaining` showed a
+similarly bogus value.  Both are now computed with an explicit guard for the
+wrapped case.
+
+**Python module bridge — `client.away` fix**
+
+`_ircd_client_away` in `ircd/pymod.c` dereferenced `c->away` directly, but
+`away` is a field of `struct User`, not `struct Client`.  Fixed to
+`c->user->away` with a `c->user` null guard, preventing a crash when the Python
+bridge queries the away status of a server pseudo-client.
+
+---
+
 #### Windows native support — MSVC / IOCP (2026)
 
 Ophion now builds and runs on Windows natively using the **MSVC** toolchain
