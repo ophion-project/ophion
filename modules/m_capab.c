@@ -24,6 +24,7 @@
 
 #include "stdinc.h"
 #include "client.h"
+#include "logger.h"
 #include "match.h"
 #include "s_serv.h"
 #include "s_conf.h"
@@ -60,9 +61,12 @@ mr_capab(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	char *p;
 	char *s;
 
-	/* ummm, this shouldn't happen. Could argue this should be logged etc. */
 	if(client_p->localClient == NULL)
+	{
+		ilog(L_SERVER, "CAPAB: localClient is NULL for %s — dropping",
+		     log_client_name(client_p, SHOW_IP));
 		return;
+	}
 
 	if(client_p->user)
 		return;
@@ -98,9 +102,11 @@ me_gcap(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 	if(!IsServer(source_p))
 		return;
 
-	/* already had GCAPAB?! */
+	/* GCAP received a second time — reset and accept the new set. */
 	if(!EmptyString(source_p->serv->fullcaps))
 	{
+		ilog(L_SERVER, "GCAP received twice from server %s — resetting caps",
+		     source_p->name);
 		source_p->serv->caps = 0;
 		op_free(source_p->serv->fullcaps);
 	}

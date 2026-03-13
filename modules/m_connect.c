@@ -124,10 +124,16 @@ mo_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 	}
 
 	/*
-	 * Notify all operators about remote connect requests
+	 * Notify all operators about the connect attempt.
 	 */
+	sendto_wallops_flags(UMODE_WALLOP, &me,
+			     "CONNECT %s %d from %s",
+			     parv[1], port, source_p->name);
+	sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
+		      ":%s WALLOPS :CONNECT %s %d from %s",
+		      me.id, parv[1], port, source_p->name);
 
-	ilog(L_SERVER, "CONNECT From %s : %s %s", source_p->name, parv[1], parc > 2 ? parv[2] : "");
+	ilog(L_SERVER, "CONNECT From %s : %s %d", source_p->name, parv[1], port);
 
 	tmpport = server_p->port;
 	server_p->port = port;
