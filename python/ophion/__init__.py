@@ -569,6 +569,39 @@ class Client:
         self._check()
         return _ircd.client_is_person(self._cap)
 
+    @property
+    def away(self):
+        """Away message string, or None if the client is not marked away."""
+        self._check()
+        return _ircd.client_away(self._cap)
+
+    @property
+    def is_away(self) -> bool:
+        """True if the client is currently marked away."""
+        self._check()
+        return _ircd.client_away(self._cap) is not None
+
+    @property
+    def caps(self) -> list:
+        """List of IRCv3 capability names the client has negotiated.
+
+        Returns an empty list for remote clients, servers, and unregistered
+        connections (only local client capability bits are tracked).
+        """
+        self._check()
+        return _ircd.client_cap_list(self._cap)
+
+    def has_cap(self, cap_name: str) -> bool:
+        """Return True if the client has negotiated the named IRCv3 capability.
+
+        Example::
+
+            if client.has_cap("message-tags"):
+                sendto_one(client, f"@+typing=active :{me.name} TAGMSG {target}")
+        """
+        self._check()
+        return _ircd.client_has_cap(self._cap, cap_name)
+
     # ------------------------------------------------------------------
     # Channel membership
     # ------------------------------------------------------------------
@@ -1139,6 +1172,52 @@ def uptime_str() -> str:
     if m: parts.append(f"{m}m")
     parts.append(f"{s:02d}s")
     return " ".join(parts)
+
+
+def make_msgid() -> str:
+    """Generate a unique IRCv3 message-ID (``msgid`` tag value).
+
+    The returned string is base-62 encoded and monotonically increasing,
+    suitable for use in ``@msgid=<value>`` message tags.  Each call
+    produces a distinct value even within the same microsecond.
+    """
+    if _ircd is None:
+        import uuid
+        return uuid.uuid4().hex
+    return _ircd.make_msgid()
+
+
+def server_time_now() -> str:
+    """Return the current UTC time as an ISO 8601 timestamp string.
+
+    Format: ``YYYY-MM-DDTHH:MM:SS.mmmZ`` (millisecond resolution).
+    Matches the format produced by the ``server-time`` IRCv3 module.
+    """
+    if _ircd is None:
+        import datetime
+        return datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%S.") + f"{datetime.datetime.now().microsecond // 1000:03d}Z"
+    ts = _ircd.server_time_now()
+    return ts if ts is not None else ""
+
+
+def sendto_channel_cap(channel, cap_name: str, text: str) -> None:
+    """Send *text* to local channel members that have negotiated *cap_name*.
+
+    Members that have not negotiated the capability are silently skipped.
+    Useful for capability-conditional messages such as typing notifications
+    or extended metadata that only cap-aware clients can interpret.
+
+    Parameters
+    ----------
+    channel:   Channel proxy (or its raw capsule).
+    cap_name:  IRCv3 capability name, e.g. ``"message-tags"``.
+    text:      Raw IRC line to send (may include a ``@tags`` prefix).
+    """
+    if _ircd is None:
+        return
+    cap = channel._cap if hasattr(channel, "_cap") else channel
+    _ircd.sendto_channel_cap(cap, cap_name, text)
 
 
 # ---------------------------------------------------------------------------
