@@ -346,33 +346,67 @@ Delivered in a `batch` of type `chathistory`. Server advertises `CHATHISTORY=100
 
 ## Oper Authentication
 
-Operators authenticate via SASL **during connection registration** (before 001 Welcome). The traditional `OPER` command is a stub.
+Operators authenticate via SASL **during connection registration** (before `001 Welcome`).
+The traditional `OPER` command is a no-op stub and does not grant oper status.
 
-| Method | Usage |
-|--------|-------|
-| SASL PLAIN | `AUTHENTICATE PLAIN` → base64(`\0<blockname>\0<password>`) |
-| SASL EXTERNAL | `AUTHENTICATE EXTERNAL` → `AUTHENTICATE =` (TLS cert required) |
-| IRCX AUTH | `AUTH PLAIN I :<base64>` or `AUTH EXTERNAL I` (no `CAP REQ :sasl` needed) |
+### Authentication methods
+
+| Method | How |
+|--------|-----|
+| SASL PLAIN | `CAP REQ :sasl` → `AUTHENTICATE PLAIN` → base64(`\0<blockname>\0<password>`) → `AUTHENTICATE =` |
+| SASL EXTERNAL | `CAP REQ :sasl` → `AUTHENTICATE EXTERNAL` → `AUTHENTICATE =` (TLS client cert required) |
+| IRCX AUTH | `AUTH PLAIN I :<base64>` or `AUTH EXTERNAL I` — IRCX-native auth, no `CAP REQ :sasl` needed |
+
+SASL and IRCX AUTH must be completed **before** `NICK`/`USER` are accepted as the final
+registration step.  Send `CAP END` after SASL to continue registration.
+
+### IRCX mode on oper-up
+
+When an oper authenticates via SASL during registration (before `001`), ophion
+automatically activates IRCX mode for that client:
+
+- `SetIRCX` and `SetNAMESX` flags are set so the client receives full multi-prefix
+  output and UTF-8 nick support immediately.
+- `RPL_IRCX` (800) is sent as soon as oper status is granted, signalling IRCX-aware
+  clients (e.g. mIRC) to enter IRCX mode without requiring a separate `IRCX` command.
+- Any IRCX-related client capabilities (e.g. `ophion/prop-notify`) are also
+  auto-negotiated at this point.
+
+Clients that oper up **mid-session** (after registration) receive the same treatment
+via the `umode_changed` hook: `RPL_IRCX`, `SetIRCX`, and `SetNAMESX` are issued the
+moment oper status is granted, regardless of whether the client has previously sent
+the `IRCX` command.
+
+### ircd.conf examples
 
 ```
-# ircd.conf — password-based oper
+# Password-based oper (password hashed with ophion-mkpasswd -m sha512)
 operator "godoper" {
     user = "*@127.0.0.1";
-    password = "$6$...";   # ophion-mkpasswd -m sha512
+    password = "$6$...";
     flags = encrypted;
     snomask = "+Zbfkrsuy";
     privset = "admin";
 };
 
-# Certificate-only oper
+# Certificate-only oper (no password; TLS client cert fingerprint required)
 operator "certoper" {
     fingerprint = "spki_sha512:deadbeef...128hexchars...";
     flags = certfp_only;
     privset = "admin";
 };
+
+# Combined: cert fingerprint + password (both must match)
+operator "strictoper" {
+    user = "*@*";
+    password = "$6$...";
+    fingerprint = "spki_sha512:deadbeef...128hexchars...";
+    flags = encrypted, certfp;
+    privset = "admin";
+};
 ```
 
-Get your SPKI-SHA512 fingerprint (survives certificate renewal):
+Get your SPKI-SHA512 fingerprint (stable across certificate renewal):
 
 ```sh
 ophion-mkfingerprint spki_sha512 client.crt
@@ -408,7 +442,9 @@ ophion-mkfingerprint spki_sha512 client.crt
 
 ### God Mode (`+G`)
 
-`mode:god` enables umode `+G`. While active, the oper joins any channel ignoring bans/keys/limits, changes any channel mode, kicks any user, sends to `+m`/`+n` channels, and auto-joins with +q. All actions logged to opers.
+`mode:god` enables umode `+G`. While active, the oper joins any channel ignoring
+bans/keys/limits, changes any channel mode, kicks any user, sends to `+m`/`+n`
+channels, and auto-joins with `+q`. All actions are logged to opers.
 
 ---
 

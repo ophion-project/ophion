@@ -52,17 +52,31 @@ static int ircx_maxlanguage = 0;
 
 static int ircx_base_init(void);
 static void ircx_base_deinit(void);
+static void hook_oper_up(void *);
 
 mapi_cap_list_av2 ircx_base_cap_list[] = {
 	{ MAPI_CAP_SERVER, "IRCX", NULL, &CAP_IRCX },
 	{ 0, NULL, NULL, NULL }
 };
 
+mapi_hfn_list_av1 ircx_base_hfnlist[] = {
+	{ "umode_changed", (hookfn) hook_oper_up, HOOK_NORMAL },
+	{ NULL, NULL, HOOK_NORMAL }
+};
+
 static void m_ircx(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[]);
 
 struct Message ircx_msgtab = {
 	"IRCX", 0, 0, 0, 0,
-	{{m_ircx, 0}, {m_ircx, 0}, mg_ignore, mg_ignore, mg_ignore, mg_ignore}
+	/*
+	 * UNREGISTERED  CLIENT     RCLIENT   SERVER    ENCAP
+	 * OPER_HANDLER must NOT be mg_ignore: a client that authenticates as
+	 * an IRC oper via SASL before completing registration will have its
+	 * handler promoted to OPER_HANDLER by oper_up().  When mIRC then
+	 * sends the IRCX command after seeing IRCX in 005, it must receive
+	 * RPL_IRCX — not be silently ignored.
+	 */
+	{{m_ircx, 0}, {m_ircx, 0}, mg_ignore, mg_ignore, mg_ignore, {m_ircx, 0}}
 };
 
 struct Message isircx_msgtab = {
@@ -72,7 +86,41 @@ struct Message isircx_msgtab = {
 
 mapi_clist_av1 ircx_base_clist[] = { &ircx_msgtab, &isircx_msgtab, NULL };
 
-DECLARE_MODULE_AV2(ircx_base, ircx_base_init, ircx_base_deinit, ircx_base_clist, NULL, NULL, ircx_base_cap_list, NULL, ircx_base_desc);
+DECLARE_MODULE_AV2(ircx_base, ircx_base_init, ircx_base_deinit, ircx_base_clist, NULL, ircx_base_hfnlist, ircx_base_cap_list, NULL, ircx_base_desc);
+
+/*
+ * hook_oper_up — auto-activate IRCX mode when a local client gains oper status.
+ *
+ * A client that authenticates as an IRC oper via SASL during connection
+ * registration has its handler promoted to OPER_HANDLER before it finishes
+ * receiving the connection burst.  The client (e.g. mIRC) will send the
+ * IRCX command after seeing IRCX in 005, but the ircx_msgtab fix above now
+ * handles that path.  This hook covers the complementary case: opers who
+ * were already in IRCX mode (SetIRCX was set from a prior IRCX command)
+ * before opping up, or who op up mid-session.  Sending RPL_IRCX again is
+ * harmless and signals to mIRC that it should enter/stay in IRCX mode.
+ */
+static void
+hook_oper_up(void *vdata)
+{
+	hook_data_umode_changed *data = vdata;
+	struct Client *source_p = data->client;
+
+	/* Only fire for local clients that just gained oper status */
+	if (!MyClient(source_p))
+		return;
+	if (!(source_p->umodes & UMODE_OPER))
+		return;
+	if (data->oldumodes & UMODE_OPER)
+		return; /* already was oper — not a new oper-up */
+
+	/* Activate IRCX mode if not already set, and notify the client. */
+	SetIRCX(source_p);
+	SetNAMESX(source_p);
+	if (ircx_client_caps)
+		source_p->localClient->caps |= ircx_client_caps;
+	sendto_one_numeric(source_p, RPL_IRCX, form_str(RPL_IRCX));
+}
 
 static int
 ircx_base_init(void)
