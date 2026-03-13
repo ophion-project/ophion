@@ -75,7 +75,7 @@ int dns_check_servercount(void);
  *
  * When enabled, all DNS queries are sent to `server` on `port` (default 853)
  * over a TLS TCP connection instead of plain UDP.  server must be a numeric
- * IP address or hostname; "1.1.1.1" (Cloudflare) is the built-in default.
+ * IP address; "1.1.1.1" (Cloudflare) is the built-in default.
  *
  * Called from configure_authd() whenever general{} is parsed or rehashed.
  * server may be NULL to use the compiled-in default "1.1.1.1".

@@ -36,8 +36,8 @@
  *   - /etc/resolv.conf is parsed at startup and on restart_resolver().
  *     Nameservers with repeated failures are temporarily deprioritised.
  *
- * DNS wire format refs: RFC 1035 §3, RFC 3596 (AAAA), RFC 1886 (ip6.arpa),
- *                       RFC 7858 (DoT).
+ * DNS wire format refs: RFC 1035 §3, RFC 3596 (AAAA + ip6.arpa PTR),
+ *                       RFC 6891 (EDNS0), RFC 7858 (DoT).
  */
 
 #define _GNU_SOURCE 1
