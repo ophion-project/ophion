@@ -213,9 +213,6 @@ static op_dictionary *pending_auth;
 /* Global DNSBL stats dictionary (for STATS d) */
 op_dictionary *dnsbl_stats;
 
-/* OPM lists kept as stubs so newconf.c compiles without changes */
-op_dlink_list opm_list;
-struct OPMListener opm_listeners[LISTEN_LAST];
 
 /* =========================================================================
  * Forward declarations
@@ -507,7 +504,6 @@ rdns_callback(const char *result, int status, int aftype, void *data)
 	{
 		op_strlcpy(state->resolved_host, result, sizeof(state->resolved_host));
 		rdns_cache_put(state->client_p->sockhost, result);
-		sendto_one_notice(state->client_p, ":*** Found your hostname (%s)", result);
 	}
 	else
 	{
@@ -515,7 +511,6 @@ rdns_callback(const char *result, int status, int aftype, void *data)
 		op_strlcpy(state->resolved_host, state->client_p->sockhost,
 		           sizeof(state->resolved_host));
 		rdns_cache_put(state->client_p->sockhost, NULL);
-		sendto_one_notice(state->client_p, ":*** Couldn't look up your hostname");
 	}
 
 	state->rdns_done = true;
@@ -546,7 +541,7 @@ check_auth_complete(struct client_auth_state *state)
 		                   state->dnsbl_log, state->resolved_host,
 		                   state->dnsbl_bl_host, state->dnsbl_reason);
 	else
-		authd_accept_client(client_p, "*", state->resolved_host);
+		authd_accept_client(client_p, state->resolved_host);
 
 	client_auth_free(state);
 }
@@ -575,15 +570,12 @@ client_auth_free(struct client_auth_state *state)
 
 static inline void
 authd_decide_client(struct Client *client_p,
-                    const char *ident, const char *host,
+                    const char *host,
                     bool accept, char cause,
                     const char *data, const char *reason)
 {
 	if(client_p->preClient == NULL || client_p->preClient->auth.cid == 0)
 		return;
-
-	/* ident is always "*" since identd is gone */
-	(void)ident;
 
 	if(host != NULL && *host != '*' && *host != '\0')
 		op_strlcpy(client_p->host, host, sizeof(client_p->host));
@@ -600,17 +592,16 @@ authd_decide_client(struct Client *client_p,
 }
 
 void
-authd_accept_client(struct Client *client_p, const char *ident, const char *host)
+authd_accept_client(struct Client *client_p, const char *host)
 {
-	authd_decide_client(client_p, ident, host, true, '\0', NULL, NULL);
+	authd_decide_client(client_p, host, true, '\0', NULL, NULL);
 }
 
 void
-authd_reject_client(struct Client *client_p,
-                    const char *ident, const char *host,
+authd_reject_client(struct Client *client_p, const char *host,
                     char cause, const char *data, const char *reason)
 {
-	authd_decide_client(client_p, ident, host, false, cause, data, reason);
+	authd_decide_client(client_p, host, false, cause, data, reason);
 }
 
 /* =========================================================================
@@ -687,24 +678,13 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	{
 		const char *ip = client_p->sockhost;
 
-		sendto_one_notice(client_p, ":*** Looking up your hostname...");
-
 		/* Fast path: serve from cache */
 		const rdns_cache_t *cached = rdns_cache_get(ip);
 		if(cached != NULL)
 		{
 			if(cached->hostname[0] != '\0')
-			{
 				op_strlcpy(state->resolved_host, cached->hostname,
 				           sizeof(state->resolved_host));
-				sendto_one_notice(client_p, ":*** Found your hostname (%s)",
-				                  cached->hostname);
-			}
-			else
-			{
-				sendto_one_notice(client_p,
-				                  ":*** Couldn't look up your hostname");
-			}
 			state->rdns_done = true;
 		}
 		else
@@ -712,11 +692,7 @@ authd_initiate_client(struct Client *client_p, bool defer)
 			int aftype = strchr(ip, ':') ? AF_INET6 : AF_INET;
 			state->rdns_query_id = lookup_ip(ip, aftype, rdns_callback, state);
 			if(state->rdns_query_id == 0)
-			{
-				sendto_one_notice(client_p,
-				                  ":*** Couldn't look up your hostname");
 				state->rdns_done = true; /* lookup_ip failed */
-			}
 		}
 	}
 	else
@@ -1049,7 +1025,7 @@ expire_auth_timeout(void *unused)
 		op_dlinkDestroy(ptr, &expired);
 		/* Only accept if still pending (guard against double-fire) */
 		if(client_p->preClient != NULL && client_p->preClient->auth.cid != 0)
-			authd_accept_client(client_p, "*", client_p->sockhost);
+			authd_accept_client(client_p, client_p->sockhost);
 	}
 }
 
@@ -1121,7 +1097,7 @@ apply_block_action(struct Client *client_p, uint8_t action,
 	if(!log_hit && client_p->preClient != NULL)
 		client_p->preClient->auth.flags |= AUTHC_F_NOLOG;
 
-	authd_reject_client(client_p, "*", host, 'B', data, reason);
+	authd_reject_client(client_p, host, 'B', data, reason);
 }
 
 /*
@@ -1455,9 +1431,7 @@ iplist_fetch_all(void)
  * ======================================================================= */
 
 bool set_authd_timeout(const char *key, int timeout) { (void)key; (void)timeout; return true; }
-void restart_authd(void) {}
-void rehash_authd(void)  {}
-void check_authd(void)   {}
+void rehash_authd(void) {}
 void opm_check_enable(bool enabled) { (void)enabled; }
 
 void conf_create_opm_listener(const char *ip, uint16_t port) { (void)ip; (void)port; }

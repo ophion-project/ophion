@@ -396,8 +396,10 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	    client_p->localClient->last = op_current_time();
 
 	/*
-	 * Strip leading '[' from ident responses (some systems use it as a
-	 * separator) when the ident was not confirmed.
+	 * Strip any '[' brackets from the username.  Identd is not used, so
+	 * IsGotId is never set for local clients; a '[' can only appear if the
+	 * client sent it in their USER command.  Strip it to keep usernames
+	 * clean regardless of the source.
 	 */
 	char myusername[USERLEN + 1];
 	if (!IsGotId(source_p) && strchr(source_p->username, '[') != NULL)
