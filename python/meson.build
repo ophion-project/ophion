@@ -9,3 +9,10 @@
 install_data(
   'ophion/__init__.py',
   install_dir: module_dir / 'python' / 'ophion')
+
+# Install the ophion_ircv3 companion package alongside ophion.
+# Provides IRCv3-specific helpers: message-tag parsing, Standard Replies,
+# BATCH framing, account decorators, and typing-notification utilities.
+install_data(
+  'ophion_ircv3/__init__.py',
+  install_dir: module_dir / 'python' / 'ophion_ircv3')

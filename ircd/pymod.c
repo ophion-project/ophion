@@ -2021,6 +2021,168 @@ _ircd_client_membership_flags(PyObject *self, PyObject *args)
 	return PyLong_FromLong((long)(ms->flags & (CHFL_VOICE | CHFL_CHANOP | CHFL_OWNER)));
 }
 
+/* -----------------------------------------------------------------------
+ * IRCv3 capability introspection
+ * ----------------------------------------------------------------------- */
+
+/* _ircd.client_has_cap(client_cap, cap_name) → bool
+ * Returns True if the (local) client has negotiated the named IRCv3
+ * client capability; False otherwise (including for remote clients). */
+static PyObject *
+_ircd_client_has_cap(PyObject *self, PyObject *args)
+{
+	PyObject   *cap_obj; (void)self;
+	const char *cap_name;
+	if (!PyArg_ParseTuple(args, "Os", &cap_obj, &cap_name)) return NULL;
+	struct Client *c = capsule_to_client(cap_obj);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client capsule"); return NULL; }
+	if (!MyConnect(c) || !c->localClient) Py_RETURN_FALSE;
+	unsigned int bit = capability_get(cli_capindex, cap_name, NULL);
+	if (!bit) Py_RETURN_FALSE;
+	return PyBool_FromLong(IsCapable(c, bit));
+}
+
+/* _ircd.client_cap_list(client_cap) → list[str]
+ * Returns the list of IRCv3 capability names the client has negotiated. */
+static PyObject *
+_ircd_client_cap_list(PyObject *self, PyObject *args)
+{
+	PyObject *cap_obj; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap_obj)) return NULL;
+	struct Client *c = capsule_to_client(cap_obj);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client capsule"); return NULL; }
+
+	PyObject *result = PyList_New(0);
+	if (!result) return NULL;
+
+	if (!MyConnect(c) || !c->localClient)
+		return result;
+
+	/* capability_index_list() returns space-separated names for the mask.
+	 * The returned pointer is a static buffer; parse it immediately. */
+	const char *list_str = capability_index_list(cli_capindex, c->localClient->caps);
+	if (!list_str || !*list_str)
+		return result;
+
+	const char *p = list_str;
+	while (*p) {
+		const char *end = strchr(p, ' ');
+		if (!end) end = p + strlen(p);
+		if (end > p) {
+			PyObject *s = PyUnicode_FromStringAndSize(p, end - p);
+			if (!s) { Py_DECREF(result); return NULL; }
+			if (PyList_Append(result, s) < 0) { Py_DECREF(s); Py_DECREF(result); return NULL; }
+			Py_DECREF(s);
+		}
+		p = *end ? end + 1 : end;
+	}
+	return result;
+}
+
+/* -----------------------------------------------------------------------
+ * IRCv3 message-ID generation and server-time stamping
+ * ----------------------------------------------------------------------- */
+
+/* Monotonic counter for make_msgid() uniqueness within the same µs tick. */
+static uint64_t pymod_msgid_seq = 0;
+
+/* _ircd.make_msgid() → str
+ * Generate a unique, monotonically-increasing message-ID suitable for
+ * the "msgid" IRCv3 tag.  Format: base-62 encoding of a 64-bit value
+ * combining microsecond wall-clock time and a per-process sequence number. */
+static PyObject *
+_ircd_make_msgid(PyObject *self, PyObject *args)
+{
+	static const char b62[] =
+		"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+	(void)self; (void)args;
+
+	struct timeval tv;
+	op_gettimeofday(&tv, NULL);
+	uint64_t ts  = (uint64_t)tv.tv_sec * 1000000ULL + (uint64_t)tv.tv_usec;
+	uint64_t seq = ++pymod_msgid_seq;
+
+	/* Mix time and sequence: top 40 bits from µs timestamp, bottom 24 from seq. */
+	uint64_t val = (ts << 24) | (seq & 0xFFFFFFULL);
+
+	char buf[14];  /* ceil(64 / log2(62)) ≈ 11 + NUL */
+	char *p = buf + sizeof(buf) - 1;
+	*p = '\0';
+	do {
+		*--p = b62[val % 62];
+		val  /= 62;
+	} while (val && p > buf);
+
+	return PyUnicode_FromString(p);
+}
+
+/* _ircd.server_time_now() → str
+ * Return the current wall-clock time as an ISO 8601 UTC timestamp string
+ * in the format "YYYY-MM-DDTHH:MM:SS.mmmZ" (millisecond resolution),
+ * matching the format produced by the cap_server_time module. */
+static PyObject *
+_ircd_server_time_now(PyObject *self, PyObject *args)
+{
+	(void)self; (void)args;
+	char buf[64];
+	struct timeval tv;
+	struct tm tm_buf;
+
+	if (op_gettimeofday(&tv, NULL))
+		Py_RETURN_NONE;
+	if (strftime(buf, sizeof(buf) - 8, "%Y-%m-%dT%H:%M:%S.",
+	             gmtime_r(&tv.tv_sec, &tm_buf)) == 0)
+		Py_RETURN_NONE;
+	snprintf(buf + strlen(buf), 8, "%03dZ", (int)(tv.tv_usec / 1000));
+	return PyUnicode_FromString(buf);
+}
+
+/* -----------------------------------------------------------------------
+ * Client away-status accessors
+ * ----------------------------------------------------------------------- */
+
+/* _ircd.client_away(client_cap) → str | None
+ * Returns the client's away message, or None if the client is not away. */
+static PyObject *
+_ircd_client_away(PyObject *self, PyObject *args)
+{
+	PyObject *cap_obj; (void)self;
+	if (!PyArg_ParseTuple(args, "O", &cap_obj)) return NULL;
+	struct Client *c = capsule_to_client(cap_obj);
+	if (!c) { PyErr_SetString(PyExc_ValueError, "invalid client capsule"); return NULL; }
+	if (!c->away) Py_RETURN_NONE;
+	return PyUnicode_FromString(c->away);
+}
+
+/* -----------------------------------------------------------------------
+ * Targeted channel broadcast with capability filter
+ * ----------------------------------------------------------------------- */
+
+/* _ircd.sendto_channel_cap(channel_cap, cap_name, text)
+ * Send text to local channel members that have negotiated cap_name.
+ * Members lacking the capability are silently skipped. */
+static PyObject *
+_ircd_sendto_channel_cap(PyObject *self, PyObject *args)
+{
+	PyObject   *chcap; (void)self;
+	const char *cap_name, *text;
+	if (!PyArg_ParseTuple(args, "Oss", &chcap, &cap_name, &text)) return NULL;
+	struct Channel *ch = capsule_to_channel(chcap);
+	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel capsule"); return NULL; }
+
+	unsigned int cap_bit = capability_get(cli_capindex, cap_name, NULL);
+
+	op_dlink_node *ptr;
+	OP_DLINK_FOREACH(ptr, ch->members.head) {
+		struct membership *ms = ptr->data;
+		struct Client     *mc = ms->client_p;
+		if (!MyConnect(mc)) continue;
+		if (cap_bit && !IsCapable(mc, cap_bit)) continue;
+		sendto_one(mc, "%s", text);
+	}
+	Py_RETURN_NONE;
+}
+
 static PyMethodDef ircd_methods[] = {
 	{ "sendto_one",                   _ircd_sendto_one,                   METH_VARARGS, NULL },
 	{ "sendto_channel_local",         _ircd_sendto_channel_local,         METH_VARARGS, NULL },
@@ -2105,6 +2267,16 @@ static PyMethodDef ircd_methods[] = {
 	{ "broadcast_local",              _ircd_broadcast_local,              METH_VARARGS, NULL },
 	/* Timer introspection */
 	{ "active_timers",                _ircd_active_timers,                METH_NOARGS,  NULL },
+	/* IRCv3 capability introspection */
+	{ "client_has_cap",               _ircd_client_has_cap,               METH_VARARGS, NULL },
+	{ "client_cap_list",              _ircd_client_cap_list,              METH_VARARGS, NULL },
+	/* IRCv3 message-ID and server-time helpers */
+	{ "make_msgid",                   _ircd_make_msgid,                   METH_NOARGS,  NULL },
+	{ "server_time_now",              _ircd_server_time_now,              METH_NOARGS,  NULL },
+	/* Client away-status */
+	{ "client_away",                  _ircd_client_away,                  METH_VARARGS, NULL },
+	/* Capability-filtered channel broadcast */
+	{ "sendto_channel_cap",           _ircd_sendto_channel_cap,           METH_VARARGS, NULL },
 	{ NULL, NULL, 0, NULL }
 };
 
