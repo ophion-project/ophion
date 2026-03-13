@@ -507,6 +507,7 @@ rdns_callback(const char *result, int status, int aftype, void *data)
 	{
 		op_strlcpy(state->resolved_host, result, sizeof(state->resolved_host));
 		rdns_cache_put(state->client_p->sockhost, result);
+		sendto_one_notice(state->client_p, ":*** Found your hostname (%s)", result);
 	}
 	else
 	{
@@ -514,6 +515,7 @@ rdns_callback(const char *result, int status, int aftype, void *data)
 		op_strlcpy(state->resolved_host, state->client_p->sockhost,
 		           sizeof(state->resolved_host));
 		rdns_cache_put(state->client_p->sockhost, NULL);
+		sendto_one_notice(state->client_p, ":*** Couldn't look up your hostname");
 	}
 
 	state->rdns_done = true;
@@ -685,13 +687,24 @@ authd_initiate_client(struct Client *client_p, bool defer)
 	{
 		const char *ip = client_p->sockhost;
 
+		sendto_one_notice(client_p, ":*** Looking up your hostname...");
+
 		/* Fast path: serve from cache */
 		const rdns_cache_t *cached = rdns_cache_get(ip);
 		if(cached != NULL)
 		{
 			if(cached->hostname[0] != '\0')
+			{
 				op_strlcpy(state->resolved_host, cached->hostname,
 				           sizeof(state->resolved_host));
+				sendto_one_notice(client_p, ":*** Found your hostname (%s)",
+				                  cached->hostname);
+			}
+			else
+			{
+				sendto_one_notice(client_p,
+				                  ":*** Couldn't look up your hostname");
+			}
 			state->rdns_done = true;
 		}
 		else
@@ -699,7 +712,11 @@ authd_initiate_client(struct Client *client_p, bool defer)
 			int aftype = strchr(ip, ':') ? AF_INET6 : AF_INET;
 			state->rdns_query_id = lookup_ip(ip, aftype, rdns_callback, state);
 			if(state->rdns_query_id == 0)
+			{
+				sendto_one_notice(client_p,
+				                  ":*** Couldn't look up your hostname");
 				state->rdns_done = true; /* lookup_ip failed */
+			}
 		}
 	}
 	else
