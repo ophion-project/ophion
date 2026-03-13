@@ -439,7 +439,7 @@ m_join(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p
 			                     ":%s MODE %s %s",
 			                     me.name, chptr->chname, modes);
 			sendto_server(client_p, chptr, CAP_TS6, NOCAPS,
-			              ":%s SJOIN %ld %s %s :@%s",
+			              ":%s SJOIN %ld %s %s :.%s",
 			              me.id, (long)chptr->channelts,
 			              chptr->chname, modes, source_p->id);
 		}

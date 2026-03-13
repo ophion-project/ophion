@@ -34,38 +34,6 @@
  * for auth-only joins instead of the old +r REGONLY.
  */
 
-/*
- * This module implements the core IRCX channel modes.  Additional modes
- * are provided by other modules: +w (m_ircx_whisper), +x (m_ircx_auditorium),
- * +C (m_ircx_comic).  Modes registered here:
- *
- *   +u  KNOCK      - Enables KNOCK notifications to channel hosts/owners
- *   +h  HIDDEN     - Channel not listed via LIST/LISTX but queryable by name
- *   +a  AUTHONLY   - Only authenticated (PASS/AUTH'd) users may join
- *                    (replaces charybdis +r REGONLY which is now +r REGISTERED)
- *   +d  CLONEABLE  - Channel creates numbered clones when full
- *   +E  CLONE      - Marks channel as a clone of a CLONEABLE channel
- *                     (IRCX +e, remapped to +E to avoid ban exception conflict)
- *   +r  REGISTERED - Channel is registered with services (oper/service-only)
- *                    (overrides charybdis REGONLY; use +a for auth-only joins)
- *                    Implies persistence (+P behavior)
- *   +f  NOFORMAT   - Raw text, clients should not format messages
- *   +z  SERVICE    - Indicates a service is monitoring the channel
- *
- * Visibility model (mutually exclusive):
- *   PUBLIC   - No mode flag (default).  Visible in LIST, all data queryable.
- *   PRIVATE  - +p (RFC1459).  Listed but properties restricted.
- *   HIDDEN   - +h (IRCX).  Not in LIST but queryable if name is known.
- *   SECRET   - +s (RFC1459).  Not visible to non-members at all.
- *
- * When +h is set, +p and +s are cleared.  When +p or +s is set, +h is cleared.
- * This mutual exclusivity follows the IRCX draft.
- *
- * Note: +f, +r, and +z are free slots in the base mode table (forwarding
- * moved to +y, REGONLY removed, opmoderate moved to +M).  Use +a AUTHONLY
- * for auth-only joins instead of the old +r REGONLY.
- */
-
 #include "stdinc.h"
 #include "channel.h"
 #include "client.h"

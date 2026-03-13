@@ -30,36 +30,6 @@
  *   :<uid> REPLY   <target-uid>          <tag> :<text>
  */
 
-/*
- * IRCX REQUEST and REPLY commands.
- *
- * REQUEST <target> <tag> :<text>
- *
- *   Sends a typed request to a user or channel.  The <tag> is an
- *   application-defined string that identifies the request type (e.g.
- *   a Comic Chat gesture request, a file-transfer offer, etc.).
- *
- *   If <target> is a channel the sender must be a member of that channel;
- *   the message is delivered to all other members exactly as a PRIVMSG
- *   would be, so it inherits the same privacy as channel membership.
- *
- *   If <target> is a nick the message is delivered directly to that user
- *   (and forwarded server-to-server if needed).
- *
- * REPLY <nick> <tag> :<text>
- *
- *   Sends a typed reply to a previous REQUEST.  <nick> must be an
- *   existing user; the message is forwarded to their server if needed.
- *
- * Both commands are gagged-user-aware and rate-limited together with
- * PRIVMSG flood detection (they share the same counter since they are
- * semantically equivalent for flood purposes).
- *
- * Wire format (server-to-server):
- *   :<uid> REQUEST <#channel|target-uid> <tag> :<text>
- *   :<uid> REPLY   <target-uid>          <tag> :<text>
- */
-
 #include "stdinc.h"
 #include "channel.h"
 #include "client.h"
