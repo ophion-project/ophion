@@ -39,7 +39,7 @@
  *
  * ISUPPORT:
  *   CHATHISTORY=<max>  – advertises the per-request message limit
- *   MSGREFTYPES=timestamp – supported reference types
+ *   MSGREFTYPES=timestamp,msgid – supported reference types
  *
  * Hooks:
  *   h_privmsg_channel  – capture channel messages into history
@@ -1138,7 +1138,7 @@ chathistory_modinit(void)
 					  irccmp_dcf);
 
 	add_isupport("CHATHISTORY", isupport_chathistory, &chathistory_limit);
-	add_isupport("MSGREFTYPES", isupport_string, "timestamp");
+	add_isupport("MSGREFTYPES", isupport_string, "timestamp,msgid");
 
 	current_msgid[0] = '\0';
 	current_dispatch = NULL;

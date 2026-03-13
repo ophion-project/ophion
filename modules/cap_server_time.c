@@ -80,7 +80,7 @@ cap_server_time_process(hook_data *data)
 		             gmtime_r(&tv.tv_sec, &tm_buf)) == 0)
 			return;
 
-		if (op_snprintf_append(buf, sizeof(buf), "%03uZ",
+		if (op_snprintf_append(buf, sizeof(buf), "%03dZ",
 		                       (int)tv.tv_usec / 1000) < 0)
 			return;
 

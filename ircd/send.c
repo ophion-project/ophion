@@ -418,6 +418,7 @@ maybe_inject_label(struct MsgBuf *msgbuf, const struct Client *dest_p,
 
 	msgbuf_append_tag(msgbuf, "label", g_labeled_response_label,
 			  CLICAP_LABELED_RESPONSE);
+	g_labeled_response_used = true;
 }
 
 /* -------------------------------------------------------------------------

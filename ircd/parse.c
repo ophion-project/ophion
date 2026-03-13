@@ -60,6 +60,7 @@ client_batch_handler_fn client_batch_handler = NULL;
 const struct MsgBuf *g_client_msgbuf          = NULL;
 const char          *g_labeled_response_label  = NULL;
 struct Client       *g_labeled_response_client = NULL;
+bool                 g_labeled_response_used   = false;
 
 static void
 parse_ctx_setup(struct Client *from, const struct MsgBuf *msgbuf)
@@ -86,9 +87,10 @@ parse_ctx_setup(struct Client *from, const struct MsgBuf *msgbuf)
 static void
 parse_ctx_clear(void)
 {
-	g_client_msgbuf          = NULL;
+	g_client_msgbuf           = NULL;
 	g_labeled_response_label  = NULL;
 	g_labeled_response_client = NULL;
+	g_labeled_response_used   = false;
 }
 
 /* -------------------------------------------------------------------------
@@ -236,6 +238,22 @@ parse(struct Client *client_p, char *pbuffer, char *bufend)
 	}
 
 	handle_command(mptr, &msgbuf, client_p, from);
+
+	/*
+	 * IRCv3 labeled-response §3.1: "If a server processes a labeled command
+	 * and produces no response, it MUST send an empty ACK response."
+	 *
+	 * If the label was set but never consumed (no outbound message was
+	 * tagged with the label), send the bare ACK now so the client knows
+	 * the command was accepted.
+	 */
+	if (g_labeled_response_client != NULL &&
+	    g_labeled_response_label  != NULL &&
+	    !g_labeled_response_used &&
+	    !IsAnyDead(g_labeled_response_client))
+	{
+		sendto_one(g_labeled_response_client, ":%s ACK", me.name);
+	}
 
 	/* msgbuf is stack-local; clear context before it goes out of scope. */
 	parse_ctx_clear();
