@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  Ophion IRC Daemon
  *  m_svinfo.c: Sends TS information for clock & compatibility checks.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -54,19 +54,19 @@ DECLARE_MODULE_AV2(svinfo, NULL, NULL, svinfo_clist, NULL, NULL, NULL, NULL, svi
  *      parv[4] = server's idea of UTC time
  */
 static void
-ms_svinfo(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+ms_svinfo(struct MsgBuf *msgbuf_p, struct Client *client_p,
+          struct Client *source_p, int parc, const char *parv[])
 {
 	signed long deltat;
 	time_t theirtime;
 	char squitreason[120];
 
-	/* SVINFO isnt remote. */
+	/* Only accept SVINFO from the directly-connected peer. */
 	if(source_p != client_p)
 		return;
 
 	if(TS_CURRENT < (int)strtol(parv[2], NULL, 10) || (int)strtol(parv[1], NULL, 10) < TS_MIN)
 	{
-		/* TS version is too low on one of the sides, drop the link */
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
 				     "Link %s dropped, wrong TS protocol version (%s,%s)",
 				     source_p->name, parv[1], parv[2]);
@@ -76,9 +76,6 @@ ms_svinfo(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		return;
 	}
 
-	/*
-	 * since we're here, might as well set op_current_time() while we're at it
-	 */
 	op_set_time();
 	theirtime = strtol(parv[4], NULL, 10);
 	deltat = labs(theirtime - op_current_time());

@@ -423,7 +423,7 @@ check_server(const char *name, struct Client *client_p)
 
 	if(server_p == NULL)
 	{
-		/* return the most specific error */
+		/* Return the most specific error code. */
 		if(certfp_failed)
 			error = -6;
 		else if(host_matched)
@@ -829,11 +829,11 @@ burst_TS6(struct Client *client_p)
 }
 
 /*
- * show_capabilities - show current server capabilities
+ * show_capabilities - return a human-readable capability string for target_p.
  *
- * inputs       - pointer to an struct Client
- * output       - pointer to static string
- * side effects - build up string representing capabilities of server listed
+ * Always includes "TS6" for TS6 peers and "SSL" for TLS-connected peers.
+ * Additional CAPAB keywords are appended from the capability index.
+ * Returns a pointer into a static buffer; caller must not free it.
  */
 const char *
 show_capabilities(const struct Client *target_p)
@@ -848,7 +848,7 @@ show_capabilities(const struct Client *target_p)
 	if(IsSSL(target_p))
 		op_strlcat(msgbuf, " SSL", sizeof(msgbuf));
 
-	if(!IsServer(target_p) || !target_p->serv->caps)	/* short circuit if no caps */
+	if(!IsServer(target_p) || !target_p->serv->caps)
 		return msgbuf + 1;
 
 	op_strlcat(msgbuf, " ", sizeof(msgbuf));
@@ -978,7 +978,8 @@ server_estab(struct Client *client_p)
 		if(target_p == client_p)
 			continue;
 
-		if(target_p->localClient->att_sconf != NULL && ServerConfNoExport(target_p->localClient->att_sconf))
+		if(target_p->localClient->att_sconf != NULL &&
+		   ServerConfNoExport(target_p->localClient->att_sconf))
 			continue;
 
 		if(has_id(target_p) && has_id(client_p))
@@ -1012,11 +1013,13 @@ server_estab(struct Client *client_p)
 		if(IsMe(target_p) || target_p->from == client_p)
 			continue;
 
-		/* don't distribute downstream leaves of servers that are no-export */
-		if(MyClient(target_p->from) && target_p->from->localClient->att_sconf != NULL && ServerConfNoExport(target_p->from->localClient->att_sconf))
+		/* Don't expose leaves of no-export servers to the new link. */
+		if(MyClient(target_p->from) &&
+		   target_p->from->localClient->att_sconf != NULL &&
+		   ServerConfNoExport(target_p->from->localClient->att_sconf))
 			continue;
 
-		/* presumption, if target has an id, so does its uplink */
+		/* If target has an id, its uplink does too (TS6 is network-wide). */
 		if(has_id(client_p) && has_id(target_p))
 			sendto_one(client_p, ":%s SID %s %d %s :%s%s",
 				   target_p->servptr->id, target_p->name,
