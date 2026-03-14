@@ -196,6 +196,7 @@ ws_do_pipe(op_fde_t * F, void *data)
 static void
 restart_wsockd_event(void *unused)
 {
+	(void)unused;
 	wsockd_spin_count = 0;
 	last_spin = 0;
 	wsockd_wait = 0;
@@ -407,7 +408,13 @@ ws_read_ctl(op_fde_t * F, void *data)
 			op_free(ctl_buf);
 		}
 		else
+		{
+			int i;
+			for(i = 0; i < MAXPASSFD && ctl_buf->F[i] != NULL; i++)
+				;
+			ctl_buf->nfds = i;
 			op_dlinkAddTail(ctl_buf, &ctl_buf->node, &ctl->readq);
+		}
 	}
 	while(retlen > 0);
 
@@ -546,6 +553,7 @@ wsockd_decrement_clicount(ws_ctl_t * ctl)
 static void
 cleanup_dead_ws(void *unused)
 {
+	(void)unused;
 	op_dlink_node *ptr, *next;
 	ws_ctl_t *ctl;
 	OP_DLINK_FOREACH_SAFE(ptr, next, wsock_daemons.head)

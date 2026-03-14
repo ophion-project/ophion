@@ -106,8 +106,6 @@ typedef struct {
 	uint64_t        plain_out;
 	uint8_t         flags;
 
-	char            client_key[37];	/* maximum 36 bytes + nul */
-
 	/* HTTP upgrade accumulation — allocated lazily, freed after handshake */
 	char           *hs_buf;
 	size_t          hs_len;
@@ -131,15 +129,6 @@ typedef struct {
 } ws_frame_hdr_t;
 
 #define WEBSOCKET_FRAME_HDR_INIT ((ws_frame_hdr_t) { 0, 0 })
-
-typedef struct {
-	ws_frame_hdr_t header;
-	uint8_t        payload_data[WEBSOCKET_MAX_UNEXTENDED_PAYLOAD_DATA_LENGTH];
-} ws_frame_payload_t;
-
-typedef struct {
-	ws_frame_hdr_t header;
-} ws_frame_t;
 
 typedef struct {
 	ws_frame_hdr_t header;
@@ -298,6 +287,7 @@ free_conn(conn_t *conn)
 static void
 clean_dead_conns(void *unused)
 {
+	(void)unused;
 	op_dlink_node *ptr, *next;
 	OP_DLINK_FOREACH_SAFE(ptr, next, dead_list.head)
 	{
@@ -975,7 +965,6 @@ conn_mod_handshake_process(conn_t *conn)
 
 		char *accept = (char *)op_base64_encode(digest, SHA1_DIGEST_LENGTH);
 
-		op_strlcpy(conn->client_key, client_key, sizeof(conn->client_key));
 		conn_set_keyed(conn);
 
 		conn_mod_write(conn, WEBSOCKET_ANSWER_STRING_1,
@@ -1181,7 +1170,7 @@ wsock_process(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 	conn_add_id_hash(conn, id);
 	conn_set_ws(conn);
 
-	if(op_get_type(conn->mod_fd) & OP_FD_UNKNOWN)
+	if(op_get_type(conn->mod_fd) == OP_FD_UNKNOWN)
 		op_set_type(conn->mod_fd, OP_FD_SOCKET);
 	if(op_get_type(conn->plain_fd) == OP_FD_UNKNOWN)
 		op_set_type(conn->plain_fd, OP_FD_SOCKET);
@@ -1208,6 +1197,8 @@ mod_process_cmd_recv(mod_ctl_t *ctl)
 				wsock_process(ctl, ctl_buf);
 			break;
 		default:
+			fprintf(stderr, "wsockd: unknown IPC command '%c' (0x%02x)\n",
+			        *ctl_buf->buf, (unsigned char)*ctl_buf->buf);
 			break;
 		}
 
