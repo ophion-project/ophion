@@ -180,6 +180,13 @@ op_ssl_init_fd(op_fde_t *const F, const op_fd_tls_direction dir __attribute__((u
 	 * For sessions whose CTX is later switched by sni_servername_cb we
 	 * also transfer the reference there (release old, acquire new).
 	 */
+	if (ssl_ctx == NULL)
+	{
+		op_lib_log("%s: ssl_ctx is NULL — TLS not configured", __func__);
+		op_close(F);
+		return;
+	}
+
 	wolfSSL_CTX_up_ref(ssl_ctx);
 
 	F->ssl = wolfSSL_new(ssl_ctx);
