@@ -2,48 +2,79 @@
 """
 Ophion IRC Server — Interactive Setup & Configuration Manager
 =============================================================
-Quickly configure your server, manage operators, server links, SSL/TLS,
-channel limits, IRCX PROP/ACCESS policies, nick+prop integration, server-link
-backpressure, PROXY protocol v2, Python extension modules, and keep-alive
-cron jobs — without editing ircd.conf by hand.
 
-Modes (first-time wizard):
-  simple       — minimal required settings to get the server running
-  intermediate — common optional settings (flood limits, TLS, server links)
-  advanced     — every configurable option
+VERSION: 2.1.0
 
-Also provides menus to:
-  • Edit server info, ports, general limits
-  • Add / remove / list operator{} blocks with full privset customization
-  • Add / remove / list connect{} server link blocks (password or certfp auth)
-  • Configure channel{} limits: max_bans, max_prop, max_access, max_listx
-  • Configure IRCX PROP + nick integration (prop_flood, account prop keys,
-    nick-level PROP enforcement via services)
-  • Configure server-link backpressure (sendq hard cap, warn threshold)
-  • Configure PROXY protocol v2 load balancer support (AWS NLB, HAProxy)
-  • Set up SSL/TLS with a self-signed cert or Let's Encrypt
-  • Add / remove Python .py extension modules
-  • Install a crontab entry to keep the server running
+The all-in-one tool for installing, configuring, and managing an Ophion
+IRC server.  No hand-editing of ircd.conf required.
 
-IRCX PROP overview
-------------------
-PROP is the IRCX key/value property system.  Properties can be set on:
-  • Channels  — via PROP #channel KEY :value  (limited by max_prop)
-  • Users     — via PROP nick KEY :value       (limited by prop_flood_count)
-  • Accounts  — persisted across sessions via services (m_ircx_prop_entity_account)
+━━━ First-time wizard modes ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Nick + PROP integration means that when nick registration is enabled, each
-registered nick/account automatically gets a persistent property namespace.
-The prop_flood_count / prop_flood_time general{} knobs govern how quickly
-clients may SET properties.  max_prop in channel{} governs channel property
-depth.  Both are configured together in this tool.
+  simple        Minimal required settings to get the server running.
+                Loads all recommended IRCX modules automatically.
+  intermediate  Common optional settings: TLS, flood limits, services,
+                server links, PROXY v2.
+  advanced      Every configurable option including PROP, access control,
+                MSEQ, GeoIP, Discord bridge, spam filter, DNSBL.
 
-Usage:
-  python3 setup.py [--config /path/to/ircd.conf] [--mode simple|intermediate|advanced]
-  python3 setup.py --manage       # manage an existing config
-  python3 setup.py --rebuild      # incremental recompile + install after git pull
-  python3 setup.py --nuke         # delete build tree + installed binaries/modules/logs,
-                                  # then do a full clean meson setup + compile + install
+━━━ Management menus ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Server info        name, SID, description, network, nicklen
+  Listen ports       add/remove/edit ports, TLS, PROXY v2, SNI, WebSocket
+  Flood & limits     general{} knobs: flood, sendq, nick changes, etc.
+  Operators          add/remove/list operator{} blocks, privsets, certfp
+  Server links       connect{} blocks — password, certfp, or both; transport
+                     modules: MSEQ, MessagePack, zstd compression
+  SSL / TLS          self-signed cert or Let's Encrypt; DH params; client
+                     certificate (certfp) authentication
+  Services           nick/channel registration, memos, vhosts
+  Channel limits     max_bans, max_prop, max_access, max_listx, displayed
+                     usercount, +e exceptions, +I invex
+  IRCX modules       channel modes, commands, PROP/ACCESS property system,
+                     auditorium, whisper, oper godmode, events
+  Python modules     load/unload .py extension modules (m_news.py, etc.)
+  Discord bridge     IRC ↔ Discord relay with markdown, mentions, embeds
+  Spam filter        scored glob/regex rules; live REHASH-safe management
+  Connection filter  DNSBL zones + IP/CIDR blocklists
+  GeoIP              country/city/ASN data in WHOIS, PROP, notices, extbans
+  News bot           m_news.py — 19 RSS sources, !news / !sources commands
+  Keep-alive cron    auto-restart crontab entry
+  Build & install    meson dependency check, compile, install to prefix
+  Rebuild            incremental recompile after git pull
+  Nuke & rebuild     clean wipe + full rebuild
+  Test runner        unit, smoke, and stress tests
+  Config check       13-point syntax + semantic validation with auto-repair
+  Repair paths       fix stale module/log/cert paths after prefix change
+
+━━━ IRCX PROP overview ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PROP is the IRCX key/value property system.  Properties attach to:
+  Channels    via  PROP #channel KEY :value   (depth capped by max_prop)
+  Users       via  PROP nick KEY :value        (rate-capped by prop_flood)
+  Accounts    persisted across sessions via m_ircx_prop_entity_account
+
+Nick + PROP integration gives every registered nick/account a persistent
+property namespace.  prop_flood_count / prop_flood_time in general{} and
+max_prop in channel{} are both configured here.
+
+━━━ Certificate fingerprint (certfp) auth ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Operator blocks  — password, certfp, or certfp-only (SASL EXTERNAL)
+  Connect blocks   — password, certfp, or certfp+password combined
+  Default method   — spki_sha512 (fingerprint survives cert renewal)
+  Helper binary    — ophion-mkfingerprint computes fingerprints from PEM files
+
+━━━ Usage ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  python3 setup.py [--config PATH] [--mode simple|intermediate|advanced]
+  python3 setup.py --manage         manage existing config
+  python3 setup.py --rebuild        incremental recompile after git pull
+  python3 setup.py --nuke           wipe + full clean rebuild
+  python3 setup.py --build          build & install wizard only
+  python3 setup.py --test           open test runner
+  python3 setup.py --checkconf      check and auto-repair ircd.conf
+  python3 setup.py --check-deps     report missing build dependencies
+  python3 setup.py --version        print version and exit
 """
 
 import sys
@@ -61,6 +92,11 @@ import base64
 import gzip as _gzip
 import tempfile
 import urllib.request
+
+# ---------------------------------------------------------------------------
+# Version
+# ---------------------------------------------------------------------------
+VERSION = "2.1.0"
 
 # ---------------------------------------------------------------------------
 # Default config path — overridden by meson configure_file at install time.
@@ -109,31 +145,55 @@ PRIVSET_DESCRIPTIONS = {
 # Terminal helpers
 # ---------------------------------------------------------------------------
 
-def _bold(t):   return f"\033[1m{t}\033[0m"
-def _green(t):  return f"\033[32m{t}\033[0m"
-def _yellow(t): return f"\033[33m{t}\033[0m"
-def _red(t):    return f"\033[31m{t}\033[0m"
-def _cyan(t):   return f"\033[36m{t}\033[0m"
-def _dim(t):    return f"\033[2m{t}\033[0m"
+def _bold(t):    return f"\033[1m{t}\033[0m"
+def _green(t):   return f"\033[32m{t}\033[0m"
+def _yellow(t):  return f"\033[33m{t}\033[0m"
+def _red(t):     return f"\033[31m{t}\033[0m"
+def _cyan(t):    return f"\033[36m{t}\033[0m"
+def _dim(t):     return f"\033[2m{t}\033[0m"
+def _magenta(t): return f"\033[35m{t}\033[0m"
+def _blue(t):    return f"\033[34m{t}\033[0m"
+def _white(t):   return f"\033[97m{t}\033[0m"
+
+# Width used for section/subsection decorators
+_W = 66
 
 
 class GoBack(Exception):
     """Raised from prompt() when the user types 'b' or 'back' to navigate backwards."""
 
+
 def section(title):
+    """Print a prominent top-level section header with box-drawing borders."""
+    bar = "═" * _W
     print()
-    print(_cyan("=" * 62))
-    print(_cyan(f"  {title}"))
-    print(_cyan("=" * 62))
+    print(_cyan(f"╔{bar}╗"))
+    pad = _W - len(title) - 2
+    print(_cyan("║ ") + _bold(_white(title)) + " " * pad + _cyan(" ║"))
+    print(_cyan(f"╚{bar}╝"))
+
 
 def subsection(title):
+    """Print a secondary section divider."""
     print()
-    print(_bold(f"--- {title} ---"))
+    line = f"  ┌─ {title} "
+    line += "─" * max(0, _W - len(line) + 3) + "┐"
+    print(_blue(line))
 
-def info(msg):  print(f"  {_yellow('ℹ')}  {msg}")
-def ok(msg):    print(f"  {_green('✓')}  {msg}")
-def warn(msg):  print(f"  {_yellow('⚠')}  {msg}")
-def err(msg):   print(f"  {_red('✗')}  {msg}")
+
+def _divider(label=""):
+    """Print a thin horizontal rule, optionally with a centred label."""
+    if label:
+        side = (_W - len(label) - 2) // 2
+        print(_dim("  " + "─" * side + " " + label + " " + "─" * side))
+    else:
+        print(_dim("  " + "─" * _W))
+
+
+def info(msg):  print(f"  {_cyan('ℹ')}  {msg}")
+def ok(msg):    print(f"  {_green('✔')}  {msg}")
+def warn(msg):  print(f"  {_yellow('▲')}  {msg}")
+def err(msg):   print(f"  {_red('✘')}  {msg}")
 
 def prompt(question, default=None, choices=None, hint=None, back=False, secret=False):
     """
@@ -2484,15 +2544,43 @@ def _gen_dh(tls_dir, force=False):
 # Operators menu
 # ---------------------------------------------------------------------------
 
+def _op_auth_tag(conf, name):
+    """Return a short auth-method tag string for operator *name*."""
+    pat = re.compile(
+        rf'operator\s+"{re.escape(name)}"\s*\{{([^}}]*)\}}',
+        re.DOTALL | re.IGNORECASE,
+    )
+    m = pat.search(conf.text)
+    if not m:
+        return ""
+    body = m.group(1)
+    has_fp   = bool(re.search(r'fingerprint\s*=', body, re.IGNORECASE))
+    fp_only  = bool(re.search(r'\bflags\s*=\s*certfp_only\b', body, re.IGNORECASE))
+    has_pass = bool(re.search(r'password\s*=', body, re.IGNORECASE))
+    if fp_only:
+        return _cyan("certfp-only")
+    if has_fp and has_pass:
+        return _cyan("password+certfp")
+    if has_fp:
+        return _cyan("certfp")
+    return _dim("password")
+
+
 def menu_operators(conf):
     while True:
         section("Operators / Admins")
         ops = conf.list_operators()
-        print(f"  Defined: {', '.join(ops) if ops else 'none'}")
+        if ops:
+            print(f"  {len(ops)} operator(s) defined:")
+            for o in ops:
+                tag = _op_auth_tag(conf, o)
+                print(f"    {_bold(o):30s}  {tag}")
+        else:
+            print(f"  {_dim('No operators defined.')}")
         print()
         print("  1) Add / update operator")
         print("  2) Remove operator")
-        print("  3) List operators")
+        print("  3) List operators (detailed)")
         print("  4) Manage privsets")
         print("  0) Back")
 
@@ -2581,10 +2669,33 @@ def menu_operators(conf):
 
         elif choice == "3":
             ops = conf.list_operators()
-            for o in ops:
-                print(f"    • {o}")
             if not ops:
                 info("None defined.")
+            else:
+                print()
+                for o in ops:
+                    pat = re.compile(
+                        rf'operator\s+"{re.escape(o)}"\s*\{{([^}}]*)\}}',
+                        re.DOTALL | re.IGNORECASE)
+                    m = pat.search(conf.text)
+                    if not m:
+                        continue
+                    body = m.group(1)
+                    m_user = re.search(r'user\s*=\s*"([^"]+)"', body, re.IGNORECASE)
+                    m_ps   = re.search(r'privset\s*=\s*"([^"]+)"', body, re.IGNORECASE)
+                    m_fp   = re.search(r'fingerprint\s*=\s*"([^"]+)"', body, re.IGNORECASE)
+                    fp_only = bool(re.search(r'\bflags\s*=\s*certfp_only\b', body, re.IGNORECASE))
+                    print(f"  {_bold(o)}")
+                    if m_user: print(f"    user mask  : {m_user.group(1)}")
+                    if m_ps:   print(f"    privset    : {m_ps.group(1)}")
+                    auth = _op_auth_tag(conf, o)
+                    print(f"    auth       : {auth}")
+                    if m_fp:
+                        fp = m_fp.group(1)
+                        print(f"    fingerprint: {fp[:48]}{'…' if len(fp) > 48 else ''}")
+                    if fp_only:
+                        info("    certfp-only: SASL EXTERNAL login — no password required")
+                    print()
 
         elif choice == "4":
             menu_privsets(conf)
@@ -2629,23 +2740,56 @@ def menu_privsets(conf):
 # Server links menu
 # ---------------------------------------------------------------------------
 
+def _server_link_tag(conf, name):
+    """Return a short auth/transport summary tag for connect block *name*."""
+    pat = re.compile(
+        rf'connect\s+"{re.escape(name)}"\s*\{{([^}}]*)\}}',
+        re.DOTALL | re.IGNORECASE,
+    )
+    m = pat.search(conf.text)
+    if not m:
+        return ""
+    body = m.group(1)
+    has_fp   = bool(re.search(r'fingerprint\s*=', body, re.IGNORECASE))
+    has_pass = bool(re.search(r'send_password\s*=\s*"[^*"]', body, re.IGNORECASE))
+    parts = []
+    if has_fp and has_pass:
+        parts.append(_cyan("certfp+pw"))
+    elif has_fp:
+        parts.append(_cyan("certfp"))
+    else:
+        parts.append(_dim("password"))
+    m_host = re.search(r'host\s*=\s*"([^"]+)"', body, re.IGNORECASE)
+    m_port = re.search(r'port\s*=\s*(\d+)', body, re.IGNORECASE)
+    if m_host:
+        port_s = f":{m_port.group(1)}" if m_port else ""
+        parts.append(m_host.group(1) + port_s)
+    return "  ".join(parts)
+
+
 def menu_servers(conf):
     while True:
         section("Server Links (connect blocks)")
         servers = conf.list_servers()
-        print(f"  Defined: {', '.join(servers) if servers else 'none'}")
+        if servers:
+            print(f"  {len(servers)} link(s) defined:")
+            for s in servers:
+                tag = _server_link_tag(conf, s)
+                print(f"    {_bold(s):30s}  {tag}")
+        else:
+            print(f"  {_dim('No server links defined.')}")
         print()
-        print("  Server capabilities are negotiated automatically during link setup.")
-        print("  Both servers must load the same optional modules to use them:")
-        print("    CAP_MSEQ      — incremental mode-change resync (load m_mseq)")
-        print("    CAP_HASHCHECK — periodic channel-state hash verification (built-in)")
-        print("    CAP_MSGPACK   — binary MessagePack framing (load m_startmsgpack)")
-        print("    CAP_ZSTD      — zstd link compression  (load m_startcompress)")
+        print("  Capabilities are negotiated automatically — both sides must load")
+        print("  the same optional modules:")
+        print(_dim("    CAP_MSEQ      incremental mode-change resync  (m_mseq)"))
+        print(_dim("    CAP_HASHCHECK channel-state hash verification  (built-in)"))
+        print(_dim("    CAP_MSGPACK   binary MessagePack framing        (m_startmsgpack)"))
+        print(_dim("    CAP_ZSTD      zstd link compression              (m_startcompress)"))
         print()
         print("  1) Add server link")
         print("  2) Remove server link")
-        print("  3) List server links")
-        print("  4) Configure server-link transport modules")
+        print("  3) View server link details")
+        print("  4) Configure transport modules")
         print("  0) Back")
 
         choice = prompt("Choice", default="0", choices=["0","1","2","3","4"])
@@ -2737,10 +2881,29 @@ def menu_servers(conf):
                 ok(f"Removed '{name}'")
 
         elif choice == "3":
-            for s in conf.list_servers():
-                print(f"    • {s}")
-            if not conf.list_servers():
+            servers = conf.list_servers()
+            if not servers:
                 info("None defined.")
+            else:
+                for s in servers:
+                    pat = re.compile(
+                        rf'connect\s+"{re.escape(s)}"\s*\{{([^}}]*)\}}',
+                        re.DOTALL | re.IGNORECASE)
+                    m = pat.search(conf.text)
+                    body = m.group(1) if m else ""
+                    print()
+                    print(f"  {_bold(s)}")
+                    for key in ("host", "port", "hub_mask", "class", "flags"):
+                        km = re.search(
+                            rf'{key}\s*=\s*"?([^";]+)"?', body, re.IGNORECASE)
+                        if km:
+                            print(f"    {key:15s}: {km.group(1).strip()}")
+                    has_fp = re.search(r'fingerprint\s*=\s*"([^"]+)"', body, re.IGNORECASE)
+                    if has_fp:
+                        fp = has_fp.group(1)
+                        print(f"    {'fingerprint':15s}: {fp[:52]}{'…' if len(fp)>52 else ''}")
+                    auth = _server_link_tag(conf, s)
+                    print(f"    {'auth method':15s}: {auth}")
 
         elif choice == "4":
             subsection("Server-Link Transport Modules")
@@ -5341,91 +5504,122 @@ def menu_python_modules(conf):
 def menu_main(conf):
     from_install = bool(_detect_install_root())
     while True:
-        section("Ophion IRC — Configuration Manager")
-        print(f"  Config: {_bold(conf.path)}")
+        section(f"Ophion IRC — Configuration Manager  v{VERSION}")
+
+        # ── Status summary ───────────────────────────────────────────────
         ops     = conf.list_operators()
         servers = conf.list_servers()
-        print(f"  Operators : {len(ops)} ({', '.join(ops) or 'none'})")
-        print(f"  Servers   : {len(servers)} ({', '.join(servers) or 'none'})")
-        print()
+        py_mods = conf.list_python_modules()
+
+        # TLS status
+        si_block = conf._get_block("serverinfo") or ""
+        tls_ok = bool(re.search(r'ssl_cert\s*=', si_block, re.IGNORECASE))
+        tls_tag = _green("TLS ✔") if tls_ok else _yellow("TLS —")
+
+        # Server name
+        m_sname = re.search(r'name\s*=\s*"([^"]+)"', si_block, re.IGNORECASE)
+        srv_name = m_sname.group(1) if m_sname else _dim("(not set)")
+
+        print(f"  {_bold('Config')}   : {conf.path}")
+        print(f"  {_bold('Server')}   : {srv_name}   {tls_tag}")
+        print(f"  {_bold('Operators')}: "
+              + (_cyan(str(len(ops))) + f"  ({', '.join(ops)})" if ops
+                 else _dim("none")))
+        print(f"  {_bold('S2S links')}: "
+              + (_cyan(str(len(servers))) + f"  ({', '.join(servers)})" if servers
+                 else _dim("none")))
+        if py_mods:
+            print(f"  {_bold('Py mods')}  : {', '.join(os.path.basename(m) for m in py_mods)}")
+
+        # Discord status
         discord_cfg = conf.get_discord()
-        discord_status = ""
         if discord_cfg:
-            discord_status = (
-                " [enabled]" if discord_cfg.get("enabled") == "yes"
-                else " [disabled]"
-            )
+            d_en = discord_cfg.get("enabled") == "yes"
+            discord_tag = _green(" ✔ enabled") if d_en else _dim(" disabled")
+        else:
+            discord_tag = ""
 
         # GeoIP status
-        geoip_cfg = conf.get_geoip()
+        geoip_cfg  = conf.get_geoip()
         geoip_auto = {f: _geoip_find_default(f) for f in ('country_db', 'asn_db', 'city_db')}
-        geoip_any = any(geoip_auto.values())
         if geoip_cfg:
-            configured = sum(1 for f in ('country_db', 'asn_db', 'city_db') if geoip_cfg.get(f))
-            geoip_status = f" [{configured} db(s) configured]"
-        elif geoip_any:
-            found = sum(1 for v in geoip_auto.values() if v)
-            geoip_status = f" [{found} db(s) auto-detected]"
+            n = sum(1 for f in ('country_db', 'asn_db', 'city_db') if geoip_cfg.get(f))
+            geoip_tag = _green(f" {n} db(s)")
+        elif any(geoip_auto.values()):
+            n = sum(1 for v in geoip_auto.values() if v)
+            geoip_tag = _cyan(f" {n} auto-detected")
         else:
-            geoip_status = " [no databases found]"
+            geoip_tag = _dim(" no databases")
 
-        # m_news.py status
-        mnews_status = " [loaded]" if "m_news.py" in conf.list_python_modules() else " [not loaded]"
-
-        print("  ── Configuration ──────────────────────────────────────")
-        print("   1) Server info         (name, description, network)")
-        print("   2) Listen ports        (add/remove/edit ports, TLS, PROXY, SNI)")
-        print("   3) Flood & general limits")
-        print("   4) Operators / admins")
-        print("   5) Server links        (connect blocks + transport modules)")
-        print("   6) SSL / TLS           (self-signed or Let's Encrypt)")
-        print("   7) Services            (nick/channel registration, memos)")
-        print("   8) Channel limits & IRCX PROP / ACCESS")
-        print("   9) IRCX Modules        (channel modes, commands, property system)")
-        print("  10) Python Modules      (load/unload .py extension modules)")
-        print()
-        print("  ── Extensions ──────────────────────────────────────────")
-        print(f"  11) Discord bridge      (relay IRC ↔ Discord){discord_status}")
+        # Spam filter
         sf_rules = conf.list_spamfilter_rules()
-        sf_tag = f" [{len(sf_rules)} rule(s)]" if sf_rules else ""
-        print(f"  12) Spam filter         (scored rules, glob/regex, REHASH-safe){sf_tag}")
-        dnsbl_count = len(conf.list_dnsbl_blocks())
+        sf_tag   = _cyan(f" {len(sf_rules)} rule(s)") if sf_rules else _dim(" none")
+
+        # DNSBL / iplist
+        dnsbl_count  = len(conf.list_dnsbl_blocks())
         iplist_count = len(conf.list_iplist_blocks())
-        cf_tag = ""
         if dnsbl_count or iplist_count:
-            cf_tag = f" [{dnsbl_count} DNSBL"
+            cf_tag = _cyan(f" {dnsbl_count} DNSBL")
             if iplist_count:
-                cf_tag += f", {iplist_count} iplist"
-            cf_tag += "]"
-        print(f"  13) Connection filtering (DNSBL zones + IP blocklists){cf_tag}")
-        print(f"  14) GeoIP               (country/city/ASN lookups + extbans){geoip_status}")
-        print(f"  15) News Bot            (m_news.py, 19 RSS sources){mnews_status}")
-        print("  16) Keep-alive crontab  (auto-restart if server stops)")
-        print("  17) Run tests           (unit, smoke, stress)")
+                cf_tag += _cyan(f", {iplist_count} iplist")
+        else:
+            cf_tag = _dim(" none")
+
+        # m_news.py
+        mnews_tag = (_green(" loaded") if "m_news.py" in py_mods
+                     else _dim(" not loaded"))
+
+        # ── Menu ─────────────────────────────────────────────────────────
         print()
-        print("  ── Other Setups ────────────────────────────────────────")
-        print("  18) Other setups")
-        print("      (load balancer / PROXY v2, and more)")
+        print(_bold(_cyan("  ┌─ Core Configuration ──────────────────────────────────────────┐")))
+        print("   1)  Server info          name, SID, description, network, nicklen")
+        print("   2)  Listen ports         add/remove/edit, TLS, PROXY v2, SNI, WebSocket")
+        print("   3)  Flood & general limits")
+        print("   4)  Operators / admins   password, certfp, privsets")
+        print("   5)  Server links         connect{} blocks, certfp, transport modules")
+        print("   6)  SSL / TLS            self-signed or Let's Encrypt; DH params")
+        print("   7)  Services             nick/channel registration, memos, vhosts")
+        print("   8)  Channel limits       max_bans, PROP depth, ACCESS, exceptions")
+        print("   9)  IRCX modules         channel modes, commands, property system")
+        print("  10)  Python modules       load/unload .py extension modules")
+        print(_bold(_cyan("  └───────────────────────────────────────────────────────────────┘")))
         print()
+        print(_bold(_magenta("  ┌─ Extensions & Integrations ───────────────────────────────────┐")))
+        print(f"  11)  Discord bridge      IRC ↔ Discord relay{discord_tag}")
+        print(f"  12)  Spam filter         scored glob/regex rules, REHASH-safe{sf_tag}")
+        print(f"  13)  Connection filter   DNSBL zones + IP/CIDR blocklists{cf_tag}")
+        print(f"  14)  GeoIP               country/city/ASN WHOIS, PROP, extbans{geoip_tag}")
+        print(f"  15)  News bot            m_news.py — 19 RSS sources, !news cmd{mnews_tag}")
+        print("  16)  Keep-alive crontab  auto-restart if server process stops")
+        print("  17)  Run tests           unit / smoke / stress test suite")
+        print("  18)  Other setups        load balancer / PROXY v2, miscellaneous")
+        print(_bold(_magenta("  └───────────────────────────────────────────────────────────────┘")))
+
+        # Build section (source-tree only)
+        src_root  = None
+        has_build = False
         if not from_install:
-            src_root = _detect_source_root()
-            has_build = src_root and os.path.exists(
-                os.path.join(src_root, "build", "build.ninja"))
-            print("  ── Build & Install ─────────────────────────────────────")
-            print("  19) Build & install Ophion from source")
-            print("      (detects dependencies, compiles, installs to home or /usr/local)")
-            if has_build:
-                print("  20) Rebuild after git pull")
-                print("      (incremental recompile + install using existing build dir)")
+            src_root  = _detect_source_root()
+            has_build = bool(src_root and os.path.exists(
+                os.path.join(src_root, "build", "build.ninja")))
             print()
-        print("  ── File ────────────────────────────────────────────────")
-        print("  21) Check & repair config  (syntax check + auto-fix unquoted strings)")
-        print("  22) Repair paths           (fix stale paths to match install prefix)")
-        print("  23) Save configuration & exit")
-        print("   0) Exit without saving")
+            print(_bold(_blue("  ┌─ Build & Install ─────────────────────────────────────────────┐")))
+            print("  19)  Build & install     detect deps, compile, install to prefix")
+            if has_build:
+                print("  20)  Rebuild             incremental recompile after git pull")
+            print(_bold(_blue("  └───────────────────────────────────────────────────────────────┘")))
+
+        print()
+        print(_bold(_dim("  ┌─ File & Maintenance ──────────────────────────────────────────┐")))
+        print("  21)  Check & repair config  13-point syntax check + auto-fix")
+        print("  22)  Repair paths           fix stale paths after prefix change")
+        print("  23)  Save & exit")
+        print("   0)  Exit without saving")
+        print(_bold(_dim("  └───────────────────────────────────────────────────────────────┘")))
         print()
 
-        valid = ["0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","21","22","23"]
+        valid = ["0","1","2","3","4","5","6","7","8","9",
+                 "10","11","12","13","14","15","16","17","18","21","22","23"]
         if not from_install:
             valid.append("19")
             if has_build:
@@ -5833,13 +6027,19 @@ def _run_wizard_step(step_fn, *args, **kwargs):
 
 
 def wizard_new(conf, mode):
+    bar = "═" * _W
     print()
-    print(_bold("═" * 62))
-    print(_bold("  Ophion IRC Server — First-Time Setup Wizard"))
-    print(_bold(f"  Mode: {mode.upper()}"))
-    print(_bold("═" * 62))
+    print(_cyan(f"╔{bar}╗"))
+    title = f"  Ophion IRC Server — First-Time Setup Wizard  v{VERSION}"
+    pad   = _W - len(title)
+    print(_cyan("║") + _bold(_white(title)) + " " * pad + _cyan("║"))
+    mode_line = f"  Mode: {mode.upper()}"
+    pad2 = _W - len(mode_line)
+    print(_cyan("║") + _yellow(mode_line) + " " * pad2 + _cyan("║"))
+    print(_cyan(f"╚{bar}╝"))
     print()
-    info("At any prompt you may type  b  to go back to the previous section.")
+    info("At any prompt type  " + _bold("b") + "  to go back to the previous section.")
+    info("Type  " + _bold("exit") + "  at any prompt to quit immediately.")
     print()
     ok(f"Config will be saved to: {conf.path}")
 
@@ -5995,9 +6195,16 @@ def wizard_new(conf, mode):
     if mode != "simple":
         steps.append(_step_dnsbl)
 
-    # Run steps with back-navigation support
+    # Run steps with back-navigation support and a step-counter header
+    total = len(steps)
     i = 0
     while i < len(steps):
+        # Step-progress indicator printed before each step
+        step_num = i + 1
+        pct      = int(step_num / total * 20)
+        bar      = _green("█" * pct) + _dim("░" * (20 - pct))
+        print()
+        print(_dim(f"  Step {step_num}/{total}  [{bar}]"))
         try:
             steps[i]()
             i += 1
@@ -6012,19 +6219,21 @@ def wizard_new(conf, mode):
     conf.save()
 
     print()
-    print(_bold("Setup complete!"))
+    print(_cyan("╔" + "═" * _W + "╗"))
+    done_line = "  Setup complete!"
+    print(_cyan("║") + _bold(_green(done_line)) + " " * (_W - len(done_line)) + _cyan("║"))
+    print(_cyan("╚" + "═" * _W + "╝"))
     print()
 
     # Detect whether we have an installed binary or need to build first
     ophion_bin = shutil.which("ophion")
     if ophion_bin:
-        print(f"  Ophion binary : {ophion_bin}")
-        print(f"  Start server  : ophion -configfile {conf.path}")
+        ok(f"Ophion binary : {ophion_bin}")
+        print(f"  Start server  : {_bold(f'ophion -configfile {conf.path}')}")
     else:
         warn("The 'ophion' binary was not found in PATH.")
-        info("You need to build and install Ophion first.")
-        info("Run the setup wizard again and choose option 11 (Build & Install),")
-        info("or run from the source tree:")
+        info("Build and install Ophion before starting the server.")
+        info("From the source tree:")
         info("  meson setup build && meson compile -C build && sudo meson install -C build")
         print()
         if prompt_yn("Build and install Ophion now?", default="yes"):
@@ -6034,7 +6243,7 @@ def wizard_new(conf, mode):
             if ophion_bin:
                 print()
                 ok(f"Ophion installed: {ophion_bin}")
-                print(f"  Start server: ophion -configfile {conf.path}")
+                print(f"  Start server: {_bold(f'ophion -configfile {conf.path}')}")
     print()
 
 
@@ -6042,10 +6251,41 @@ def wizard_new(conf, mode):
 # Entry point
 # ---------------------------------------------------------------------------
 
+def _print_startup_banner():
+    """Print the full-width startup banner shown on every invocation."""
+    bar  = "═" * _W
+    mid1 = f"  Ophion IRC Server — Setup & Configuration Manager  v{VERSION}"
+    mid2 = "  https://github.com/devinkbrown/ophion"
+    pad1 = _W - len(mid1)
+    pad2 = _W - len(mid2)
+    print(_cyan(f"╔{bar}╗"))
+    print(_cyan("║") + _bold(_white(mid1)) + " " * pad1 + _cyan("║"))
+    print(_cyan("║") + _dim(mid2)          + " " * pad2 + _cyan("║"))
+    print(_cyan(f"╚{bar}╝"))
+    print()
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Ophion IRC server — setup, configuration, and build manager"
+        prog="ophion-setup",
+        description=(
+            f"Ophion IRC server — setup, configuration, and build manager  v{VERSION}"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  python3 setup.py                      first-time wizard\n"
+            "  python3 setup.py --manage             manage existing config\n"
+            "  python3 setup.py --mode advanced      full wizard\n"
+            "  python3 setup.py --rebuild            incremental recompile\n"
+            "  python3 setup.py --nuke               clean wipe + rebuild\n"
+            "  python3 setup.py --checkconf          validate ircd.conf\n"
+            "  python3 setup.py --check-deps         report missing deps\n"
+            "  python3 setup.py --version            print version\n"
+        ),
     )
+    parser.add_argument("--version", "-V", action="store_true",
+                        help=f"Print version ({VERSION}) and exit")
     parser.add_argument("--config", "-c", default=None,
                         help="Path to ircd.conf  (auto-detected if omitted)")
     parser.add_argument("--mode", "-m",
@@ -6065,7 +6305,7 @@ def main():
     parser.add_argument("--build-type", metavar="TYPE",
                         choices=["release", "debugoptimized", "debug"],
                         default=None,
-                        help="Meson build type: release (default), debugoptimized, or debug")
+                        help="Meson build type: release (default) | debugoptimized | debug")
     parser.add_argument("--test", action="store_true",
                         help="Open the test runner menu (unit / smoke / stress tests)")
     parser.add_argument("--check-deps", action="store_true",
@@ -6073,6 +6313,13 @@ def main():
     parser.add_argument("--checkconf", action="store_true",
                         help="Check and auto-repair ircd.conf, then exit")
     args = parser.parse_args()
+
+    # ---- Version ----------------------------------------------------------
+    if args.version:
+        print(f"ophion-setup {VERSION}")
+        sys.exit(0)
+
+    _print_startup_banner()
 
     # ---- Config-check / repair mode ----------------------------------------
     if args.checkconf:
@@ -6151,11 +6398,10 @@ def main():
         if not args.mode:
             conf_exists = os.path.exists(conf_path)
             if conf_exists:
-                print()
                 print(_bold(f"  Configuration found: {conf_path}"))
                 print()
                 print("  1) Manage existing configuration")
-                print("  2) Generate a new configuration (setup wizard)")
+                print("  2) Run the first-time setup wizard (generate new config)")
                 print()
                 pick = prompt("Choice", default="1", choices=["1", "2"])
                 if pick == "1":
@@ -6165,13 +6411,8 @@ def main():
             # No config at all → fall through to the wizard automatically
 
     # ---- First-time wizard -------------------------------------------------
-    print()
-    print(_bold("╔══════════════════════════════════════════════════════════╗"))
-    print(_bold("║       Ophion IRC Server — First-Time Setup Wizard        ║"))
-    print(_bold("╚══════════════════════════════════════════════════════════╝"))
-    print()
     info("This wizard will create a working ircd.conf for you.")
-    info("You can re-run it at any time with:  ophion-setup --manage")
+    info("Re-run at any time with:  " + _bold("ophion-setup --manage"))
     print()
 
     # Quick dependency check on first run so the user knows before they start
@@ -6181,20 +6422,20 @@ def main():
         if not _all_ok:
             warn("Some build dependencies are missing:")
             for _m in sorted(_missing):
-                print(f"    • {_m}  —  {_OPHION_DEPS[_m][7]}")
+                print(f"    {_yellow('▸')} {_m:20s} {_OPHION_DEPS[_m][7]}")
             print()
-            info("You can install them via option 12 (Build & Install) in the main")
-            info("menu, or run:  ophion-setup --build")
-            info("Continuing to configuration setup regardless...")
+            info("Install them via  " + _bold("ophion-setup --build") + "  or choose")
+            info("'Build & Install' (option 19) from the main menu.")
+            info("Continuing to configuration regardless…")
             print()
 
     if args.mode:
         mode = args.mode
     else:
-        print("  Wizard depth:")
-        print("    simple       — just the essentials to get the server running")
-        print("    intermediate — TLS, flood limits, services, PROXY v2")
-        print("    advanced     — every option including PROP, server links, MSEQ")
+        _divider("Wizard depth")
+        print("    1) simple        just the essentials to get the server running")
+        print("    2) intermediate  TLS, flood limits, services, server links, PROXY v2")
+        print("    3) advanced      every option: PROP, MSEQ, GeoIP, Discord, DNSBL")
         print()
         mode = prompt("Depth", default="simple",
                       choices=["simple", "intermediate", "advanced"])
@@ -6202,9 +6443,9 @@ def main():
     # ---- Install prefix (asked after depth when running from source tree) ---
     if prefix_deferred:
         print()
-        print("  Install location:")
-        print("    1) Home directory  ~/ircd       (recommended)")
-        print("    2) System-wide     /usr/local")
+        _divider("Install location")
+        print("    1) Home directory  ~/ircd         (recommended for single-user)")
+        print("    2) System-wide     /usr/local      (needs sudo for install step)")
         print("    3) Custom prefix")
         print()
         pchoice = prompt("Install location", default="1",
