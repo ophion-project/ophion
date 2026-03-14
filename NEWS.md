@@ -7,6 +7,34 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### Load balancer (PROXY v2) polish (2026)
+
+**`listener.c` code quality improvements**
+
+- `find_listener()` now delegates per-address comparison to a new static
+  helper `listener_addrs_match()`, eliminating the multi-level `goto next`
+  pattern and making each function independently readable.
+
+- `proxy_v2_read_cb()` — the function that consumes the PROXY v2 binary
+  header for `proxy = yes` listeners — received several comment and style
+  cleanups:
+  - The function-header comment now explicitly documents the MSG_PEEK
+    re-arming strategy and the LOCAL / unknown-command pass-through path.
+  - The consuming `recv()` call is now cast to `(void)` to make the
+    intentional discard of its return value explicit.
+  - The comment describing the UNSPEC / Unix-domain address fall-through
+    path now also notes that D-line / throttle checks are skipped for that
+    path (they were already bypassed by `accept_precallback` for trusted
+    proxies, so no double-check is needed).
+  - The end-of-function comment distinguishing LOCAL (0x00) from PROXY (0x01)
+    now covers all non-PROXY command codes, not just 0x00.
+
+**`newconf.c` comment improvement**
+
+- `conf_begin_proxy_trusted()` now documents that a second `proxy_trusted{}`
+  block in the same config file replaces the first rather than extending it,
+  guiding operators to use multiple `ip =` lines within one block instead.
+
 #### Server linking polish and certfp-only auth (2026)
 
 **Certificate-fingerprint-only server links**

@@ -1596,7 +1596,11 @@ conf_set_exempt_ip(void *data)
 }
 
 /* proxy_trusted {} block — populate the trusted proxy CIDR list.
- * The list is rebuilt from scratch on every REHASH. */
+ *
+ * The list is rebuilt from scratch each time this block is parsed.  Only
+ * one proxy_trusted{} block is meaningful per config file; a second block
+ * replaces the first rather than extending it.  Use multiple ip = lines
+ * within a single block to list more than one trusted CIDR. */
 static int
 conf_begin_proxy_trusted(struct TopConf *tc)
 {
