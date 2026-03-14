@@ -1908,7 +1908,8 @@ def menu_serverinfo(conf, mode):
     info("Server name: dotted (irc.example.net) or short dotless (ircxserver01).")
 
     cur_block = conf._get_block("serverinfo") or ""
-    cur_name  = (re.search(r'name\s*=\s*"([^"]+)"', cur_block) or type('', (), {'group': lambda s,n: 'irc.example.net'})()).group(1)
+    _m        = re.search(r'name\s*=\s*"([^"]+)"', cur_block)
+    cur_name  = _m.group(1) if _m else "irc.example.net"
     name = prompt("Server name", default=cur_name)
     desc = net = nicklen = max_clients = None
     if mode in ("intermediate", "advanced"):
@@ -2157,8 +2158,7 @@ def menu_general(conf, mode):
         if prompt_yn("Auto-cloak all users on connect (add +x to default_umodes)?",
                      default="yes"):
             # Read existing default_umodes and add +x if not present
-            import re as _re
-            m = _re.search(r'default_umodes\s*=\s*"([^"]*)"', conf.text)
+            m = re.search(r'default_umodes\s*=\s*"([^"]*)"', conf.text)
             if m:
                 existing = m.group(1)
                 if 'x' not in existing:
@@ -2264,9 +2264,9 @@ def _certbot_existing_domains():
 def menu_tls(conf, mode):
     section("SSL / TLS Configuration")
 
-    block = conf._get_block("serverinfo") or ""
-    cur_name = (re.search(r'name\s*=\s*"([^"]+)"', block) or
-                type('', (), {'group': lambda s, n: ''})()).group(1)
+    block    = conf._get_block("serverinfo") or ""
+    _m       = re.search(r'name\s*=\s*"([^"]+)"', block)
+    cur_name = _m.group(1) if _m else ""
 
     # Detect certbot and existing certificates
     certbot_available = bool(shutil.which("certbot"))
@@ -4101,7 +4101,8 @@ def _build_warn_missing_features(build_dir):
     ):
         if os.path.isfile(candidate):
             try:
-                cfg_text = open(candidate).read()
+                with open(candidate) as _fh:
+                    cfg_text = _fh.read()
                 have_python = "HAVE_PYTHON3"   in cfg_text
                 have_geoip  = "HAVE_MAXMINDDB" in cfg_text
             except Exception:
@@ -5320,10 +5321,10 @@ def menu_python_modules(conf):
             for i, m in enumerate(loaded, 1):
                 print(f"    {i}) {m}")
             pick = prompt("Number to remove (0 to cancel)", default="0")
+            if pick == "0":
+                continue
             try:
                 idx = int(pick) - 1
-                if pick == "0":
-                    continue
                 if 0 <= idx < len(loaded):
                     conf.remove_loadmodule(loaded[idx])
                     ok(f"{loaded[idx]} removed from config")
