@@ -206,6 +206,19 @@ py_timer_fire(void *arg)
 	if (!t->active || t->callable == NULL)
 		return;
 
+	/*
+	 * Same cross-hook depth guard used by py_hook_dispatch and
+	 * py_cmd_dispatch.  A timer callback that fires while the server is
+	 * already deep in a Python call chain (e.g. a hook handler that
+	 * triggered another hook that triggered a command) could push us past
+	 * CPython's C-recursion budget.  Drop and log instead of crashing.
+	 */
+	if (py_dispatch_depth >= PY_MAX_DISPATCH_DEPTH) {
+		ilog(L_MAIN, "pymod: dropping timer '%s' — dispatch depth limit "
+		     "(%d) reached", t->name, PY_MAX_DISPATCH_DEPTH);
+		return;
+	}
+
 	if (Py_EnterRecursiveCall(" in Ophion timer dispatch")) {
 		PyErr_Clear();
 		ilog(L_MAIN, "pymod: dropping timer '%s' — Python recursion budget exhausted",
@@ -669,7 +682,7 @@ _ircd_hook_data_client(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "target",   t);
 	PyDict_SetItemString(dict, "chptr",    ch);
 	PyDict_SetItemString(dict, "approved", approved);
-	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch); Py_DECREF(approved);
+	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch); Py_XDECREF(approved);
 	return dict;
 }
 
@@ -692,7 +705,7 @@ _ircd_hook_data_channel_activity(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "client", c);
 	PyDict_SetItemString(dict, "chptr",  ch);
 	PyDict_SetItemString(dict, "key",    k);
-	Py_DECREF(c); Py_DECREF(ch); Py_DECREF(k);
+	Py_DECREF(c); Py_DECREF(ch); Py_XDECREF(k);
 	return dict;
 }
 
@@ -740,7 +753,7 @@ _ircd_hook_data_privmsg_channel(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "text",     text);
 	PyDict_SetItemString(dict, "msgtype",  msgtype);
 	PyDict_SetItemString(dict, "approved", approved);
-	Py_DECREF(src); Py_DECREF(ch); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
+	Py_DECREF(src); Py_DECREF(ch); Py_XDECREF(text); Py_XDECREF(msgtype); Py_XDECREF(approved);
 	return dict;
 }
 
@@ -767,7 +780,7 @@ _ircd_hook_data_privmsg_user(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "text",     text);
 	PyDict_SetItemString(dict, "msgtype",  msgtype);
 	PyDict_SetItemString(dict, "approved", approved);
-	Py_DECREF(src); Py_DECREF(tgt); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
+	Py_DECREF(src); Py_DECREF(tgt); Py_XDECREF(text); Py_XDECREF(msgtype); Py_XDECREF(approved);
 	return dict;
 }
 
@@ -788,7 +801,7 @@ _ircd_hook_data_account_login(PyObject *self, PyObject *args)
 	PyObject *acc = d->account_name ? PyUnicode_FromString(d->account_name) : (Py_INCREF(Py_None), Py_None);
 	PyDict_SetItemString(dict, "source_p",     src);
 	PyDict_SetItemString(dict, "account_name", acc);
-	Py_DECREF(src); Py_DECREF(acc);
+	Py_DECREF(src); Py_XDECREF(acc);
 	return dict;
 }
 
@@ -813,7 +826,7 @@ _ircd_hook_data_client_exit(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "target",     tgt);
 	PyDict_SetItemString(dict, "from",       frm);
 	PyDict_SetItemString(dict, "comment",    cmt);
-	Py_DECREF(ll); Py_DECREF(tgt); Py_DECREF(frm); Py_DECREF(cmt);
+	Py_DECREF(ll); Py_DECREF(tgt); Py_DECREF(frm); Py_XDECREF(cmt);
 	return dict;
 }
 
@@ -837,7 +850,7 @@ _ircd_hook_data_umode_changed(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "client",      c);
 	PyDict_SetItemString(dict, "oldumodes",   old);
 	PyDict_SetItemString(dict, "oldsnomask",  osn);
-	Py_DECREF(c); Py_DECREF(old); Py_DECREF(osn);
+	Py_DECREF(c); Py_XDECREF(old); Py_XDECREF(osn);
 	return dict;
 }
 
@@ -873,7 +886,7 @@ _ircd_hook_data_channel_approval(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "modestr",  ms);
 	PyDict_SetItemString(dict, "error",    err);
 	Py_DECREF(cl); Py_DECREF(ch); Py_DECREF(tgt);
-	Py_DECREF(app); Py_DECREF(dir); Py_DECREF(ms); Py_DECREF(err);
+	Py_XDECREF(app); Py_XDECREF(dir); Py_XDECREF(ms); Py_XDECREF(err);
 	return dict;
 }
 
@@ -899,7 +912,7 @@ _ircd_hook_data_client_quit(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "client",      c);
 	PyDict_SetItemString(dict, "reason",      r);
 	PyDict_SetItemString(dict, "orig_reason", or_);
-	Py_DECREF(c); Py_DECREF(r); Py_DECREF(or_);
+	Py_DECREF(c); Py_XDECREF(r); Py_XDECREF(or_);
 	return dict;
 }
 
@@ -2368,7 +2381,17 @@ py_cmd_dispatch(int handler_type,
 		return; /* No Python handler registered — shouldn't happen */
 	}
 
-	/* Build parv list */
+	/* Build parv list.
+	 *
+	 * IRC parameters are arbitrary 8-bit byte strings; a client or server
+	 * may send Latin-1 or other non-UTF-8 content.  PyUnicode_FromString
+	 * requires valid UTF-8 and returns NULL for invalid sequences, which
+	 * would leave a NULL item in py_parv.  When Python code later accesses
+	 * that item via list_item → Py_NewRef(NULL) it crashes inside CPython.
+	 *
+	 * Fall back to Latin-1 decoding (lossless for all byte values) so that
+	 * Python always receives a valid str object, even for legacy encodings.
+	 */
 	PyObject *py_parv = PyList_New(parc);
 	if (py_parv == NULL) {
 		py_log_exception("py_cmd_dispatch parv");
@@ -2376,8 +2399,21 @@ py_cmd_dispatch(int handler_type,
 		return;
 	}
 	for (int i = 0; i < parc; i++) {
-		PyList_SET_ITEM(py_parv, i,
-		                PyUnicode_FromString(parv[i] ? parv[i] : ""));
+		const char *pv = parv[i] ? parv[i] : "";
+		PyObject *s = PyUnicode_FromString(pv);
+		if (s == NULL) {
+			/* Clear the UTF-8 decode error and retry as Latin-1 */
+			PyErr_Clear();
+			s = PyUnicode_DecodeLatin1(pv, (Py_ssize_t)strlen(pv), NULL);
+		}
+		if (s == NULL) {
+			/* OOM — abort this dispatch cleanly */
+			py_log_exception("py_cmd_dispatch parv unicode");
+			Py_DECREF(py_parv);
+			Py_LeaveRecursiveCall();
+			return;
+		}
+		PyList_SET_ITEM(py_parv, i, s);
 	}
 
 	PyObject *py_client = client_to_capsule(client_p);
