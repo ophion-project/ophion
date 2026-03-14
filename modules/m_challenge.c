@@ -97,15 +97,8 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		if((op_current_time() - source_p->localClient->chal_time) > CHALLENGE_EXPIRES)
 		{
 			sendto_one(source_p, form_str(ERR_PASSWDMISMATCH), me.name, source_p->name);
-			ilog(L_FOPER, "EXPIRED CHALLENGE (%s) by (%s!%s@%s) (%s)",
-			     source_p->user->opername, source_p->name,
-			     source_p->username, source_p->host, source_p->sockhost);
-
-			if(ConfigFileEntry.failed_oper_notice)
-				sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
-						     "Expired CHALLENGE attempt by %s (%s@%s)",
-						     source_p->name, source_p->username,
-						     source_p->host);
+			oper_log_failure(source_p, source_p->user->opername,
+					 "challenge expired", "CHALLENGE");
 			cleanup_challenge(source_p);
 			return;
 		}
@@ -113,20 +106,12 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		parv[1]++;
 		b_response = op_base64_decode((const unsigned char *)parv[1], strlen(parv[1]), &len);
 
-		if(len != SHA_DIGEST_LENGTH ||
+		if(b_response == NULL || len != SHA_DIGEST_LENGTH ||
 		   memcmp(source_p->localClient->challenge, b_response, SHA_DIGEST_LENGTH))
 		{
 			sendto_one(source_p, form_str(ERR_PASSWDMISMATCH), me.name, source_p->name);
-			ilog(L_FOPER, "FAILED CHALLENGE (%s) by (%s!%s@%s) (%s)",
-			     source_p->user->opername, source_p->name,
-			     source_p->username, source_p->host, source_p->sockhost);
-
-			if(ConfigFileEntry.failed_oper_notice)
-				sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
-						     "Failed CHALLENGE attempt by %s (%s@%s)",
-						     source_p->name, source_p->username,
-						     source_p->host);
-
+			oper_log_failure(source_p, source_p->user->opername,
+					 "incorrect response", "CHALLENGE");
 			op_free(b_response);
 			cleanup_challenge(source_p);
 			return;
@@ -141,26 +126,15 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		if(oper_p == NULL)
 		{
 			sendto_one_numeric(source_p, ERR_NOOPERHOST, form_str(ERR_NOOPERHOST));
-			ilog(L_FOPER, "FAILED CHALLENGE (%s) by (%s!%s@%s) (%s)",
-			     source_p->user->opername, source_p->name,
-			     source_p->username, source_p->host,
-			     source_p->sockhost);
-
-			if(ConfigFileEntry.failed_oper_notice)
-				sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
-						     "Failed CHALLENGE attempt - user@host mismatch or no operator block for %s by %s (%s@%s)",
-						     source_p->user->opername, source_p->name,
-						     source_p->username, source_p->host);
+			oper_log_failure(source_p, source_p->user->opername,
+					 "user@host mismatch or no oper block", "CHALLENGE");
 			return;
 		}
 
 		cleanup_challenge(source_p);
 
 		oper_up(source_p, oper_p);
-
-		ilog(L_OPERED, "CHALLENGE %s by %s!%s@%s (%s)",
-		     source_p->user->opername, source_p->name,
-		     source_p->username, source_p->host, source_p->sockhost);
+		oper_log_success(source_p, oper_p, "CHALLENGE");
 		return;
 	}
 
@@ -172,30 +146,15 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 	if(oper_p == NULL)
 	{
 		sendto_one_numeric(source_p, ERR_NOOPERHOST, form_str(ERR_NOOPERHOST));
-		ilog(L_FOPER, "FAILED CHALLENGE (%s) by (%s!%s@%s) (%s)",
-		     parv[1], source_p->name,
-		     source_p->username, source_p->host, source_p->sockhost);
-
-		if(ConfigFileEntry.failed_oper_notice)
-			sendto_realops_snomask(SNO_GENERAL, L_NETWIDE,
-					     "Failed CHALLENGE attempt - user@host mismatch or no operator block for %s by %s (%s@%s)",
-					     parv[1], source_p->name, source_p->username, source_p->host);
+		oper_log_failure(source_p, parv[1],
+				 "user@host mismatch or no oper block", "CHALLENGE");
 		return;
 	}
 
 	if(IsOperConfNeedSSL(oper_p) && !IsSSLClient(source_p))
 	{
 		sendto_one_numeric(source_p, ERR_NOOPERHOST, form_str(ERR_NOOPERHOST));
-		ilog(L_FOPER, "FAILED CHALLENGE (%s) by (%s!%s@%s) (%s) -- requires SSL/TLS",
-		     parv[1], source_p->name, source_p->username, source_p->host,
-		     source_p->sockhost);
-
-		if(ConfigFileEntry.failed_oper_notice)
-		{
-			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-					     "Failed CHALLENGE attempt - missing SSL/TLS by %s (%s@%s)",
-					     source_p->name, source_p->username, source_p->host);
-		}
+		oper_log_failure(source_p, parv[1], "missing SSL/TLS", "CHALLENGE");
 		return;
 	}
 
@@ -204,16 +163,8 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		if(!oper_check_certfp(source_p, oper_p))
 		{
 			sendto_one_numeric(source_p, ERR_NOOPERHOST, form_str(ERR_NOOPERHOST));
-			ilog(L_FOPER, "FAILED CHALLENGE (%s) by (%s!%s@%s) (%s) -- client certificate fingerprint mismatch",
-			     parv[1], source_p->name,
-			     source_p->username, source_p->host, source_p->sockhost);
-
-			if(ConfigFileEntry.failed_oper_notice)
-			{
-				sendto_realops_snomask(SNO_GENERAL, L_ALL,
-						     "Failed CHALLENGE attempt - client certificate fingerprint mismatch by %s (%s@%s)",
-						     source_p->name, source_p->username, source_p->host);
-			}
+			oper_log_failure(source_p, parv[1],
+					 "certificate fingerprint mismatch", "CHALLENGE");
 			return;
 		}
 
@@ -221,9 +172,7 @@ m_challenge(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sou
 		if(IsOperConfCertFPOnly(oper_p))
 		{
 			oper_up(source_p, oper_p);
-			ilog(L_OPERED, "OPER %s by %s!%s@%s (%s) [certfp]",
-			     parv[1], source_p->name, source_p->username, source_p->host,
-			     source_p->sockhost);
+			oper_log_success(source_p, oper_p, "CHALLENGE");
 			return;
 		}
 	}

@@ -265,8 +265,10 @@ struct LocalUser
 	struct sasl_session *sess;
 
 	/* Set by SASL when the client pre-authenticated as an oper;
-	 * register_local_user() calls oper_up() when it sees this. */
+	 * register_local_user() calls oper_up() when it sees this.
+	 * pending_oper_method names the auth path ("SASL PLAIN", "SASL EXTERNAL"). */
 	struct oper_conf *pending_oper;
+	const char       *pending_oper_method;
 
 #ifdef HAVE_LIBZSTD
 	/* zstd link compression (server-to-server only).
