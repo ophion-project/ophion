@@ -90,13 +90,13 @@ kq_update_events(op_fde_t *F, short filter, PF * handler)
 		return;
 	}
 
-	if((cur_handler == NULL && handler != NULL) || (cur_handler != NULL && handler == NULL))
+	if ((cur_handler == NULL && handler != NULL) || (cur_handler != NULL && handler == NULL))
 	{
 		struct kevent *kep;
 
 		kep = kqlst + kqoff;
 
-		if(handler != NULL)
+		if (handler != NULL)
 		{
 			kep_flags = EV_ADD | EV_ONESHOT;
 		}
@@ -107,7 +107,7 @@ kq_update_events(op_fde_t *F, short filter, PF * handler)
 
 		EV_SET(kep, F->fd, filter, kep_flags, 0, 0, F);
 
-		if(++kqoff == kqmax)
+		if (++kqoff == kqmax)
 		{
 			int ret, i;
 
@@ -119,12 +119,12 @@ kq_update_events(op_fde_t *F, short filter, PF * handler)
 			 * because that would also return events we cannot
 			 * process at this point.
 			 */
-			for(i = 0; i < kqoff; i++)
+			for (i = 0; i < kqoff; i++)
 			{
 				ret = kevent(kq, kqlst + i, 1, NULL, 0, &zero_timespec);
 				/* jdc -- someone needs to do error checking... */
 				/* EBADF is normal here -- jilles */
-				if(ret == -1 && errno != EBADF)
+				if (ret == -1 && errno != EBADF)
 					op_lib_log("kq_update_events(): kevent(): %s",
 						   strerror(errno));
 			}
@@ -149,7 +149,7 @@ int
 op_init_netio_kqueue(void)
 {
 	kq = kqueue();
-	if(kq < 0)
+	if (kq < 0)
 	{
 		return errno;
 	}
@@ -177,13 +177,13 @@ op_setselect_kqueue(op_fde_t *F, unsigned int type, PF * handler, void *client_d
 {
 	lop_assert(IsFDOpen(F));
 
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
 		kq_update_events(F, EVFILT_READ, handler);
 		F->read_handler = handler;
 		F->read_data = client_data;
 	}
-	if(type & OP_SELECT_WRITE)
+	if (type & OP_SELECT_WRITE)
 	{
 		kq_update_events(F, EVFILT_WRITE, handler);
 		F->write_handler = handler;
@@ -215,7 +215,7 @@ op_select_kqueue(long delay)
 	op_fde_t *F;
 
 
-	if(delay < 0)
+	if (delay < 0)
 	{
 		pt = NULL;
 	}
@@ -226,15 +226,15 @@ op_select_kqueue(long delay)
 		poll_time.tv_nsec = (delay % 1000) * 1000000;
 	}
 
-	for(;;)
+	for (;;)
 	{
 		num = kevent(kq, kqlst, kqoff, kqout, kqmax, pt);
 		kqoff = 0;
 
-		if(num >= 0)
+		if (num >= 0)
 			break;
 
-		if(op_ignore_errno(errno))
+		if (op_ignore_errno(errno))
 			break;
 
 		op_set_time();
@@ -244,21 +244,21 @@ op_select_kqueue(long delay)
 
 	op_set_time();
 
-	if(num == 0)
+	if (num == 0)
 		return OP_OK;	/* No error.. */
 
-	for(i = 0; i < num; i++)
+	for (i = 0; i < num; i++)
 	{
 		PF *hdl = NULL;
 
-		if(kqout[i].flags & EV_ERROR)
+		if (kqout[i].flags & EV_ERROR)
 		{
 			errno = kqout[i].data;
 			/* EBADF is normal for already-closed fds -- jilles */
-			if(errno == EBADF)
+			if (errno == EBADF)
 				continue;
 			F = kqout[i].udata;
-			if(F == NULL)
+			if (F == NULL)
 				continue;
 			/*
 			 * A changelist entry (typically EV_ADD) failed.
@@ -266,17 +266,17 @@ op_select_kqueue(long delay)
 			 * set by op_setselect_kqueue.  Call it so the connection
 			 * gets cleaned up rather than hanging indefinitely.
 			 */
-			switch(kqout[i].filter)
+			switch (kqout[i].filter)
 			{
 			case EVFILT_READ:
-				if((hdl = F->read_handler) != NULL)
+				if ((hdl = F->read_handler) != NULL)
 				{
 					F->read_handler = NULL;
 					hdl(F, F->read_data);
 				}
 				break;
 			case EVFILT_WRITE:
-				if((hdl = F->write_handler) != NULL)
+				if ((hdl = F->write_handler) != NULL)
 				{
 					F->write_handler = NULL;
 					hdl(F, F->write_data);
@@ -291,7 +291,7 @@ op_select_kqueue(long delay)
 
 		case EVFILT_READ:
 			F = kqout[i].udata;
-			if((hdl = F->read_handler) != NULL)
+			if ((hdl = F->read_handler) != NULL)
 			{
 				F->read_handler = NULL;
 				hdl(F, F->read_data);
@@ -301,7 +301,7 @@ op_select_kqueue(long delay)
 
 		case EVFILT_WRITE:
 			F = kqout[i].udata;
-			if((hdl = F->write_handler) != NULL)
+			if ((hdl = F->write_handler) != NULL)
 			{
 				F->write_handler = NULL;
 				hdl(F, F->write_data);
@@ -329,9 +329,9 @@ op_kqueue_supports_event(void)
 	struct timespec ts;
 	int xkq;
 
-	if(can_do_event == 1)
+	if (can_do_event == 1)
 		return 1;
-	if(can_do_event == -1)
+	if (can_do_event == -1)
 		return 0;
 
 	xkq = kqueue();
@@ -340,7 +340,7 @@ op_kqueue_supports_event(void)
 
 
 	EV_SET(&kv, (uintptr_t)0x0, EVFILT_TIMER, EV_ADD | EV_ONESHOT, 0, 1, 0);
-	if(kevent(xkq, &kv, 1, NULL, 0, NULL) < 0)
+	if (kevent(xkq, &kv, 1, NULL, 0, NULL) < 0)
 	{
 		can_do_event = -1;
 		close(xkq);
@@ -358,10 +358,10 @@ op_kqueue_sched_event(struct ev_entry *event, int when)
 	int kep_flags;
 
 	kep_flags = EV_ADD;
-	if(event->frequency == 0)
+	if (event->frequency == 0)
 		kep_flags |= EV_ONESHOT;
 	EV_SET(&kev, (uintptr_t)event, EVFILT_TIMER, kep_flags, 0, when * 1000, event);
-	if(kevent(kq, &kev, 1, NULL, 0, NULL) < 0)
+	if (kevent(kq, &kev, 1, NULL, 0, NULL) < 0)
 		return 0;
 	return 1;
 }

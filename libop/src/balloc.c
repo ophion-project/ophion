@@ -84,7 +84,7 @@ op_init_bh(void)
 {
 	heap_lists   = op_malloc(sizeof(op_dlink_list));
 	op_page_size = sysconf(_SC_PAGESIZE);
-	if(op_page_size <= 0)
+	if (op_page_size <= 0)
 		op_page_size = 4096;
 }
 
@@ -100,7 +100,7 @@ op_bh_grow(op_bh *bh)
 	                 PROT_READ | PROT_WRITE,
 	                 MAP_PRIVATE | MAP_ANONYMOUS,
 	                 -1, 0);
-	if(mem == MAP_FAILED)
+	if (mem == MAP_FAILED)
 		op_bh_fail("mmap failed in op_bh_grow");
 
 	op_bh_slab_t *slab = mem;
@@ -109,7 +109,7 @@ op_bh_grow(op_bh *bh)
 
 	/* Push in reverse order so the first alloc returns the lowest-address elem. */
 	char *base = (char *)mem + bh->data_off;
-	for(long i = (long)bh->elemsPerBlock - 1; i >= 0; --i)
+	for (long i = (long)bh->elemsPerBlock - 1; i >= 0; --i)
 	{
 		void *elem = base + (size_t)i * bh->elem_stride;
 		FREELIST_NEXT(elem) = bh->free_head;
@@ -124,13 +124,13 @@ op_bh_create(size_t elemsize, int elemsperblock, const char *desc)
 	lop_assert(elemsize > 0 && elemsperblock > 0);
 	lop_assert(elemsize >= sizeof(void *));
 
-	if(elemsize == 0 || elemsperblock <= 0)
+	if (elemsize == 0 || elemsperblock <= 0)
 		op_bh_fail("op_bh_create: idiotic sizes");
-	if(elemsize < sizeof(void *))
+	if (elemsize < sizeof(void *))
 		op_bh_fail("op_bh_create: elemsize too small for free-list pointer");
 
 	op_bh *bh = op_malloc(sizeof(op_bh));
-	if(bh == NULL)
+	if (bh == NULL)
 		op_bh_fail("op_bh_create: op_malloc failed");
 
 	bh->elemSize      = elemsize;
@@ -152,10 +152,10 @@ void *
 op_bh_alloc(op_bh *bh)
 {
 	lop_assert(bh != NULL);
-	if(op_unlikely(bh == NULL))
+	if (op_unlikely(bh == NULL))
 		op_bh_fail("op_bh_alloc: bh == NULL");
 
-	if(op_unlikely(bh->free_head == NULL))
+	if (op_unlikely(bh->free_head == NULL))
 		op_bh_grow(bh);
 
 	void *elem    = bh->free_head;
@@ -172,12 +172,12 @@ op_bh_free(op_bh *bh, void *ptr)
 	lop_assert(bh != NULL);
 	lop_assert(ptr != NULL);
 
-	if(op_unlikely(bh == NULL))
+	if (op_unlikely(bh == NULL))
 	{
 		op_lib_log("op_bh_free: bh == NULL");
 		return;
 	}
-	if(op_unlikely(ptr == NULL))
+	if (op_unlikely(ptr == NULL))
 	{
 		op_lib_log("op_bh_free: ptr == NULL");
 		return;
@@ -192,14 +192,14 @@ op_bh_free(op_bh *bh, void *ptr)
 int
 op_bh_destroy(op_bh *bh)
 {
-	if(bh == NULL)
+	if (bh == NULL)
 		return 1;
 
 	op_dlinkDelete(&bh->hlist, heap_lists);
 
 	/* munmap each slab; use op_dlinkDelete (not Destroy) since the node is
 	 * embedded inside the slab region that we're about to unmap. */
-	while(bh->block_list.head != NULL)
+	while (bh->block_list.head != NULL)
 	{
 		op_dlink_node *node     = bh->block_list.head;
 		op_bh_slab_t  *slab     = node->data;
@@ -217,18 +217,18 @@ void
 op_bh_usage(op_bh *bh, size_t *bused, size_t *bfree, size_t *bmemusage,
             const char **desc)
 {
-	if(bh == NULL)
+	if (bh == NULL)
 	{
-		if(bused)     *bused     = 0;
-		if(bfree)     *bfree     = 0;
-		if(bmemusage) *bmemusage = 0;
-		if(desc)      *desc      = "no blockheap";
+		if (bused)     *bused     = 0;
+		if (bfree)     *bfree     = 0;
+		if (bmemusage) *bmemusage = 0;
+		if (desc)      *desc      = "no blockheap";
 		return;
 	}
-	if(bused)     *bused     = bh->nused;
-	if(bfree)     *bfree     = bh->nfree;
-	if(bmemusage) *bmemusage = bh->nused * bh->elemSize;
-	if(desc)      *desc      = bh->desc ? bh->desc : "(unnamed)";
+	if (bused)     *bused     = bh->nused;
+	if (bfree)     *bfree     = bh->nfree;
+	if (bmemusage) *bmemusage = bh->nused * bh->elemSize;
+	if (desc)      *desc      = bh->desc ? bh->desc : "(unnamed)";
 }
 
 void
@@ -236,7 +236,7 @@ op_bh_usage_all(op_bh_usage_cb *cb, void *data)
 {
 	op_dlink_node *ptr;
 
-	if(cb == NULL)
+	if (cb == NULL)
 		return;
 
 	OP_DLINK_FOREACH(ptr, heap_lists->head)
@@ -264,6 +264,6 @@ op_bh_total_usage(size_t *total_alloc, size_t *total_used)
 		tused     += bh->nused * bh->elemSize;
 	}
 
-	if(total_alloc) *total_alloc = talloc;
-	if(total_used)  *total_used  = tused;
+	if (total_alloc) *total_alloc = talloc;
+	if (total_used)  *total_used  = tused;
 }

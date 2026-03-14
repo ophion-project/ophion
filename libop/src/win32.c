@@ -87,7 +87,7 @@ op_spawn_process(const char *path, const char **argv)
 	memset(&pi, 0, sizeof(pi));
 	memset(&si, 0, sizeof(si));
 	op_strlcpy(cmd, path, sizeof(cmd));
-	if(CreateProcess(cmd, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi) == FALSE)
+	if (CreateProcess(cmd, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi) == FALSE)
 		return -1;
 
 	return (pi.dwProcessId);
@@ -101,17 +101,17 @@ op_waitpid(pid_t pid, int *status, int flags)
 	DWORD waitcode;
 
 	hProcess = OpenProcess(PROCESS_ALL_ACCESS, TRUE, pid);
-	if(hProcess)
+	if (hProcess)
 	{
 		waitcode = WaitForSingleObject(hProcess, timeout);
-		if(waitcode == WAIT_TIMEOUT)
+		if (waitcode == WAIT_TIMEOUT)
 		{
 			CloseHandle(hProcess);
 			return 0;
 		}
-		else if(waitcode == WAIT_OBJECT_0)
+		else if (waitcode == WAIT_OBJECT_0)
 		{
-			if(GetExitCodeProcess(hProcess, &waitcode))
+			if (GetExitCodeProcess(hProcess, &waitcode))
 			{
 				*status = (int)((waitcode & 0xff) << 8);
 				CloseHandle(hProcess);
@@ -131,17 +131,17 @@ op_setenv(const char *name, const char *value, int overwrite)
 {
 	char *buf;
 	int len;
-	if(!overwrite)
+	if (!overwrite)
 	{
-		if((buf = getenv(name)) != NULL)
+		if ((buf = getenv(name)) != NULL)
 		{
-			if(strlen(buf) > 0)
+			if (strlen(buf) > 0)
 			{
 				return 0;
 			}
 		}
 	}
-	if(name == NULL || value == NULL)
+	if (name == NULL || value == NULL)
 		return -1;
 	len = strlen(name) + strlen(value) + 5;
 	buf = op_malloc(len);
@@ -160,7 +160,7 @@ op_kill(pid_t pid, int sig)
 	int ret = -1;
 	hProcess = OpenProcess(PROCESS_ALL_ACCESS, TRUE, pid);
 
-	if(hProcess)
+	if (hProcess)
 	{
 		switch (sig)
 		{
@@ -169,7 +169,7 @@ op_kill(pid_t pid, int sig)
 			break;
 
 		default:
-			if(TerminateProcess(hProcess, sig))
+			if (TerminateProcess(hProcess, sig))
 				ret = 0;
 			break;
 		}
@@ -197,7 +197,7 @@ static int
 make_wsaprotocol_info(pid_t process, op_fde_t *F, WSAPROTOCOL_INFO * inf)
 {
 	WSAPROTOCOL_INFO info;
-	if(!WSADuplicateSocket((SOCKET) op_get_fd(F), process, &info))
+	if (!WSADuplicateSocket((SOCKET) op_get_fd(F), process, &info))
 	{
 		memcpy(inf, &info, sizeof(WSAPROTOCOL_INFO));
 		return 1;
@@ -211,7 +211,7 @@ make_fde_from_wsaprotocol_info(void *data)
 	WSAPROTOCOL_INFO *info = data;
 	SOCKET t;
 	t = WSASocket(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, info, 0, 0);
-	if(t == INVALID_SOCKET)
+	if (t == INVALID_SOCKET)
 	{
 		op_get_errno();
 		return NULL;
@@ -231,12 +231,12 @@ op_send_fd_buf(op_fde_t *xF, op_fde_t **F, int count, void *data, size_t datasiz
 	int i;
 	uint32_t magic = MAGIC_CONTROL;
 	void *ptr;
-	if(count > 4)
+	if (count > 4)
 	{
 		errno = EINVAL;
 		return -1;
 	}
-	if(bufsize > sizeof(fd_buf))
+	if (bufsize > sizeof(fd_buf))
 	{
 		errno = EINVAL;
 		return -1;
@@ -249,7 +249,7 @@ op_send_fd_buf(op_fde_t *xF, op_fde_t **F, int count, void *data, size_t datasiz
 	*((uint8_t *)ptr) = count;
 	ptr = (void *)((uintptr_t)ptr + (uintptr_t)sizeof(uint8_t));
 
-	for(i = 0; i < count; i++)
+	for (i = 0; i < count; i++)
 	{
 		make_wsaprotocol_info(pid, F[i], (WSAPROTOCOL_INFO *) ptr);
 		ptr = (void *)((uintptr_t)ptr + (uintptr_t)sizeof(WSAPROTOCOL_INFO));
@@ -278,18 +278,18 @@ op_recv_fd_buf(op_fde_t *F, void *data, size_t datasize, op_fde_t **xF, int nfds
 	ssize_t ret;
 	memset(fd_buf, 0, sizeof(fd_buf));	/* some paranoia here... */
 	ret = op_read(F, fd_buf, sizeof(fd_buf));
-	if(ret <= 0)
+	if (ret <= 0)
 	{
 		return ret;
 	}
-	if(ret < (ssize_t) minsize)
+	if (ret < (ssize_t) minsize)
 	{
 		errno = EINVAL;
 		return -1;
 	}
 	ptr = fd_buf;
 	memcpy(&magic, ptr, sizeof(uint32_t));
-	if(magic != MAGIC_CONTROL)
+	if (magic != MAGIC_CONTROL)
 	{
 		errno = EAGAIN;
 		return -1;
@@ -297,10 +297,10 @@ op_recv_fd_buf(op_fde_t *F, void *data, size_t datasize, op_fde_t **xF, int nfds
 	ptr = (void *)((uintptr_t)ptr + (uintptr_t)sizeof(uint32_t));
 	memcpy(&count, ptr, sizeof(uint8_t));
 	ptr = (void *)((uintptr_t)ptr + (uintptr_t)sizeof(uint8_t));
-	for(i = 0; i < count && i < (unsigned int)nfds; i++)
+	for (i = 0; i < count && i < (unsigned int)nfds; i++)
 	{
 		op_fde_t *tF = make_fde_from_wsaprotocol_info(ptr);
-		if(tF == NULL)
+		if (tF == NULL)
 			return -1;
 		xF[i] = tF;
 		ptr = (void *)((uintptr_t)ptr + (uintptr_t)sizeof(WSAPROTOCOL_INFO));
@@ -324,7 +324,7 @@ op_process_events(HWND nhwnd, UINT umsg, WPARAM wparam, LPARAM lparam)
 		{
 			F = op_find_fd(wparam);
 
-			if(F != NULL && IsFDOpen(F))
+			if (F != NULL && IsFDOpen(F))
 			{
 				switch (WSAGETSELECTEVENT(lparam))
 				{
@@ -332,7 +332,7 @@ op_process_events(HWND nhwnd, UINT umsg, WPARAM wparam, LPARAM lparam)
 				case FD_CLOSE:
 				case FD_READ:
 					{
-						if((hdl = F->read_handler) != NULL)
+						if ((hdl = F->read_handler) != NULL)
 						{
 							F->read_handler = NULL;
 							data = F->read_data;
@@ -345,7 +345,7 @@ op_process_events(HWND nhwnd, UINT umsg, WPARAM wparam, LPARAM lparam)
 				case FD_CONNECT:
 				case FD_WRITE:
 					{
-						if((hdl = F->write_handler) != NULL)
+						if ((hdl = F->write_handler) != NULL)
 						{
 							F->write_handler = NULL;
 							data = F->write_data;
@@ -373,7 +373,7 @@ op_process_events(HWND nhwnd, UINT umsg, WPARAM wparam, LPARAM lparam)
 int
 op_init_netio_win32(void)
 {
-	/* this muchly sucks, but i'm too lazy to do overlapped i/o, maybe someday... -androsyn */
+	/* WM_SOCKET-based message loop: post async select events to the window. */
 	WNDCLASS wc;
 	static const char *classname = "ophion-class";
 
@@ -388,13 +388,13 @@ op_init_netio_win32(void)
 	wc.lpszClassName = classname;
 	wc.hInstance = GetModuleHandle(NULL);
 
-	if(!RegisterClass(&wc))
+	if (!RegisterClass(&wc))
 		op_lib_die("cannot register window class");
 
 	hwnd = CreateWindow(classname, classname, WS_POPUP, CW_USEDEFAULT,
 			    CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
 			    (HWND) NULL, (HMENU) NULL, wc.hInstance, NULL);
-	if(!hwnd)
+	if (!hwnd)
 		op_lib_die("could not create window");
 	return 0;
 }
@@ -409,7 +409,7 @@ op_sleep(unsigned int seconds, unsigned int useconds)
 int
 op_setup_fd_win32(op_fde_t *F)
 {
-	if(F == NULL)
+	if (F == NULL)
 		return 0;
 
 	SetHandleInformation((HANDLE) F->fd, HANDLE_FLAG_INHERIT, 0);
@@ -431,9 +431,9 @@ op_setselect_win32(op_fde_t *F, unsigned int type, PF * handler, void *client_da
 	lop_assert(IsFDOpen(F));
 
 	/* Update the list, even though we're not using it .. */
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
-		if(handler != NULL)
+		if (handler != NULL)
 			F->pflags |= FD_CLOSE | FD_READ | FD_ACCEPT;
 		else
 			F->pflags &= ~(FD_CLOSE | FD_READ | FD_ACCEPT);
@@ -441,9 +441,9 @@ op_setselect_win32(op_fde_t *F, unsigned int type, PF * handler, void *client_da
 		F->read_data = client_data;
 	}
 
-	if(type & OP_SELECT_WRITE)
+	if (type & OP_SELECT_WRITE)
 	{
-		if(handler != NULL)
+		if (handler != NULL)
 			F->pflags |= FD_WRITE | FD_CONNECT;
 		else
 			F->pflags &= ~(FD_WRITE | FD_CONNECT);
@@ -451,10 +451,10 @@ op_setselect_win32(op_fde_t *F, unsigned int type, PF * handler, void *client_da
 		F->write_data = client_data;
 	}
 
-	if(old_flags == 0 && F->pflags == 0)
+	if (old_flags == 0 && F->pflags == 0)
 		return;
 
-	if(F->pflags != old_flags)
+	if (F->pflags != old_flags)
 	{
 		WSAAsyncSelect(F->fd, hwnd, WM_SOCKET, F->pflags);
 	}
@@ -468,7 +468,7 @@ int
 op_select_win32(long delay)
 {
 	MSG msg;
-	if(has_set_timer == 0)
+	if (has_set_timer == 0)
 	{
 		/* XXX should probably have this handle all the events
 		 * instead of busy looping
@@ -477,7 +477,7 @@ op_select_win32(long delay)
 		has_set_timer = 1;
 	}
 
-	if(GetMessage(&msg, NULL, 0, 0) == FALSE)
+	if (GetMessage(&msg, NULL, 0, 0) == FALSE)
 	{
 		op_lib_die("GetMessage failed..byebye");
 	}

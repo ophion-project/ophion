@@ -100,7 +100,7 @@ iocp_post_io(op_fde_t *F, iocp_op_t op)
 	int    rc;
 
 	pend = op_malloc(sizeof(*pend));
-	if(pend == NULL)
+	if (pend == NULL)
 		return;
 
 	memset(&pend->ov, 0, sizeof(pend->ov));
@@ -108,7 +108,7 @@ iocp_post_io(op_fde_t *F, iocp_op_t op)
 	pend->op  = op;
 	pend->gen = ++F->uring_gen;  /* arm with current generation; detect stale completions */
 
-	if(op == IOCP_OP_READ)
+	if (op == IOCP_OP_READ)
 	{
 		DWORD flags = 0;
 		rc = WSARecv((SOCKET)(ULONG_PTR)F->fd, &buf, 1, NULL, &flags,
@@ -120,7 +120,7 @@ iocp_post_io(op_fde_t *F, iocp_op_t op)
 		             &pend->ov, NULL);
 	}
 
-	if(rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
+	if (rc == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
 		op_free(pend);
 }
 
@@ -133,18 +133,18 @@ op_setselect_iocp(op_fde_t *F, unsigned int type, PF *handler, void *client_data
 {
 	lop_assert(IsFDOpen(F));
 
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
 		F->read_handler = handler;
 		F->read_data    = client_data;
-		if(handler)
+		if (handler)
 			iocp_post_io(F, IOCP_OP_READ);
 	}
-	if(type & OP_SELECT_WRITE)
+	if (type & OP_SELECT_WRITE)
 	{
 		F->write_handler = handler;
 		F->write_data    = client_data;
-		if(handler)
+		if (handler)
 			iocp_post_io(F, IOCP_OP_WRITE);
 	}
 }
@@ -167,7 +167,7 @@ op_select_iocp(long timeout_ms)
 
 	wait = (timeout_ms < 0) ? INFINITE : (DWORD)timeout_ms;
 
-	for(i = 0; i < IOCP_BATCH_MAX; i++)
+	for (i = 0; i < IOCP_BATCH_MAX; i++)
 	{
 		DWORD      bytes = 0;
 		ULONG_PTR  key   = 0;
@@ -181,10 +181,10 @@ op_select_iocp(long timeout_ms)
 		ok = GetQueuedCompletionStatus(hCP, &bytes, &key, &ov, wait);
 		wait = 0;   /* remaining iterations poll */
 
-		if(!ok && ov == NULL)
+		if (!ok && ov == NULL)
 			break;  /* timeout (or port closed) */
 
-		if(ov == NULL)
+		if (ov == NULL)
 			continue;
 
 		pend = (iocp_pending_t *)ov;  /* OVERLAPPED is first member */
@@ -193,21 +193,21 @@ op_select_iocp(long timeout_ms)
 		gen  = pend->gen;  /* snapshot before free to avoid use-after-free */
 		op_free(pend);
 
-		if(F == NULL || !IsFDOpen(F) || gen != F->uring_gen)
+		if (F == NULL || !IsFDOpen(F) || gen != F->uring_gen)
 			continue;
 
-		if(op == IOCP_OP_READ)
+		if (op == IOCP_OP_READ)
 		{
 			PF *hdl = F->read_handler;
 			F->read_handler = NULL;
-			if(hdl)
+			if (hdl)
 				hdl(F, F->read_data);
 		}
 		else /* IOCP_OP_WRITE */
 		{
 			PF *hdl = F->write_handler;
 			F->write_handler = NULL;
-			if(hdl)
+			if (hdl)
 				hdl(F, F->write_data);
 		}
 	}

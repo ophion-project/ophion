@@ -83,7 +83,7 @@ pid_t
 op_spawn_process(const char *path, const char **argv)
 {
 	pid_t pid;
-	if(!(pid = vfork()))
+	if (!(pid = vfork()))
 	{
 		execv(path, (const void *)argv);	/* make gcc shut up */
 		_exit(1);	/* if we're still here, we're screwed */
@@ -95,7 +95,7 @@ op_spawn_process(const char *path, const char **argv)
 int
 op_gettimeofday(struct timeval *tv, void *tz __attribute__((unused)))
 {
-	if(tv == NULL)
+	if (tv == NULL)
 	{
 		errno = EFAULT;
 		return -1;
@@ -104,7 +104,7 @@ op_gettimeofday(struct timeval *tv, void *tz __attribute__((unused)))
 	/* clock_gettime(CLOCK_REALTIME) is a vDSO call on Linux/BSD —
 	 * no kernel entry, nanosecond resolution, proper POSIX standard. */
 	struct timespec ts;
-	if(clock_gettime(CLOCK_REALTIME, &ts) == -1)
+	if (clock_gettime(CLOCK_REALTIME, &ts) == -1)
 		return -1;
 	tv->tv_sec  = ts.tv_sec;
 	tv->tv_usec = (suseconds_t)(ts.tv_nsec / 1000);

@@ -39,7 +39,7 @@ static inline void *
 op_calloc(size_t nmemb, size_t size)
 {
 	void *ret = calloc(nmemb, size);
-	if(op_unlikely(ret == NULL))
+	if (op_unlikely(ret == NULL))
 		op_outofmemory();
 	return (ret);
 }
@@ -48,7 +48,7 @@ static inline void *
 op_malloc(size_t size)
 {
 	void *ret = calloc(1, size);
-	if(op_unlikely(ret == NULL))
+	if (op_unlikely(ret == NULL))
 		op_outofmemory();
 	return (ret);
 }
@@ -58,7 +58,7 @@ op_realloc(void *x, size_t y)
 {
 	void *ret = realloc(x, y);
 
-	if(op_unlikely(ret == NULL))
+	if (op_unlikely(ret == NULL))
 		op_outofmemory();
 	return (ret);
 }
@@ -67,7 +67,7 @@ static inline char *
 op_strndup(const char *x, size_t y)
 {
 	char *ret = malloc(y);
-	if(op_unlikely(ret == NULL))
+	if (op_unlikely(ret == NULL))
 		op_outofmemory();
 	op_strlcpy(ret, x, y);
 	return (ret);
@@ -77,7 +77,7 @@ static inline char *
 op_strdup(const char *x)
 {
 	char *ret = malloc(strlen(x) + 1);
-	if(op_unlikely(ret == NULL))
+	if (op_unlikely(ret == NULL))
 		op_outofmemory();
 	memcpy(ret, x, strlen(x) + 1);
 	return (ret);
@@ -87,7 +87,7 @@ op_strdup(const char *x)
 static inline void
 op_free(void *ptr)
 {
-	if(op_likely(ptr != NULL))
+	if (op_likely(ptr != NULL))
 		free(ptr);
 }
 

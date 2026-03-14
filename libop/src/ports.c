@@ -58,7 +58,7 @@ op_setup_fd_ports(op_fde_t *F)
 int
 op_init_netio_ports(void)
 {
-	if((pe = port_create()) < 0)
+	if ((pe = port_create()) < 0)
 	{
 		return errno;
 	}
@@ -82,26 +82,26 @@ op_setselect_ports(op_fde_t *F, unsigned int type, PF * handler, void *client_da
 	lop_assert(IsFDOpen(F));
 	int old_flags = F->pflags;
 
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
 		F->read_handler = handler;
 		F->read_data = client_data;
 	}
-	if(type & OP_SELECT_WRITE)
+	if (type & OP_SELECT_WRITE)
 	{
 		F->write_handler = handler;
 		F->write_data = client_data;
 	}
 	F->pflags = 0;
 
-	if(F->read_handler != NULL)
+	if (F->read_handler != NULL)
 		F->pflags = POLLIN;
-	if(F->write_handler != NULL)
+	if (F->write_handler != NULL)
 		F->pflags |= POLLOUT;
 
-	if(old_flags == 0 && F->pflags == 0)
+	if (old_flags == 0 && F->pflags == 0)
 		return;
-	else if(F->pflags <= 0)
+	else if (F->pflags <= 0)
 	{
 		port_dissociate(pe, PORT_SOURCE_FD, F->fd);
 		return;
@@ -129,7 +129,7 @@ op_select_ports(long delay)
 	struct timespec *p = NULL;
 	struct ev_entry *ev;
 
-	if(delay >= 0)
+	if (delay >= 0)
 	{
 		poll_time.tv_sec = delay / 1000;
 		poll_time.tv_nsec = (delay % 1000) * 1000000;
@@ -140,27 +140,27 @@ op_select_ports(long delay)
 	i = port_getn(pe, pelst, pemax, &nget, p);
 	op_set_time();
 
-	if(i == -1)
+	if (i == -1)
 		return OP_OK;
 
-	for(i = 0; (unsigned)i < nget; i++)
+	for (i = 0; (unsigned)i < nget; i++)
 	{
-		if(pelst[i].portev_source == PORT_SOURCE_FD)
+		if (pelst[i].portev_source == PORT_SOURCE_FD)
 		{
 			fd = pelst[i].portev_object;
 			PF *hdl = NULL;
 			op_fde_t *F = pelst[i].portev_user;
-			if((pelst[i].portev_events & (POLLIN | POLLHUP | POLLERR)) && (hdl = F->read_handler))
+			if ((pelst[i].portev_events & (POLLIN | POLLHUP | POLLERR)) && (hdl = F->read_handler))
 			{
 				F->read_handler = NULL;
 				hdl(F, F->read_data);
 			}
-			if((pelst[i].portev_events & (POLLOUT | POLLHUP | POLLERR)) && (hdl = F->write_handler))
+			if ((pelst[i].portev_events & (POLLOUT | POLLHUP | POLLERR)) && (hdl = F->write_handler))
 			{
 				F->write_handler = NULL;
 				hdl(F, F->write_data);
 			}
-		} else if(pelst[i].portev_source == PORT_SOURCE_TIMER)
+		} else if (pelst[i].portev_source == PORT_SOURCE_TIMER)
 		{
 			ev = (struct ev_entry *)pelst[i].portev_user;
 			op_run_one_event(ev);
@@ -200,7 +200,7 @@ op_ports_sched_event(struct ev_entry *event, int when)
 	not.portnfy_port = pe;
 	not.portnfy_user = event;
 
-	if(timer_create(CLOCK_REALTIME, &ev, id) < 0)
+	if (timer_create(CLOCK_REALTIME, &ev, id) < 0)
 	{
 		op_lib_log("timer_create: %s\n", strerror(errno));
 		return 0;
@@ -209,10 +209,10 @@ op_ports_sched_event(struct ev_entry *event, int when)
 	memset(&ts, 0, sizeof(ts));
 	ts.it_value.tv_sec = when;
 	ts.it_value.tv_nsec = 0;
-	if(event->frequency != 0)
+	if (event->frequency != 0)
 		ts.it_interval = ts.it_value;
 
-	if(timer_settime(*id, 0, &ts, NULL) < 0)
+	if (timer_settime(*id, 0, &ts, NULL) < 0)
 	{
 		op_lib_log("timer_settime: %s\n", strerror(errno));
 		return 0;

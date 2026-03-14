@@ -69,7 +69,7 @@ op_ctime(const time_t t, char *buf, size_t len)
 #else
 	tp = gmtime(&t);
 #endif
-	if(buf == NULL)
+	if (buf == NULL)
 	{
 		p = timex;
 		tlen = sizeof(timex);
@@ -80,7 +80,7 @@ op_ctime(const time_t t, char *buf, size_t len)
 		tlen = len;
 	}
 
-	if(op_unlikely(tp == NULL))
+	if (op_unlikely(tp == NULL))
 	{
 		op_strlcpy(p, "", tlen);
 		return (p);
@@ -105,7 +105,7 @@ op_date(const time_t t, char *buf, size_t len)
 	gm = gmtime(&t);
 #endif
 
-	if(op_unlikely(gm == NULL))
+	if (op_unlikely(gm == NULL))
 	{
 		op_strlcpy(buf, "", len);
 		return (buf);
@@ -133,7 +133,7 @@ void
 op_lib_log(const char *format, ...)
 {
 	va_list args;
-	if(op_log == NULL)
+	if (op_log == NULL)
 		return;
 	va_start(args, format);
 	vsnprintf(errbuf, sizeof(errbuf), format, args);
@@ -145,7 +145,7 @@ void
 op_lib_die(const char *format, ...)
 {
 	va_list args;
-	if(op_die == NULL)
+	if (op_die == NULL)
 		abort();
 	va_start(args, format);
 	vsnprintf(errbuf, sizeof(errbuf), format, args);
@@ -157,7 +157,7 @@ void
 op_lib_restart(const char *format, ...)
 {
 	va_list args;
-	if(op_restart == NULL)
+	if (op_restart == NULL)
 		abort();
 	va_start(args, format);
 	vsnprintf(errbuf, sizeof(errbuf), format, args);
@@ -171,13 +171,13 @@ op_set_time(void)
 {
 	struct timeval newtime;
 
-	if(op_unlikely(op_gettimeofday(&newtime, NULL) == -1))
+	if (op_unlikely(op_gettimeofday(&newtime, NULL) == -1))
 	{
 		op_lib_log("Clock Failure (%s)", strerror(errno));
 		op_lib_restart("Clock Failure");
 	}
 
-	if(newtime.tv_sec < op_time.tv_sec)
+	if (newtime.tv_sec < op_time.tv_sec)
 		op_set_back_events(op_time.tv_sec - newtime.tv_sec);
 
 	memcpy(&op_time, &newtime, sizeof(struct timeval));
@@ -208,7 +208,7 @@ op_lib_init(log_cb * ilog, restart_cb * irestart, die_cb * idie, int closeall, i
 	op_fdlist_init(closeall, maxcon, fd_heap_size);
 	op_init_netio();
 	op_init_dlink_nodes(dh_size);
-	if(op_io_supports_event())
+	if (op_io_supports_event())
 		op_io_init_event();
 }
 
@@ -217,21 +217,21 @@ op_lib_loop(long delay)
 {
 	op_set_time();
 
-	if(op_io_supports_event())
+	if (op_io_supports_event())
 	{
-		while(1)
+		while (1)
 			op_select(-1);
 	}
 
-	while(1)
+	while (1)
 	{
 		time_t next;
-		if(delay == 0)
+		if (delay == 0)
 		{
-			if((next = op_event_next()) > 0)
+			if ((next = op_event_next()) > 0)
 			{
 				next -= op_current_time();
-				if(next <= 0)
+				if (next <= 0)
 					next = 1000;
 				else
 					next *= 1000;
@@ -252,13 +252,13 @@ op_strtok_r(char *s, const char *delim, char **save)
 {
 	char *token;
 
-	if(s == NULL)
+	if (s == NULL)
 		s = *save;
 
 	/* Scan leading delimiters.  */
 	s += strspn(s, delim);
 
-	if(*s == '\0')
+	if (*s == '\0')
 	{
 		*save = s;
 		return NULL;
@@ -267,7 +267,7 @@ op_strtok_r(char *s, const char *delim, char **save)
 	token = s;
 	s = strpbrk(token, delim);
 
-	if(s == NULL)
+	if (s == NULL)
 		*save = (token + strlen(token));
 	else
 	{
@@ -325,13 +325,13 @@ op_base64_encode(const unsigned char *str, size_t length)
 	 * The output is ceil(length/3)*4 + 1 bytes; the intermediate
 	 * ((length+2)/3)*5 form is used here (slight overestimate) so we
 	 * check that neither length+2 nor the product wraps. */
-	if(length > SIZE_MAX - 2 || (length + 2) / 3 > SIZE_MAX / 5)
+	if (length > SIZE_MAX - 2 || (length + 2) / 3 > SIZE_MAX / 5)
 		return NULL;
 
 	result = op_malloc(((length + 2) / 3) * 5);
 	p = result;
 
-	while(length > 2)
+	while (length > 2)
 	{
 		*p++ = base64_table[current[0] >> 2];
 		*p++ = base64_table[((current[0] & 0x03) << 4) + (current[1] >> 4)];
@@ -342,10 +342,10 @@ op_base64_encode(const unsigned char *str, size_t length)
 		length -= 3;
 	}
 
-	if(length != 0)
+	if (length != 0)
 	{
 		*p++ = base64_table[current[0] >> 2];
-		if(length > 1)
+		if (length > 1)
 		{
 			*p++ = base64_table[((current[0] & 0x03) << 4) + (current[1] >> 4)];
 			*p++ = base64_table[(current[1] & 0x0f) << 2];
@@ -369,17 +369,17 @@ op_base64_decode(const unsigned char *str, size_t length, int *ret)
 	int ch, i = 0, j = 0, k;
 	unsigned char *result;
 
-	if(length == SIZE_MAX)  /* length+1 would wrap */
+	if (length == SIZE_MAX)  /* length+1 would wrap */
 		return NULL;
 	result = op_malloc(length + 1);
 
-	while((ch = *current++) != '\0' && length-- > 0)
+	while ((ch = *current++) != '\0' && length-- > 0)
 	{
-		if(ch == base64_pad)
+		if (ch == base64_pad)
 			break;
 
 		ch = base64_reverse_table[ch];
-		if(ch < 0)
+		if (ch < 0)
 			continue;
 
 		switch (i % 4)
@@ -404,7 +404,7 @@ op_base64_decode(const unsigned char *str, size_t length, int *ret)
 
 	k = j;
 
-	if(ch == base64_pad)
+	if (ch == base64_pad)
 	{
 		switch (i % 4)
 		{

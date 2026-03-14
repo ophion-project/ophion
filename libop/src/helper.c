@@ -53,7 +53,7 @@ op_helper_child(op_helper_cb * read_cb, op_helper_cb * error_cb, log_cb * ilog,
 	tofd = getenv("OFD");
 	tmaxfd = getenv("MAXFD");
 
-	if(tifd == NULL || tofd == NULL || tmaxfd == NULL)
+	if (tifd == NULL || tofd == NULL || tmaxfd == NULL)
 		return NULL;
 
 	helper = op_malloc(sizeof(op_helper));
@@ -62,21 +62,21 @@ op_helper_child(op_helper_cb * read_cb, op_helper_cb * error_cb, log_cb * ilog,
 	maxfd = (int)strtol(tmaxfd, NULL, 10);
 
 #ifndef _WIN32
-	for(x = 0; x < maxfd; x++)
+	for (x = 0; x < maxfd; x++)
 	{
-		if(x != ifd && x != ofd)
+		if (x != ifd && x != ofd)
 			close(x);
 	}
 	x = open("/dev/null", O_RDWR);
-	if(x < 0)
+	if (x < 0)
 		return NULL;
-	if(ifd != 0 && ofd != 0)
+	if (ifd != 0 && ofd != 0)
 		dup2(x, 0);
-	if(ifd != 1 && ofd != 1)
+	if (ifd != 1 && ofd != 1)
 		dup2(x, 1);
-	if(ifd != 2 && ofd != 2)
+	if (ifd != 2 && ofd != 2)
 		dup2(x, 2);
-	if(x > 2)		/* don't undo what we just did */
+	if (x > 2)		/* don't undo what we just did */
 		close(x);
 #else
 	(void) x;	/* shut gcc up */
@@ -98,9 +98,9 @@ op_helper_child(op_helper_cb * read_cb, op_helper_cb * error_cb, log_cb * ilog,
 }
 
 /*
- * start_fork_helper
+ * op_helper_start
  * starts a new ircd helper
- * note that this function doesn't start doing reading..thats the job of the caller
+ * note that this function doesn't start reading — that's the job of the caller
  */
 
 op_helper *
@@ -115,19 +115,19 @@ op_helper_start(const char *name, const char *fullpath, op_helper_cb * read_cb,
 	op_fde_t *out_f[2];
 	pid_t pid;
 
-	if(access(fullpath, X_OK) == -1)
+	if (access(fullpath, X_OK) == -1)
 		return NULL;
 
 	helper = op_malloc(sizeof(op_helper));
 
 	snprintf(buf, sizeof(buf), "%s helper - read", name);
-	if(op_pipe(&in_f[0], &in_f[1], buf) < 0)
+	if (op_pipe(&in_f[0], &in_f[1], buf) < 0)
 	{
 		op_free(helper);
 		return NULL;
 	}
 	snprintf(buf, sizeof(buf), "%s helper - write", name);
-	if(op_pipe(&out_f[0], &out_f[1], buf) < 0)
+	if (op_pipe(&out_f[0], &out_f[1], buf) < 0)
 	{
 		op_free(helper);
 		return NULL;
@@ -156,7 +156,7 @@ op_helper_start(const char *name, const char *fullpath, op_helper_cb * read_cb,
 
 	pid = op_spawn_process(fullpath, (const char **)parv);
 
-	if(pid == -1)
+	if (pid == -1)
 	{
 		op_close(in_f[0]);
 		op_close(in_f[1]);
@@ -196,18 +196,18 @@ op_helper_write_sendq(op_fde_t *F, void *helper_ptr)
 	op_helper *helper = helper_ptr;
 	int retlen;
 
-	if(op_linebuf_len(&helper->sendq) > 0)
+	if (op_linebuf_len(&helper->sendq) > 0)
 	{
-		while((retlen = op_linebuf_flush(F, &helper->sendq)) > 0)
+		while ((retlen = op_linebuf_flush(F, &helper->sendq)) > 0)
 			;
-		if(retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
+		if (retlen == 0 || (retlen < 0 && !op_ignore_errno(errno)))
 		{
 			op_helper_restart(helper);
 			return;
 		}
 	}
 
-	if(op_linebuf_len(&helper->sendq) > 0)
+	if (op_linebuf_len(&helper->sendq) > 0)
 		op_setselect(helper->ofd, OP_SELECT_WRITE, op_helper_write_sendq, helper);
 }
 
@@ -248,16 +248,16 @@ op_helper_read_cb(op_fde_t *F __attribute__((unused)), void *data)
 	op_helper *helper = (op_helper *)data;
 	static char buf[32768];
 	int length;
-	if(helper == NULL)
+	if (helper == NULL)
 		return;
 
-	while((length = op_read(helper->ifd, buf, sizeof(buf))) > 0)
+	while ((length = op_read(helper->ifd, buf, sizeof(buf))) > 0)
 	{
 		op_linebuf_parse(&helper->recvq, buf, length, 0);
 		helper->read_cb(helper);
 	}
 
-	if(length == 0 || (length < 0 && !op_ignore_errno(errno)))
+	if (length == 0 || (length < 0 && !op_ignore_errno(errno)))
 	{
 		op_helper_restart(helper);
 		return;
@@ -269,7 +269,7 @@ op_helper_read_cb(op_fde_t *F __attribute__((unused)), void *data)
 void
 op_helper_run(op_helper *helper)
 {
-	if(helper == NULL)
+	if (helper == NULL)
 		return;
 	op_helper_read_cb(helper->ifd, helper);
 }
@@ -278,7 +278,7 @@ op_helper_run(op_helper *helper)
 void
 op_helper_close(op_helper *helper)
 {
-	if(helper == NULL)
+	if (helper == NULL)
 		return;
 	op_kill(helper->pid, SIGKILL);
 	op_close(helper->ifd);
@@ -296,7 +296,7 @@ void
 op_helper_loop(op_helper *helper, long delay)
 {
 	op_helper_run(helper);
-	while(1)
+	while (1)
 	{
 		op_lib_loop(delay);
 	}

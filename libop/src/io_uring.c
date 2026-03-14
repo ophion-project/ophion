@@ -42,7 +42,7 @@ static struct io_uring uring;
 int
 op_init_netio_uring(void)
 {
-	if(io_uring_queue_init(URING_RING_DEPTH, &uring, 0) < 0)
+	if (io_uring_queue_init(URING_RING_DEPTH, &uring, 0) < 0)
 		return -1;
 	return 0;
 }
@@ -57,22 +57,22 @@ op_init_netio_uring(void)
 static void
 op_arm_uring(op_fde_t *F)
 {
-	if(F->read_handler == NULL && F->write_handler == NULL)
+	if (F->read_handler == NULL && F->write_handler == NULL)
 		return;
 
 	unsigned int mask = 0;
-	if(F->read_handler)
+	if (F->read_handler)
 		mask |= POLLIN;
-	if(F->write_handler)
+	if (F->write_handler)
 		mask |= POLLOUT;
 
 	struct io_uring_sqe *sqe = io_uring_get_sqe(&uring);
-	if(sqe == NULL)
+	if (sqe == NULL)
 	{
 		/* SQ ring full; flush and retry once. */
 		io_uring_submit(&uring);
 		sqe = io_uring_get_sqe(&uring);
-		if(sqe == NULL)
+		if (sqe == NULL)
 			return;
 	}
 
@@ -87,12 +87,12 @@ void
 op_setselect_uring(op_fde_t *F, unsigned int type, PF *handler,
                    void *client_data)
 {
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
 		F->read_handler = handler;
 		F->read_data    = client_data;
 	}
-	if(type & OP_SELECT_WRITE)
+	if (type & OP_SELECT_WRITE)
 	{
 		F->write_handler = handler;
 		F->write_data    = client_data;
@@ -100,7 +100,7 @@ op_setselect_uring(op_fde_t *F, unsigned int type, PF *handler,
 
 	/* Arm a new poll only if nothing is outstanding.  If a poll is already
 	 * in-flight, the CQE will arrive soon and re-arm with updated interest. */
-	if(!(F->pflags & URING_F_PENDING))
+	if (!(F->pflags & URING_F_PENDING))
 		op_arm_uring(F);
 }
 
@@ -115,7 +115,7 @@ op_select_uring(long delay)
 	io_uring_submit(&uring);
 
 	/* Wait for the first CQE (with optional timeout). */
-	if(delay >= 0)
+	if (delay >= 0)
 	{
 		ts.tv_sec  =  delay / 1000;
 		ts.tv_nsec = (delay % 1000) * 1000000L;
@@ -146,7 +146,7 @@ op_select_uring(long delay)
 		 * owner of that fd.  The generation check then rejects any CQE
 		 * whose generation predates the current arm cycle. */
 		op_fde_t *F = op_find_fd(cqe_fd);
-		if(F == NULL || !IsFDOpen(F) || F->uring_gen != cqe_gen)
+		if (F == NULL || !IsFDOpen(F) || F->uring_gen != cqe_gen)
 			continue;
 
 		F->pflags &= ~URING_F_PENDING;
@@ -154,9 +154,9 @@ op_select_uring(long delay)
 		int res = cqe->res;
 
 		/* On error or hangup, fire both handlers if present. */
-		if(res < 0 || (res & (POLLHUP | POLLERR | POLLNVAL)))
+		if (res < 0 || (res & (POLLHUP | POLLERR | POLLNVAL)))
 		{
-			if(F->read_handler != NULL)
+			if (F->read_handler != NULL)
 			{
 				PF   *h = F->read_handler;
 				void *d = F->read_data;
@@ -164,7 +164,7 @@ op_select_uring(long delay)
 				F->read_data    = NULL;
 				h(F, d);
 			}
-			if(IsFDOpen(F) && F->write_handler != NULL)
+			if (IsFDOpen(F) && F->write_handler != NULL)
 			{
 				PF   *h = F->write_handler;
 				void *d = F->write_data;
@@ -175,7 +175,7 @@ op_select_uring(long delay)
 		}
 		else
 		{
-			if((res & POLLIN) && F->read_handler != NULL)
+			if ((res & POLLIN) && F->read_handler != NULL)
 			{
 				PF   *h = F->read_handler;
 				void *d = F->read_data;
@@ -183,7 +183,7 @@ op_select_uring(long delay)
 				F->read_data    = NULL;
 				h(F, d);
 			}
-			if(IsFDOpen(F) && (res & POLLOUT) && F->write_handler != NULL)
+			if (IsFDOpen(F) && (res & POLLOUT) && F->write_handler != NULL)
 			{
 				PF   *h = F->write_handler;
 				void *d = F->write_data;
@@ -194,7 +194,7 @@ op_select_uring(long delay)
 		}
 
 		/* Re-arm if the handler(s) registered new interest. */
-		if(IsFDOpen(F) && !(F->pflags & URING_F_PENDING))
+		if (IsFDOpen(F) && !(F->pflags & URING_F_PENDING))
 			op_arm_uring(F);
 	}
 

@@ -67,9 +67,9 @@ op_get_random(void *buf, size_t length)
 	uint8_t  *out = buf;
 	size_t    i;
 	uint32_t  rnd = 0;
-	for(i = 0; i < length; i++)
+	for (i = 0; i < length; i++)
 	{
-		if(i % 4 == 0)
+		if (i % 4 == 0)
 			rnd = arc4random();
 		out[i] = (uint8_t)rnd;
 		rnd >>= 8;
