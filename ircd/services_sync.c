@@ -74,12 +74,12 @@ sha256_transform(sha256_ctx *ctx, const uint8_t *data)
 	uint32_t a, b, c, d, e, f, g, h, t1, t2, m[64];
 	int i, j;
 
-	for(i = 0, j = 0; i < 16; i++, j += 4)
+	 for (i = 0, j = 0; i < 16; i++, j += 4)
 		m[i] = ((uint32_t)data[j] << 24)
 		      | ((uint32_t)data[j+1] << 16)
 		      | ((uint32_t)data[j+2] << 8)
 		      | ((uint32_t)data[j+3]);
-	for(; i < 64; i++)
+	 for (; i < 64; i++)
 		m[i] = SIG1(m[i-2]) + m[i-7] + SIG0(m[i-15]) + m[i-16];
 
 	a = ctx->state[0]; b = ctx->state[1];
@@ -87,7 +87,7 @@ sha256_transform(sha256_ctx *ctx, const uint8_t *data)
 	e = ctx->state[4]; f = ctx->state[5];
 	g = ctx->state[6]; h = ctx->state[7];
 
-	for(i = 0; i < 64; i++) {
+	 for (i = 0; i < 64; i++) {
 		t1 = h + EP1(e) + CH(e,f,g) + sha256_K[i] + m[i];
 		t2 = EP0(a) + MAJ(a,b,c);
 		h = g; g = f; f = e; e = d + t1;
@@ -119,9 +119,9 @@ static void
 sha256_update(sha256_ctx *ctx, const uint8_t *data, size_t len)
 {
 	size_t i;
-	for(i = 0; i < len; i++) {
+	 for (i = 0; i < len; i++) {
 		ctx->data[ctx->datalen++] = data[i];
-		if(ctx->datalen == 64) {
+		 if (ctx->datalen == 64) {
 			sha256_transform(ctx, ctx->data);
 			ctx->bitlen  += 512;
 			ctx->datalen  = 0;
@@ -135,13 +135,13 @@ sha256_final(sha256_ctx *ctx, uint8_t hash[32])
 	uint32_t i = ctx->datalen;
 
 	/* Pad to 55 bytes (< 56) or 119 bytes (>= 56) */
-	if(ctx->datalen < 56) {
+	 if (ctx->datalen < 56) {
 		ctx->data[i++] = 0x80u;
-		while(i < 56)
+		 while (i < 56)
 			ctx->data[i++] = 0x00u;
 	} else {
 		ctx->data[i++] = 0x80u;
-		while(i < 64)
+		 while (i < 64)
 			ctx->data[i++] = 0x00u;
 		sha256_transform(ctx, ctx->data);
 		memset(ctx->data, 0, 56);
@@ -158,7 +158,7 @@ sha256_final(sha256_ctx *ctx, uint8_t hash[32])
 	ctx->data[56] = (uint8_t)(ctx->bitlen >> 56);
 	sha256_transform(ctx, ctx->data);
 
-	for(i = 0; i < 4; i++) {
+	 for (i = 0; i < 4; i++) {
 		hash[i]      = (ctx->state[0] >> (24 - i*8)) & 0xffu;
 		hash[i+4]    = (ctx->state[1] >> (24 - i*8)) & 0xffu;
 		hash[i+8]    = (ctx->state[2] >> (24 - i*8)) & 0xffu;
@@ -182,7 +182,7 @@ hmac_sha256_raw(const uint8_t *key, size_t key_len,
 	size_t i;
 
 	/* If key > block size, hash it first */
-	if(key_len > 64) {
+	 if (key_len > 64) {
 		sha256_init(&ctx);
 		sha256_update(&ctx, key, key_len);
 		sha256_final(&ctx, k_pad);
@@ -193,7 +193,7 @@ hmac_sha256_raw(const uint8_t *key, size_t key_len,
 	}
 
 	/* inner = SHA256(k XOR ipad || msg) */
-	for(i = 0; i < 64; i++)
+	 for (i = 0; i < 64; i++)
 		k_pad[i] ^= 0x36u;
 	sha256_init(&ctx);
 	sha256_update(&ctx, k_pad, 64);
@@ -201,7 +201,7 @@ hmac_sha256_raw(const uint8_t *key, size_t key_len,
 	sha256_final(&ctx, inner);
 
 	/* restore k_pad to original key */
-	for(i = 0; i < 64; i++)
+	 for (i = 0; i < 64; i++)
 		k_pad[i] ^= (0x36u ^ 0x5cu);
 
 	/* outer = SHA256(k XOR opad || inner) */
@@ -211,15 +211,6 @@ hmac_sha256_raw(const uint8_t *key, size_t key_len,
 	sha256_final(&ctx, out);
 }
 
-/* Thin wrappers to match our internal call convention */
-static void
-ophion_sha256(const uint8_t *data, size_t len, uint8_t out[32])
-{
-	sha256_ctx ctx;
-	sha256_init(&ctx);
-	sha256_update(&ctx, data, len);
-	sha256_final(&ctx, out);
-}
 
 static void
 ophion_hmac_sha256(const uint8_t *key, size_t key_len,
@@ -239,7 +230,7 @@ ophion_hmac_sha256(const uint8_t *key, size_t key_len,
 static void
 derive_sync_key(const char *fp_local, const char *fp_remote, uint8_t key[32])
 {
-	if(fp_local == NULL || *fp_local == '\0' ||
+	 if (fp_local == NULL || *fp_local == '\0' ||
 	   fp_remote == NULL || *fp_remote == '\0')
 	{
 		memset(key, 0, 32);
@@ -247,7 +238,7 @@ derive_sync_key(const char *fp_local, const char *fp_remote, uint8_t key[32])
 	}
 
 	const char *first, *second;
-	if(strcmp(fp_local, fp_remote) <= 0) {
+	 if (strcmp(fp_local, fp_remote) <= 0) {
 		first  = fp_local;
 		second = fp_remote;
 	} else {
@@ -259,7 +250,10 @@ derive_sync_key(const char *fp_local, const char *fp_remote, uint8_t key[32])
 	char buf[2048];
 	snprintf(buf, sizeof(buf), "%s:%s:ophion-services:", first, second);
 
-	ophion_sha256((const uint8_t *)buf, strlen(buf), key);
+	sha256_ctx ctx;
+	sha256_init(&ctx);
+	sha256_update(&ctx, (const uint8_t *)buf, strlen(buf));
+	sha256_final(&ctx, key);
 }
 
 /*
@@ -284,7 +278,7 @@ hmac_with_key(const uint8_t key[32], bool has_key,
               const char *payload, size_t payload_len,
               char *out_hex, size_t out_len)
 {
-	if(!has_key) {
+	 if (!has_key) {
 		op_strlcpy(out_hex, "none", out_len);
 		return;
 	}
@@ -294,7 +288,7 @@ hmac_with_key(const uint8_t key[32], bool has_key,
 
 	static const char hex[] = "0123456789abcdef";
 	size_t i, pos = 0;
-	for(i = 0; i < 32 && pos + 2 < out_len - 1; i++) {
+	 for (i = 0; i < 32 && pos + 2 < out_len - 1; i++) {
 		out_hex[pos++] = hex[(tag[i] >> 4) & 0x0fu];
 		out_hex[pos++] = hex[tag[i] & 0x0fu];
 	}
@@ -321,13 +315,13 @@ ensure_bcast_key(void)
 {
 	const char *cur_fp = (me.certfp != NULL) ? me.certfp : "";
 
-	if(bcast_key_valid && strcmp(bcast_key_fp, cur_fp) == 0)
+	 if (bcast_key_valid && strcmp(bcast_key_fp, cur_fp) == 0)
 		return;  /* cache hit — nothing to do */
 
 	op_strlcpy(bcast_key_fp, cur_fp, sizeof(bcast_key_fp));
 	bcast_key_valid = (*bcast_key_fp != '\0');
 
-	if(bcast_key_valid)
+	 if (bcast_key_valid)
 		derive_sync_key(bcast_key_fp, bcast_key_fp, bcast_key);
 	else
 		memset(bcast_key, 0, sizeof(bcast_key));
@@ -342,7 +336,7 @@ svc_sync_hmac(const char *fp_local, const char *fp_remote,
               const char *payload, size_t payload_len,
               char *out_hex, size_t out_len)
 {
-	if(fp_local == NULL || *fp_local == '\0' ||
+	 if (fp_local == NULL || *fp_local == '\0' ||
 	   fp_remote == NULL || *fp_remote == '\0')
 	{
 		op_strlcpy(out_hex, "none", out_len);
@@ -358,7 +352,7 @@ svc_sync_hmac(const char *fp_local, const char *fp_remote,
 	/* Hex-encode tag */
 	static const char hex[] = "0123456789abcdef";
 	size_t i, out_pos = 0;
-	for(i = 0; i < 32 && out_pos + 2 < out_len - 1; i++) {
+	 for (i = 0; i < 32 && out_pos + 2 < out_len - 1; i++) {
 		out_hex[out_pos++] = hex[(tag[i] >> 4) & 0x0fu];
 		out_hex[out_pos++] = hex[tag[i] & 0x0fu];
 	}
@@ -371,9 +365,9 @@ svc_sync_hmac_verify(const char *fp_local, const char *fp_remote,
                      const char *expected_hex)
 {
 	/* Permissive: if no fingerprints or expected is "none", allow */
-	if(expected_hex == NULL || strcmp(expected_hex, "none") == 0)
+	 if (expected_hex == NULL || strcmp(expected_hex, "none") == 0)
 		return true;
-	if(fp_local == NULL || *fp_local == '\0' ||
+	 if (fp_local == NULL || *fp_local == '\0' ||
 	   fp_remote == NULL || *fp_remote == '\0')
 		return true;
 
@@ -386,7 +380,7 @@ svc_sync_hmac_verify(const char *fp_local, const char *fp_remote,
 	size_t len_e = strlen(expected_hex);
 	uint8_t diff = (len_c != len_e) ? 1 : 0;
 	size_t i;
-	for(i = 0; i < len_c && i < len_e; i++)
+	 for (i = 0; i < len_c && i < len_e; i++)
 		diff |= (uint8_t)computed[i] ^ (uint8_t)expected_hex[i];
 	return diff == 0;
 }
@@ -398,7 +392,7 @@ svc_sync_hmac_verify(const char *fp_local, const char *fp_remote,
 static void
 h_sync_server_introduced(hook_data_client *hdata)
 {
-	if(hdata->target == NULL || !IsServer(hdata->target))
+	 if (hdata->target == NULL || !IsServer(hdata->target))
 		return;
 	svc_sync_server_linked(hdata->target);
 }
@@ -407,7 +401,7 @@ static void
 h_sync_client_exit(hook_data_client_exit *hdata)
 {
 	struct Client *target = hdata->target;
-	if(target == NULL || !IsServer(target))
+	 if (target == NULL || !IsServer(target))
 		return;
 	svc_sync_server_lost(target);
 }
@@ -437,10 +431,10 @@ svc_sync_shutdown(void)
 void
 svc_sync_server_linked(struct Client *server_p)
 {
-	if(!services.enabled)
+	 if (!services.enabled)
 		return;
 
-	if(services.is_hub) {
+	 if (services.is_hub) {
 		svc_sync_burst_to(server_p);
 	} else {
 		/*
@@ -448,7 +442,7 @@ svc_sync_server_linked(struct Client *server_p)
 		 * enter connected mode.  The hub name is stored in
 		 * services.hub_server once set; here we check by server name.
 		 */
-		if(services.hub_server == NULL && server_p != NULL) {
+		 if (services.hub_server == NULL && server_p != NULL) {
 			/* The hub will send SVCSMODE HUB to identify itself;
 			 * for now optimistically track the uplink candidate. */
 			services_enter_connected_mode(server_p);
@@ -459,10 +453,10 @@ svc_sync_server_linked(struct Client *server_p)
 void
 svc_sync_server_lost(struct Client *server_p)
 {
-	if(!services.enabled)
+	 if (!services.enabled)
 		return;
 
-	if(server_p == services.hub_server)
+	 if (server_p == services.hub_server)
 		services_enter_split_mode();
 }
 
@@ -520,7 +514,7 @@ build_svcschan_payload(struct svc_chanreg *reg, char *buf, size_t bufsz)
 void
 svc_sync_burst_to(struct Client *server_p)
 {
-	if(!services.enabled || server_p == NULL)
+	 if (!services.enabled || server_p == NULL)
 		return;
 
 	op_radixtree_iteration_state iter;
@@ -542,7 +536,7 @@ svc_sync_burst_to(struct Client *server_p)
 	bool has_key = (*fp_l != '\0' && *fp_r != '\0');
 	uint8_t burst_key[32];
 
-	if(has_key)
+	 if (has_key)
 		derive_sync_key(fp_l, fp_r, burst_key);
 	else
 		memset(burst_key, 0, sizeof(burst_key));
@@ -573,7 +567,7 @@ svc_sync_burst_to(struct Client *server_p)
 	op_fde_t *burst_F = (server_p->localClient) ? server_p->localClient->F : NULL;
 	int cork_fd = (burst_F && !op_fd_ssl(burst_F)) ? (int)op_get_fd(burst_F) : -1;
 	int orig_sndbuf = -1;
-	if(cork_fd >= 0) {
+	 if (cork_fd >= 0) {
 		int on = 1;
 		/*
 		 * SO_SNDBUF — expand the kernel send buffer to 256 KB before
@@ -587,12 +581,12 @@ svc_sync_burst_to(struct Client *server_p)
 #if defined(SO_SNDBUF)
 		{
 			socklen_t sndbuf_len = sizeof(orig_sndbuf);
-			if(getsockopt(cork_fd, SOL_SOCKET, SO_SNDBUF,
+			 if (getsockopt(cork_fd, SOL_SOCKET, SO_SNDBUF,
 			              &orig_sndbuf, &sndbuf_len) < 0)
 				orig_sndbuf = -1;
-			if(orig_sndbuf >= 0 && orig_sndbuf < 262144) {
+			 if (orig_sndbuf >= 0 && orig_sndbuf < 262144) {
 				int burst_sndbuf = 262144;  /* 256 KB burst window */
-				if(setsockopt(cork_fd, SOL_SOCKET, SO_SNDBUF,
+				 if (setsockopt(cork_fd, SOL_SOCKET, SO_SNDBUF,
 				              &burst_sndbuf, sizeof(burst_sndbuf)) < 0)
 					orig_sndbuf = -1; /* failed; nothing to restore */
 			} else {
@@ -719,7 +713,7 @@ svc_sync_burst_to(struct Client *server_p)
 
 	/* Flush all corked data in a single large TCP transmission */
 #if defined(TCP_CORK) || defined(TCP_NOPUSH)
-	if(cork_fd >= 0) {
+	 if (cork_fd >= 0) {
 		int off = 0;
 #if defined(TCP_CORK)
 		/* Linux: clearing TCP_CORK immediately flushes all buffered data. */
@@ -754,7 +748,7 @@ svc_sync_burst_to(struct Client *server_p)
 #endif /* TCP_CORK */
 		/* Restore original send buffer so normal IRC traffic is unaffected */
 #if defined(SO_SNDBUF)
-		if(orig_sndbuf > 0)
+		 if (orig_sndbuf > 0)
 			setsockopt(cork_fd, SOL_SOCKET, SO_SNDBUF,
 			           &orig_sndbuf, sizeof(orig_sndbuf));
 #endif
@@ -777,7 +771,7 @@ svc_sync_burst_to(struct Client *server_p)
 void
 svc_sync_account_reg(struct svc_account *acct)
 {
-	if(!services.enabled || acct == NULL)
+	 if (!services.enabled || acct == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -802,7 +796,7 @@ svc_sync_account_reg(struct svc_account *acct)
 void
 svc_sync_account_drop(const char *name)
 {
-	if(!services.enabled || name == NULL)
+	 if (!services.enabled || name == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -819,7 +813,7 @@ svc_sync_account_drop(const char *name)
 void
 svc_sync_account_pwd(struct svc_account *acct)
 {
-	if(!services.enabled || acct == NULL)
+	 if (!services.enabled || acct == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -842,7 +836,7 @@ void
 svc_sync_account_certfp(struct svc_account *acct,
                         const char *certfp, bool adding)
 {
-	if(!services.enabled || acct == NULL || certfp == NULL)
+	 if (!services.enabled || acct == NULL || certfp == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -865,7 +859,7 @@ svc_sync_account_certfp(struct svc_account *acct,
 void
 svc_sync_account_oper(struct svc_account *acct)
 {
-	if(!services.enabled || acct == NULL)
+	 if (!services.enabled || acct == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -886,7 +880,7 @@ svc_sync_account_oper(struct svc_account *acct)
 void
 svc_sync_client_id(struct Client *client_p, struct svc_account *acct)
 {
-	if(!services.enabled || client_p == NULL || acct == NULL)
+	 if (!services.enabled || client_p == NULL || acct == NULL)
 		return;
 
 	/*
@@ -902,7 +896,7 @@ svc_sync_client_id(struct Client *client_p, struct svc_account *acct)
 void
 svc_sync_chanreg(struct svc_chanreg *reg)
 {
-	if(!services.enabled || reg == NULL)
+	 if (!services.enabled || reg == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -936,7 +930,7 @@ svc_sync_chanreg(struct svc_chanreg *reg)
 void
 svc_sync_chandrop(const char *channel)
 {
-	if(!services.enabled || channel == NULL)
+	 if (!services.enabled || channel == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -953,7 +947,7 @@ svc_sync_chandrop(const char *channel)
 void
 svc_sync_chanaccess_set(struct svc_chanreg *reg, struct svc_chanaccess *ca)
 {
-	if(!services.enabled || reg == NULL || ca == NULL)
+	 if (!services.enabled || reg == NULL || ca == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -980,7 +974,7 @@ svc_sync_chanaccess_set(struct svc_chanreg *reg, struct svc_chanaccess *ca)
 void
 svc_sync_chanaccess_del(const char *channel, const char *entity)
 {
-	if(!services.enabled || channel == NULL || entity == NULL)
+	 if (!services.enabled || channel == NULL || entity == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -1000,7 +994,7 @@ svc_sync_chanaccess_del(const char *channel, const char *entity)
 void
 svc_sync_nick_group(const char *nick, const char *account_name, time_t ts)
 {
-	if(!services.enabled || nick == NULL || account_name == NULL)
+	 if (!services.enabled || nick == NULL || account_name == NULL)
 		return;
 
 	ensure_bcast_key();
@@ -1021,7 +1015,7 @@ svc_sync_nick_group(const char *nick, const char *account_name, time_t ts)
 void
 svc_sync_nick_ungroup(const char *nick)
 {
-	if(!services.enabled || nick == NULL)
+	 if (!services.enabled || nick == NULL)
 		return;
 
 	ensure_bcast_key();

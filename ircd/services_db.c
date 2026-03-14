@@ -188,38 +188,11 @@ db_exec(const char *sql)
 {
 	char *errmsg = NULL;
 
-	if(sqlite3_exec(svc_db, sql, NULL, NULL, &errmsg) != SQLITE_OK)
+	 if (sqlite3_exec(svc_db, sql, NULL, NULL, &errmsg) != SQLITE_OK)
 	{
 		ilog(L_MAIN, "services_db: sqlite3_exec error: %s (sql: %.80s)",
 		     errmsg ? errmsg : "(null)", sql);
 		sqlite3_free(errmsg);
-		return false;
-	}
-	return true;
-}
-
-/*
- * db_step_norow — prepare, step, and finalize a statement that returns no
- * rows (INSERT / UPDATE / DELETE).  Returns false on error.
- */
-static bool __attribute__((unused))
-db_step_norow(const char *sql)
-{
-	sqlite3_stmt *stmt;
-
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
-	{
-		ilog(L_MAIN, "services_db: prepare error: %s",
-		     sqlite3_errmsg(svc_db));
-		return false;
-	}
-	int rc = sqlite3_step(stmt);
-	sqlite3_finalize(stmt);
-
-	if(rc != SQLITE_DONE)
-	{
-		ilog(L_MAIN, "services_db: step error: %s",
-		     sqlite3_errmsg(svc_db));
 		return false;
 	}
 	return true;
@@ -245,10 +218,10 @@ svc_db_init(const char *path)
 		char dir[PATH_MAX];
 		op_strlcpy(dir, db_path, sizeof(dir));
 		char *slash = strrchr(dir, '/');
-		if(slash && slash != dir)
+		 if (slash && slash != dir)
 		{
 			*slash = '\0';
-			if(mkdir(dir, 0750) != 0 && errno != EEXIST)
+			 if (mkdir(dir, 0750) != 0 && errno != EEXIST)
 				ilog(L_MAIN, "services_db: warning: mkdir('%s'): %s",
 				     dir, strerror(errno));
 		}
@@ -261,7 +234,7 @@ svc_db_init(const char *path)
 	 * skips those locks when only one thread uses each connection, cutting
 	 * syscall overhead on every DB operation.
 	 */
-	if(sqlite3_open_v2(db_path, &svc_db,
+	 if (sqlite3_open_v2(db_path, &svc_db,
 	                   SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
 	                   SQLITE_OPEN_NOMUTEX,
 	                   NULL) != SQLITE_OK)
@@ -273,7 +246,7 @@ svc_db_init(const char *path)
 		return false;
 	}
 
-	/* Enable WAL for better concurrent read performance */
+	/* WAL mode: better write throughput; allows concurrent readers (e.g. backup tools) */
 	sqlite3_exec(svc_db, "PRAGMA journal_mode = WAL;", NULL, NULL, NULL);
 	sqlite3_exec(svc_db, "PRAGMA synchronous = NORMAL;", NULL, NULL, NULL);
 	sqlite3_exec(svc_db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
@@ -304,7 +277,7 @@ svc_db_init(const char *path)
 
 	/* Create schema if needed */
 	char *errmsg = NULL;
-	if(sqlite3_exec(svc_db, svc_schema, NULL, NULL, &errmsg) != SQLITE_OK)
+	 if (sqlite3_exec(svc_db, svc_schema, NULL, NULL, &errmsg) != SQLITE_OK)
 	{
 		ilog(L_MAIN, "services_db: schema creation failed: %s",
 		     errmsg ? errmsg : "(null)");
@@ -316,13 +289,13 @@ svc_db_init(const char *path)
 
 	ilog(L_MAIN, "services_db: opened database '%s'", db_path);
 
-	if(!svc_db_account_load_all())
+	 if (!svc_db_account_load_all())
 	{
 		ilog(L_MAIN, "services_db: account load failed");
 		return false;
 	}
 
-	if(!svc_db_chanreg_load_all())
+	 if (!svc_db_chanreg_load_all())
 	{
 		ilog(L_MAIN, "services_db: chanreg load failed");
 		return false;
@@ -334,7 +307,7 @@ svc_db_init(const char *path)
 void
 svc_db_shutdown(void)
 {
-	if(svc_db == NULL)
+	 if (svc_db == NULL)
 		return;
 
 	sqlite3_close(svc_db);
@@ -356,7 +329,7 @@ svc_db_account_load_all(void)
 	    "  FROM svc_accounts;";
 
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 	{
 		ilog(L_MAIN, "services_db: account_load_all prepare: %s",
 		     sqlite3_errmsg(svc_db));
@@ -364,7 +337,7 @@ svc_db_account_load_all(void)
 	}
 
 	int loaded = 0;
-	while(sqlite3_step(stmt) == SQLITE_ROW)
+	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
 		struct svc_account *acct = op_malloc(sizeof *acct);
 
@@ -407,9 +380,9 @@ svc_db_account_load_all(void)
 		static const char nick_sql[] =
 		    "SELECT nick, account, registered_ts FROM svc_nicks;";
 		sqlite3_stmt *ns;
-		if(sqlite3_prepare_v2(svc_db, nick_sql, -1, &ns, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, nick_sql, -1, &ns, NULL) == SQLITE_OK)
 		{
-			while(sqlite3_step(ns) == SQLITE_ROW)
+			 while (sqlite3_step(ns) == SQLITE_ROW)
 			{
 				const char *nk =
 				    (const char *)sqlite3_column_text(ns, 0);
@@ -419,7 +392,7 @@ svc_db_account_load_all(void)
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
-				if(acct == NULL)
+				 if (acct == NULL)
 					continue;
 
 				struct svc_nick *sn = op_malloc(sizeof *sn);
@@ -439,9 +412,9 @@ svc_db_account_load_all(void)
 		static const char cfp_sql[] =
 		    "SELECT account, fingerprint, added_ts FROM svc_certfps;";
 		sqlite3_stmt *cs;
-		if(sqlite3_prepare_v2(svc_db, cfp_sql, -1, &cs, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, cfp_sql, -1, &cs, NULL) == SQLITE_OK)
 		{
-			while(sqlite3_step(cs) == SQLITE_ROW)
+			 while (sqlite3_step(cs) == SQLITE_ROW)
 			{
 				const char *an =
 				    (const char *)sqlite3_column_text(cs, 0);
@@ -451,7 +424,7 @@ svc_db_account_load_all(void)
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
-				if(acct == NULL)
+				 if (acct == NULL)
 					continue;
 
 				struct svc_certfp *scf = op_malloc(sizeof *scf);
@@ -461,7 +434,7 @@ svc_db_account_load_all(void)
 
 				op_dlinkAdd(scf, &scf->node, &acct->certfps);
 				/* Populate secondary O(1) certfp → account index */
-				if(svc_certfp_dict != NULL)
+				 if (svc_certfp_dict != NULL)
 					op_radixtree_add(svc_certfp_dict,
 					                 scf->fingerprint, acct);
 			}
@@ -474,9 +447,9 @@ svc_db_account_load_all(void)
 		static const char am_sql[] =
 		    "SELECT account, mask, added_ts FROM svc_access_masks;";
 		sqlite3_stmt *as;
-		if(sqlite3_prepare_v2(svc_db, am_sql, -1, &as, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, am_sql, -1, &as, NULL) == SQLITE_OK)
 		{
-			while(sqlite3_step(as) == SQLITE_ROW)
+			 while (sqlite3_step(as) == SQLITE_ROW)
 			{
 				const char *an =
 				    (const char *)sqlite3_column_text(as, 0);
@@ -486,12 +459,11 @@ svc_db_account_load_all(void)
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
-				if(acct == NULL)
+				 if (acct == NULL)
 					continue;
 
 				struct svc_accessmask *sam =
 				    op_malloc(sizeof *sam);
-				memset(sam, 0, sizeof *sam);
 				op_strlcpy(sam->mask, mk, sizeof sam->mask);
 				sam->added_ts = ats;
 
@@ -518,9 +490,9 @@ svc_db_account_load_all(void)
 		    "  FROM svc_account_props"
 		    " ORDER BY account_name, prop_name;";
 		sqlite3_stmt *ps;
-		if(sqlite3_prepare_v2(svc_db, prop_sql, -1, &ps, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, prop_sql, -1, &ps, NULL) == SQLITE_OK)
 		{
-			while(sqlite3_step(ps) == SQLITE_ROW)
+			 while (sqlite3_step(ps) == SQLITE_ROW)
 			{
 				const char *an  = (const char *)sqlite3_column_text(ps, 0);
 				const char *pn  = (const char *)sqlite3_column_text(ps, 1);
@@ -530,21 +502,21 @@ svc_db_account_load_all(void)
 
 				/* sqlite3_column_text() returns NULL for SQL NULL values;
 				 * guard required keys before passing to tree lookups. */
-				if(an == NULL || pn == NULL)
+				 if (an == NULL || pn == NULL)
 					continue;
 
 				bool new_acct = false;
 				struct Account *acct = account_find(an, true, &new_acct);
-				if(acct == NULL)
+				 if (acct == NULL)
 					continue;
 
 				/* Skip if a fresher in-memory copy already exists */
-				if(propertyset_find(&acct->prop_list, pn) != NULL)
+				 if (propertyset_find(&acct->prop_list, pn) != NULL)
 					continue;
 
 				struct Property *prop =
 				    propertyset_add_raw(&acct->prop_list, pn, pv, stt, set_at);
-				if(prop != NULL)
+				 if (prop != NULL)
 					prop->persistent = true;
 			}
 			sqlite3_finalize(ps);
@@ -558,7 +530,7 @@ svc_db_account_load_all(void)
 bool
 svc_db_account_save(struct svc_account *acct)
 {
-	if(svc_db == NULL || acct == NULL)
+	 if (svc_db == NULL || acct == NULL)
 		return false;
 
 	db_exec("BEGIN TRANSACTION;");
@@ -572,7 +544,7 @@ svc_db_account_save(struct svc_account *acct)
 		    "   vhost, language)"
 		    "  VALUES (?,?,?,?,?,?,?,?,?,?,?);";
 		sqlite3_stmt *stmt;
-		if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		{
 			db_exec("ROLLBACK;");
 			return false;
@@ -591,7 +563,7 @@ svc_db_account_save(struct svc_account *acct)
 
 		int rc = sqlite3_step(stmt);
 		sqlite3_finalize(stmt);
-		if(rc != SQLITE_DONE)
+		 if (rc != SQLITE_DONE)
 		{
 			ilog(L_MAIN, "services_db: account_save step: %s",
 			     sqlite3_errmsg(svc_db));
@@ -605,7 +577,7 @@ svc_db_account_save(struct svc_account *acct)
 		static const char del_sql[] =
 		    "DELETE FROM svc_nicks WHERE account = ?;";
 		sqlite3_stmt *ds;
-		if(sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
 		{
 			sqlite3_bind_text(ds, 1, acct->name, -1, SQLITE_STATIC);
 			sqlite3_step(ds);
@@ -620,7 +592,7 @@ svc_db_account_save(struct svc_account *acct)
 		{
 			struct svc_nick *sn = ptr->data;
 			sqlite3_stmt *is;
-			if(sqlite3_prepare_v2(svc_db, ins_sql, -1, &is,
+			 if (sqlite3_prepare_v2(svc_db, ins_sql, -1, &is,
 			                      NULL) == SQLITE_OK)
 			{
 				sqlite3_bind_text (is, 1, sn->nick,    -1,
@@ -640,7 +612,7 @@ svc_db_account_save(struct svc_account *acct)
 		static const char del_sql[] =
 		    "DELETE FROM svc_certfps WHERE account = ?;";
 		sqlite3_stmt *ds;
-		if(sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
 		{
 			sqlite3_bind_text(ds, 1, acct->name, -1, SQLITE_STATIC);
 			sqlite3_step(ds);
@@ -655,7 +627,7 @@ svc_db_account_save(struct svc_account *acct)
 		{
 			struct svc_certfp *scf = ptr->data;
 			sqlite3_stmt *is;
-			if(sqlite3_prepare_v2(svc_db, ins_sql, -1, &is,
+			 if (sqlite3_prepare_v2(svc_db, ins_sql, -1, &is,
 			                      NULL) == SQLITE_OK)
 			{
 				sqlite3_bind_text (is, 1, acct->name,       -1,
@@ -675,7 +647,7 @@ svc_db_account_save(struct svc_account *acct)
 		static const char del_sql[] =
 		    "DELETE FROM svc_access_masks WHERE account = ?;";
 		sqlite3_stmt *ds;
-		if(sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
 		{
 			sqlite3_bind_text(ds, 1, acct->name, -1, SQLITE_STATIC);
 			sqlite3_step(ds);
@@ -690,7 +662,7 @@ svc_db_account_save(struct svc_account *acct)
 		{
 			struct svc_accessmask *sam = ptr->data;
 			sqlite3_stmt *is;
-			if(sqlite3_prepare_v2(svc_db, ins_sql, -1, &is,
+			 if (sqlite3_prepare_v2(svc_db, ins_sql, -1, &is,
 			                      NULL) == SQLITE_OK)
 			{
 				sqlite3_bind_text (is, 1, acct->name, -1,
@@ -711,8 +683,8 @@ svc_db_account_save(struct svc_account *acct)
 	 * handler in ms_svcsburst() can re-sync this record to the hub.
 	 * In all other modes a successful save means the record is clean.
 	 */
-	if(services.mode == SVCS_MODE_SPLIT) {
-		if(!acct->dirty)
+	 if (services.mode == SVCS_MODE_SPLIT) {
+		 if (!acct->dirty)
 			services.dirty_count++;
 		acct->dirty = true;
 	} else {
@@ -724,20 +696,20 @@ svc_db_account_save(struct svc_account *acct)
 bool
 svc_db_account_delete(const char *name)
 {
-	if(svc_db == NULL || name == NULL)
+	 if (svc_db == NULL || name == NULL)
 		return false;
 
 	/* Cascade via foreign keys handles nicks/certfps/access_masks/metadata */
 	static const char sql[] =
 	    "DELETE FROM svc_accounts WHERE name = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(stmt, 1, name, -1, SQLITE_STATIC);
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
 
-	if(rc != SQLITE_DONE)
+	 if (rc != SQLITE_DONE)
 	{
 		ilog(L_MAIN, "services_db: account_delete: %s",
 		     sqlite3_errmsg(svc_db));
@@ -746,7 +718,7 @@ svc_db_account_delete(const char *name)
 
 	/* Remove from in-memory dict */
 	struct svc_account *acct = op_radixtree_delete(svc_account_dict, name);
-	if(acct != NULL)
+	 if (acct != NULL)
 	{
 		/* Remove grouped nicks from svc_nick_dict */
 		op_dlink_node *ptr, *nptr;
@@ -763,7 +735,7 @@ svc_db_account_delete(const char *name)
 bool
 svc_db_account_update_lastseen(struct svc_account *acct)
 {
-	if(svc_db == NULL || acct == NULL)
+	 if (svc_db == NULL || acct == NULL)
 		return false;
 
 	static const char sql[] =
@@ -771,7 +743,7 @@ svc_db_account_update_lastseen(struct svc_account *acct)
 	    "   SET last_seen_ts = ?, last_seen_nick = ?, last_seen_host = ?"
 	    " WHERE name = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_int64(stmt, 1, (sqlite3_int64)acct->last_seen_ts);
 	sqlite3_bind_text (stmt, 2, acct->last_seen_nick, -1, SQLITE_STATIC);
@@ -790,18 +762,18 @@ svc_db_account_update_lastseen(struct svc_account *acct)
 bool
 svc_db_nick_add(const char *nick, const char *account_name)
 {
-	if(svc_db == NULL || nick == NULL || account_name == NULL)
+	 if (svc_db == NULL || nick == NULL || account_name == NULL)
 		return false;
 
 	struct svc_account *acct =
 	    op_radixtree_retrieve(svc_account_dict, account_name);
-	if(acct == NULL)
+	 if (acct == NULL)
 		return false;
 
 	static const char sql[] =
 	    "INSERT INTO svc_nicks (nick, account, registered_ts) VALUES (?,?,?);";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 
 	time_t now = op_current_time();
@@ -811,7 +783,7 @@ svc_db_nick_add(const char *nick, const char *account_name)
 
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
-	if(rc != SQLITE_DONE)
+	 if (rc != SQLITE_DONE)
 	{
 		ilog(L_MAIN, "services_db: nick_add: %s", sqlite3_errmsg(svc_db));
 		return false;
@@ -830,25 +802,25 @@ svc_db_nick_add(const char *nick, const char *account_name)
 bool
 svc_db_nick_delete(const char *nick)
 {
-	if(svc_db == NULL || nick == NULL)
+	 if (svc_db == NULL || nick == NULL)
 		return false;
 
 	static const char sql[] = "DELETE FROM svc_nicks WHERE nick = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(stmt, 1, nick, -1, SQLITE_STATIC);
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
-	if(rc != SQLITE_DONE)
+	 if (rc != SQLITE_DONE)
 		return false;
 
 	struct svc_nick *sn = op_radixtree_delete(svc_nick_dict, nick);
-	if(sn != NULL)
+	 if (sn != NULL)
 	{
 		struct svc_account *acct =
 		    op_radixtree_retrieve(svc_account_dict, sn->account);
-		if(acct != NULL)
+		 if (acct != NULL)
 			op_dlinkDelete(&sn->node, &acct->nicks);
 		op_free(sn);
 	}
@@ -862,19 +834,19 @@ svc_db_nick_delete(const char *nick)
 bool
 svc_db_certfp_add(const char *account_name, const char *certfp)
 {
-	if(svc_db == NULL || account_name == NULL || certfp == NULL)
+	 if (svc_db == NULL || account_name == NULL || certfp == NULL)
 		return false;
 
 	struct svc_account *acct =
 	    op_radixtree_retrieve(svc_account_dict, account_name);
-	if(acct == NULL)
+	 if (acct == NULL)
 		return false;
 
 	static const char sql[] =
 	    "INSERT INTO svc_certfps (account, fingerprint, added_ts)"
 	    "  VALUES (?,?,?);";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 
 	time_t now = op_current_time();
@@ -884,7 +856,7 @@ svc_db_certfp_add(const char *account_name, const char *certfp)
 
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
-	if(rc != SQLITE_DONE)
+	 if (rc != SQLITE_DONE)
 	{
 		ilog(L_MAIN, "services_db: certfp_add: %s",
 		     sqlite3_errmsg(svc_db));
@@ -896,7 +868,7 @@ svc_db_certfp_add(const char *account_name, const char *certfp)
 	scf->added_ts = now;
 	op_dlinkAdd(scf, &scf->node, &acct->certfps);
 	/* Keep secondary O(1) certfp → account index in sync */
-	if(svc_certfp_dict != NULL)
+	 if (svc_certfp_dict != NULL)
 		op_radixtree_add(svc_certfp_dict, scf->fingerprint, acct);
 	return true;
 }
@@ -904,34 +876,34 @@ svc_db_certfp_add(const char *account_name, const char *certfp)
 bool
 svc_db_certfp_delete(const char *account_name, const char *certfp)
 {
-	if(svc_db == NULL || account_name == NULL || certfp == NULL)
+	 if (svc_db == NULL || account_name == NULL || certfp == NULL)
 		return false;
 
 	static const char sql[] =
 	    "DELETE FROM svc_certfps WHERE account = ? AND fingerprint = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(stmt, 1, account_name, -1, SQLITE_STATIC);
 	sqlite3_bind_text(stmt, 2, certfp,       -1, SQLITE_STATIC);
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
-	if(rc != SQLITE_DONE)
+	 if (rc != SQLITE_DONE)
 		return false;
 
 	struct svc_account *acct =
 	    op_radixtree_retrieve(svc_account_dict, account_name);
-	if(acct == NULL)
+	 if (acct == NULL)
 		return true; /* already gone from memory */
 
 	op_dlink_node *ptr, *nptr;
 	OP_DLINK_FOREACH_SAFE(ptr, nptr, acct->certfps.head)
 	{
 		struct svc_certfp *scf = ptr->data;
-		if(op_strcasecmp(scf->fingerprint, certfp) == 0)
+		 if (op_strcasecmp(scf->fingerprint, certfp) == 0)
 		{
 			/* Keep secondary O(1) certfp → account index in sync */
-			if(svc_certfp_dict != NULL)
+			 if (svc_certfp_dict != NULL)
 				op_radixtree_delete(svc_certfp_dict,
 				                    scf->fingerprint);
 			op_dlinkDelete(ptr, &acct->certfps);
@@ -956,7 +928,7 @@ svc_db_chanreg_load_all(void)
 	    "  FROM svc_chanregs;";
 
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 	{
 		ilog(L_MAIN, "services_db: chanreg_load_all prepare: %s",
 		     sqlite3_errmsg(svc_db));
@@ -964,7 +936,7 @@ svc_db_chanreg_load_all(void)
 	}
 
 	int loaded = 0;
-	while(sqlite3_step(stmt) == SQLITE_ROW)
+	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
 		struct svc_chanreg *reg = op_malloc(sizeof *reg);
 
@@ -1011,20 +983,19 @@ svc_db_chanreg_load_all(void)
 		    "SELECT channel, entity, flags, setter, set_ts"
 		    "  FROM svc_chanaccess;";
 		sqlite3_stmt *cas;
-		if(sqlite3_prepare_v2(svc_db, ca_sql, -1, &cas, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, ca_sql, -1, &cas, NULL) == SQLITE_OK)
 		{
-			while(sqlite3_step(cas) == SQLITE_ROW)
+			 while (sqlite3_step(cas) == SQLITE_ROW)
 			{
 				const char *ch =
 				    (const char *)sqlite3_column_text(cas, 0);
 				struct svc_chanreg *reg =
 				    op_radixtree_retrieve(svc_chanreg_dict, ch);
-				if(reg == NULL)
+				 if (reg == NULL)
 					continue;
 
 				struct svc_chanaccess *ca =
 				    op_malloc(sizeof *ca);
-				memset(ca, 0, sizeof *ca);
 
 				op_strlcpy(ca->entity,
 				    (const char *)sqlite3_column_text(cas, 1),
@@ -1048,7 +1019,7 @@ svc_db_chanreg_load_all(void)
 bool
 svc_db_chanreg_save(struct svc_chanreg *reg)
 {
-	if(svc_db == NULL || reg == NULL)
+	 if (svc_db == NULL || reg == NULL)
 		return false;
 
 	db_exec("BEGIN TRANSACTION;");
@@ -1061,7 +1032,7 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 		    "   mlock_on, mlock_off, mlock_limit, mlock_key)"
 		    "  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?);";
 		sqlite3_stmt *stmt;
-		if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		{
 			db_exec("ROLLBACK;");
 			return false;
@@ -1083,7 +1054,7 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 
 		int rc = sqlite3_step(stmt);
 		sqlite3_finalize(stmt);
-		if(rc != SQLITE_DONE)
+		 if (rc != SQLITE_DONE)
 		{
 			ilog(L_MAIN, "services_db: chanreg_save: %s",
 			     sqlite3_errmsg(svc_db));
@@ -1097,7 +1068,7 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 		static const char del_sql[] =
 		    "DELETE FROM svc_chanaccess WHERE channel = ?;";
 		sqlite3_stmt *ds;
-		if(sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
+		 if (sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
 		{
 			sqlite3_bind_text(ds, 1, reg->channel, -1, SQLITE_STATIC);
 			sqlite3_step(ds);
@@ -1113,7 +1084,7 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 		{
 			struct svc_chanaccess *ca = ptr->data;
 			sqlite3_stmt *is;
-			if(sqlite3_prepare_v2(svc_db, ins_sql, -1, &is,
+			 if (sqlite3_prepare_v2(svc_db, ins_sql, -1, &is,
 			                      NULL) == SQLITE_OK)
 			{
 				sqlite3_bind_text (is, 1, reg->channel, -1,
@@ -1134,8 +1105,8 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 
 	db_exec("COMMIT;");
 	/* Same split-mode dirty-flag logic as svc_db_account_save() */
-	if(services.mode == SVCS_MODE_SPLIT) {
-		if(!reg->dirty)
+	 if (services.mode == SVCS_MODE_SPLIT) {
+		 if (!reg->dirty)
 			services.dirty_count++;
 		reg->dirty = true;
 	} else {
@@ -1147,13 +1118,13 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 bool
 svc_db_chanreg_delete(const char *channel)
 {
-	if(svc_db == NULL || channel == NULL)
+	 if (svc_db == NULL || channel == NULL)
 		return false;
 
 	static const char sql[] =
 	    "DELETE FROM svc_chanregs WHERE channel = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(stmt, 1, channel, -1, SQLITE_STATIC);
 	int rc = sqlite3_step(stmt);
@@ -1168,7 +1139,7 @@ svc_db_chanreg_delete(const char *channel)
 bool
 svc_db_chanaccess_add(const char *channel, struct svc_chanaccess *ca)
 {
-	if(svc_db == NULL || channel == NULL || ca == NULL)
+	 if (svc_db == NULL || channel == NULL || ca == NULL)
 		return false;
 
 	static const char sql[] =
@@ -1176,7 +1147,7 @@ svc_db_chanaccess_add(const char *channel, struct svc_chanaccess *ca)
 	    "  (channel, entity, flags, setter, set_ts)"
 	    "  VALUES (?,?,?,?,?);";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 
 	sqlite3_bind_text (stmt, 1, channel,    -1, SQLITE_STATIC);
@@ -1193,13 +1164,13 @@ svc_db_chanaccess_add(const char *channel, struct svc_chanaccess *ca)
 bool
 svc_db_chanaccess_delete(const char *channel, const char *entity)
 {
-	if(svc_db == NULL || channel == NULL || entity == NULL)
+	 if (svc_db == NULL || channel == NULL || entity == NULL)
 		return false;
 
 	static const char sql[] =
 	    "DELETE FROM svc_chanaccess WHERE channel = ? AND entity = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(stmt, 1, channel, -1, SQLITE_STATIC);
 	sqlite3_bind_text(stmt, 2, entity,  -1, SQLITE_STATIC);
@@ -1215,7 +1186,7 @@ svc_db_chanaccess_delete(const char *channel, const char *entity)
 bool
 svc_db_memo_insert(struct svc_memo *memo)
 {
-	if(svc_db == NULL || memo == NULL)
+	 if (svc_db == NULL || memo == NULL)
 		return false;
 
 	static const char sql[] =
@@ -1223,7 +1194,7 @@ svc_db_memo_insert(struct svc_memo *memo)
 	    "  (to_account, from_account, sent_ts, read, text)"
 	    "  VALUES (?,?,?,?,?);";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 
 	sqlite3_bind_text (stmt, 1, memo->to_account,   -1, SQLITE_STATIC);
@@ -1234,7 +1205,7 @@ svc_db_memo_insert(struct svc_memo *memo)
 
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
-	if(rc != SQLITE_DONE)
+	 if (rc != SQLITE_DONE)
 		return false;
 
 	memo->id = (int)sqlite3_last_insert_rowid(svc_db);
@@ -1244,13 +1215,13 @@ svc_db_memo_insert(struct svc_memo *memo)
 bool
 svc_db_memo_mark_read(int id)
 {
-	if(svc_db == NULL)
+	 if (svc_db == NULL)
 		return false;
 
 	static const char sql[] =
 	    "UPDATE svc_memos SET read = 1 WHERE id = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_int(stmt, 1, id);
 	int rc = sqlite3_step(stmt);
@@ -1261,12 +1232,12 @@ svc_db_memo_mark_read(int id)
 bool
 svc_db_memo_delete(int id)
 {
-	if(svc_db == NULL)
+	 if (svc_db == NULL)
 		return false;
 
 	static const char sql[] = "DELETE FROM svc_memos WHERE id = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_int(stmt, 1, id);
 	int rc = sqlite3_step(stmt);
@@ -1277,7 +1248,7 @@ svc_db_memo_delete(int id)
 bool
 svc_db_memo_load_for(const char *account, op_dlink_list *out)
 {
-	if(svc_db == NULL || account == NULL || out == NULL)
+	 if (svc_db == NULL || account == NULL || out == NULL)
 		return false;
 
 	static const char sql[] =
@@ -1286,11 +1257,11 @@ svc_db_memo_load_for(const char *account, op_dlink_list *out)
 	    " WHERE to_account = ?"
 	    " ORDER BY id ASC;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(stmt, 1, account, -1, SQLITE_STATIC);
 
-	while(sqlite3_step(stmt) == SQLITE_ROW)
+	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
 		struct svc_memo *m = op_malloc(sizeof *m);
 
@@ -1320,14 +1291,14 @@ svc_db_memo_load_for(const char *account, op_dlink_list *out)
 bool
 svc_db_vhost_offer_add(const char *vhost, const char *offered_by)
 {
-	if(svc_db == NULL || vhost == NULL || offered_by == NULL)
+	 if (svc_db == NULL || vhost == NULL || offered_by == NULL)
 		return false;
 
 	static const char sql[] =
 	    "INSERT OR REPLACE INTO svc_vhost_offers"
 	    "  (vhost, offered_by, offered_ts) VALUES (?,?,?);";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text (stmt, 1, vhost,      -1, SQLITE_STATIC);
 	sqlite3_bind_text (stmt, 2, offered_by, -1, SQLITE_STATIC);
@@ -1340,13 +1311,13 @@ svc_db_vhost_offer_add(const char *vhost, const char *offered_by)
 bool
 svc_db_vhost_offer_delete(const char *vhost)
 {
-	if(svc_db == NULL || vhost == NULL)
+	 if (svc_db == NULL || vhost == NULL)
 		return false;
 
 	static const char sql[] =
 	    "DELETE FROM svc_vhost_offers WHERE vhost = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(stmt, 1, vhost, -1, SQLITE_STATIC);
 	int rc = sqlite3_step(stmt);
@@ -1357,16 +1328,16 @@ svc_db_vhost_offer_delete(const char *vhost)
 bool
 svc_db_vhost_offers_load(op_dlink_list *out)
 {
-	if(svc_db == NULL || out == NULL)
+	 if (svc_db == NULL || out == NULL)
 		return false;
 
 	static const char sql[] =
 	    "SELECT vhost, offered_by, offered_ts FROM svc_vhost_offers;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 
-	while(sqlite3_step(stmt) == SQLITE_ROW)
+	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
 		struct svc_vhost_offer *vo = op_malloc(sizeof *vo);
 		op_strlcpy(vo->vhost,
@@ -1397,7 +1368,7 @@ svc_db_vhost_offers_load(op_dlink_list *out)
 bool
 svc_db_account_prop_save(const char *account_name, const struct Property *prop)
 {
-	if(svc_db == NULL || account_name == NULL || prop == NULL)
+	 if (svc_db == NULL || account_name == NULL || prop == NULL)
 		return false;
 
 	static const char sql[] =
@@ -1405,7 +1376,7 @@ svc_db_account_prop_save(const char *account_name, const struct Property *prop)
 	    "  (account_name, prop_name, prop_value, set_at, setter)"
 	    "  VALUES (?,?,?,?,?);";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 	{
 		ilog(L_MAIN, "services_db: account_prop_save prepare: %s",
 		     sqlite3_errmsg(svc_db));
@@ -1420,7 +1391,7 @@ svc_db_account_prop_save(const char *account_name, const struct Property *prop)
 
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
-	if(rc != SQLITE_DONE)
+	 if (rc != SQLITE_DONE)
 	{
 		ilog(L_MAIN, "services_db: account_prop_save step: %s",
 		     sqlite3_errmsg(svc_db));
@@ -1440,14 +1411,14 @@ svc_db_account_prop_save(const char *account_name, const struct Property *prop)
 bool
 svc_db_account_prop_delete(const char *account_name, const char *prop_name)
 {
-	if(svc_db == NULL || account_name == NULL || prop_name == NULL)
+	 if (svc_db == NULL || account_name == NULL || prop_name == NULL)
 		return false;
 
 	static const char sql[] =
 	    "DELETE FROM svc_account_props"
 	    " WHERE account_name = ? AND prop_name = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(stmt, 1, account_name, -1, SQLITE_STATIC);
 	sqlite3_bind_text(stmt, 2, prop_name,    -1, SQLITE_STATIC);
@@ -1470,7 +1441,7 @@ svc_db_account_prop_delete(const char *account_name, const char *prop_name)
 bool
 svc_db_account_props_load_into(const char *account_name, op_dlink_list *prop_list)
 {
-	if(svc_db == NULL || account_name == NULL || prop_list == NULL)
+	 if (svc_db == NULL || account_name == NULL || prop_list == NULL)
 		return false;
 
 	static const char sql[] =
@@ -1478,7 +1449,7 @@ svc_db_account_props_load_into(const char *account_name, op_dlink_list *prop_lis
 	    "  FROM svc_account_props"
 	    " WHERE account_name = ?;";
 	sqlite3_stmt *stmt;
-	if(sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
+	 if (sqlite3_prepare_v2(svc_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 	{
 		ilog(L_MAIN, "services_db: account_props_load_into prepare: %s",
 		     sqlite3_errmsg(svc_db));
@@ -1486,23 +1457,23 @@ svc_db_account_props_load_into(const char *account_name, op_dlink_list *prop_lis
 	}
 	sqlite3_bind_text(stmt, 1, account_name, -1, SQLITE_STATIC);
 
-	while(sqlite3_step(stmt) == SQLITE_ROW)
+	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
 		const char *pn  = (const char *)sqlite3_column_text(stmt, 0);
 		const char *pv  = (const char *)sqlite3_column_text(stmt, 1);
 		time_t set_at   = (time_t)sqlite3_column_int64(stmt, 2);
 		const char *stt = (const char *)sqlite3_column_text(stmt, 3);
 
-		if(pn == NULL)
+		 if (pn == NULL)
 			continue;
 
 		/* Network-synchronised copy takes precedence */
-		if(propertyset_find(prop_list, pn) != NULL)
+		 if (propertyset_find(prop_list, pn) != NULL)
 			continue;
 
 		struct Property *prop =
 		    propertyset_add_raw(prop_list, pn, pv, stt, set_at);
-		if(prop != NULL)
+		 if (prop != NULL)
 			prop->persistent = true;
 	}
 	sqlite3_finalize(stmt);
@@ -1527,9 +1498,9 @@ flush_account_cb(const char *key, void *data, void *privdata)
 	struct svc_account *acct = data;
 	struct flush_cb_state *st = privdata;
 
-	if(acct->dirty)
+	 if (acct->dirty)
 	{
-		if(svc_db_account_save(acct))
+		 if (svc_db_account_save(acct))
 		{
 			acct->dirty = false;
 			st->count++;
@@ -1545,9 +1516,9 @@ flush_chanreg_cb(const char *key, void *data, void *privdata)
 	struct svc_chanreg *reg = data;
 	struct flush_cb_state *st = privdata;
 
-	if(reg->dirty)
+	 if (reg->dirty)
 	{
-		if(svc_db_chanreg_save(reg))
+		 if (svc_db_chanreg_save(reg))
 		{
 			reg->dirty = false;
 			st->count++;
@@ -1559,7 +1530,7 @@ flush_chanreg_cb(const char *key, void *data, void *privdata)
 int
 svc_db_flush_dirty(void)
 {
-	if(svc_db == NULL)
+	 if (svc_db == NULL)
 		return 0;
 
 	struct flush_cb_state st = { .count = 0 };
@@ -1580,7 +1551,7 @@ svc_db_flush_dirty(void)
 	op_radixtree_foreach(svc_account_dict, flush_account_cb, &st);
 	op_radixtree_foreach(svc_chanreg_dict, flush_chanreg_cb, &st);
 
-	if(st.count > 0)
+	 if (st.count > 0)
 		ilog(L_MAIN, "services_db: flushed %d dirty records", st.count);
 
 	return st.count;

@@ -82,7 +82,7 @@ static void h_services_channel_modes_set(hook_data_channel *hdata);
 void
 services_init(void)
 {
-	if(!services.enabled)
+	if (!services.enabled)
 		return;
 
 	/*
@@ -95,7 +95,7 @@ services_init(void)
 	svc_chanreg_dict = op_radixtree_create("svc_chanregs", irccasecanon);
 	svc_certfp_dict  = op_radixtree_create("svc_certfps",  irccasecanon);
 
-	if(!svc_db_init(services.db_path))
+	if (!svc_db_init(services.db_path))
 	{
 		ilog(L_MAIN, "services: FATAL: could not open database '%s'",
 		     services.db_path);
@@ -121,7 +121,7 @@ services_init(void)
 void
 services_shutdown(void)
 {
-	if(!services.enabled)
+	if (!services.enabled)
 		return;
 
 	remove_hook("can_join",          (hookfn)h_services_can_join);
@@ -132,7 +132,7 @@ services_shutdown(void)
 	svc_db_shutdown();
 
 	/* Free all channel registrations */
-	if(svc_chanreg_dict != NULL)
+	if (svc_chanreg_dict != NULL)
 	{
 		op_radixtree_iteration_state state;
 		struct svc_chanreg *reg;
@@ -146,7 +146,7 @@ services_shutdown(void)
 	}
 
 	/* Free all accounts (also cleans up svc_nick_dict entries) */
-	if(svc_account_dict != NULL)
+	if (svc_account_dict != NULL)
 	{
 		op_radixtree_iteration_state state;
 		struct svc_account *acct;
@@ -170,14 +170,14 @@ services_shutdown(void)
 void
 services_rehash(void)
 {
-	if(!services.enabled)
+	if (!services.enabled)
 		return;
 
 	/* Close and re-open the database; the in-memory trees stay intact
 	 * since only the DB handle changes during a simple rehash. */
 	svc_db_shutdown();
 
-	if(!svc_db_init(services.db_path))
+	if (!svc_db_init(services.db_path))
 		ilog(L_MAIN, "services: rehash: could not reopen database '%s'",
 		     services.db_path);
 	else
@@ -236,7 +236,7 @@ services_enter_standalone_mode(void)
 const char *
 services_mode_name(svcs_mode_t m)
 {
-	switch(m)
+	switch (m)
 	{
 	case SVCS_MODE_HUB:        return "HUB";
 	case SVCS_MODE_CONNECTED:  return "CONNECTED";
@@ -253,7 +253,7 @@ services_mode_name(svcs_mode_t m)
 struct svc_account *
 svc_account_find(const char *name)
 {
-	if(svc_account_dict == NULL || name == NULL)
+	if (svc_account_dict == NULL || name == NULL)
 		return NULL;
 	return op_radixtree_retrieve(svc_account_dict, name);
 }
@@ -261,11 +261,11 @@ svc_account_find(const char *name)
 struct svc_account *
 svc_account_find_nick(const char *nick)
 {
-	if(svc_nick_dict == NULL || nick == NULL)
+	if (svc_nick_dict == NULL || nick == NULL)
 		return NULL;
 
 	struct svc_nick *sn = op_radixtree_retrieve(svc_nick_dict, nick);
-	if(sn == NULL)
+	if (sn == NULL)
 		return NULL;
 
 	return op_radixtree_retrieve(svc_account_dict, sn->account);
@@ -285,7 +285,7 @@ svc_account_find_nick(const char *nick)
 struct svc_account *
 svc_account_find_certfp(const char *certfp)
 {
-	if(svc_certfp_dict == NULL || certfp == NULL)
+	if (svc_certfp_dict == NULL || certfp == NULL)
 		return NULL;
 
 	return op_radixtree_retrieve(svc_certfp_dict, certfp);
@@ -298,28 +298,27 @@ svc_account_find_certfp(const char *certfp)
 struct svc_account *
 svc_account_create(const char *name, const char *passhash, const char *email)
 {
-	if(name == NULL || *name == '\0')
+	if (name == NULL || *name == '\0')
 		return NULL;
 
 	/* Refuse to create a duplicate */
-	if(svc_account_find(name) != NULL)
+	if (svc_account_find(name) != NULL)
 		return NULL;
 
 	/* op_malloc wraps calloc(1, size), so memory is already zeroed */
 	struct svc_account *acct = op_malloc(sizeof *acct);
 
 	op_strlcpy(acct->name, name, sizeof acct->name);
-	if(passhash && *passhash)
+	if (passhash && *passhash)
 		op_strlcpy(acct->passhash, passhash, sizeof acct->passhash);
-	if(email && *email)
+	if (email && *email)
 		op_strlcpy(acct->email, email, sizeof acct->email);
 	acct->registered_ts = op_current_time();
 	op_strlcpy(acct->language, "en", sizeof acct->language);
-	acct->dirty = false;
 
 	op_radixtree_add(svc_account_dict, acct->name, acct);
 
-	if(!svc_db_account_save(acct))
+	if (!svc_db_account_save(acct))
 	{
 		op_radixtree_delete(svc_account_dict, acct->name);
 		op_free(acct);
@@ -337,7 +336,7 @@ svc_account_create(const char *name, const char *passhash, const char *email)
 void
 svc_account_free(struct svc_account *acct)
 {
-	if(acct == NULL)
+	if (acct == NULL)
 		return;
 
 	op_dlink_node *ptr, *nptr;
@@ -353,7 +352,7 @@ svc_account_free(struct svc_account *acct)
 	{
 		struct svc_certfp *scf = ptr->data;
 		/* Keep secondary certfp dict consistent */
-		if(svc_certfp_dict != NULL)
+		if (svc_certfp_dict != NULL)
 			op_radixtree_delete(svc_certfp_dict, scf->fingerprint);
 		op_dlinkDelete(ptr, &acct->certfps);
 		op_free(scf);
@@ -383,7 +382,7 @@ svc_account_free(struct svc_account *acct)
 struct svc_chanreg *
 svc_chanreg_find(const char *channel)
 {
-	if(svc_chanreg_dict == NULL || channel == NULL)
+	if (svc_chanreg_dict == NULL || channel == NULL)
 		return NULL;
 	return op_radixtree_retrieve(svc_chanreg_dict, channel);
 }
@@ -391,10 +390,10 @@ svc_chanreg_find(const char *channel)
 struct svc_chanreg *
 svc_chanreg_create(const char *channel, const char *founder_name)
 {
-	if(channel == NULL || *channel == '\0' || founder_name == NULL)
+	if (channel == NULL || *channel == '\0' || founder_name == NULL)
 		return NULL;
 
-	if(svc_chanreg_find(channel) != NULL)
+	if (svc_chanreg_find(channel) != NULL)
 		return NULL;
 
 	/* op_malloc wraps calloc(1, size), so memory is already zeroed */
@@ -403,11 +402,10 @@ svc_chanreg_create(const char *channel, const char *founder_name)
 	op_strlcpy(reg->channel, channel,      sizeof reg->channel);
 	op_strlcpy(reg->founder, founder_name, sizeof reg->founder);
 	reg->registered_ts = op_current_time();
-	reg->dirty         = false;
 
 	op_radixtree_add(svc_chanreg_dict, reg->channel, reg);
 
-	if(!svc_db_chanreg_save(reg))
+	if (!svc_db_chanreg_save(reg))
 	{
 		op_radixtree_delete(svc_chanreg_dict, reg->channel);
 		op_free(reg);
@@ -420,7 +418,7 @@ svc_chanreg_create(const char *channel, const char *founder_name)
 void
 svc_chanreg_free(struct svc_chanreg *reg)
 {
-	if(reg == NULL)
+	if (reg == NULL)
 		return;
 
 	op_dlink_node *ptr, *nptr;
@@ -455,24 +453,24 @@ svc_authenticate_password(const char *account_name, const char *password,
                           struct svc_account **out,
                           struct oper_conf **oper_out)
 {
-	if(out != NULL)
+	if (out != NULL)
 		*out = NULL;
-	if(oper_out != NULL)
+	if (oper_out != NULL)
 		*oper_out = NULL;
 
-	if(account_name == NULL || password == NULL)
+	if (account_name == NULL || password == NULL)
 		return false;
 
 	struct svc_account *acct = svc_account_find(account_name);
-	if(acct == NULL)
+	if (acct == NULL)
 		return false;
 
 	/* Cert-only accounts have an empty passhash */
-	if(acct->passhash[0] == '\0')
+	if (acct->passhash[0] == '\0')
 		return false;
 
 	/* Suspended accounts are not allowed to authenticate */
-	if(acct->flags & ACCT_SUSPENDED)
+	if (acct->flags & ACCT_SUSPENDED)
 		return false;
 
 	/*
@@ -484,13 +482,13 @@ svc_authenticate_password(const char *account_name, const char *password,
 	 * SASLONLY flag merely prevents NS IDENTIFY (handled in nickserv.c).
 	 */
 	const char *computed = op_crypt(password, acct->passhash);
-	if(computed == NULL || strcmp(computed, acct->passhash) != 0)
+	if (computed == NULL || strcmp(computed, acct->passhash) != 0)
 		return false;
 
-	if(out != NULL)
+	if (out != NULL)
 		*out = acct;
 
-	if(oper_out != NULL && acct->oper_block[0] != '\0')
+	if (oper_out != NULL && acct->oper_block[0] != '\0')
 		*oper_out = oper_find_by_name(acct->oper_block);
 
 	return true;
@@ -512,57 +510,52 @@ svc_authenticate_certfp(const char *certfp, const char *account_hint,
                         struct svc_account **out,
                         struct oper_conf **oper_out)
 {
-	if(out != NULL)
+	if (out != NULL)
 		*out = NULL;
-	if(oper_out != NULL)
+	if (oper_out != NULL)
 		*oper_out = NULL;
 
-	if(certfp == NULL)
+	if (certfp == NULL)
 		return false;
 
 	struct svc_account *acct = NULL;
 
-	if(account_hint != NULL && *account_hint != '\0')
+	if (account_hint != NULL && *account_hint != '\0')
 	{
 		/* Caller supplied an explicit account name (SASL authzid) */
 		acct = svc_account_find(account_hint);
-		if(acct == NULL)
+		if (acct != NULL)
 		{
 			/*
-			 * No account matches the hint.  Try oper blocks in case
-			 * the authzid is an oper block name, not an account name.
+			 * Verify the certfp belongs to this account.  Use the
+			 * secondary svc_certfp_dict for an O(1) comparison instead
+			 * of an O(n) scan through acct->certfps.
 			 */
-			goto try_oper;
+			struct svc_account *fp_acct = svc_account_find_certfp(certfp);
+			if (fp_acct == NULL || fp_acct != acct)
+				acct = NULL;
 		}
-
-		/* Verify the certfp belongs to this account.  Use the secondary
-		 * svc_certfp_dict index for an O(1) pointer comparison instead
-		 * of an O(n) linear scan through acct->certfps.                */
-		struct svc_account *fp_acct = svc_account_find_certfp(certfp);
-		if(fp_acct == NULL || fp_acct != acct)
-			acct = NULL;
 	}
 	else
 	{
-		/* Auto-discover by scanning all accounts */
+		/* Auto-discover by fingerprint */
 		acct = svc_account_find_certfp(certfp);
 	}
 
-	if(acct != NULL)
+	if (acct != NULL)
 	{
-		if(acct->flags & ACCT_SUSPENDED)
+		if (acct->flags & ACCT_SUSPENDED)
 			return false;
 
-		if(out != NULL)
+		if (out != NULL)
 			*out = acct;
 
-		if(oper_out != NULL && acct->oper_block[0] != '\0')
+		if (oper_out != NULL && acct->oper_block[0] != '\0')
 			*oper_out = oper_find_by_name(acct->oper_block);
 
 		return true;
 	}
 
-try_oper:
 	/*
 	 * No account matched.  Check whether a certfp-only oper block claims
 	 * this fingerprint.  We cannot call oper_find_certfp_match() here
@@ -570,17 +563,17 @@ try_oper:
 	 * we walk oper_conf_list looking for CERTFP_ONLY blocks whose certfp
 	 * matches the supplied fingerprint string.
 	 */
-	if(oper_out != NULL)
+	if (oper_out != NULL)
 	{
 		op_dlink_node *ptr;
 		OP_DLINK_FOREACH(ptr, oper_conf_list.head)
 		{
 			struct oper_conf *oper_p = ptr->data;
-			if(!IsOperConfCertFPOnly(oper_p))
+			if (!IsOperConfCertFPOnly(oper_p))
 				continue;
-			if(oper_p->certfp == NULL)
+			if (oper_p->certfp == NULL)
 				continue;
-			if(op_strcasecmp(oper_p->certfp, certfp) == 0)
+			if (op_strcasecmp(oper_p->certfp, certfp) == 0)
 			{
 				*oper_out = oper_p;
 				/* *out remains NULL — no account association */
@@ -607,11 +600,11 @@ try_oper:
 static bool
 match_entity(struct Client *client_p, const char *entity)
 {
-	if(entity == NULL || *entity == '\0')
+	if (entity == NULL || *entity == '\0')
 		return false;
 
 	/* If entity contains '@' treat it as a user@host glob */
-	if(strchr(entity, '@') != NULL)
+	if (strchr(entity, '@') != NULL)
 	{
 		char uhost[USERLEN + HOSTLEN + 2];
 		snprintf(uhost, sizeof uhost, "%s@%s",
@@ -620,7 +613,7 @@ match_entity(struct Client *client_p, const char *entity)
 	}
 
 	/* Otherwise it is an account name: compare against suser */
-	if(client_p->user == NULL)
+	if (client_p->user == NULL)
 		return false;
 	return (op_strcasecmp(entity, client_p->user->suser) == 0);
 }
@@ -642,20 +635,20 @@ match_entity(struct Client *client_p, const char *entity)
 static void
 h_services_can_join(hook_data_channel *hdata)
 {
-	if(!services.enabled || services.paused)
+	if (!services.enabled || services.paused)
 		return;
 
-	if(hdata == NULL || hdata->client == NULL || hdata->chptr == NULL)
+	if (hdata == NULL || hdata->client == NULL || hdata->chptr == NULL)
 		return;
 
-	if(!MyClient(hdata->client))
+	if (!MyClient(hdata->client))
 		return;
 
 	struct Client  *client_p = hdata->client;
 	struct Channel *chptr    = hdata->chptr;
 
 	struct svc_chanreg *reg = svc_chanreg_find(chptr->chname);
-	if(reg == NULL)
+	if (reg == NULL)
 		return;
 
 	/* --- 1. Founder key bypass ----------------------------------------- */
@@ -667,33 +660,33 @@ h_services_can_join(hook_data_channel *hdata)
 	 * This preserves the invariant: the registered owner can never be
 	 * permanently locked out of their channel, even if operators change +k.
 	 */
-	if(hdata->approved == ERR_BADCHANNELKEY && client_p->user != NULL
+	if (hdata->approved == ERR_BADCHANNELKEY && client_p->user != NULL
 	   && client_p->user->suser[0] != '\0')
 	{
 		const char *suser = client_p->user->suser;
 		bool bypass = false;
 
 		/* Primary founder field — fastest check */
-		if(irccmp(reg->founder, suser) == 0)
+		if (irccmp(reg->founder, suser) == 0)
 			bypass = true;
 
 		/* Access list: CA_FOUNDER or CA_STAFF also get key bypass */
-		if(!bypass)
+		if (!bypass)
 		{
 			op_dlink_node *ptr;
 			OP_DLINK_FOREACH(ptr, reg->access.head)
 			{
 				struct svc_chanaccess *ca = ptr->data;
-				if(!(ca->flags & (CA_FOUNDER | CA_STAFF)))
+				if (!(ca->flags & (CA_FOUNDER | CA_STAFF)))
 					continue;
-				if(irccmp(ca->entity, suser) != 0)
+				if (irccmp(ca->entity, suser) != 0)
 					continue;
 				bypass = true;
 				break;
 			}
 		}
 
-		if(bypass)
+		if (bypass)
 		{
 			hdata->approved = 0;
 			svc_notice(client_p, "ChanServ",
@@ -704,7 +697,7 @@ h_services_can_join(hook_data_channel *hdata)
 	}
 
 	/* If join is still blocked for any reason, don't apply AKICK */
-	if(hdata->approved != 0)
+	if (hdata->approved != 0)
 		return;
 
 	/* --- 2. AKICK check ----------------------------------------------- */
@@ -713,9 +706,9 @@ h_services_can_join(hook_data_channel *hdata)
 		OP_DLINK_FOREACH(ptr, reg->access.head)
 		{
 			struct svc_chanaccess *ca = ptr->data;
-			if(!(ca->flags & CA_AKICK))
+			if (!(ca->flags & CA_AKICK))
 				continue;
-			if(!match_entity(client_p, ca->entity))
+			if (!match_entity(client_p, ca->entity))
 				continue;
 
 			/* Veto the join */
@@ -729,7 +722,7 @@ h_services_can_join(hook_data_channel *hdata)
 	 * Only users who are identified to a registered account may join.
 	 * Opers with IsOper() are exempt (services staff access).
 	 */
-	if((reg->flags & CHANREG_RESTRICTED)
+	if ((reg->flags & CHANREG_RESTRICTED)
 	   && !IsOper(client_p)
 	   && (client_p->user == NULL || client_p->user->suser[0] == '\0'))
 	{
@@ -746,31 +739,31 @@ h_services_can_join(hook_data_channel *hdata)
 	 * Only users who appear on the channel's access list may join.
 	 * Opers and the registered founder are always admitted.
 	 */
-	if(reg->flags & CHANREG_SECURE)
+	if (reg->flags & CHANREG_SECURE)
 	{
-		if(IsOper(client_p))
+		if (IsOper(client_p))
 			return; /* oper always gets in */
-		if(client_p->user != NULL && client_p->user->suser[0] != '\0'
+		if (client_p->user != NULL && client_p->user->suser[0] != '\0'
 		   && irccmp(reg->founder, client_p->user->suser) == 0)
 			return; /* founder always gets in */
 
 		bool on_list = false;
-		if(client_p->user != NULL && client_p->user->suser[0] != '\0')
+		if (client_p->user != NULL && client_p->user->suser[0] != '\0')
 		{
 			op_dlink_node *ptr;
 			OP_DLINK_FOREACH(ptr, reg->access.head)
 			{
 				struct svc_chanaccess *ca = ptr->data;
-				if(ca->flags & CA_AKICK)
+				if (ca->flags & CA_AKICK)
 					continue;
-				if(match_entity(client_p, ca->entity))
+				if (match_entity(client_p, ca->entity))
 				{
 					on_list = true;
 					break;
 				}
 			}
 		}
-		if(!on_list)
+		if (!on_list)
 		{
 			hdata->approved = ERR_INVITEONLYCHAN;
 			svc_notice(client_p, "ChanServ",
@@ -793,20 +786,20 @@ h_services_can_join(hook_data_channel *hdata)
 static void
 h_services_post_join(hook_data_channel_activity *hdata)
 {
-	if(!services.enabled || services.paused)
+	if (!services.enabled || services.paused)
 		return;
 
-	if(hdata == NULL || hdata->client == NULL || hdata->chptr == NULL)
+	if (hdata == NULL || hdata->client == NULL || hdata->chptr == NULL)
 		return;
 
-	if(!MyClient(hdata->client))
+	if (!MyClient(hdata->client))
 		return;
 
 	struct Client  *client_p = hdata->client;
 	struct Channel *chptr    = hdata->chptr;
 
 	struct svc_chanreg *reg = svc_chanreg_find(chptr->chname);
-	if(reg == NULL)
+	if (reg == NULL)
 		return;
 
 	/* --- 1. Auto-modes ------------------------------------------------- */
@@ -818,58 +811,54 @@ h_services_post_join(hook_data_channel_activity *hdata)
 		OP_DLINK_FOREACH(ptr, reg->access.head)
 		{
 			struct svc_chanaccess *ca = ptr->data;
-			if(ca->flags & CA_AKICK)
+			if (ca->flags & CA_AKICK)
 				continue;
-			if(!match_entity(client_p, ca->entity))
+			if (!match_entity(client_p, ca->entity))
 				continue;
-			if(ca->flags <= best_ca)
+			if (ca->flags <= best_ca)
 				continue;
 
 			best_ca = ca->flags;
 
 			/*
-			 * Map CA_* tiers to IRCX membership flags.
-			 *
-			 * This codebase uses CHFL_OWNER (mode 'q') for channel
-			 * owner and CHFL_CHANOP (mode 'o') for operator.  There
-			 * is no +a/+h mode; CA_PROTECT collapses to owner and
-			 * CA_HALFOP collapses to op.
-			 *
-			 * CHFL_OWNER implies CHFL_CHANOP (chm_admin sets both).
+			 * Map CA access tiers to IRCX membership flags.
+			 * CA_PROTECT collapses to owner (+q); CA_HALFOP to op (+o).
+			 * CHFL_OWNER | CHFL_CHANOP are set together since owner
+			 * implies channel operator status.
 			 */
-			if(ca->flags & (CA_FOUNDER | CA_OWNER | CA_PROTECT))
+			if (ca->flags & (CA_FOUNDER | CA_OWNER | CA_PROTECT))
 				best_mode = CHFL_OWNER | CHFL_CHANOP;
-			else if(ca->flags & (CA_OP | CA_HALFOP))
+			else if (ca->flags & (CA_OP | CA_HALFOP))
 				best_mode = CHFL_CHANOP;
-			else if(ca->flags & CA_VOICE)
+			else if (ca->flags & CA_VOICE)
 				best_mode = CHFL_VOICE;
 		}
 
 		/* Also check the primary founder field */
-		if(best_ca == 0
+		if (best_ca == 0
 		   && client_p->user != NULL && client_p->user->suser[0] != '\0'
 		   && irccmp(reg->founder, client_p->user->suser) == 0)
 		{
 			best_mode = CHFL_OWNER | CHFL_CHANOP;
 		}
 
-		if(best_mode != 0)
+		if (best_mode != 0)
 		{
 			/* Respect ACCT_NOOP — user opted out of auto-modes */
 			bool noop = false;
-			if(client_p->user != NULL && client_p->user->suser[0])
+			if (client_p->user != NULL && client_p->user->suser[0])
 			{
 				struct svc_account *acct =
 				    svc_account_find(client_p->user->suser);
-				if(acct != NULL && (acct->flags & ACCT_NOOP))
+				if (acct != NULL && (acct->flags & ACCT_NOOP))
 					noop = true;
 			}
 
-			if(!noop)
+			if (!noop)
 			{
 				struct membership *msptr =
 				    find_channel_membership(chptr, client_p);
-				if(msptr != NULL)
+				if (msptr != NULL)
 				{
 					msptr->flags |= best_mode;
 
@@ -922,9 +911,9 @@ h_services_post_join(hook_data_channel_activity *hdata)
 void
 svc_akick_enforce_channel(struct Channel *chptr, struct svc_chanreg *reg)
 {
-	if(chptr == NULL || reg == NULL)
+	if (chptr == NULL || reg == NULL)
 		return;
-	if(!services.enabled || services.paused)
+	if (!services.enabled || services.paused)
 		return;
 
 	op_dlink_node *mptr, *mnext;
@@ -934,22 +923,22 @@ svc_akick_enforce_channel(struct Channel *chptr, struct svc_chanreg *reg)
 		struct Client *target_p  = msptr->client_p;
 
 		/* Only kick local clients — remote servers handle their own */
-		if(!MyClient(target_p))
+		if (!MyClient(target_p))
 			continue;
 
 		/* Founders and opers are immune */
-		if(IsOper(target_p))
+		if (IsOper(target_p))
 			continue;
-		if(target_p->user && irccmp(reg->founder, target_p->user->suser) == 0)
+		if (target_p->user && irccmp(reg->founder, target_p->user->suser) == 0)
 			continue;
 
 		op_dlink_node *aptr;
 		OP_DLINK_FOREACH(aptr, reg->access.head)
 		{
 			struct svc_chanaccess *ca = aptr->data;
-			if(!(ca->flags & CA_AKICK))
+			if (!(ca->flags & CA_AKICK))
 				continue;
-			if(!match_entity(target_p, ca->entity))
+			if (!match_entity(target_p, ca->entity))
 				continue;
 
 			sendto_channel_local(NULL, ALL_MEMBERS, chptr,
@@ -968,6 +957,21 @@ svc_akick_enforce_channel(struct Channel *chptr, struct svc_chanreg *reg)
  * MODELOCK enforcement
  * ---------------------------------------------------------------------- */
 
+/* Mode bit → mode letter table used by svc_modelock_enforce() */
+static const struct { uint32_t bit; char letter; } mbits[] = {
+	{ MODE_NOPRIVMSGS, 'n' },
+	{ MODE_TOPICLIMIT, 't' },
+	{ MODE_SECRET,     's' },
+	{ MODE_MODERATED,  'm' },
+	{ MODE_INVITEONLY, 'i' },
+	{ MODE_PRIVATE,    'p' },
+	{ MODE_PERMANENT,  'P' },
+	{ MODE_OPMODERATE, 'z' },
+	{ MODE_FREEINVITE, 'g' },
+	{ MODE_FREETARGET, 'F' },
+	{ MODE_DISFORWARD, 'Q' },
+};
+
 /*
  * h_services_channel_modes_set — "channel_modes_set" hook.
  *
@@ -978,13 +982,13 @@ svc_akick_enforce_channel(struct Channel *chptr, struct svc_chanreg *reg)
 static void
 h_services_channel_modes_set(hook_data_channel *hdata)
 {
-	if(!services.enabled || services.paused)
+	if (!services.enabled || services.paused)
 		return;
-	if(hdata == NULL || hdata->chptr == NULL)
+	if (hdata == NULL || hdata->chptr == NULL)
 		return;
 
 	struct svc_chanreg *reg = svc_chanreg_find(hdata->chptr->chname);
-	if(reg == NULL)
+	if (reg == NULL)
 		return;
 
 	svc_modelock_enforce(hdata->chptr, reg);
@@ -1001,9 +1005,9 @@ h_services_channel_modes_set(hook_data_channel *hdata)
 void
 svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg)
 {
-	if(chptr == NULL || reg == NULL)
+	if (chptr == NULL || reg == NULL)
 		return;
-	if(reg->mlock_on == 0 && reg->mlock_off == 0
+	if (reg->mlock_on == 0 && reg->mlock_off == 0
 	   && reg->mlock_limit == 0 && reg->mlock_key[0] == '\0')
 		return;
 
@@ -1017,7 +1021,7 @@ svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg)
 	bool fix_key   = (reg->mlock_key[0] != '\0'
 	                  && strcmp(chptr->mode.key, reg->mlock_key) != 0);
 
-	if(need_set == 0 && need_unset == 0 && !fix_limit && !fix_key)
+	if (need_set == 0 && need_unset == 0 && !fix_limit && !fix_key)
 		return; /* already compliant */
 
 	char modebuf[MODEBUFLEN];
@@ -1025,37 +1029,24 @@ svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg)
 	int  mi = 0, pi = 0;
 
 	/* Build +<modes> string */
-	if(need_set || fix_limit || fix_key)
+	if (need_set || fix_limit || fix_key)
 	{
 		modebuf[mi++] = '+';
 
 		/* Iterate common channel mode bits */
-		static const struct { uint32_t bit; char letter; } mbits[] = {
-			{ MODE_NOPRIVMSGS, 'n' },
-			{ MODE_TOPICLIMIT, 't' },
-			{ MODE_SECRET,     's' },
-			{ MODE_MODERATED,  'm' },
-			{ MODE_INVITEONLY, 'i' },
-			{ MODE_PRIVATE,    'p' },
-			{ MODE_PERMANENT,  'P' },
-			{ MODE_OPMODERATE, 'z' },
-			{ MODE_FREEINVITE, 'g' },
-			{ MODE_FREETARGET, 'F' },
-			{ MODE_DISFORWARD, 'Q' },
-		};
-		for(size_t j = 0; j < ARRAY_SIZE(mbits); j++)
+		for (size_t j = 0; j < ARRAY_SIZE(mbits); j++)
 		{
-			if(need_set & mbits[j].bit)
+			if (need_set & mbits[j].bit)
 				modebuf[mi++] = mbits[j].letter;
 		}
 
-		if(fix_limit)
+		if (fix_limit)
 		{
 			modebuf[mi++] = 'l';
 			pi += snprintf(parabuf + pi, sizeof parabuf - pi,
 			               "%d ", reg->mlock_limit);
 		}
-		if(fix_key)
+		if (fix_key)
 		{
 			modebuf[mi++] = 'k';
 			pi += snprintf(parabuf + pi, sizeof parabuf - pi,
@@ -1064,40 +1055,27 @@ svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg)
 	}
 
 	/* Build -<modes> string */
-	if(need_unset)
+	if (need_unset)
 	{
 		modebuf[mi++] = '-';
 
-		static const struct { uint32_t bit; char letter; } mbits[] = {
-			{ MODE_NOPRIVMSGS, 'n' },
-			{ MODE_TOPICLIMIT, 't' },
-			{ MODE_SECRET,     's' },
-			{ MODE_MODERATED,  'm' },
-			{ MODE_INVITEONLY, 'i' },
-			{ MODE_PRIVATE,    'p' },
-			{ MODE_PERMANENT,  'P' },
-			{ MODE_OPMODERATE, 'z' },
-			{ MODE_FREEINVITE, 'g' },
-			{ MODE_FREETARGET, 'F' },
-			{ MODE_DISFORWARD, 'Q' },
-		};
-		for(size_t j = 0; j < ARRAY_SIZE(mbits); j++)
+		for (size_t j = 0; j < ARRAY_SIZE(mbits); j++)
 		{
-			if(need_unset & mbits[j].bit)
+			if (need_unset & mbits[j].bit)
 				modebuf[mi++] = mbits[j].letter;
 		}
 	}
 
 	modebuf[mi] = '\0';
-	if(pi > 0 && parabuf[pi - 1] == ' ')
+	if (pi > 0 && parabuf[pi - 1] == ' ')
 		parabuf[--pi] = '\0';
 	else
 		parabuf[pi] = '\0';
 
-	if(mi == 0)
+	if (mi == 0)
 		return;
 
-	if(pi > 0)
+	if (pi > 0)
 		sendto_channel_local(NULL, ALL_MEMBERS, chptr,
 		                     ":%s MODE %s %s %s",
 		                     me.name, chptr->chname, modebuf, parabuf);
@@ -1114,9 +1092,9 @@ svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg)
 	/* Apply the mode changes to the live channel struct */
 	chptr->mode.mode |= reg->mlock_on;
 	chptr->mode.mode &= ~reg->mlock_off;
-	if(fix_limit)
+	if (fix_limit)
 		chptr->mode.limit = reg->mlock_limit;
-	if(fix_key)
+	if (fix_key)
 		op_strlcpy(chptr->mode.key, reg->mlock_key,
 		           sizeof chptr->mode.key);
 }
@@ -1128,17 +1106,17 @@ svc_modelock_enforce(struct Channel *chptr, struct svc_chanreg *reg)
 void
 svc_topic_restore(struct Channel *chptr, struct svc_chanreg *reg)
 {
-	if(chptr == NULL || reg == NULL)
+	if (chptr == NULL || reg == NULL)
 		return;
 
-	if(!(reg->flags & CHANREG_KEEPTOPIC))
+	if (!(reg->flags & CHANREG_KEEPTOPIC))
 		return;
 
-	if(reg->topic[0] == '\0')
+	if (reg->topic[0] == '\0')
 		return;
 
 	/* Only restore when the live channel has no topic */
-	if(chptr->topic != NULL && chptr->topic[0] != '\0')
+	if (chptr->topic != NULL && chptr->topic[0] != '\0')
 		return;
 
 	/* Set the topic on the live channel struct */
@@ -1170,7 +1148,7 @@ svc_topic_restore(struct Channel *chptr, struct svc_chanreg *reg)
 struct oper_conf *
 svc_account_oper_conf(struct svc_account *acct)
 {
-	if(acct == NULL || acct->oper_block[0] == '\0')
+	if (acct == NULL || acct->oper_block[0] == '\0')
 		return NULL;
 	return oper_find_by_name(acct->oper_block);
 }
@@ -1189,9 +1167,9 @@ void
 svc_notice(struct Client *target_p, const char *service,
            const char *fmt, ...)
 {
-	if(target_p == NULL || service == NULL || fmt == NULL)
+	if (target_p == NULL || service == NULL || fmt == NULL)
 		return;
-	if(!MyClient(target_p))
+	if (!MyClient(target_p))
 		return;
 
 	char msg[BUFSIZE];
@@ -1212,13 +1190,13 @@ svc_notice(struct Client *target_p, const char *service,
 void
 svc_memo_deliver_notice(struct Client *client_p, struct svc_account *acct)
 {
-	if(client_p == NULL || acct == NULL)
+	if (client_p == NULL || acct == NULL)
 		return;
 
 	op_dlink_list memos;
 	memset(&memos, 0, sizeof memos);
 
-	if(!svc_db_memo_load_for(acct->name, &memos))
+	if (!svc_db_memo_load_for(acct->name, &memos))
 		return;
 
 	int unread = 0;
@@ -1226,7 +1204,7 @@ svc_memo_deliver_notice(struct Client *client_p, struct svc_account *acct)
 	OP_DLINK_FOREACH(ptr, memos.head)
 	{
 		struct svc_memo *m = ptr->data;
-		if(!m->read)
+		if (!m->read)
 			unread++;
 	}
 
@@ -1238,7 +1216,7 @@ svc_memo_deliver_notice(struct Client *client_p, struct svc_account *acct)
 		op_free(m);
 	}
 
-	if(unread > 0)
+	if (unread > 0)
 		svc_notice(client_p, "MemoServ",
 		           "You have %d unread memo%s. "
 		           "Use /MS LIST to read them.",
