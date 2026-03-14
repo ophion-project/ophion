@@ -71,6 +71,7 @@ The bridge has three layers:
        sendto_one(client_cap, text)              → None
        sendto_channel_local(chan_cap, text)       → None
        broadcast_local(text)                      → None  (all local IsPerson clients)
+       sendto_channel_cap(chan_cap, cap_name, t)  → None  (local members with cap only)
 
    Lookups:
        find_client(nick)                          → Client capsule or None
@@ -81,6 +82,8 @@ The bridge has three layers:
        me_name()                                  → str
        me_id()                                    → str
        uptime()                                   → int  (seconds since startup_time)
+       make_msgid()                               → str  (unique base-62 IRCv3 msgid)
+       server_time_now()                          → str  (UTC ISO 8601, e.g. "2026-01-01T00:00:00.000Z")
 
    Logging:
        ilog(level_int, text)                      → None
@@ -90,6 +93,7 @@ The bridge has three layers:
    Network enumeration:
        all_clients()                              → list of Client capsules (all persons)
        local_clients()                            → list of Client capsules (local only)
+       all_channels()                             → list of Channel capsules (all channels)
        channel_members(ch_cap)                    → list of Client capsules
        channel_local_members(ch_cap)              → list of Client capsules (local only)
 
@@ -107,6 +111,9 @@ The bridge has three layers:
        client_membership_flags(cap, ch_cap)       → int  (CHFL_* bitmask)
        client_ts(cap)                             → int  (tsinfo / nick timestamp)
        client_realhost(cap)                       → str  (orighost before vhost)
+       client_away(cap)                           → str | None  (away message, or None)
+       client_has_cap(cap, cap_name)              → bool  (True if cap negotiated)
+       client_cap_list(cap)                       → list[str]  (negotiated cap names)
 
    Channel attributes:
        channel_name(cap)      channel_topic(cap)
@@ -213,7 +220,10 @@ pymod_unload(mod)
     - Calls moddeinit() on the module if it exists.
     - Removes all entries from py_cmd_table.
     - Calls mod_del_cmd() for each registered struct Message.
-    - Removes callables from hook handler lists and releases hook slots.
+    - Removes only this module's callables from hook handler lists.
+      Hook trampolines remain registered in the C hook chain; if no modules
+      share a slot the trampoline fires but the empty handler list is a no-op.
+    - Cancels all timers registered by this module.
     - Decrefs all Python objects and frees the struct pymod_state.
     (mod->version and mod->description are op_free()'d by unload_one_module()
     after pymod_unload() returns, since they were op_strdup()'d by pymod_load.)
@@ -297,7 +307,10 @@ Client proxy (ophion.Client):
                  realhost,      — hostname before dynamic vhost spoofing (orighost)
                  ts,            — nick timestamp (tsinfo)
                  hostmask,      — "nick!user@host"
-                 userhost       — "user@host"
+                 userhost,      — "user@host"
+                 away,          — away message string, or None if not away
+                 is_away,       — True if the client is currently marked away
+                 caps           — list of IRCv3 capability names the client has negotiated
     Methods:     send(text)            — send a raw IRC line
                  notice(text)          — NOTICE from server
                  numeric(num, *args)   — send numeric reply
@@ -310,6 +323,7 @@ Client proxy (ophion.Client):
                  is_in_channel(ch)     — bool
                  is_voiced_in(ch)      — bool (+v or higher)
                  is_op_in(ch)          — bool (+o or +q)
+                 has_cap(cap_name)     — bool (True if client negotiated cap)
 
 Channel proxy (ophion.Channel):
     Properties:  name (alias: chname), topic, member_count, modes,
@@ -324,17 +338,20 @@ Channel proxy (ophion.Channel):
                  invite(target)                — send INVITE to a local user
                  set_topic(text, setter)       — set the channel topic
 
-PseudoClient (returned by ophion.PseudoClient.create(...)):
-    Properties:  name, host, info, id, ident
-    Methods:     join(channel)        — join a channel
-                 part(channel)        — part a channel
-                 say(channel, text)   — PRIVMSG to channel
-                 notice(channel, t)   — NOTICE to channel
-                 send_to(client, t)   — PRIVMSG to a client
-                 voice_in(channel)    — give +v
-                 op_in(channel)       — give +o
-                 deop_in(channel)     — remove +o/+q
-                 quit(reason)         — remove the pseudo-client
+PseudoClient (returned by ophion.make_pseudo_client(...)):
+    Properties:  name (alias: nick), host, info, id, username
+    Methods:     join(channel)             — join a channel
+                 part(channel, reason)     — part a channel
+                 is_in_channel(channel)    — bool
+                 channels()               — list of Channel proxies
+                 privmsg(target, text)     — PRIVMSG to channel or nick
+                 notice(target, text)      — NOTICE to channel or nick
+                 numeric(client, num, ...) — send numeric to a Client proxy
+                 voice_in(channel)         — give +v
+                 op_in(channel)            — give +o
+                 deop_in(channel)          — remove +o/+q
+                 exit(reason)              — remove the pseudo-client
+                 as_client()              — return a Client proxy for this bot
 
 Server / utility:
     me.name, me.id
@@ -347,9 +364,13 @@ Server / utility:
     active_timers()               → list of active timer names (str)
     sendto_one(client, text)      → None
     sendto_channel(channel, text) → None
+    sendto_channel_cap(channel, cap_name, text)
+                                  → None  (local members with cap only)
     broadcast(text)               → None  (all local users)
     uptime()                      → int   (seconds)
     uptime_str()                  → str   (e.g. "3d 2h 14m 07s")
+    make_msgid()                  → str   (unique base-62 IRCv3 msgid)
+    server_time_now()             → str   (UTC ISO 8601, millisecond resolution)
     log(msg, level="main")        — write to ircd log (level: "main"|"server")
     snote(msg)                    — SNO_GENERAL broadcast to opers
     schedule(name, fn, interval)  — register a repeating timer
@@ -422,6 +443,37 @@ The install target for the ophion package is:
 
 The modules directory {prefix}/modules/python/ is also created by the
 install_emptydir() call in the top-level meson.build.
+
+
+IRCv3 companion package (ophion_ircv3/__init__.py)
+---------------------------------------------------
+
+The ophion_ircv3 package (python/ophion_ircv3/__init__.py) is an optional
+higher-level companion to ophion that provides ergonomic helpers for common
+IRCv3 features.  Import it alongside ophion:
+
+    import ophion
+    from ophion_ircv3 import (parse_tags, format_tags, Batch, LabeledResponse,
+                               MessageBuilder, tagged_send, requires_cap,
+                               requires_account, make_msgid, server_time_now,
+                               record_message, echo_to_self, ...)
+
+Key features (v0.2.0):
+  * Tag parsing / serialisation: parse_tags(), format_tags(), merge_tags()
+  * Standard Replies (IRCv3): fail(), warn(), note()
+  * BATCH framing: Batch context manager
+  * Labeled-response: LabeledResponse context manager
+  * Message builder (fluent API): MessageBuilder
+  * Typed-send helpers: tagged_send(), sendto_cap()
+  * Capability introspection: has_cap(), cap_list()
+  * Decorator shortcuts: @requires_cap(), @requires_account(), @cap_fallback()
+  * Typing notifications: send_typing(), send_typing_done(), send_typing_paused()
+  * Away / presence: is_away(), away_message()
+  * Chathistory-compatible message recording: record_message()
+  * Echo-message helper: echo_to_self()
+
+None of these require additional C code; they operate entirely through the
+existing ophion._ircd C bridge.
 
 
 Example module (python_modules/m_example.py)

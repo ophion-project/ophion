@@ -1,7 +1,7 @@
 /*
  * ircd/discordproc.c - Discord bridge helper process management
  *
- * Copyright (c) 2024 ophion contributors
+ * Copyright (c) 2024-2026 ophion contributors
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -1075,12 +1075,44 @@ start_discord_bridge(void)
 }
 
 /*
- * rehash_discord_bridge - called on REHASH.
- * Re-sends config to discordd (which may reconnect if token changed).
+ * rehash_discord_bridge - called on REHASH after new config is loaded.
+ *
+ * Handles all four transitions:
+ *   enabled → enabled:   resend token/channels; discordd reconnects if needed.
+ *   disabled → disabled: nothing to do.
+ *   enabled → disabled:  stop the helper and quit all phantoms.
+ *   disabled → enabled:  start the helper as if this were initial startup.
  */
 void
 rehash_discord_bridge(void)
 {
+	if(!discord_config.enabled ||
+	   EmptyString(discord_config.token) ||
+	   EmptyString(discord_config.guild_id))
+	{
+		/* Bridge is now disabled or misconfigured.  Tear it down. */
+		if(discord_helper != NULL)
+		{
+			discord_exit_all_phantoms();
+			op_helper_close(discord_helper);
+			discord_helper = NULL;
+			ilog(L_MAIN, "discord: bridge stopped on rehash");
+			sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				"Discord bridge stopped (disabled in config)");
+		}
+		return;
+	}
+
 	build_channel_maps();
-	discord_configure();
+
+	if(discord_helper == NULL)
+	{
+		/* Was disabled; now enabled — start fresh. */
+		start_discordd();
+	}
+	else
+	{
+		/* Already running — push updated config (token, channels). */
+		discord_configure();
+	}
 }

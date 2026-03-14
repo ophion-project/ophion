@@ -425,6 +425,47 @@ inetport(struct Listener *listener)
 	return 1;
 }
 
+/* Returns true if addr[0..N-1] matches listener->addr[0..N-1] exactly. */
+static bool
+listener_addrs_match(const struct Listener *listener,
+                     const struct op_sockaddr_storage *addr)
+{
+	for(int i = 0; i < (int)ARRAY_SIZE(listener->addr); i++)
+	{
+		if(GET_SS_FAMILY(&addr[i]) != GET_SS_FAMILY(&listener->addr[i]))
+			return false;
+
+		switch(GET_SS_FAMILY(&addr[i]))
+		{
+		case AF_INET:
+			{
+				const struct sockaddr_in *in4  = (const struct sockaddr_in *)&addr[i];
+				const struct sockaddr_in *lin4 = (const struct sockaddr_in *)&listener->addr[i];
+
+				if(in4->sin_addr.s_addr != lin4->sin_addr.s_addr ||
+				   in4->sin_port != lin4->sin_port)
+					return false;
+				break;
+			}
+
+		case AF_INET6:
+			{
+				const struct sockaddr_in6 *in6  = (const struct sockaddr_in6 *)&addr[i];
+				const struct sockaddr_in6 *lin6 = (const struct sockaddr_in6 *)&listener->addr[i];
+
+				if(!IN6_ARE_ADDR_EQUAL(&in6->sin6_addr, &lin6->sin6_addr) ||
+				   in6->sin6_port != lin6->sin6_port)
+					return false;
+				break;
+			}
+
+		default:
+			break;
+		}
+	}
+	return true;
+}
+
 static struct Listener *
 find_listener(struct op_sockaddr_storage *addr, int sctp)
 {
@@ -438,51 +479,13 @@ find_listener(struct op_sockaddr_storage *addr, int sctp)
 		if(listener->sctp != sctp)
 			continue;
 
-		for(int i = 0; i < (int)ARRAY_SIZE(listener->addr); i++)
-		{
-			if(GET_SS_FAMILY(&addr[i]) != GET_SS_FAMILY(&listener->addr[i]))
-				goto next;
-
-			switch(GET_SS_FAMILY(&addr[i]))
-			{
-			case AF_INET:
-				{
-					struct sockaddr_in *in4  = (struct sockaddr_in *)&addr[i];
-					struct sockaddr_in *lin4 = (struct sockaddr_in *)&listener->addr[i];
-
-					if(in4->sin_addr.s_addr != lin4->sin_addr.s_addr ||
-						in4->sin_port != lin4->sin_port)
-					{
-						goto next;
-					}
-					break;
-				}
-
-			case AF_INET6:
-				{
-					struct sockaddr_in6 *in6  = (struct sockaddr_in6 *)&addr[i];
-					struct sockaddr_in6 *lin6 = (struct sockaddr_in6 *)&listener->addr[i];
-
-					if(!IN6_ARE_ADDR_EQUAL(&in6->sin6_addr, &lin6->sin6_addr) ||
-						in6->sin6_port != lin6->sin6_port)
-					{
-						goto next;
-					}
-					break;
-				}
-
-			default:
-				break;
-			}
-		}
+		if(!listener_addrs_match(listener, addr))
+			continue;
 
 		if(listener->F == NULL)
 			last_closed = listener;
 		else
 			return listener;
-
-next:
-		continue;
 	}
 
 	return last_closed;
@@ -781,14 +784,21 @@ complete_connection(struct Client *new_client, op_fde_t *F, struct Listener *lis
 }
 
 /*
- * proxy_v2_read_cb - called when data arrives on a PROXY-protocol listener
- * before any IRC parsing.  Peeks at the socket, waits until a full PROXY v2
- * header is available, consumes it, updates the client's stored IP address to
- * the real (proxied) source, re-runs D-line/throttle checks against that real
- * IP, then hands off to complete_connection().
+ * proxy_v2_read_cb - consume the PROXY v2 header on a proxy = yes listener.
  *
- * If the header cannot be validated (wrong signature, version, or oversized),
- * the connection is dropped.
+ * Called as a read-ready callback before any IRC parsing.  Uses MSG_PEEK so
+ * it can be re-armed and called again if only a partial header has arrived
+ * (common on slow or rate-limited connections).  Once the full header is
+ * present it is consumed with a second recv(), the client's stored IP is
+ * replaced with the real source from the header, D-line / throttle checks
+ * are re-run against that real IP, and the connection is handed off to
+ * complete_connection().
+ *
+ * PROXY LOCAL (cmd 0x00) and any unrecognised commands are treated as
+ * pass-throughs: the LB source IP is kept and all per-client checks are
+ * skipped (LB health-check path).
+ *
+ * If the header fails signature or version validation it is dropped immediately.
  */
 static void
 proxy_v2_read_cb(op_fde_t *F, void *data)
@@ -860,8 +870,10 @@ proxy_v2_read_cb(op_fde_t *F, void *data)
 		return;
 	}
 
-	/* Consume exactly `total` bytes from the socket. */
-	recv(op_get_fd(F), buf, total, 0);
+	/* Consume exactly `total` bytes from the socket.
+	 * MSG_PEEK above confirmed the data is present; the return value is
+	 * intentionally discarded (the stream position is what matters). */
+	(void)recv(op_get_fd(F), buf, total, 0);
 
 	uint8_t cmd = hdr->ver_cmd & 0x0F;
 	uint8_t fam = hdr->fam;
@@ -899,9 +911,10 @@ proxy_v2_read_cb(op_fde_t *F, void *data)
 			memcpy(&client_p->localClient->ip, &sa6, sizeof(sa6));
 		}
 		/*
-		 * For UNSPEC (0x00) or Unix (0x31) families we have no routable
-		 * address to extract.  Keep the LB IP that was stored at accept()
-		 * time and fall through to complete_connection.
+		 * For UNSPEC (0x00) or Unix-domain (0x31) families there is no
+		 * routable client address to extract.  Keep the LB IP stored at
+		 * accept() time; D-line / throttle checks against it were already
+		 * bypassed by accept_precallback for trusted proxies.
 		 */
 
 		/* Update string representations with the real IP. */
@@ -961,8 +974,10 @@ proxy_v2_read_cb(op_fde_t *F, void *data)
 		}
 	}
 	/*
-	 * cmd == 0x00 LOCAL: health-check or loopback connection from the LB
-	 * itself.  No address replacement; all checks are skipped.
+	 * Any cmd other than 0x01 (PROXY) — including 0x00 (LOCAL, used for
+	 * LB health checks) and any future command codes — is treated as a
+	 * pass-through: the client address is left as the LB IP, all bans
+	 * and throttle checks are skipped, and the connection is accepted.
 	 */
 
 accepted:

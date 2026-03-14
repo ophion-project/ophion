@@ -86,8 +86,8 @@ struct pymod_state {
 	/* Commands registered by this module (for cleanup on unload).
 	 * A list of (cmd_upper, handler_type) tuples. */
 	PyObject *registered_cmds;  /* list of (str, int) tuples            */
-	/* Hook slots held by this module: list of slot indices (int) */
-	PyObject *registered_hooks; /* list of int slot indices             */
+	/* Hook callables held by this module: list of (slot_idx, callable) tuples. */
+	PyObject *registered_hooks; /* list of (int, callable) tuples       */
 	/* Timer names registered by this module: list of str */
 	PyObject *registered_timers;
 	/* Actual struct Message objects allocated for this module's commands.
@@ -1779,9 +1779,7 @@ _ircd_channel_remove_op(PyObject *self, PyObject *args)
 
 	/* Build mode string for exactly the flags being removed */
 	char modestr[4] = "+";
-	char params[NICKLEN * 2 + 4];
 	int  mlen = 1;
-	params[0] = '\0';
 
 	if (msptr->flags & CHFL_OWNER)  { modestr[mlen++] = 'q'; }
 	if (msptr->flags & CHFL_CHANOP) { modestr[mlen++] = 'o'; }
@@ -1791,7 +1789,7 @@ _ircd_channel_remove_op(PyObject *self, PyObject *args)
 	msptr->flags &= ~(CHFL_CHANOP | CHFL_OWNER);
 	channel_recompute_membership(msptr);
 
-	/* Build repeated nick/id params */
+	/* Build repeated nick/id params (one copy per flag being removed) */
 	char nick_params[NICKLEN * 3 + 8];
 	char id_params[IDLEN * 3 + 8];
 	nick_params[0] = id_params[0] = '\0';
@@ -1801,7 +1799,6 @@ _ircd_channel_remove_op(PyObject *self, PyObject *args)
 		if (id_params[0])   op_strlcat(id_params,  " ", sizeof(id_params));
 		op_strlcat(id_params, c->id,   sizeof(id_params));
 	}
-	(void)params;
 
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
 	                     ":%s MODE %s %s %s",
@@ -2171,13 +2168,22 @@ _ircd_sendto_channel_cap(PyObject *self, PyObject *args)
 	if (!ch) { PyErr_SetString(PyExc_ValueError, "invalid channel capsule"); return NULL; }
 
 	unsigned int cap_bit = capability_get(cli_capindex, cap_name, NULL);
+	/*
+	 * If cap_bit is 0 the capability is not registered on this server,
+	 * meaning no client can have negotiated it.  Return immediately so we
+	 * don't accidentally broadcast to every local member (which is what the
+	 * naive "if (cap_bit && !IsCapable(mc, cap_bit)) continue" would do
+	 * when cap_bit evaluates to zero).
+	 */
+	if (!cap_bit)
+		Py_RETURN_NONE;
 
 	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, ch->members.head) {
 		struct membership *ms = ptr->data;
 		struct Client     *mc = ms->client_p;
 		if (!MyConnect(mc)) continue;
-		if (cap_bit && !IsCapable(mc, cap_bit)) continue;
+		if (!IsCapable(mc, cap_bit)) continue;
 		sendto_one(mc, "%s", text);
 	}
 	Py_RETURN_NONE;

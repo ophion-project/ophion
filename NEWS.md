@@ -7,6 +7,206 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### Event system polish (2026)
+
+**`libop/src/event.c` — `op_event_io_register_all` re-registers events with stale delay**:
+When the I/O backend is reinitialized (e.g. after a signalfd re-setup),
+`op_event_io_register_all` re-registers every pending event by calling
+`op_io_sched_event(ev, ev->next)`.  `ev->next` was set to the original
+`when` at creation time and never updated — so after events had already
+fired and been rescheduled, the backend would re-register them with the
+original creation-time delay rather than the actual remaining time.
+The function now computes `ev->when - op_current_time()` to get the true
+remaining time before passing it to the backend.
+
+**`libop/src/event.c` — `op_event_frequency` jitter range comment wrong**:
+The function comment claimed the jitter range was "[2/3 * |f|, |f|]" but
+the actual formula produces "[2/3 * |f|, 4/3 * |f|]".  Corrected to match
+the code.
+
+**`modules/m_ircx_event.c` — duplicate file-header comment**:
+The module-level block comment appeared twice (lines 1–26 and 28–53), with
+the first copy being an older, incomplete version (missing OPERWALL and
+sno_routing entries).  The first copy has been removed.
+
+**`doc/technical/event.txt` — four documentation errors**:
+- `op_event_add` was described as "fires once and is automatically removed"
+  — it is a recurring event (fired every `when` seconds).  It is
+  `op_event_addonce` that fires once.
+- `op_event_addonce` was described as "Identical to op_event_add()" — it
+  is distinct: frequency=0 makes it a one-shot event.
+- `op_event_update` was described as unconditionally rescheduling to now+freq;
+  it only pulls the deadline forward if the new time is earlier.
+- `op_event_run` lacked the critical note that it is a no-op when the I/O
+  backend supports native timer delivery.
+- `op_event_next` was described as returning "number of seconds until" the
+  next event; it returns an absolute Unix timestamp (or -1 for no events).
+- Notes section claimed the `name` parameter "is referenced, not copied"
+  when it is in fact duplicated via `op_strndup`.
+
+**`help/opers/event` — wrong default mask**:
+The help text described the default subscription mask as "*!*@*$*"; the
+actual default set by `get_or_create_event_sub()` is "*".
+
+#### PROP and ACCESS polish (2026)
+
+**`modules/m_ircx_prop.c` — `ms_btprop` aborts burst on first unknown target**:
+The `\x1F`-delimited entry loop in `ms_btprop` used `return` in two places that
+should have been `continue`: `if (prop_match.prop_list == NULL) return;` and
+`if (creation_ts > prop_match.creation_ts) return;`.  A single unresolvable
+target name or a stale timestamp entry was silently discarding every remaining
+property in the same BTPROP message.  Both are now `continue` so the loop
+processes all entries regardless of individual failures.
+
+**`modules/m_ircx_prop_onjoin.c` — ONJOIN message targets the channel instead of the joiner**:
+`h_prop_channel_join` sent the ONJOIN welcome message as
+`PRIVMSG #channel` (source = channel, target = channel), which is not valid
+IRC — a channel cannot be a message source.  The ONPART handler in
+`m_ircx_prop_onpart.c` correctly targets `client_p->name` with NOTICE.
+ONJOIN now uses the same form: `NOTICE <joiner>` from the channel, consistent
+with how ONPART already behaves.
+
+**`modules/m_ircx_prop_entity_account.c` — `h_prop_match` backdates new account to zero**:
+When `account_find()` created a brand-new account record (`new == true`) and
+the incoming `prop_match->creation_ts` was zero, the `if (new && creation_ts)`
+branch was skipped and the `else if (creation_ts < target->creation_ts)` branch
+fired instead — setting the new account's creation timestamp to zero and
+clearing its (empty) prop list.  The `else if` now guards on
+`prop_match->creation_ts != 0`, preventing a zero timestamp from a malformed
+burst message from clobbering a freshly-created account record.
+
+**`modules/m_ircx_prop_user_profile.c` — `op_strcasestr` used for glob-pattern key filtering**:
+`h_prop_list_append` checked which virtual user properties to emit by calling
+`op_strcasestr(data->keys, "NICK")` (and similarly for COUNTRY/REGION/CITY/
+ASN/ASORG).  `op_strcasestr` is a substring search, not a glob match, so a
+filter of `NI*` would not match `NICK` and the property would be silently
+omitted.  All comparisons now use `match(data->keys, key)` (glob), consistent
+with the `key_matches()` helper already used in `m_ircx_prop_channel_builtins.c`.
+The missing `#include "match.h"` is also added.
+
+**`modules/m_ircx_access_server.c` — duplicate file-header comment**:
+The module-level block comment describing the `ACCESS *` sub-commands appeared
+twice in the file (identical text, lines 1–40 and 42–79).  The second copy
+has been removed.
+
+#### CPython bridge heavy polish (2026)
+
+**`ircd/pymod.c` — `_ircd_sendto_channel_cap` capability-filter bug**:
+`_ircd_sendto_channel_cap()` is documented as sending only to local channel
+members that have negotiated the named IRCv3 capability.  When the capability
+name was unknown to the server (`capability_get()` returning 0), the guard
+`if (cap_bit && !IsCapable(mc, cap_bit))` evaluated to `if (0 && ...)` which is
+always false — causing the message to be delivered to **every** local member
+regardless of capability.  The function now returns immediately with no sends
+when `cap_bit == 0`, matching the stated contract.
+
+**`ircd/pymod.c` — dead variable in `_ircd_channel_remove_op`**:
+A `char params[...]` variable was initialised to an empty string and then
+immediately silenced with `(void)params;` — leftover from an earlier revision.
+The variable served no purpose and has been removed.
+
+**`ircd/pymod.c` — struct comment fix**:
+The `registered_hooks` field of `struct pymod_state` was documented as "list of
+int slot indices" when in fact it stores `(slot_index, callable)` tuples (needed
+so that `pymod_unload()` can remove a specific module's callable without
+disturbing other modules sharing the same hook slot).
+
+**`python/ophion/__init__.py` — `server_time_now()` fallback bug**:
+The `_ircd is None` fallback (used in unit-test contexts) called
+`datetime.datetime.now()` **twice**: once to format the date/time string and a
+second time (without `timezone.utc`) to obtain the milliseconds.  The two calls
+could return different timestamps, and the second used local time rather than
+UTC.  Both calls are now replaced by a single `datetime.now(timezone.utc)`.
+
+**`python/ophion/__init__.py` — `Client.__eq__` / `Channel.__eq__`**:
+Each call to a C bridge function that returns a client or channel wraps the
+pointer in a **new** `PyCapsule` object.  Two `Client` proxies for the same
+underlying `struct Client*` therefore had different capsule identities, causing
+`client_a == client_b` to be `False` even though both represented the same
+connected user.  Equality and hashing are now based on the UID (for `Client`)
+and channel name (for `Channel`), so proxy objects compare correctly when
+collected in sets or used as dict keys.
+
+**`doc/technical/pymod.txt` — documentation corrections and additions**:
+- `pymod_unload` description: clarified that hook *trampolines* stay registered
+  in the C hook chain; only the Python callables for the unloading module are
+  removed.
+- `ophion._ircd` method table: added missing `sendto_channel_cap`,
+  `all_channels`, `client_away`, `client_has_cap`, `client_cap_list`,
+  `make_msgid`, `server_time_now`.
+- `PseudoClient` API table: corrected method names (`say` → `privmsg`,
+  `send_to` → `privmsg`/`notice`, `quit` → `exit`, `ident` → `username`);
+  added missing `is_in_channel()`, `channels()`, `as_client()`.
+- `Client` proxy properties: added `away`, `is_away`, `caps`, `has_cap()`.
+- `Server / utility` section: added `make_msgid()`, `server_time_now()`,
+  `sendto_channel_cap()`.
+- Added dedicated `ophion_ircv3` companion package section documenting the
+  IRCv3 helpers (tags, BATCH, LabeledResponse, MessageBuilder, etc.).
+
+#### Discord bridge polish (2026)
+
+**REHASH enable/disable transitions fixed** (`ircd/discordproc.c`):
+`rehash_discord_bridge()` previously only re-sent configuration to an
+already-running helper; it did not handle the cases where the bridge was
+enabled or disabled across a REHASH.
+
+- **enabled → disabled**: setting `enabled = no;` and sending REHASH now
+  properly stops the discordd helper (`op_helper_close`) and quits all
+  phantom IRC clients.  Previously the bridge kept running and the phantoms
+  remained connected indefinitely.
+- **disabled → enabled**: setting `enabled = yes;` and REHASHing now starts
+  discordd and begins bridging immediately, without requiring an ircd restart.
+- **enabled → enabled**: token/channel changes on rehash continue to work as
+  before (config is re-sent to the running helper).
+
+**`discordd.py` — `IrcdPipe` compatibility fixes**:
+- `IrcdPipe.open()` no longer accesses the private `_stream_reader` attribute
+  of `asyncio.StreamReaderProtocol`.  The reader is now created explicitly
+  (`asyncio.StreamReader()`) and passed directly to the protocol, avoiding
+  a CPython implementation detail that changed in Python 3.10.
+- The write side no longer uses `asyncio.StreamWriter.__init__`, whose public
+  constructor was deprecated in Python 3.10 and removed in 3.12.  The code
+  now holds only the write transport and calls `transport.write()` directly.
+
+**`discordd.py` — `send_message` rate-limit loop**:
+`DiscordREST.send_message()` previously retried HTTP 429 responses
+recursively; under sustained rate limiting this would exhaust the call stack.
+Retries are now implemented as a `for` loop capped at 3 attempts.  After 3
+consecutive 429 responses the message is dropped and a warning is logged.
+
+**Documentation fix** (`doc/features/discord.txt`):
+The "Discord edits/deletes in IRC" section incorrectly showed the edit
+notification format as `* Alice ([edit] text)` with spurious parentheses.
+The actual NOTICE format (from `handle_discordd_E`) is `* Alice [edit] text`.
+
+#### Load balancer (PROXY v2) polish (2026)
+
+**`listener.c` code quality improvements**
+
+- `find_listener()` now delegates per-address comparison to a new static
+  helper `listener_addrs_match()`, eliminating the multi-level `goto next`
+  pattern and making each function independently readable.
+
+- `proxy_v2_read_cb()` — the function that consumes the PROXY v2 binary
+  header for `proxy = yes` listeners — received several comment and style
+  cleanups:
+  - The function-header comment now explicitly documents the MSG_PEEK
+    re-arming strategy and the LOCAL / unknown-command pass-through path.
+  - The consuming `recv()` call is now cast to `(void)` to make the
+    intentional discard of its return value explicit.
+  - The comment describing the UNSPEC / Unix-domain address fall-through
+    path now also notes that D-line / throttle checks are skipped for that
+    path (they were already bypassed by `accept_precallback` for trusted
+    proxies, so no double-check is needed).
+  - The end-of-function comment distinguishing LOCAL (0x00) from PROXY (0x01)
+    now covers all non-PROXY command codes, not just 0x00.
+
+**`newconf.c` comment improvement**
+
+- `conf_begin_proxy_trusted()` now documents that a second `proxy_trusted{}`
+  block in the same config file replaces the first rather than extending it,
+  guiding operators to use multiple `ip =` lines within one block instead.
+
 #### Server linking polish and certfp-only auth (2026)
 
 **Certificate-fingerprint-only server links**

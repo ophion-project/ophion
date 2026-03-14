@@ -1,31 +1,4 @@
 /*
- * modules/m_ircx_event.c
- *
- * IRCX EVENT system per draft-pfenning-irc-extensions-04.
- *
- * EVENT ADD <event> [<mask>]  - subscribe to an event type
- * EVENT DELETE <event> [<mask>] - unsubscribe from an event type
- * EVENT LIST [<event>]        - list current event subscriptions
- *
- * Event types:
- *   CHANNEL  - channel create, destroy, topic, mode, property changes
- *   MEMBER   - join, part, kick, membership mode changes
- *   USER     - nick change, mode change, quit, kill, kline
- *   SERVER   - server connect/disconnect
- *   OPERSPY  - oper command usage (admin, info, links, motd, stats, trace,
- *              whois-on-oper, and operspy commands)
- *
- * Only IRC operators may subscribe to events.  The subscription mask is
- * matched against a per-event subject (nick!user@host, channel name, or
- * server name) using glob patterns.
- *
- * This replaces legacy oper monitoring tools: sno_channelcreate,
- * sno_farconnect, sno_globalkline, sno_globalnickchange, sno_globaloper,
- * sno_whois, spy_admin_notice, spy_info_notice, spy_links_notice,
- * spy_motd_notice, spy_stats_notice, spy_stats_p_notice, spy_trace_notice.
- */
-
-/*
  * IRCX EVENT system per draft-pfenning-irc-extensions-04.
  *
  * EVENT ADD <event> [<mask>]    - subscribe to an event type

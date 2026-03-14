@@ -170,7 +170,7 @@ op_event_find_delete(EVH *func, void *arg)
  * op_event_frequency
  *
  * Compute the effective next-fire delay.  A negative frequency means
- * apply jitter: the delay is randomised in the range [2/3 * |f|, |f|].
+ * apply jitter: the delay is randomised in the range [2/3 * |f|, 4/3 * |f|].
  */
 static inline time_t
 op_event_frequency(time_t frequency)
@@ -297,7 +297,8 @@ op_event_io_register_all(void)
 	OP_DLINK_FOREACH(ptr, event_list.head)
 	{
 		ev = ptr->data;
-		op_io_sched_event(ev, (int)ev->next);
+		time_t remaining = ev->when - op_current_time();
+		op_io_sched_event(ev, (int)(remaining > 0 ? remaining : 0));
 	}
 }
 

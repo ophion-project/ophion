@@ -14,13 +14,14 @@ API
   struct ev_entry *op_event_add(const char *name, EVH *func,
                                 void *arg, time_t when);
 
-Schedule 'func(arg)' to be called after 'when' seconds.  The event fires
-once and is automatically removed.  Returns an opaque handle.
+Schedule 'func(arg)' to be called every 'when' seconds.  The event fires
+repeatedly until cancelled.  Returns an opaque handle.
 
   struct ev_entry *op_event_addonce(const char *name, EVH *func,
                                     void *arg, time_t when);
 
-Identical to op_event_add().  The name distinguishes intent at call sites.
+Schedule 'func(arg)' to be called once, after 'when' seconds.  The event
+is automatically cancelled after it fires.  Returns an opaque handle.
 
   struct ev_entry *op_event_addish(const char *name, EVH *func,
                                    void *arg, time_t delta_ish);
@@ -41,13 +42,17 @@ event owner is being torn down and the handle is not available.
 
   void op_event_update(struct ev_entry *ev, time_t freq);
 
-Reschedule an existing event 'freq' seconds from now.  Used inside a
-recurring callback to re-arm itself without allocating a new handle.
+Change the repeat frequency of a live event.  If the new deadline
+(now + freq) is earlier than the current scheduled time, the event is
+also pulled forward to fire sooner; otherwise the existing scheduled time
+is kept and only future recurrences use the new frequency.
 
   void op_event_run(void);
 
-Fire all events whose deadline has passed.  Called by the main I/O loop
-before polling for I/O so that zero-delay events run first.
+Fire all events whose deadline has passed.  This is a no-op when the I/O
+backend supports native timer delivery (e.g. timerfd); in that case events
+are dispatched directly by the backend.  Only used with poll(2)-based
+backends that lack native timer support.
 
   void op_event_init(void);
 
@@ -55,8 +60,9 @@ Initialise the event subsystem.  Called once at startup by op_lib_init().
 
   time_t op_event_next(void);
 
-Return the number of seconds until the next scheduled event, or a large
-value if no events are pending.  Used to set the I/O poll timeout.
+Return the absolute Unix timestamp of the earliest pending event, or -1
+if no events are scheduled.  The caller subtracts the current time to
+compute the I/O poll timeout.
 
   void op_dump_events(void (*cb)(char *, void *), void *ptr);
 
@@ -113,8 +119,9 @@ Example: recurring 15-second housekeeping task
 Notes
 -----
 
-* The 'name' parameter is a const char * and is referenced, not copied.
-  Always pass a string literal or a pointer with static storage duration.
+* The 'name' parameter is copied internally (via op_strndup) and truncated
+  to 32 characters.  The caller need not keep the string alive after the
+  call returns.
 
 * op_event_add / op_event_addish return NULL if allocation fails.
   In practice this is fatal; the caller need not check the return value

@@ -198,9 +198,12 @@ h_prop_match(void *vdata)
 	}
 
 	/* new record, and creation_ts is non-zero, so backdate the record */
-	if (new && prop_match->creation_ts)
-		target_p->creation_ts = prop_match->creation_ts;
-	else if (prop_match->creation_ts < target_p->creation_ts)
+	if (new)
+	{
+		if (prop_match->creation_ts)
+			target_p->creation_ts = prop_match->creation_ts;
+	}
+	else if (prop_match->creation_ts && prop_match->creation_ts < target_p->creation_ts)
 	{
 		target_p->creation_ts = prop_match->creation_ts;
 		propertyset_clear(&target_p->prop_list);
