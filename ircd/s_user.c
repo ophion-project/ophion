@@ -1477,7 +1477,7 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 	if ((old & UMODE_INVISIBLE) && !IsInvisible(source_p))
 		Count.invisi--;
 
-	send_umode_out(source_p, NULL, old);
+	send_umode_out(NULL, source_p, old);
 
 	/*
 	 * Send the initial MODE string to the local client.
