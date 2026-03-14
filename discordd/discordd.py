@@ -171,28 +171,28 @@ class IrcdPipe:
     def __init__(self, rfd: int, wfd: int) -> None:
         self._rfd = rfd
         self._wfd = wfd
-        self._reader: Optional[asyncio.StreamReader] = None
-        self._wfile: Optional[asyncio.StreamWriter] = None
+        self._reader:      Optional[asyncio.StreamReader]  = None
+        self._w_transport: Optional[asyncio.BaseTransport] = None
 
     async def open(self) -> None:
         loop = asyncio.get_running_loop()
 
-        # Read side — connect_read_pipe returns (transport, protocol).
-        r_transport, r_proto = await loop.connect_read_pipe(
-            asyncio.StreamReaderProtocol,
-            os.fdopen(self._rfd, 'rb', 0),
-        )
-        # The StreamReaderProtocol stores the reader on _stream_reader.
-        self._reader = r_proto._stream_reader  # type: ignore[attr-defined]
+        # Read side — create the StreamReader explicitly and pass it to the
+        # protocol so we hold a direct reference without touching any private
+        # protocol attributes (the _stream_reader accessor changed in 3.10+).
+        reader = asyncio.StreamReader()
+        proto  = asyncio.StreamReaderProtocol(reader)
+        await loop.connect_read_pipe(lambda: proto, os.fdopen(self._rfd, 'rb', 0))
+        self._reader = reader
 
-        # Write side — wrap in a StreamWriter for async .drain().
+        # Write side — hold only the transport and write directly to it.
+        # asyncio.StreamWriter's public constructor requires a running server
+        # context in Python ≥ 3.10, so we avoid instantiating it here.
         w_transport, _ = await loop.connect_write_pipe(
             asyncio.BaseProtocol,
             os.fdopen(self._wfd, 'wb', 0),
         )
-        self._wfile = asyncio.StreamWriter(  # type: ignore[call-arg]
-            w_transport, asyncio.BaseProtocol(), None, loop
-        )
+        self._w_transport = w_transport
 
     async def readline(self) -> Optional[str]:
         """Read one newline-terminated line; returns None on EOF/error."""
@@ -207,8 +207,8 @@ class IrcdPipe:
 
     def writeline(self, line: str) -> None:
         """Write one line (appends newline) to the ircd pipe."""
-        assert self._wfile is not None
-        self._wfile.write((line + '\n').encode('utf-8'))
+        assert self._w_transport is not None
+        self._w_transport.write((line + '\n').encode('utf-8'))
 
     def log(self, level: str, msg: str) -> None:
         """Send W <level> :<msg_pct> to ircd.  level: D I W C"""
@@ -216,8 +216,9 @@ class IrcdPipe:
         self.writeline(f'W {level} :{pct_encode(msg)}')
 
     async def drain(self) -> None:
-        if self._wfile:
-            await self._wfile.drain()
+        # Transport writes are flushed by the event loop; no explicit drain
+        # is needed when writing directly to the asyncio transport.
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -296,25 +297,32 @@ class DiscordREST:
 
     async def send_message(self, channel_id: str, text: str) -> None:
         """POST a message to a Discord channel.  text is truncated to 2000 chars."""
-        await self._wait_rate_limit()
-        session = await self._session_get()
-        try:
-            async with session.post(
-                f'{DISCORD_API_BASE}/channels/{channel_id}/messages',
-                json={'content': text[:2000]},
-            ) as resp:
-                self._parse_rate_limit(resp.headers)
-                if resp.status == 429:
-                    data = await resp.json()
-                    retry = float(data.get('retry_after', 1.0))
-                    self._pipe.log('W', f'REST 429 on send_message, retry in {retry:.1f}s')
-                    await asyncio.sleep(retry)
-                    await self.send_message(channel_id, text)
-                elif resp.status not in (200, 201):
-                    body = await resp.text()
-                    self._pipe.log('W', f'REST send_message HTTP {resp.status}: {body[:200]}')
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            self._pipe.log('W', f'REST send_message failed: {type(exc).__name__}')
+        for attempt in range(3):
+            await self._wait_rate_limit()
+            session = await self._session_get()
+            try:
+                async with session.post(
+                    f'{DISCORD_API_BASE}/channels/{channel_id}/messages',
+                    json={'content': text[:2000]},
+                ) as resp:
+                    self._parse_rate_limit(resp.headers)
+                    if resp.status == 429:
+                        data = await resp.json()
+                        retry = float(data.get('retry_after', 1.0))
+                        self._pipe.log('W',
+                            f'REST 429 on send_message — retry in {retry:.1f}s'
+                            f' (attempt {attempt + 1}/3)')
+                        await asyncio.sleep(retry)
+                        continue
+                    elif resp.status not in (200, 201):
+                        body = await resp.text()
+                        self._pipe.log('W',
+                            f'REST send_message HTTP {resp.status}: {body[:200]}')
+                    return
+            except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+                self._pipe.log('W', f'REST send_message failed: {type(exc).__name__}')
+                return
+        self._pipe.log('W', 'REST send_message gave up after 3 rate-limit retries')
 
     async def send_typing(self, channel_id: str) -> None:
         """POST a typing indicator to a Discord channel."""

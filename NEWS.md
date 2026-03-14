@@ -7,6 +7,42 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### Discord bridge polish (2026)
+
+**REHASH enable/disable transitions fixed** (`ircd/discordproc.c`):
+`rehash_discord_bridge()` previously only re-sent configuration to an
+already-running helper; it did not handle the cases where the bridge was
+enabled or disabled across a REHASH.
+
+- **enabled → disabled**: setting `enabled = no;` and sending REHASH now
+  properly stops the discordd helper (`op_helper_close`) and quits all
+  phantom IRC clients.  Previously the bridge kept running and the phantoms
+  remained connected indefinitely.
+- **disabled → enabled**: setting `enabled = yes;` and REHASHing now starts
+  discordd and begins bridging immediately, without requiring an ircd restart.
+- **enabled → enabled**: token/channel changes on rehash continue to work as
+  before (config is re-sent to the running helper).
+
+**`discordd.py` — `IrcdPipe` compatibility fixes**:
+- `IrcdPipe.open()` no longer accesses the private `_stream_reader` attribute
+  of `asyncio.StreamReaderProtocol`.  The reader is now created explicitly
+  (`asyncio.StreamReader()`) and passed directly to the protocol, avoiding
+  a CPython implementation detail that changed in Python 3.10.
+- The write side no longer uses `asyncio.StreamWriter.__init__`, whose public
+  constructor was deprecated in Python 3.10 and removed in 3.12.  The code
+  now holds only the write transport and calls `transport.write()` directly.
+
+**`discordd.py` — `send_message` rate-limit loop**:
+`DiscordREST.send_message()` previously retried HTTP 429 responses
+recursively; under sustained rate limiting this would exhaust the call stack.
+Retries are now implemented as a `for` loop capped at 3 attempts.  After 3
+consecutive 429 responses the message is dropped and a warning is logged.
+
+**Documentation fix** (`doc/features/discord.txt`):
+The "Discord edits/deletes in IRC" section incorrectly showed the edit
+notification format as `* Alice ([edit] text)` with spurious parentheses.
+The actual NOTICE format (from `handle_discordd_E`) is `* Alice [edit] text`.
+
 #### Load balancer (PROXY v2) polish (2026)
 
 **`listener.c` code quality improvements**

@@ -35,7 +35,7 @@ Feature summary
     IRC → Discord:  IRC clients that send @+draft/typing=active TAGMSG
                     to a bridged channel trigger a Discord typing indicator.
 * Message edits appear in IRC as a NOTICE from the phantom nick:
-      * Alice ([edit] Updated text here)
+      * Alice [edit] Updated text here
 * Message deletes appear as a server NOTICE:
       * <servername> [Discord] (a message was deleted)
 * Bot messages from Discord are silently dropped to prevent loops.
@@ -132,7 +132,9 @@ The discordd helper process is stopped immediately; all phantom Discord
 users are quit from IRC channels with the reason "Discord bridge
 shutdown".
 
-To re-enable, set `enabled = yes;` and REHASH again.
+To re-enable, set `enabled = yes;` and REHASH again.  The bridge handles
+all four transitions cleanly: enabled→disabled, disabled→enabled,
+enabled→enabled (token or channel_map change), and disabled→disabled.
 
 How messages appear in IRC
 ---------------------------
@@ -165,7 +167,7 @@ IRC → Discord:
 
 Discord edits/deletes in IRC:
   Edits appear as a NOTICE from the phantom (markdown converted):
-      * Alice ([edit] Updated text here)
+      * Alice [edit] Updated text here
 
   Deletes appear as a server NOTICE:
       * <servername> [Discord] (a message was deleted)

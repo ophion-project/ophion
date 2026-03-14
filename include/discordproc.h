@@ -1,7 +1,7 @@
 /*
  * include/discordproc.h - Discord bridge helper process interface
  *
- * Copyright (c) 2024 ophion contributors
+ * Copyright (c) 2024-2026 ophion contributors
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
