@@ -6,6 +6,36 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 
 ---
 
+## Contents
+
+- [Feature Overview](#feature-overview)
+- [Building](#building)
+  - [Dependencies](#dependencies)
+  - [Linux](#linux)
+  - [macOS](#macos-homebrew)
+  - [FreeBSD](#freebsd)
+  - [Windows (MSVC)](#windows-msvc)
+  - [Build and Install](#build-and-install)
+  - [Build Options](#build-options)
+  - [Installed Layout](#installed-layout)
+  - [Troubleshooting](#troubleshooting)
+- [Quick Configuration](#quick-configuration)
+- [IRCv3 Support](#ircv3-support)
+- [Oper Authentication](#oper-authentication)
+- [User Modes](#user-modes)
+- [IRCX Protocol](#ircx-protocol)
+- [Flood Controls](#flood-controls)
+- [Built-in Services](#built-in-services)
+- [News Bot (m_news)](#news-bot-m_news)
+- [Server Linking](#server-linking)
+- [TLS / SNI per Listener](#tls--sni-per-listener)
+- [PROXY Protocol v2](#proxy-protocol-v2)
+- [Ban Persistence](#ban-persistence)
+- [Python Module Bridge](#python-module-bridge)
+- [License](#license)
+
+---
+
 ## Feature Overview
 
 - **IRCv3** — broad capability set (see below)
@@ -249,7 +279,7 @@ bin/
   ophion-setup          — interactive configuration tool
   ophion-mkdhparam      — DH parameter generator (RFC 3526 FFDHE groups)
   ophion-mkfingerprint  — SPKI certificate fingerprint tool
-  mkpasswd              — SHA-512 password hash helper
+  ophion-mkpasswd       — SHA-512 password hash helper
   discordd              — Discord bridge daemon
   newsd                 — News bot daemon (optional)
 etc/
@@ -353,7 +383,7 @@ The traditional `OPER` command is a no-op stub and does not grant oper status.
 
 | Method | How |
 |--------|-----|
-| SASL PLAIN | `CAP REQ :sasl` → `AUTHENTICATE PLAIN` → base64(`\0<blockname>\0<password>`) → `AUTHENTICATE =` |
+| SASL PLAIN | `CAP REQ :sasl` → `AUTHENTICATE PLAIN` → `AUTHENTICATE <base64(\0<blockname>\0<password>)>` |
 | SASL EXTERNAL | `CAP REQ :sasl` → `AUTHENTICATE EXTERNAL` → `AUTHENTICATE =` (TLS client cert required) |
 | IRCX AUTH | `AUTH PLAIN I :<base64>` or `AUTH EXTERNAL I` — IRCX-native auth, no `CAP REQ :sasl` needed |
 
@@ -401,7 +431,7 @@ operator "strictoper" {
     user = "*@*";
     password = "$6$...";
     fingerprint = "spki_sha512:deadbeef...128hexchars...";
-    flags = encrypted, certfp;
+    flags = encrypted;
     privset = "admin";
 };
 ```
