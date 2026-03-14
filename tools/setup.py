@@ -1346,18 +1346,21 @@ class IrcdConf:
 
     def upsert_serverinfo(self, name=None, description=None,
                           network_name=None, nicklen=None,
-                          default_max_clients=None):
+                          default_max_clients=None,
+                          vhost=None, vhost6=None):
         block = self._get_block("serverinfo")
         if not block:
             block = 'serverinfo {\n}'
             self.text += '\n' + block + ';\n'
         new = block
-        if name:           new = self._upsert_key_in_block(new, 'name',     f'"{name}"')
-        if description:    new = self._upsert_key_in_block(new, 'description', f'"{description}"')
-        if network_name:   new = self._upsert_key_in_block(new, 'network_name', f'"{network_name}"')
-        if nicklen:        new = self._upsert_key_in_block(new, 'nicklen',   str(nicklen))
+        if name:               new = self._upsert_key_in_block(new, 'name',                f'"{name}"')
+        if description:        new = self._upsert_key_in_block(new, 'description',        f'"{description}"')
+        if network_name:       new = self._upsert_key_in_block(new, 'network_name',       f'"{network_name}"')
+        if nicklen:            new = self._upsert_key_in_block(new, 'nicklen',            str(nicklen))
         if default_max_clients:
             new = self._upsert_key_in_block(new, 'default_max_clients', str(default_max_clients))
+        if vhost:              new = self._upsert_key_in_block(new, 'vhost',              f'"{vhost}"')
+        if vhost6:             new = self._upsert_key_in_block(new, 'vhost6',             f'"{vhost6}"')
         self.text = self.text.replace(block, new, 1)
 
     def upsert_serverinfo_tls(self, cert_path, key_path, dh_path=None, ssl_client_cert=False):
@@ -1478,6 +1481,67 @@ class IrcdConf:
         new = self._upsert_key_in_block(block, key, f'"{value}"')
         self.text = self.text.replace(block, new, 1)
 
+    # ---- admin ------------------------------------------------------------
+
+    def upsert_admin(self, name=None, description=None, email=None):
+        block = self._get_block("admin")
+        if not block:
+            block = 'admin {\n}'
+            self.text += '\n' + block + ';\n'
+        new = block
+        if name:        new = self._upsert_key_in_block(new, 'name',        f'"{name}"')
+        if description: new = self._upsert_key_in_block(new, 'description', f'"{description}"')
+        if email:       new = self._upsert_key_in_block(new, 'email',       f'"{email}"')
+        self.text = self.text.replace(block, new, 1)
+
+    # ---- STS (Strict Transport Security / IRCv3) --------------------------
+
+    def upsert_sts(self, enabled=None, port=None, duration=None, preload=None):
+        """Write or update the sts{} block (IRCv3 Strict Transport Security).
+
+        enabled  — activate STS (yes/no)
+        port     — TLS port to redirect plaintext clients to
+        duration — client-side STS cache duration in seconds
+        preload  — include this server in STS preload lists (yes/no)
+        """
+        block = self._get_block("sts")
+        if not block:
+            block = 'sts {\n}'
+            self.text += '\n' + block + ';\n'
+        new = block
+        if enabled is not None:
+            new = self._upsert_key_in_block(new, 'enabled',  'yes' if enabled  else 'no')
+        if port is not None:
+            new = self._upsert_key_in_block(new, 'port',     str(port))
+        if duration is not None:
+            new = self._upsert_key_in_block(new, 'duration', str(duration))
+        if preload is not None:
+            new = self._upsert_key_in_block(new, 'preload',  'yes' if preload  else 'no')
+        self.text = self.text.replace(block, new, 1)
+
+    # ---- serverhide -------------------------------------------------------
+
+    def upsert_serverhide(self, flatten_links=None, links_delay=None,
+                          hidden=None, disable_hidden=None):
+        """Write or update the serverhide{} block."""
+        block = self._get_block("serverhide")
+        if not block:
+            block = 'serverhide {\n}'
+            self.text += '\n' + block + ';\n'
+        new = block
+        if flatten_links is not None:
+            new = self._upsert_key_in_block(new, 'flatten_links',
+                                            'yes' if flatten_links   else 'no')
+        if links_delay is not None:
+            new = self._upsert_key_in_block(new, 'links_delay',  str(links_delay))
+        if hidden is not None:
+            new = self._upsert_key_in_block(new, 'hidden',
+                                            'yes' if hidden          else 'no')
+        if disable_hidden is not None:
+            new = self._upsert_key_in_block(new, 'disable_hidden',
+                                            'yes' if disable_hidden  else 'no')
+        self.text = self.text.replace(block, new, 1)
+
     # ---- module loading ---------------------------------------------------
 
     def ensure_loadmodule(self, module_name):
@@ -1594,8 +1658,10 @@ class IrcdConf:
     def upsert_channel(self, max_bans=None, max_bans_large=None,
                        max_chans_per_user=None, max_chans_per_user_large=None,
                        max_prop=None, max_access=None, max_listx=None,
-                       use_except=None, use_invex=None,
-                       displayed_usercount=None):
+                       use_except=None, use_invex=None, use_forward=None,
+                       use_knock=None, knock_delay=None, knock_delay_channel=None,
+                       autochanmodes=None, only_ascii_channels=None,
+                       disable_local_channels=None, displayed_usercount=None):
         block = self._get_block("channel")
         if not block:
             block = 'channel {\n}'
@@ -1622,6 +1688,24 @@ class IrcdConf:
         if use_invex is not None:
             new = self._upsert_key_in_block(new, 'use_invex',
                                             'yes' if use_invex else 'no')
+        if use_forward is not None:
+            new = self._upsert_key_in_block(new, 'use_forward',
+                                            'yes' if use_forward else 'no')
+        if use_knock is not None:
+            new = self._upsert_key_in_block(new, 'use_knock',
+                                            'yes' if use_knock else 'no')
+        if knock_delay is not None:
+            new = self._upsert_key_in_block(new, 'knock_delay', str(knock_delay))
+        if knock_delay_channel is not None:
+            new = self._upsert_key_in_block(new, 'knock_delay_channel', str(knock_delay_channel))
+        if autochanmodes is not None:
+            new = self._upsert_key_in_block(new, 'autochanmodes', f'"{autochanmodes}"')
+        if only_ascii_channels is not None:
+            new = self._upsert_key_in_block(new, 'only_ascii_channels',
+                                            'yes' if only_ascii_channels else 'no')
+        if disable_local_channels is not None:
+            new = self._upsert_key_in_block(new, 'disable_local_channels',
+                                            'yes' if disable_local_channels else 'no')
         if displayed_usercount is not None:
             new = self._upsert_key_in_block(new, 'displayed_usercount',
                                             str(displayed_usercount))
@@ -1971,16 +2055,215 @@ def menu_serverinfo(conf, mode):
     _m        = re.search(r'name\s*=\s*"([^"]+)"', cur_block)
     cur_name  = _m.group(1) if _m else "irc.example.net"
     name = prompt("Server name", default=cur_name)
-    desc = net = nicklen = max_clients = None
+    desc = net = nicklen = max_clients = vhost = vhost6 = None
     if mode in ("intermediate", "advanced"):
         desc = prompt("Description", default="Ophion IRC Server")
         net  = prompt("Network name", default="IRCXNet")
     if mode == "advanced":
         nicklen     = prompt_int("Max nick length", default=30, min_val=9, max_val=31)
         max_clients = prompt_int("Max clients", default=4096, min_val=1)
+        subsection("Outbound Bind Addresses (server links)")
+        info("vhost / vhost6 — local IP to bind when connecting outbound to server links.")
+        info("Leave blank to let the OS choose (usual for single-homed servers).")
+        _v  = prompt("Outbound IPv4 bind address (blank = OS default)", default="")
+        _v6 = prompt("Outbound IPv6 bind address (blank = OS default)", default="")
+        vhost  = _v  or None
+        vhost6 = _v6 or None
     conf.upsert_serverinfo(name=name, description=desc, network_name=net,
-                           nicklen=nicklen, default_max_clients=max_clients)
+                           nicklen=nicklen, default_max_clients=max_clients,
+                           vhost=vhost, vhost6=vhost6)
     ok(f"Server name: '{name}'")
+
+
+def menu_admin(conf, mode):
+    section("Server Administrator Contact")
+    info("Shown in /ADMIN replies.  All fields are optional but recommended.")
+
+    cur = conf._get_block("admin") or ""
+    _m = re.search(r'name\s*=\s*"([^"]+)"',        cur); cur_name  = _m.group(1) if _m else ""
+    _m = re.search(r'description\s*=\s*"([^"]+)"', cur); cur_desc  = _m.group(1) if _m else ""
+    _m = re.search(r'email\s*=\s*"([^"]+)"',        cur); cur_email = _m.group(1) if _m else ""
+
+    name  = prompt("Admin name",       default=cur_name  or "Server Admin")
+    desc  = prompt("Admin title/role", default=cur_desc  or "IRC Administrator")
+    email = prompt("Contact email",    default=cur_email or "admin@example.net")
+
+    conf.upsert_admin(name=name, description=desc, email=email)
+    ok("Admin block updated")
+
+
+def menu_security(conf, mode):
+    section("Security & Privacy Settings")
+
+    subsection("Certificate Fingerprint")
+    info("certfp_method — hash algorithm used for TLS certificate fingerprints.")
+    info("  spki_sha512 hashes only the public key, so fingerprints survive cert renewal.")
+    certfp_method = prompt(
+        "certfp_method",
+        default="spki_sha512",
+        choices=["spki_sha512", "spki_sha256", "cert_sha512", "cert_sha256", "cert_sha1"],
+    )
+    conf.upsert_general_key("certfp_method", f'"{certfp_method}"')
+
+    info("")
+    info("certfp_in_whois — who may see a user's TLS certificate fingerprint in /WHOIS.")
+    certfp_whois = prompt(
+        "certfp_in_whois",
+        default="self",
+        choices=["all", "self", "opers", "none"],
+    )
+    conf.upsert_general_key("certfp_in_whois", f'"{certfp_whois}"')
+
+    subsection("WHOIS Privacy")
+    conf.upsert_general_key(
+        "hide_opers_in_whois",
+        "yes" if prompt_yn(
+            "hide_opers_in_whois — hide IRC operator status from non-opers?",
+            default="no") else "no"
+    )
+    conf.upsert_general_key(
+        "use_whois_actually",
+        "yes" if prompt_yn(
+            "use_whois_actually — show real IP to opers in /WHOIS?",
+            default="yes") else "no"
+    )
+
+    subsection("Connection Security")
+    conf.upsert_general_key(
+        "ping_cookie",
+        "yes" if prompt_yn(
+            "ping_cookie — require exact PING cookie response (blocks some bots)?",
+            default="no") else "no"
+    )
+    conf.upsert_general_key(
+        "failed_oper_notice",
+        "yes" if prompt_yn(
+            "failed_oper_notice — alert opers when OPER authentication fails?",
+            default="yes") else "no"
+    )
+    conf.upsert_general_key(
+        "hide_error_messages",
+        "yes" if prompt_yn(
+            "hide_error_messages — hide server error detail from users?",
+            default="yes") else "no"
+    )
+
+    if mode in ("intermediate", "advanced"):
+        subsection("Nick Flood Protection")
+        info("Limits how quickly users may change nicks within a time window.")
+        if prompt_yn("Enable anti_nick_flood?", default="yes"):
+            conf.upsert_general_key("anti_nick_flood", "yes")
+            conf.upsert_general_key("max_nick_changes",
+                str(prompt_int("max_nick_changes (changes allowed per window)", default=5, min_val=1)))
+            conf.upsert_general_key("max_nick_time",
+                str(prompt_int("max_nick_time (window length, seconds)", default=20, min_val=1)))
+        else:
+            conf.upsert_general_key("anti_nick_flood", "no")
+
+        subsection("Connection Throttle")
+        info("Limits new connections from one IP to throttle_count per throttle_duration seconds.")
+        if prompt_yn("Configure connection throttle?", default="yes"):
+            conf.upsert_general_key("throttle_count",
+                str(prompt_int("throttle_count (connections per period)", default=4, min_val=1)))
+            conf.upsert_general_key("throttle_duration",
+                str(prompt_int("throttle_duration (seconds)", default=10, min_val=1)))
+
+        subsection("Reject Cache")
+        info("Caches banned/rejected IPs so repeated reconnects are dropped instantly.")
+        conf.upsert_general_key("reject_after_count",
+            str(prompt_int("reject_after_count (bans before caching the IP)", default=5, min_val=1)))
+        conf.upsert_general_key("reject_ban_time",
+            str(prompt_int("reject_ban_time (seconds, cached rejection window)", default=90, min_val=1)))
+        conf.upsert_general_key("reject_duration",
+            str(prompt_int("reject_duration (cache entry lifetime, seconds)", default=300, min_val=1)))
+
+    if mode == "advanced":
+        subsection("Oper / Admin WHOIS Strings")
+        info("Text displayed next to a user's nick in /WHOIS when they are an oper or admin.")
+        conf.upsert_general_key("default_operstring",
+            '"' + prompt("default_operstring", default="is an IRC Operator") + '"')
+        conf.upsert_general_key("default_adminstring",
+            '"' + prompt("default_adminstring", default="is a Server Administrator") + '"')
+        conf.upsert_general_key("servicestring",
+            '"' + prompt("servicestring (shown for service bots)", default="is a Network Service") + '"')
+
+        subsection("Nick Collision & RESV")
+        info("FNC (Forced Nick Change) renames a colliding nick rather than killing it.")
+        conf.upsert_general_key(
+            "collision_fnc",
+            "yes" if prompt_yn("collision_fnc — use FNC on nick collision instead of kill?",
+                               default="yes") else "no"
+        )
+        conf.upsert_general_key(
+            "resv_fnc",
+            "yes" if prompt_yn("resv_fnc — use FNC when a RESV'd nick is taken?",
+                               default="yes") else "no"
+        )
+
+        subsection("Message Flood Token Bucket (Advanced)")
+        info("client_flood_max_lines   — max lines queued before dropping client ('Excess Flood').")
+        info("client_flood_message_time — token cost per message (higher = stricter rate limit).")
+        info("client_flood_message_num  — tokens drained per flood_recalc tick (per second).")
+        conf.upsert_general_key("client_flood_max_lines",
+            str(prompt_int("client_flood_max_lines",     default=20, min_val=5)))
+        conf.upsert_general_key("client_flood_message_time",
+            str(prompt_int("client_flood_message_time",  default=2,  min_val=0)))
+        conf.upsert_general_key("client_flood_message_num",
+            str(prompt_int("client_flood_message_num",   default=1,  min_val=1)))
+
+    ok("Security & privacy settings saved")
+
+
+def menu_serverhide(conf, mode):
+    section("Server Hiding (/LINKS Privacy)")
+    info("serverhide{} controls how much network routing information is revealed to users.")
+    info("")
+    info("flatten_links — show every server as a direct leaf of this hub in /LINKS.")
+    info("  Hides the true hub/leaf topology from IRC clients.  Recommended for most networks.")
+
+    flatten = prompt_yn("Enable flatten_links?", default="yes")
+    conf.upsert_serverhide(flatten_links=flatten)
+
+    if flatten:
+        links_delay = prompt_int(
+            "links_delay — seconds before a recently-split server disappears from /LINKS",
+            default=300, min_val=0)
+        conf.upsert_serverhide(links_delay=links_delay)
+
+    hidden = prompt_yn(
+        "hidden — hide this server entirely from /LINKS output?", default="no")
+    conf.upsert_serverhide(hidden=hidden)
+
+    if mode == "advanced":
+        disable_hidden = prompt_yn(
+            "disable_hidden — prevent linked servers from hiding themselves?", default="no")
+        conf.upsert_serverhide(disable_hidden=disable_hidden)
+
+    ok("Server hide settings saved")
+
+
+def menu_sts(conf, mode):
+    section("STS — Strict Transport Security (IRCv3)")
+    info("STS tells IRC clients to always use TLS and never fall back to plaintext.")
+    info("The client caches this policy for 'duration' seconds — even after disconnecting.")
+    info("")
+    info("Requirements: a valid TLS listener on the port set below, and a public domain.")
+    info("  Avoid enabling STS with self-signed certs — clients may refuse to reconnect.")
+
+    if not prompt_yn("Enable STS?", default="no"):
+        conf.upsert_sts(enabled=False)
+        info("STS disabled.")
+        return
+
+    tls_port = prompt_int("TLS port to redirect plaintext clients to", default=6697,
+                          min_val=1, max_val=65535)
+    duration  = prompt_int("STS cache duration (seconds; 86400=1 day, 2592000=30 days)",
+                           default=2592000, min_val=0)
+    preload   = prompt_yn("Include in STS preload lists? (only for established networks)",
+                          default="no")
+
+    conf.upsert_sts(enabled=True, port=tls_port, duration=duration, preload=preload)
+    ok(f"STS enabled — port {tls_port}, duration {duration}s, preload={'yes' if preload else 'no'}")
 
 
 def menu_listen(conf, mode):
@@ -2230,6 +2513,17 @@ def menu_general(conf, mode):
     else:
         info("Skipped.  Add 'loadmodule \"extensions/ip_cloaking_unified\";' to enable later.")
 
+    # --- SASL service nick ---
+    if mode in ("intermediate", "advanced"):
+        subsection("SASL Authentication Service")
+        info("sasl_service — nick of the service bot handling SASL authentication.")
+        info("  Default is SaslServ.  Change only if your services use a different nick.")
+        _cur = re.search(r'sasl_service\s*=\s*"([^"]+)"', conf.text)
+        sasl_svc = prompt("sasl_service nick",
+                          default=_cur.group(1) if _cur else "SaslServ")
+        conf.upsert_general_key("sasl_service", f'"{sasl_svc}"')
+        ok(f"sasl_service = {sasl_svc}")
+
     ok("General settings saved")
 
 
@@ -2286,6 +2580,38 @@ def menu_channel_prop(conf, mode):
             max_listx=max_listx,
             displayed_usercount=displayed_usercount,
         )
+
+        subsection("Channel Modes & Defaults")
+        info("use_forward — enable channel forward mode (+f); redirects users to another channel.")
+        use_forward = prompt_yn("Enable use_forward (+f mode)?", default="no")
+        conf.upsert_channel(use_forward=use_forward)
+
+        info("")
+        info("use_knock — enable /KNOCK command; lets users request entry to invite-only channels.")
+        use_knock = prompt_yn("Enable use_knock?", default="yes")
+        conf.upsert_channel(use_knock=use_knock)
+        if use_knock:
+            knock_delay = prompt_int(
+                "knock_delay (seconds between /KNOCK per user)", default=300, min_val=0)
+            knock_delay_channel = prompt_int(
+                "knock_delay_channel (seconds between /KNOCK per channel)", default=60, min_val=0)
+            conf.upsert_channel(knock_delay=knock_delay, knock_delay_channel=knock_delay_channel)
+
+        info("")
+        info("autochanmodes — modes automatically applied to newly created channels.")
+        info("  Common: +nt (no-external, topic-lock).  Leave blank for no auto-modes.")
+        autochanmodes = prompt("autochanmodes", default="+nt")
+        conf.upsert_channel(autochanmodes=autochanmodes)
+
+        info("")
+        info("only_ascii_channels — reject channel names containing non-ASCII characters.")
+        conf.upsert_channel(
+            only_ascii_channels=prompt_yn("Enable only_ascii_channels?", default="no"))
+
+        info("")
+        info("disable_local_channels — disable &channel local channels entirely.")
+        conf.upsert_channel(
+            disable_local_channels=prompt_yn("Disable local channels (&name)?", default="no"))
 
     # --- Nick + PROP flood integration ---
     subsection("Nick + PROP Flood Controls (general{} integration)")
@@ -5584,6 +5910,13 @@ def menu_main(conf):
         print("  10)  Python modules       load/unload .py extension modules")
         print(_bold(_cyan("  └───────────────────────────────────────────────────────────────┘")))
         print()
+        print(_bold(_green("  ┌─ Security & Network ──────────────────────────────────────────┐")))
+        print("  24)  Admin contact       name, title, email shown in /ADMIN")
+        print("  25)  Security & privacy  certfp, nick-flood, throttle, reject cache, WHOIS")
+        print("  26)  Server hiding       /LINKS topology privacy (flatten_links, hidden)")
+        print("  27)  STS                 IRCv3 Strict Transport Security — always-TLS")
+        print(_bold(_green("  └───────────────────────────────────────────────────────────────┘")))
+        print()
         print(_bold(_magenta("  ┌─ Extensions & Integrations ───────────────────────────────────┐")))
         print(f"  11)  Discord bridge      IRC ↔ Discord relay{discord_tag}")
         print(f"  12)  Spam filter         scored glob/regex rules, REHASH-safe{sf_tag}")
@@ -5619,7 +5952,8 @@ def menu_main(conf):
         print()
 
         valid = ["0","1","2","3","4","5","6","7","8","9",
-                 "10","11","12","13","14","15","16","17","18","21","22","23"]
+                 "10","11","12","13","14","15","16","17","18",
+                 "21","22","23","24","25","26","27"]
         if not from_install:
             valid.append("19")
             if has_build:
@@ -5646,6 +5980,10 @@ def menu_main(conf):
         elif choice == "16": menu_keepalive(conf)
         elif choice == "17": menu_run_tests(conf)
         elif choice == "18": menu_other_setups(conf)
+        elif choice == "24": menu_admin(conf, "advanced")
+        elif choice == "25": menu_security(conf, "advanced")
+        elif choice == "26": menu_serverhide(conf, "advanced")
+        elif choice == "27": menu_sts(conf, "advanced")
         elif choice == "21": menu_check_config(conf)
         elif choice == "22": menu_repair_paths(conf)
         elif choice == "23":
@@ -6066,9 +6404,36 @@ def wizard_new(conf, mode):
     # Each step is (section_title_or_None, prompt_question_or_None, action_fn, action_args)
     # Where action_fn is called if the user confirms (or no prompt).
     def _step_serverinfo():   menu_serverinfo(conf, mode)
+
+    def _step_admin():
+        section("Server Administrator Contact")
+        if prompt_yn("Set server administrator contact info (/ADMIN reply)?",
+                     default="yes", back=True):
+            menu_admin(conf, mode)
+
     def _step_listen():       menu_listen(conf, mode)
     def _step_classes():      menu_classes_auth(conf, mode)
     def _step_general():      menu_general(conf, mode)
+
+    def _step_security():
+        if mode != "simple":
+            section("Security & Privacy")
+            if prompt_yn("Configure security & privacy settings?", default="yes", back=True):
+                menu_security(conf, mode)
+
+    def _step_serverhide():
+        if mode == "advanced":
+            section("Server Hiding")
+            if prompt_yn("Configure /LINKS topology privacy (serverhide)?",
+                         default="no", back=True):
+                menu_serverhide(conf, mode)
+
+    def _step_sts():
+        if mode in ("intermediate", "advanced"):
+            section("STS — Strict Transport Security")
+            info("STS forces IRC clients to always connect over TLS once they've seen it once.")
+            if prompt_yn("Configure STS?", default="no", back=True):
+                menu_sts(conf, mode)
 
     def _step_channels():
         section("Channel Limits & PROP / ACCESS")
@@ -6180,14 +6545,15 @@ def wizard_new(conf, mode):
             menu_dnsbl_iplist(conf)
 
     # Build the step sequence for this mode
-    steps = [_step_serverinfo, _step_listen, _step_classes, _step_general]
+    steps = [_step_serverinfo, _step_admin, _step_listen, _step_classes, _step_general]
     if mode != "simple":
         steps.append(_step_channels)
     steps.append(_step_services)
     if mode != "simple":
-        steps += [_step_tls, _step_operators, _step_servers]
+        steps += [_step_tls, _step_sts, _step_operators, _step_servers]
     else:
         steps.append(_step_operators)
+    steps += [_step_security, _step_serverhide]
     steps.append(_step_ircx)
     if mode != "simple":
         steps += [_step_python, _step_discord]

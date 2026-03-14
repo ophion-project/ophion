@@ -1311,6 +1311,17 @@ class PseudoClient:
             return ""
         return _ircd.client_info(self._cap)
 
+    @property
+    def is_service(self) -> bool:
+        """True when this pseudo-client has umode +S (network service flag).
+
+        Always True for pseudo-clients created by make_pseudo_client(), which
+        automatically sets FLAGS_SERVICE | UMODE_SERVICE at creation time.
+        """
+        if _ircd is None or self._cap is None:
+            return False
+        return bool(_ircd.client_is_service(self._cap))
+
     # ------------------------------------------------------------------
     # Channel operations
     # ------------------------------------------------------------------
