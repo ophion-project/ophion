@@ -2899,11 +2899,26 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 			slot->ev = op_event_add(safe_name, py_timer_fire,
 			                        slot, (time_t)interval);
 
-		/* Record the name for cleanup on unload */
+		/*
+		 * Record (name, callable) for cleanup on unload.
+		 *
+		 * Storing the callable alongside the name lets pymod_unload
+		 * verify identity before cancelling: if a one-shot timer fires
+		 * and its slot is later reused by a different module under the
+		 * same name, the callable pointer will differ and we will not
+		 * wrongly cancel the other module's timer.
+		 *
+		 * slot->callable already holds a strong reference; PyTuple_Pack
+		 * takes its own, giving two total — one for the slot, one here.
+		 */
 		PyObject *nm = PyUnicode_FromString(safe_name);
 		if (nm != NULL) {
-			PyList_Append(state->registered_timers, nm);
+			PyObject *entry = PyTuple_Pack(2, nm, slot->callable);
 			Py_DECREF(nm);
+			if (entry != NULL) {
+				PyList_Append(state->registered_timers, entry);
+				Py_DECREF(entry);
+			}
 		}
 	}
 
@@ -3089,6 +3104,15 @@ pymod_unload(struct module *mod)
 	if (state == NULL)
 		return;
 
+	/*
+	 * Claim ownership immediately by clearing mod->address.  If moddeinit()
+	 * or any hook it fires causes a re-entrant call to pymod_unload() for
+	 * this same module (e.g. an /UNLOAD command issued from within the
+	 * module's own teardown handler), the NULL check above will short-circuit
+	 * the second call and prevent double-free of the state struct.
+	 */
+	mod->address = NULL;
+
 	/* Call moddeinit() if present.
 	 *
 	 * Guard with Py_EnterRecursiveCall for the same reason modinit() is
@@ -3145,21 +3169,38 @@ pymod_unload(struct module *mod)
 	if (state->registered_timers) {
 		Py_ssize_t n = PyList_GET_SIZE(state->registered_timers);
 		for (Py_ssize_t i = 0; i < n; i++) {
-			PyObject *name_obj = PyList_GET_ITEM(state->registered_timers, i);
-			const char *name   = PyUnicode_AsUTF8(name_obj);
-			if (!name) continue;
+			PyObject *entry = PyList_GET_ITEM(state->registered_timers, i);
+
+			/*
+			 * Entries are (name_str, callable) tuples.  Extract the
+			 * callable so we can compare by pointer identity below.
+			 * If the entry is not a tuple (shouldn't happen), skip it.
+			 */
+			if (!PyTuple_Check(entry) || PyTuple_GET_SIZE(entry) < 2)
+				continue;
+			PyObject *expected_callable = PyTuple_GET_ITEM(entry, 1);
+
 			for (int j = 0; j < py_timer_count; j++) {
 				struct py_timer_slot *t = &py_timer_slots[j];
-				if (t->active && strncmp(t->name, name, 63) == 0) {
-					if (t->ev != NULL) {
-						op_event_delete(t->ev);
-						t->ev = NULL;
-					}
-					Py_XDECREF(t->callable);
-					t->callable = NULL;
-					t->active   = false;
-					break;
+				if (!t->active)
+					continue;
+				/*
+				 * Match by callable identity, not by name.  If a
+				 * one-shot timer from this module already fired, its
+				 * slot may have been reused by another module under
+				 * the same name.  Comparing callable pointers ensures
+				 * we only cancel our own timer.
+				 */
+				if (t->callable != expected_callable)
+					continue;
+				if (t->ev != NULL) {
+					op_event_delete(t->ev);
+					t->ev = NULL;
 				}
+				Py_XDECREF(t->callable);
+				t->callable = NULL;
+				t->active   = false;
+				break;
 			}
 		}
 		Py_DECREF(state->registered_timers);
@@ -3192,7 +3233,7 @@ pymod_unload(struct module *mod)
 	/* Decrement the Python module reference */
 	Py_XDECREF(state->module_obj);
 	op_free(state);
-	mod->address = NULL;
+	/* mod->address was already set to NULL at the top of this function. */
 }
 
 /* =========================================================================
@@ -3202,6 +3243,14 @@ pymod_unload(struct module *mod)
 void
 pymod_init(void)
 {
+	/*
+	 * Reset the lazily-cached _make_hookdata function pointer.  If the
+	 * Python interpreter is ever torn down and reinitialised, the old
+	 * pointer would reference a freed object; nulling it here forces a
+	 * fresh resolution on the first hook dispatch after init.
+	 */
+	Py_CLEAR(py_make_hookdata_fn);
+
 	/* Register the built-in _ircd extension before any Python init step
 	 * so that "import _ophion_ircd" works from within the interpreter.
 	 * This must be called before Py_InitializeFromConfig(). */
