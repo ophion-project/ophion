@@ -63,6 +63,7 @@ static enum sasl_mechanism_result
 sasl_acct_plain_start(struct sasl_session *sess,
                       struct sasl_output_buf *outbuf)
 {
+	(void)sess;
 	/* PLAIN needs no server challenge */
 	outbuf->buf = NULL;
 	outbuf->len = 0;
