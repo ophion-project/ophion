@@ -96,7 +96,8 @@ typedef enum {
  * ========================================================================= */
 
 #define CA_VOICE     0x00000001u  /* +v on join                             */
-#define CA_HALFOP    0x00000002u  /* +h on join                             */
+#define CA_HALFOP    0x00000002u  /* access tier — collapses to +o on join  */
+                                  /* (+h is IRCX HIDDEN, not a halfop mode) */
 #define CA_OP        0x00000004u  /* +o on join                             */
 #define CA_PROTECT   0x00000008u  /* +a on join                             */
 #define CA_OWNER     0x00000010u  /* +q on join                             */

@@ -12,7 +12,11 @@ EOB         - supports end of burst notification (EOB token)
 KLN         - supports remote KLINE
 UNKLN       - supports remote UNKLINE
 GLN         - supports hybrid7-style GLINE (:oper GLINE user host :reason)
-HOPS        - supports halfops (+h -- %<nick>)
+HOPS        - NOT IMPLEMENTED in Ophion.  Legacy charybdis capability
+              for halfop channel membership (+h / %prefix).  Ophion has
+              no halfop tier; channel membership is voice (+v), op (+o),
+              owner (+q).  Mode +h is the IRCX HIDDEN visibility flag
+              (channel not listed but queryable) when m_ircx_modes loads.
 HUB         - denotes that the target server is a HUB
 AOPS        - supports anonymous ops (+a, op hiding/op status hiding)
 KNOCK       - supports KNOCK extension (request invite to +ikl channel)
