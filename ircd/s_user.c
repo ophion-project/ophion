@@ -1496,7 +1496,7 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 	if (MyConnect(source_p))
 	{
 		char local_buf[BUFSIZE];
-		int  local_old = (source_p->localClient->preClient != NULL) ? 0 : old;
+		int  local_old = (source_p->preClient != NULL) ? 0 : old;
 		send_umode(source_p, source_p, local_old, local_buf);
 	}
 	sendto_one_numeric(source_p, RPL_SNOMASK, form_str(RPL_SNOMASK),
