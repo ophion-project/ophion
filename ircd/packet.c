@@ -248,6 +248,7 @@ flood_endgrace(struct Client *client_p)
 void
 flood_recalc(void *unused)
 {
+	(void)unused;
 	op_dlink_node *ptr, *next;
 	struct Client *client_p;
 

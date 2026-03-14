@@ -207,13 +207,31 @@ static void complete_connection(struct Client *new_client, op_fde_t *F, struct L
 static void proxy_v2_read_cb(op_fde_t *F, void *data);
 static SSL_OPEN_CB accept_sslcallback;
 
+/* Append the string form of sa (AF_INET or AF_INET6) at buf + strlen(buf). */
+static void
+vhost_fmt_addr(char *buf, size_t bufsz, const struct op_sockaddr_storage *sa)
+{
+	size_t used = strlen(buf);
+	if(used >= bufsz)
+		return;
+	if(GET_SS_FAMILY(sa) == AF_INET6)
+	{
+		const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)sa;
+		op_inet_ntop(AF_INET6, &in6->sin6_addr, buf + used, bufsz - used);
+	}
+	else if(GET_SS_FAMILY(sa) == AF_INET)
+	{
+		const struct sockaddr_in *in = (const struct sockaddr_in *)sa;
+		op_inet_ntop(AF_INET, &in->sin_addr, buf + used, bufsz - used);
+	}
+}
+
 /* ---------- listener management ----------------------------------------- */
 
 static struct Listener *
 make_listener(struct op_sockaddr_storage *addr)
 {
 	struct Listener *listener = op_malloc(sizeof(struct Listener));
-	s_assert(0 != listener);
 	listener->name = me.name;
 	listener->F = NULL;
 
@@ -340,33 +358,13 @@ inetport(struct Listener *listener)
 
 	/* Build the vhost display string */
 	memset(listener->vhost, 0, sizeof(listener->vhost));
+	vhost_fmt_addr(listener->vhost, sizeof(listener->vhost), &listener->addr[0]);
 
-	if(GET_SS_FAMILY(&listener->addr[0]) == AF_INET6)
+	if(GET_SS_FAMILY(&listener->addr[1]) == AF_INET6 ||
+	   GET_SS_FAMILY(&listener->addr[1]) == AF_INET)
 	{
-		struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&listener->addr[0];
-		op_inet_ntop(AF_INET6, &in6->sin6_addr, listener->vhost, sizeof(listener->vhost));
-	}
-	else if(GET_SS_FAMILY(&listener->addr[0]) == AF_INET)
-	{
-		struct sockaddr_in *in = (struct sockaddr_in *)&listener->addr[0];
-		op_inet_ntop(AF_INET, &in->sin_addr, listener->vhost, sizeof(listener->vhost));
-	}
-
-	if(GET_SS_FAMILY(&listener->addr[1]) == AF_INET6)
-	{
-		struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&listener->addr[1];
 		op_strlcat(listener->vhost, "&", sizeof(listener->vhost));
-		size_t used = strlen(listener->vhost);
-		op_inet_ntop(AF_INET6, &in6->sin6_addr,
-			&listener->vhost[used], sizeof(listener->vhost) - used);
-	}
-	else if(GET_SS_FAMILY(&listener->addr[1]) == AF_INET)
-	{
-		struct sockaddr_in *in = (struct sockaddr_in *)&listener->addr[1];
-		op_strlcat(listener->vhost, "&", sizeof(listener->vhost));
-		size_t used = strlen(listener->vhost);
-		op_inet_ntop(AF_INET, &in->sin_addr,
-			&listener->vhost[used], sizeof(listener->vhost) - used);
+		vhost_fmt_addr(listener->vhost, sizeof(listener->vhost), &listener->addr[1]);
 	}
 
 	if(listener->vhost[0] != '\0')

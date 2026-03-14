@@ -26,7 +26,6 @@
 #include "client.h"
 #include "hash.h"
 #include "channel.h"
-#include "hash.h"
 #include "ircd.h"
 #include "listener.h"
 #include "numeric.h"
@@ -34,7 +33,6 @@
 #include "s_serv.h"
 #include "send.h"
 #include "match.h"
-#include "s_conf.h"
 #include "logger.h"
 #include "msg.h"
 #include "parse.h"
@@ -48,7 +46,7 @@
 static const char whois_desc[] =
 	"Provides the WHOIS command to display information about a user";
 
-static void do_whois(struct Client *client_p, struct Client *source_p, int parc, const char *parv[]);
+static void do_whois(struct Client *source_p, const char *parv[]);
 static void single_whois(struct Client *source_p, struct Client *target_p, int operspy);
 
 static void m_whois(struct MsgBuf *, struct Client *, struct Client *, int, const char **);
@@ -80,6 +78,8 @@ DECLARE_MODULE_AV2(whois, NULL, NULL, whois_clist, whois_hlist, NULL, NULL, NULL
 static void
 m_whois(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
+	(void)msgbuf_p;
+	(void)client_p;
 	static time_t last_used = 0;
 
 	if(parc > 2)
@@ -113,7 +113,7 @@ m_whois(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 		parv[1] = parv[2];
 
 	}
-	do_whois(client_p, source_p, parc, parv);
+	do_whois(source_p, parv);
 }
 
 /*
@@ -124,6 +124,7 @@ m_whois(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 static void
 ms_whois(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
 {
+	(void)msgbuf_p;
 	struct Client *target_p;
 
 	/* note: early versions of ratbox allowed users to issue a remote
@@ -162,7 +163,7 @@ ms_whois(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
 	 * to whois, so make parv[1] = parv[2] so do_whois is ok -- fl_
 	 */
 	parv[1] = parv[2];
-	do_whois(client_p, source_p, parc, parv);
+	do_whois(source_p, parv);
 }
 
 /* do_whois
@@ -172,7 +173,7 @@ ms_whois(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source
  * side effects -
  */
 static void
-do_whois(struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+do_whois(struct Client *source_p, const char *parv[])
 {
 	struct Client *target_p;
 	char *nick;
@@ -463,22 +464,26 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 	}
 	else
 	{
+		/* "0" is what servers send for the IP when it is hidden/spoofed. */
+		const bool has_real_sockhost = !EmptyString(target_p->sockhost) &&
+		                               strcmp(target_p->sockhost, "0") != 0;
+
 		if (IsDynSpoof(target_p) && (HasPrivilege(source_p, "auspex") || source_p == target_p))
 		{
+			const char *ip_str = (show_ip(source_p, target_p) && has_real_sockhost)
+			                     ? target_p->sockhost : "255.255.255.255";
 			ClearDynSpoof(target_p);
 			sendto_one_numeric(source_p, RPL_WHOISHOST,
 					   form_str(RPL_WHOISHOST),
-					   target_p->name, target_p->orighost,
-					   show_ip(source_p, target_p) && !EmptyString(target_p->sockhost) && strcmp(target_p->sockhost, "0")? target_p->sockhost : "255.255.255.255");
+					   target_p->name, target_p->orighost, ip_str);
 			SetDynSpoof(target_p);
 		}
 		else if(ConfigFileEntry.use_whois_actually && show_ip(source_p, target_p) &&
-		   !EmptyString(target_p->sockhost) && strcmp(target_p->sockhost, "0"))
+		        has_real_sockhost)
 		{
 			sendto_one_numeric(source_p, RPL_WHOISACTUALLY,
 					   form_str(RPL_WHOISACTUALLY),
 					   target_p->name, target_p->sockhost);
-
 		}
 	}
 

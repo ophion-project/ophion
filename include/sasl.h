@@ -55,8 +55,11 @@ struct sasl_output_buf {
 
 struct sasl_mechanism {
 	char name[SASL_MECHANISM_MAXLEN];
-	enum sasl_mechanism_result (*start_fn)(struct sasl_session *sess, struct sasl_output_buf *outbuf);
-	enum sasl_mechanism_result (*step_fn)(struct sasl_session *sess, const struct sasl_input_buf *inbuf, struct sasl_output_buf *outbuf);
+	enum sasl_mechanism_result (*start_fn)(struct sasl_session *sess,
+	                                       struct sasl_output_buf *outbuf);
+	enum sasl_mechanism_result (*step_fn)(struct sasl_session *sess,
+	                                      const struct sasl_input_buf *inbuf,
+	                                      struct sasl_output_buf *outbuf);
 	void (*finish_fn)(struct sasl_session *sess);
 	bool password_based;
 };

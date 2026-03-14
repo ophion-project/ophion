@@ -626,18 +626,15 @@ clean_uid(const char *restrict uid, const char *restrict sid)
 	if(strncmp(uid, sid, sidlen) != 0)
 		return false;
 
-	/* First char after SID prefix must be a digit. */
-	if(!IsDigit(*uid++))
-		return false;
-
-	int len = 1;
-	for(; *uid; uid++)
+	/* Validate the suffix: exactly (IDLEN - 1 - sidlen) IsIdChar characters. */
+	int len = 0;
+	for(const char *p = uid + sidlen; *p; p++)
 	{
-		if(!IsIdChar(*uid))
+		if(!IsIdChar(*p))
 			return false;
 		len++;
 	}
-	return len == IDLEN - 1;
+	return len == (int)(IDLEN - 1 - sidlen);
 }
 
 /* ---------------------------------------------------------------------------

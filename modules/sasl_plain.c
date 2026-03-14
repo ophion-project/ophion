@@ -50,6 +50,7 @@ static const char sasl_plain_desc[] =
 static enum sasl_mechanism_result
 sasl_plain_start(struct sasl_session *sess, struct sasl_output_buf *outbuf)
 {
+	(void)sess;
 	/* PLAIN needs no server challenge; tell the core to send AUTHENTICATE + */
 	outbuf->buf = NULL;
 	outbuf->len = 0;

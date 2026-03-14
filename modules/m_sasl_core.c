@@ -94,7 +94,7 @@ login_session(struct Client *client_p)
 
 	struct sasl_session *sess = client_p->localClient->sess;
 	if (sess != NULL && *sess->authzid)
-		op_strlcpy(user_p->suser, sess->authzid, sizeof sess->authzid);
+		op_strlcpy(user_p->suser, sess->authzid, sizeof user_p->suser);
 
 	end_session(client_p);
 }
@@ -113,6 +113,10 @@ static void
 m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
                int parc, const char *parv[])
 {
+	(void)msgbuf_p;
+	(void)client_p;
+	(void)parc;
+
 	if (!IsCapable(source_p, CLICAP_SASL))
 		return;
 
@@ -161,7 +165,7 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 	}
 
 	/* Drive the mechanism one step forward. */
-	struct sasl_output_buf outbuf;
+	struct sasl_output_buf outbuf = { .buf = NULL, .len = 0 };
 	enum sasl_mechanism_result ret;
 
 	if (!sess->continuing) {
@@ -180,11 +184,6 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 		op_free(decbuf);
 	}
 
-	unsigned char *encbuf    = op_base64_encode(outbuf.buf, outbuf.len);
-	unsigned char *encbufptr = encbuf;
-	size_t         enclen    = strlen((char *)encbuf);
-	size_t         encbuflast = SASL_MAXPACKET_B64;
-
 	switch (ret) {
 	case SASL_MRESULT_ERROR:
 	case SASL_MRESULT_FAILURE:
@@ -197,24 +196,36 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 	case SASL_MRESULT_CONTINUE:
 		sess->continuing = true;
 
-		/* Send the response in SASL_MAXPACKET_B64-byte chunks. */
-		for (size_t rem = enclen; rem != 0; ) {
-			unsigned char part[SASL_MAXPACKET_B64];
-			size_t chunk = MINIMUM(SASL_MAXPACKET_B64, rem);
+		if (outbuf.buf != NULL && outbuf.len > 0) {
+			/* Send the response in SASL_MAXPACKET_B64-byte chunks. */
+			unsigned char *encbuf    = op_base64_encode(outbuf.buf, outbuf.len);
+			unsigned char *encbufptr = encbuf;
+			size_t         enclen    = strlen((char *)encbuf);
+			size_t         encbuflast = SASL_MAXPACKET_B64;
 
-			memset(part, 0x00, sizeof part);
-			memcpy(part, encbufptr, chunk);
+			for (size_t rem = enclen; rem != 0; ) {
+				unsigned char part[SASL_MAXPACKET_B64];
+				size_t chunk = MINIMUM(SASL_MAXPACKET_B64, rem);
 
-			sendto_one(source_p, "AUTHENTICATE %s", part);
+				memset(part, 0x00, sizeof part);
+				memcpy(part, encbufptr, chunk);
 
-			encbufptr  += chunk;
-			rem        -= chunk;
-			encbuflast  = chunk;
-		}
+				sendto_one(source_p, "AUTHENTICATE %s", part);
 
-		/* A trailing '+' signals an empty final fragment. */
-		if (encbuflast == SASL_MAXPACKET_B64)
+				encbufptr  += chunk;
+				rem        -= chunk;
+				encbuflast  = chunk;
+			}
+
+			op_free(encbuf);
+
+			/* A trailing '+' signals an empty final fragment. */
+			if (encbuflast == SASL_MAXPACKET_B64)
+				sendto_one(source_p, "AUTHENTICATE +");
+		} else {
+			/* No server data to send; '+' signals an empty challenge. */
 			sendto_one(source_p, "AUTHENTICATE +");
+		}
 
 		break;
 
