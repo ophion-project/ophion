@@ -29,6 +29,7 @@
 #include "send.h"
 #include "msg.h"
 #include "modules.h"
+#include "s_serv.h"
 #include "sslproc.h"
 #include "s_assert.h"
 #include "logger.h"
