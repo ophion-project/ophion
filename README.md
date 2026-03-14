@@ -52,7 +52,7 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 - **PROXY protocol v2** — deploy behind AWS NLB, HAProxy, etc.
 - **Per-listener TLS/SNI** — distinct certificate and server identity per `listen{}` block
 - **Ban persistence** — K/D/X-lines, RESVs, GAGs stored in SQLite; survive restarts
-- **Interactive setup tool** — `setup.py` edits `ircd.conf` without destroying formatting
+- **Interactive setup tool** — `setup.py` v2.1 — first-time wizard, management menus, build/test runner; rich colour UI with progress bar, `--version`, `--checkconf`, certfp operator and server-link details
 - **Windows native** — builds with MSVC; I/O Completion Ports (IOCP) event loop; modules loaded as `.dll`
 - Dotless server names, built-in reserved name list, automatic nick collision rename on server link
 
@@ -315,13 +315,21 @@ or pass the path explicitly: `meson setup build -Dpkg_config_path=/usr/local/lib
 
 ## Quick Configuration
 
-**Start here:** `python3 setup.py` — interactive wizard covering server info, listeners, TLS, opers, server links, and IRCX modules. It edits `ircd.conf` without destroying comments.
+**Start here:** `python3 setup.py` — interactive wizard and management tool for `ircd.conf`. Covers server info, listeners, TLS, operators, server links, IRCX/PROP modules, GeoIP, spam filter, DNSBL, Discord bridge, news bot, and build/test. Edits `ircd.conf` without destroying formatting or comments.
 
 ```sh
-python3 setup.py              # first-time setup
-python3 setup.py --manage     # manage existing config
-python3 setup.py --mode advanced   # all options
+python3 setup.py                    # first-time wizard (simple mode)
+python3 setup.py --mode intermediate  # more options (TLS, server links)
+python3 setup.py --mode advanced      # every option
+python3 setup.py --manage           # manage existing config
+python3 setup.py --rebuild          # incremental recompile after git pull
+python3 setup.py --nuke             # clean wipe + full rebuild
+python3 setup.py --checkconf        # 13-point config check + auto-repair
+python3 setup.py --check-deps       # report missing build dependencies
+python3 setup.py --version          # print version (2.1.0)
 ```
+
+The wizard shows a step-progress bar `[██░░] Step N/M` and full `--help` lists all flags.
 
 ---
 

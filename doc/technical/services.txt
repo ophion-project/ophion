@@ -259,7 +259,10 @@ Access levels:
   CHANACCESS_OWNER  (flag bit)  — full control
   CHANACCESS_SOP    — super-operator
   CHANACCESS_AOP    — auto-operator (+o on join)
-  CHANACCESS_HOP    — auto-halfop (+h on join)
+  CHANACCESS_HOP    — Atheme-style HOP access tier.  Ophion has no
+                      halfop wire mode; this tier collapses to auto-op
+                      (+o) on join.  (+h is the IRCX HIDDEN channel
+                      visibility mode, not a membership level.)
   CHANACCESS_VOP    — auto-voice (+v on join)
   CHANACCESS_AKICK  — auto-kick/ban: entity is banned from joining.
                       Entity may be an account name (matched against

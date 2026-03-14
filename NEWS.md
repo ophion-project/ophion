@@ -7,6 +7,80 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### setup.py revamp to v2.1 (2026)
+
+**`setup.py` + `tools/setup.py` — massive UX and feature refresh**:
+
+- **Version constant** — `VERSION = "2.1.0"` exposed in all banners,
+  `--help` output, and the new `--version` / `-V` flag
+  (`ophion-setup 2.1.0` and exit).
+
+- **Startup banner** — full-width `╔══╗` box-drawing banner with version
+  shown on every interactive invocation.
+
+- **`section()` / `subsection()` / `_divider()`** — revamped visual layer:
+  `section()` uses `╔═══╗` borders with bold white title; `subsection()`
+  uses `┌─ … ─┐` borders; new `_divider()` for thin horizontal rules.
+  Color palette expanded with `_magenta()`, `_blue()`, `_white()`.
+  Output glyphs updated to `✔ ▲ ✘ ℹ` with matching colours.
+
+- **`menu_main()`** — color-coded category boxes (cyan for core config,
+  magenta for extensions, blue for build, dim for maintenance); live
+  status line showing server name, TLS state, operator count, and
+  per-extension tags (GeoIP DB count, spam rule count, DNSBL/iplist
+  counts, Discord enable/disable).
+
+- **`menu_operators()`** — summary table with per-operator auth-method
+  tags (password / certfp / password+certfp / certfp-only).  Detailed
+  view (option 3) shows user mask, privset, truncated fingerprint, and
+  SASL EXTERNAL note for certfp-only operators.
+
+- **`menu_servers()`** — summary table with host:port and auth-method tag
+  per connect block.  New **"View server link details"** option (was a
+  plain name list) shows host, port, hub_mask, flags, and fingerprint.
+  Helper `_server_link_tag()` detects certfp-only vs certfp+password vs
+  password-only authentication.
+
+- **`wizard_new()`** — step-progress bar `[██░░░░] Step N/M` printed
+  before each wizard section; box-drawing banner with VERSION; green
+  `╔ Setup complete! ╗` completion box; binary path shown with bold
+  start-server command.
+
+- **`main()`** — `--version` / `-V` flag; `epilog` with usage examples
+  in `--help`; `_print_startup_banner()` called on every interactive
+  invocation; improved wizard-depth and install-location prompts.
+
+- **Root `setup.py`** — Python 3.8+ version guard with clear error;
+  readability check on `tools/setup.py`; comprehensive docstring
+  listing all flags; cleaner `compile()` + `exec()` delegation.
+
+#### Halfop (+h) documentation corrections (2026)
+
+Ophion has no halfop channel membership tier.  The channel membership
+levels are voice (+v), op (+o), and owner (+q).  Mode `+h` in Ophion is
+the IRCX HIDDEN channel visibility flag (loaded by `m_ircx_modes`), not
+a halfop prefix.  Four documentation locations incorrectly described the
+`CA_HALFOP` services access tier as producing a `+h` channel mode on
+join:
+
+**`include/services.h` — `CA_HALFOP` comment said `+h on join`**:
+The comment implied a wire-protocol halfop mode that does not exist.
+Corrected to: `access tier — collapses to +o on join (+h is IRCX
+HIDDEN, not a halfop mode)`.
+
+**`doc/technical/capab.txt` — `HOPS` entry described halfop support**:
+The legacy charybdis `HOPS` capability (halfop `+h` / `%prefix`) is not
+implemented in Ophion.  The entry now states this explicitly and
+explains what `+h` actually means in this server.
+
+**`doc/technical/services.txt` — `CHANACCESS_HOP` said `auto-halfop (+h on join)`**:
+Corrected: the HOP services tier collapses to auto-op (`+o`) because
+there is no halfop wire mode.
+
+**`doc/features/invite-notify.txt` — said "half-operators receive invite-notify"**:
+Corrected: only channel operators (`+o`) and above receive invite-notify
+by default.  The Ophion membership model is clarified inline.
+
 #### Event system polish (2026)
 
 **`libop/src/event.c` — `op_event_io_register_all` re-registers events with stale delay**:
