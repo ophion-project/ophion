@@ -131,7 +131,17 @@ sni_servername_cb(WOLFSSL *ssl, int *al __attribute__((unused)), void *arg __att
 	{
 		if (strcasecmp(sni_table[i].hostname, name) == 0)
 		{
+			/*
+			 * Transfer the per-session CTX reference: release the
+			 * reference taken on the default ssl_ctx in op_ssl_init_fd,
+			 * then take a new reference on the SNI-specific CTX.  This
+			 * keeps exactly one CTX reference alive per session regardless
+			 * of which CTX is ultimately used.
+			 */
+			WOLFSSL_CTX *old_ctx = wolfSSL_get_SSL_CTX(ssl);
+			wolfSSL_CTX_up_ref(sni_table[i].ctx);
 			wolfSSL_set_SSL_CTX(ssl, sni_table[i].ctx);
+			wolfSSL_CTX_free(old_ctx);
 			return WOLFSSL_TLSEXT_ERR_OK;
 		}
 	}
@@ -160,11 +170,25 @@ static void
 op_ssl_init_fd(op_fde_t *const F, const op_fd_tls_direction dir __attribute__((unused)),
                const char *const sni_hostname)
 {
+	/*
+	 * Take a per-session reference on the CTX before creating the WOLFSSL
+	 * object.  wolfSSL does not reference-count CTX internally (without
+	 * OPENSSL_EXTRA), so if op_setup_ssl_server() replaces and frees the
+	 * global ssl_ctx on REHASH, any live session would hold a dangling CTX
+	 * pointer.  The matching wolfSSL_CTX_free() is in op_ssl_shutdown().
+	 *
+	 * For sessions whose CTX is later switched by sni_servername_cb we
+	 * also transfer the reference there (release old, acquire new).
+	 */
+	wolfSSL_CTX_up_ref(ssl_ctx);
+
 	F->ssl = wolfSSL_new(ssl_ctx);
 
 	if (F->ssl == NULL)
 	{
 		op_lib_log("%s: wolfSSL_new: failed", __func__);
+		/* Release the reference we just took since no session was created. */
+		wolfSSL_CTX_free(ssl_ctx);
 		op_close(F);
 		return;
 	}
@@ -414,16 +438,30 @@ op_ssl_shutdown(op_fde_t *const F)
 	if (F == NULL || F->ssl == NULL)
 		return;
 
-	for (int i = 0; i < 4; i++)
-	{
-		int ret = wolfSSL_shutdown(SSL_P(F));
-		int err = wolfSSL_get_error(SSL_P(F), ret);
+	/*
+	 * Send a TLS close_notify alert.  On a non-blocking socket the first
+	 * call typically returns 0 (alert sent, waiting for peer's reply) or
+	 * -1/WANT_WRITE if the send buffer is full.  We do not wait for the
+	 * peer's close_notify — the IRC server tears down the connection
+	 * immediately after sending ours, which is permitted by RFC 8446 §6.1
+	 * ("The initiator of the close need not wait for the responding
+	 * close_notify alert before closing the read side of the connection.").
+	 *
+	 * The former 4-iteration synchronous retry loop spun without yielding
+	 * to epoll and always produced a one-way (truncated) shutdown anyway.
+	 * A single non-blocking attempt is strictly equivalent and cheaper.
+	 */
+	wolfSSL_shutdown(SSL_P(F));
 
-		if (ret >= 0 || (err != WOLFSSL_ERROR_WANT_READ && err != WOLFSSL_ERROR_WANT_WRITE))
-			break;
-	}
-
+	/*
+	 * Release the per-session CTX reference taken in op_ssl_init_fd (or
+	 * transferred in sni_servername_cb).  This allows op_setup_ssl_server
+	 * to safely replace the global ssl_ctx on REHASH: the old CTX is freed
+	 * only after the last session that uses it closes.
+	 */
+	WOLFSSL_CTX *ctx = wolfSSL_get_SSL_CTX(SSL_P(F));
 	wolfSSL_free(SSL_P(F));
+	wolfSSL_CTX_free(ctx);
 	F->ssl = NULL;
 }
 
