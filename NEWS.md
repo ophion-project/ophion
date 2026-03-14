@@ -7,6 +7,47 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### PROP and ACCESS polish (2026)
+
+**`modules/m_ircx_prop.c` — `ms_btprop` aborts burst on first unknown target**:
+The `\x1F`-delimited entry loop in `ms_btprop` used `return` in two places that
+should have been `continue`: `if (prop_match.prop_list == NULL) return;` and
+`if (creation_ts > prop_match.creation_ts) return;`.  A single unresolvable
+target name or a stale timestamp entry was silently discarding every remaining
+property in the same BTPROP message.  Both are now `continue` so the loop
+processes all entries regardless of individual failures.
+
+**`modules/m_ircx_prop_onjoin.c` — ONJOIN message targets the channel instead of the joiner**:
+`h_prop_channel_join` sent the ONJOIN welcome message as
+`PRIVMSG #channel` (source = channel, target = channel), which is not valid
+IRC — a channel cannot be a message source.  The ONPART handler in
+`m_ircx_prop_onpart.c` correctly targets `client_p->name` with NOTICE.
+ONJOIN now uses the same form: `NOTICE <joiner>` from the channel, consistent
+with how ONPART already behaves.
+
+**`modules/m_ircx_prop_entity_account.c` — `h_prop_match` backdates new account to zero**:
+When `account_find()` created a brand-new account record (`new == true`) and
+the incoming `prop_match->creation_ts` was zero, the `if (new && creation_ts)`
+branch was skipped and the `else if (creation_ts < target->creation_ts)` branch
+fired instead — setting the new account's creation timestamp to zero and
+clearing its (empty) prop list.  The `else if` now guards on
+`prop_match->creation_ts != 0`, preventing a zero timestamp from a malformed
+burst message from clobbering a freshly-created account record.
+
+**`modules/m_ircx_prop_user_profile.c` — `op_strcasestr` used for glob-pattern key filtering**:
+`h_prop_list_append` checked which virtual user properties to emit by calling
+`op_strcasestr(data->keys, "NICK")` (and similarly for COUNTRY/REGION/CITY/
+ASN/ASORG).  `op_strcasestr` is a substring search, not a glob match, so a
+filter of `NI*` would not match `NICK` and the property would be silently
+omitted.  All comparisons now use `match(data->keys, key)` (glob), consistent
+with the `key_matches()` helper already used in `m_ircx_prop_channel_builtins.c`.
+The missing `#include "match.h"` is also added.
+
+**`modules/m_ircx_access_server.c` — duplicate file-header comment**:
+The module-level block comment describing the `ACCESS *` sub-commands appeared
+twice in the file (identical text, lines 1–40 and 42–79).  The second copy
+has been removed.
+
 #### CPython bridge heavy polish (2026)
 
 **`ircd/pymod.c` — `_ircd_sendto_channel_cap` capability-filter bug**:

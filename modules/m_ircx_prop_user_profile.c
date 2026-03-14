@@ -67,6 +67,7 @@
 #include "send.h"
 #include "supported.h"
 #include "hash.h"
+#include "match.h"
 #include "propertyset.h"
 #include "geoip.h"
 
@@ -159,7 +160,7 @@ h_prop_list_append(void *vdata)
 		return;
 
 	/* emit NICK as a virtual read-only property */
-	if (data->keys == NULL || op_strcasestr(data->keys, "NICK") != NULL)
+	if (data->keys == NULL || match(data->keys, "NICK"))
 	{
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
 			data->target, "NICK", target_p->name);
@@ -174,28 +175,28 @@ h_prop_list_append(void *vdata)
 	if (!can_see_geoip(data->client, target_p))
 		return;
 
-	if ((data->keys == NULL || op_strcasestr(data->keys, "COUNTRY") != NULL) &&
+	if ((data->keys == NULL || match(data->keys, "COUNTRY")) &&
 	    target_p->localClient->geoip_country[0] != '\0')
 	{
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
 			data->target, "COUNTRY", target_p->localClient->geoip_country);
 	}
 
-	if ((data->keys == NULL || op_strcasestr(data->keys, "REGION") != NULL) &&
+	if ((data->keys == NULL || match(data->keys, "REGION")) &&
 	    target_p->localClient->geoip_region[0] != '\0')
 	{
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
 			data->target, "REGION", target_p->localClient->geoip_region);
 	}
 
-	if ((data->keys == NULL || op_strcasestr(data->keys, "CITY") != NULL) &&
+	if ((data->keys == NULL || match(data->keys, "CITY")) &&
 	    target_p->localClient->geoip_city[0] != '\0')
 	{
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),
 			data->target, "CITY", target_p->localClient->geoip_city);
 	}
 
-	if ((data->keys == NULL || op_strcasestr(data->keys, "ASN") != NULL) &&
+	if ((data->keys == NULL || match(data->keys, "ASN")) &&
 	    target_p->localClient->geoip_asn != 0)
 	{
 		char asn_str[16];
@@ -204,7 +205,7 @@ h_prop_list_append(void *vdata)
 			data->target, "ASN", asn_str);
 	}
 
-	if ((data->keys == NULL || op_strcasestr(data->keys, "ASORG") != NULL) &&
+	if ((data->keys == NULL || match(data->keys, "ASORG")) &&
 	    target_p->localClient->geoip_asorg[0] != '\0')
 	{
 		sendto_one_numeric(data->client, RPL_PROPLIST, form_str(RPL_PROPLIST),

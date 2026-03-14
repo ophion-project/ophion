@@ -656,10 +656,10 @@ ms_btprop(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sourc
 		call_hook(h_prop_match, &prop_match);
 
 		if (prop_match.prop_list == NULL)
-			return;
+			continue;
 
 		if (creation_ts > prop_match.creation_ts)
-			return;
+			continue;
 
 		struct Property *prop = propertyset_add(prop_match.prop_list, name, value, source_p);
 		prop->set_at = update_ts;

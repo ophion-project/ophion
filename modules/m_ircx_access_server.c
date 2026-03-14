@@ -39,45 +39,6 @@
  * Processing order per IRCX: GRANT, DENY (GRANT overrides DENY).
  */
 
-/*
- * IRCX ACCESS * (server-level access lists).
- *
- * Per IRCX draft-pfenning-irc-extensions-04, ACCESS * provides a
- * unified interface for server-level access control:
- *
- *   ACCESS * ADD DENY <user@host> [duration] [:<reason>]
- *     Adds a K-line (server ban) for the given user@host mask.
- *     If duration is specified, ban is temporary.
- *
- *   ACCESS * ADD GAG <user@host> [duration]
- *     Adds a persistent GAG on the given mask (mutes all messages).
- *
- *   ACCESS * ADD GRANT <user@host>
- *     Adds an exemption entry for the given mask (overrides DENY).
- *
- *   ACCESS * ADD NOCHANNEL <pattern> [:<reason>]
- *     Blocks creation of channels matching the wildcard pattern.
- *     e.g., ACCESS * ADD NOCHANNEL #evil* :Not allowed
- *
- *   ACCESS * ADD NONICK <pattern> [:<reason>]
- *     Blocks use of nicknames matching the wildcard pattern.
- *     e.g., ACCESS * ADD NONICK badnick* :Reserved
- *
- *   ACCESS * DELETE [level] <mask>
- *     Removes a DENY, GAG, GRANT, NOCHANNEL, or NONICK entry.
- *
- *   ACCESS * LIST [level]
- *     Lists server access entries.  Optional level filter.
- *
- *   ACCESS * CLEAR [level]
- *     Clears all server access entries (or all of a specific level).
- *
- * NOCHANNEL and NONICK entries are enforced via hooks on channel
- * creation and nick changes.  Opers are exempt from these restrictions.
- *
- * Processing order per IRCX: GRANT, DENY (GRANT overrides DENY).
- */
-
 #include "stdinc.h"
 #include "client.h"
 #include "channel.h"

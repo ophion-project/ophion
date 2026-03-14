@@ -69,5 +69,5 @@ h_prop_channel_join(void *vdata)
 	struct Property *prop = propertyset_find(plist, "ONJOIN");
 
 	if (prop != NULL)
-		sendto_one(client_p, ":%s PRIVMSG %s :%s", chptr->chname, chptr->chname, prop->value);
+		sendto_one(client_p, ":%s NOTICE %s :%s", chptr->chname, client_p->name, prop->value);
 }
