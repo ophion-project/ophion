@@ -38,7 +38,7 @@ op_outofmemory(void)
 {
 	static volatile int was_here = 0;
 
-	if(was_here)
+	if (was_here)
 		abort();
 
 	was_here = 1;

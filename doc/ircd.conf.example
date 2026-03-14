@@ -412,6 +412,10 @@ operator "god" {
 #	privset = "global_op";
 #};
 
+/* Password-based server link (plaintext or TLS).
+ * send_password: what we send to the remote server in PASS.
+ * accept_password: what we expect from the remote server's PASS.
+ * Both sides must configure matching passwords. */
 connect "irc.uplink.com" {
 	host = "203.0.113.3";
 	send_password = "password";
@@ -419,11 +423,13 @@ connect "irc.uplink.com" {
 	port = 6666;
 	hub_mask = "*";
 	class = "server";
-	flags = compressed, topicburst;
-
-	#fingerprint = "c77106576abf7f9f90cca0f63874a60f2e40a64b";
+	flags = topicburst;
 };
 
+/* TLS + password server link.
+ * flags = ssl enables TLS for the outgoing connection; the remote end
+ * must listen on an sslport.  The fingerprint field is optional here
+ * but strongly recommended to prevent MITM attacks. */
 connect "ssl.uplink.com" {
 	host = "203.0.113.129";
 	send_password = "password";
@@ -432,7 +438,32 @@ connect "ssl.uplink.com" {
 	hub_mask = "*";
 	class = "server";
 	flags = ssl, topicburst;
+
+	/* Uncomment to pin the remote server's TLS certificate.
+	 * Generate with: ophion-mkfingerprint spki_sha512 server.crt
+	 * Any method prefix is supported: spki_sha512, cert_sha256, etc. */
+	#fingerprint = "spki_sha512:<128 hex chars>";
 };
+
+/* Certificate-fingerprint-only server link (no passwords).
+ *
+ * When fingerprint is set without send_password/accept_password, the TLS
+ * certificate fingerprint is the sole authentication credential.  Setting
+ * fingerprint automatically enables ssl (no explicit ssl flag needed).
+ *
+ * Both sides must configure a fingerprint pointing to the other's cert.
+ * Generate each server's fingerprint with:
+ *   ophion-mkfingerprint spki_sha512 /path/to/ssl.pem
+ *
+ * This is the recommended authentication method for new server links. */
+#connect "hub.example.net" {
+#	host = "198.51.100.1";
+#	port = 9999;
+#	hub_mask = "*";
+#	class = "server";
+#	flags = topicburst;
+#	fingerprint = "spki_sha512:<128 hex chars>";
+#};
 
 service {
 	name = "services.int";

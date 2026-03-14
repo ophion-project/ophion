@@ -49,9 +49,8 @@ op_setup_fd_devpoll(op_fde_t *F)
 
 /*
  * Write an update to the devpoll filter.
- * See, we end up having to do a seperate (?) remove before we do an
- * add of a new polltype, so we have to have this function seperate from
- * the others.
+ * We end up having to do a separate remove before we do an add of a new
+ * polltype, so this function is kept separate from the others.
  */
 static void
 devpoll_write_update(int fd, int events)
@@ -66,7 +65,7 @@ devpoll_write_update(int fd, int events)
 
 	/* Write the thing to our poll fd */
 	retval = write(dpfd, &pollfds[0], sizeof(struct pollfd));
-	if(retval != sizeof(struct pollfd))
+	if (retval != sizeof(struct pollfd))
 		op_lib_log("devpoll_write_update: dpfd write failed %d: %s", errno,
 			   strerror(errno));
 	/* Done! */
@@ -84,40 +83,39 @@ devpoll_update_events(op_fde_t *F, short filter, PF * handler)
 	{
 	case OP_SELECT_READ:
 		cur_handler = F->read_handler;
-		if(handler)
+		if (handler)
 			fdmask[fd] |= POLLRDNORM;
 		else
 			fdmask[fd] &= ~POLLRDNORM;
-		if(F->write_handler)
+		if (F->write_handler)
 			fdmask[fd] |= POLLWRNORM;
 		break;
 	case OP_SELECT_WRITE:
 		cur_handler = F->write_handler;
-		if(handler)
+		if (handler)
 			fdmask[fd] |= POLLWRNORM;
 		else
 			fdmask[fd] &= ~POLLWRNORM;
-		if(F->read_handler)
+		if (F->read_handler)
 			fdmask[fd] |= POLLRDNORM;
 		break;
 	default:
 		return;
 	}
 
-	if(cur_handler == NULL && handler != NULL)
+	if (cur_handler == NULL && handler != NULL)
 		update_required++;
-	else if(cur_handler != NULL && handler == NULL)
+	else if (cur_handler != NULL && handler == NULL)
 		update_required++;
-	if(cur_mask != fdmask[fd])
+	if (cur_mask != fdmask[fd])
 		update_required++;
-	if(update_required)
+	if (update_required)
 	{
 		/*
-		 * Ok, we can call devpoll_write_update() here now to re-build the
-		 * fd struct. If we end up with nothing on this fd, it won't write
-		 * anything.
+		 * Re-build the fd struct via devpoll_write_update().  If we end
+		 * up with nothing registered on this fd, just remove it.
 		 */
-		if(fdmask[fd])
+		if (fdmask[fd])
 		{
 			devpoll_write_update(fd, POLLREMOVE);
 			devpoll_write_update(fd, fdmask[fd]);
@@ -145,7 +143,7 @@ int
 op_init_netio_devpoll(void)
 {
 	dpfd = open("/dev/poll", O_RDWR | O_CLOEXEC);
-	if(dpfd < 0)
+	if (dpfd < 0)
 	{
 		return errno;
 	}
@@ -166,13 +164,13 @@ op_setselect_devpoll(op_fde_t *F, unsigned int type, PF * handler, void *client_
 {
 	lop_assert(IsFDOpen(F));
 
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
 		devpoll_update_events(F, OP_SELECT_READ, handler);
 		F->read_handler = handler;
 		F->read_data = client_data;
 	}
-	if(type & OP_SELECT_WRITE)
+	if (type & OP_SELECT_WRITE)
 	{
 		devpoll_update_events(F, OP_SELECT_WRITE, handler);
 		F->write_handler = handler;
@@ -187,12 +185,9 @@ op_setselect_devpoll(op_fde_t *F, unsigned int type, PF * handler, void *client_
  */
 
 /*
- * op_select
+ * op_select_devpoll
  *
- * Called to do the new-style IO, courtesy of squid (like most of this
- * new IO code). This routine handles the stuff we've hidden in
- * op_setselect and fd_table[] and calls callbacks for IO ready
- * events.
+ * Poll for ready events via /dev/poll and dispatch read/write callbacks.
  */
 
 int
@@ -204,34 +199,34 @@ op_select_devpoll(long delay)
 
 	do
 	{
-		for(;;)
+		for (;;)
 		{
 			dopoll.dp_timeout = delay;
 			dopoll.dp_nfds = maxfd;
 			dopoll.dp_fds = &pollfds[0];
 			num = ioctl(dpfd, DP_POLL, &dopoll);
-			if(num >= 0)
+			if (num >= 0)
 				break;
-			if(op_ignore_errno(errno))
+			if (op_ignore_errno(errno))
 				break;
 			op_set_time();
 			return OP_ERROR;
 		}
 
 		op_set_time();
-		if(num == 0)
+		if (num == 0)
 			continue;
 
-		for(i = 0; i < num; i++)
+		for (i = 0; i < num; i++)
 		{
 			int fd = dopoll.dp_fds[i].fd;
 			PF *hdl = NULL;
 			op_fde_t *F = op_find_fd(fd);
-			if((dopoll.dp_fds[i].revents & (POLLRDNORM | POLLIN | POLLHUP |
+			if ((dopoll.dp_fds[i].revents & (POLLRDNORM | POLLIN | POLLHUP |
 							POLLERR))
 			   && (dopoll.dp_fds[i].events & (POLLRDNORM | POLLIN)))
 			{
-				if((hdl = F->read_handler) != NULL)
+				if ((hdl = F->read_handler) != NULL)
 				{
 					F->read_handler = NULL;
 					hdl(F, F->read_data);
@@ -245,13 +240,13 @@ op_select_devpoll(long delay)
 				}
 			}
 
-			if(!IsFDOpen(F))
+			if (!IsFDOpen(F))
 				continue;	/* Read handler closed us..go on to do something more useful */
-			if((dopoll.dp_fds[i].revents & (POLLWRNORM | POLLOUT | POLLHUP |
+			if ((dopoll.dp_fds[i].revents & (POLLWRNORM | POLLOUT | POLLHUP |
 							POLLERR))
 			   && (dopoll.dp_fds[i].events & (POLLWRNORM | POLLOUT)))
 			{
-				if((hdl = F->write_handler) != NULL)
+				if ((hdl = F->write_handler) != NULL)
 				{
 					F->write_handler = NULL;
 					hdl(F, F->write_data);
@@ -264,7 +259,7 @@ op_select_devpoll(long delay)
 		}
 		return OP_OK;
 	}
-	while(0);
+	while (0);
 	/* XXX Get here, we broke! */
 	return 0;
 }

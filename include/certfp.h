@@ -1,6 +1,6 @@
 /*
- *  charybdis: A useful ircd.
- *  certpf.h: Fingerprint method strings
+ *  Ophion IRC Daemon
+ *  certfp.h: Certificate fingerprint method constants and helpers.
  *
  *  Copyright 2016 Simon Arlott
  *

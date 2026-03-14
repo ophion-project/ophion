@@ -95,7 +95,7 @@ add_fd(op_platform_fd_t fd)
 	op_fde_t *F = op_find_fd(fd);
 
 	/* look up to see if we have it already */
-	if(F != NULL)
+	if (F != NULL)
 		return F;
 
 	F = op_bh_alloc(fd_heap);
@@ -107,7 +107,7 @@ add_fd(op_platform_fd_t fd)
 static inline void
 remove_fd(op_fde_t *F)
 {
-	if(F == NULL || !IsFDOpen(F))
+	if (F == NULL || !IsFDOpen(F))
 		return;
 
 	op_dlinkMoveNode(&F->node, &op_fd_table[op_hash_fd(F->fd)], &closed_list);
@@ -125,7 +125,7 @@ op_close_pending_fds(void)
 		number_fd--;
 
 #ifdef _WIN32
-		if(F->type & (OP_FD_SOCKET | OP_FD_PIPE))
+		if (F->type & (OP_FD_SOCKET | OP_FD_PIPE))
 			closesocket(F->fd);
 		else
 #endif
@@ -147,7 +147,7 @@ op_close_all(void)
 
 	/* XXX someone tell me why we care about 4 fd's ? */
 	/* XXX btw, fd 3 is used for profiler ! */
-	for(i = 3; i < op_maxconnections; ++i)
+	for (i = 3; i < op_maxconnections; ++i)
 	{
 		close(i);
 	}
@@ -168,16 +168,16 @@ op_get_sockerr(const op_fde_t *F)
 	int err = 0;
 	op_socklen_t len = sizeof(err);
 
-	if(!(F->type & OP_FD_SOCKET))
+	if (!(F->type & OP_FD_SOCKET))
 		return errno;
 
 	op_get_errno();
 	errtmp = errno;
 
 #ifdef SO_ERROR
-	if(!getsockopt(op_get_fd(F), SOL_SOCKET, SO_ERROR, (char *)&err, (op_socklen_t *) & len))
+	if (!getsockopt(op_get_fd(F), SOL_SOCKET, SO_ERROR, (char *)&err, (op_socklen_t *) & len))
 	{
-		if(err)
+		if (err)
 			errtmp = err;
 	}
 	errno = errtmp;
@@ -214,9 +214,9 @@ op_get_open_fd_count(void)
 int
 op_set_buffers(const op_fde_t *F, int size)
 {
-	if(F == NULL)
+	if (F == NULL)
 		return 0;
-	if(setsockopt
+	if (setsockopt
 	   (F->fd, SOL_SOCKET, SO_RCVBUF, (char *)&size, sizeof(size))
 	   || setsockopt(F->fd, SOL_SOCKET, SO_SNDBUF, (char *)&size, sizeof(size)))
 		return 0;
@@ -237,21 +237,21 @@ op_set_nb(op_fde_t *F)
 	int nonb = 0;
 	int res;
 	op_platform_fd_t fd;
-	if(F == NULL)
+	if (F == NULL)
 		return 0;
 	fd = F->fd;
 
-	if((res = op_setup_fd(F)))
+	if ((res = op_setup_fd(F)))
 		return res;
 #ifdef O_NONBLOCK
 	nonb |= O_NONBLOCK;
 	res = fcntl(fd, F_GETFL, 0);
-	if(-1 == res || fcntl(fd, F_SETFL, res | nonb) == -1)
+	if (-1 == res || fcntl(fd, F_SETFL, res | nonb) == -1)
 		return 0;
 #else
 	nonb = 1;
 	res = 0;
-	if(ioctl(fd, FIONBIO, (char *)&nonb) == -1)
+	if (ioctl(fd, FIONBIO, (char *)&nonb) == -1)
 		return 0;
 #endif
 
@@ -268,19 +268,19 @@ op_settimeout(op_fde_t *F, time_t timeout, PF * callback, void *cbdata)
 {
 	struct timeout_data *td;
 
-	if(F == NULL)
+	if (F == NULL)
 		return;
 
 	lop_assert(IsFDOpen(F));
 	td = F->timeout;
-	if(callback == NULL)	/* user wants to remove */
+	if (callback == NULL)	/* user wants to remove */
 	{
-		if(td == NULL)
+		if (td == NULL)
 			return;
 		op_dlinkDelete(&td->node, &timeout_list);
 		op_bh_free(timeout_heap, td);
 		F->timeout = NULL;
-		if(op_dlink_list_length(&timeout_list) == 0)
+		if (op_dlink_list_length(&timeout_list) == 0)
 		{
 			op_event_delete(op_timeout_ev);
 			op_timeout_ev = NULL;
@@ -288,7 +288,7 @@ op_settimeout(op_fde_t *F, time_t timeout, PF * callback, void *cbdata)
 		return;
 	}
 
-	if(F->timeout == NULL)
+	if (F->timeout == NULL)
 		td = F->timeout = op_bh_alloc(timeout_heap);
 
 	td->F = F;
@@ -296,7 +296,7 @@ op_settimeout(op_fde_t *F, time_t timeout, PF * callback, void *cbdata)
 	td->timeout_handler = callback;
 	td->timeout_data = cbdata;
 	op_dlinkAdd(td, &td->node, &timeout_list);
-	if(op_timeout_ev == NULL)
+	if (op_timeout_ev == NULL)
 	{
 		op_timeout_ev = op_event_add("op_checktimeouts", op_checktimeouts, NULL, 5);
 	}
@@ -322,10 +322,10 @@ op_checktimeouts(void *notused __attribute__((unused)))
 	{
 		td = ptr->data;
 		F = td->F;
-		if(F == NULL || !IsFDOpen(F))
+		if (F == NULL || !IsFDOpen(F))
 			continue;
 
-		if(td->timeout < op_current_time())
+		if (td->timeout < op_current_time())
 		{
 			hdl = td->timeout_handler;
 			data = td->timeout_data;
@@ -519,14 +519,14 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 	int new_fd;
 	unsigned int batch = 0;
 
-	while(1)
+	while (1)
 	{
 		/* Batch cap: after ACCEPT_BATCH_MAX accepts, yield to the event
 		 * loop so existing clients get to send/receive before we process
 		 * more new connections.  The accept interest is re-registered so
 		 * we'll be woken again on the very next event-loop tick if the
 		 * backlog still has pending connections.                        */
-		if(batch >= ACCEPT_BATCH_MAX)
+		if (batch >= ACCEPT_BATCH_MAX)
 		{
 			op_setselect(F, OP_SELECT_ACCEPT, op_accept_tryaccept, NULL);
 			return;
@@ -544,7 +544,7 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 		new_fd = accept(F->fd, (struct sockaddr *)&st, &addrlen);
 #endif
 		op_get_errno();
-		if(new_fd < 0)
+		if (new_fd < 0)
 		{
 			op_setselect(F, OP_SELECT_ACCEPT, op_accept_tryaccept, NULL);
 			return;
@@ -554,7 +554,7 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 
 		new_F = op_open(new_fd, OP_FD_SOCKET | (F->type & OP_FD_INHERIT_TYPES), "Incoming Connection");
 
-		if(new_F == NULL)
+		if (new_F == NULL)
 		{
 			op_lib_log
 				("op_accept: new_F == NULL on incoming connection. Closing new_fd == %d",
@@ -563,7 +563,7 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 			continue;
 		}
 
-		if(op_unlikely(!op_set_nb(new_F)))
+		if (op_unlikely(!op_set_nb(new_F)))
 		{
 			op_get_errno();
 			op_lib_log("op_accept: Couldn't set FD %d non blocking!", new_F->fd);
@@ -576,7 +576,7 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 		 * application-level PING timeout fires), and request IPTOS_LOWDELAY
 		 * so the OS schedules these packets with minimum queuing delay.
 		 * All three are best-effort; failures are silently ignored.       */
-		if(!(new_F->type & OP_FD_SCTP))
+		if (!(new_F->type & OP_FD_SCTP))
 		{
 #ifdef TCP_NODELAY
 			{
@@ -618,13 +618,13 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 
 		mangle_mapped_sockaddr((struct sockaddr *)&st);
 
-		if(F->accept->precb != NULL)
+		if (F->accept->precb != NULL)
 		{
-			if(!F->accept->precb(new_F, (struct sockaddr *)&st, addrlen, F->accept->data))	/* pre-callback decided to drop it */
+			if (!F->accept->precb(new_F, (struct sockaddr *)&st, addrlen, F->accept->data))	/* pre-callback decided to drop it */
 				continue;
 		}
 #ifdef HAVE_SSL
-		if(F->type & OP_FD_SSL)
+		if (F->type & OP_FD_SSL)
 		{
 			op_ssl_accept_setup(F, new_F, (struct sockaddr *)&st, addrlen);
 		}
@@ -642,7 +642,7 @@ static void op_accept_tryaccept(op_fde_t *F, void *data __attribute__((unused)))
 void
 op_accept_tcp(op_fde_t *F, ACPRE * precb, ACCB * callback, void *data)
 {
-	if(F == NULL)
+	if (F == NULL)
 		return;
 	lop_assert(callback);
 
@@ -689,7 +689,7 @@ op_connect_tcp(op_fde_t *F, struct sockaddr *dest,
 	 * virtual host IP, for completeness.
 	 *   -- adrian
 	 */
-	if((clocal != NULL) && (bind(F->fd, clocal, GET_SS_LEN(clocal)) < 0))
+	if ((clocal != NULL) && (bind(F->fd, clocal, GET_SS_LEN(clocal)) < 0))
 	{
 		/* Failure, call the callback with OP_ERR_BIND */
 		op_connect_callback(F, OP_ERR_BIND);
@@ -813,7 +813,7 @@ op_connect_callback(op_fde_t *F, int status)
 	int errtmp = errno;	/* save errno as op_settimeout clobbers it sometimes */
 
 	/* This check is gross..but probably necessary */
-	if(F == NULL || F->connect == NULL || F->connect->callback == NULL)
+	if (F == NULL || F->connect == NULL || F->connect->callback == NULL)
 		return;
 	/* Clear the connect flag + handler */
 	hdl = F->connect->callback;
@@ -848,7 +848,7 @@ op_connect_outcome(op_fde_t *F, void *notused __attribute__((unused)))
 	int err = 0;
 	socklen_t len = sizeof(err);
 
-	if(F == NULL || F->connect == NULL || F->connect->callback == NULL)
+	if (F == NULL || F->connect == NULL || F->connect->callback == NULL)
 		return;
 	retval = getsockopt(F->fd, SOL_SOCKET, SO_ERROR, &err, &len);
 	if (retval < 0) {
@@ -870,7 +870,7 @@ op_connect_outcome(op_fde_t *F, void *notused __attribute__((unused)))
 int
 op_connect_sockaddr(const op_fde_t *F, struct sockaddr *addr, int len)
 {
-	if(F == NULL)
+	if (F == NULL)
 		return 0;
 
 	memcpy(addr, &F->connect->hostaddr, len);
@@ -883,7 +883,7 @@ op_connect_sockaddr(const op_fde_t *F, struct sockaddr *addr, int len)
 const char *
 op_errstr(int error)
 {
-	if(error < 0 || error >= OP_ERR_MAX)
+	if (error < 0 || error >= OP_ERR_MAX)
 		return "Invalid error number!";
 	return op_err_str[error];
 }
@@ -893,7 +893,7 @@ int
 op_socketpair(int family, int sock_type, int proto, op_fde_t **F1, op_fde_t **F2, const char *note)
 {
 	op_platform_fd_t nfd[2];
-	if(number_fd >= op_maxconnections)
+	if (number_fd >= op_maxconnections)
 	{
 		errno = ENFILE;
 		return -1;
@@ -903,38 +903,38 @@ op_socketpair(int family, int sock_type, int proto, op_fde_t **F1, op_fde_t **F2
  * saving 4 fcntl() syscalls (2 per end) vs. the op_set_nb() path.     */
 #ifdef HAVE_SOCKETPAIR
 # ifdef SOCK_NONBLOCK
-	if(socketpair(family, sock_type | SOCK_NONBLOCK | SOCK_CLOEXEC, proto, nfd))
+	if (socketpair(family, sock_type | SOCK_NONBLOCK | SOCK_CLOEXEC, proto, nfd))
 # else
-	if(socketpair(family, sock_type, proto, nfd))
+	if (socketpair(family, sock_type, proto, nfd))
 # endif
 #else
-	if(sock_type == SOCK_DGRAM)
+	if (sock_type == SOCK_DGRAM)
 	{
 		return op_inet_socketpair_udp(F1, F2);
 	}
 
-	if(op_inet_socketpair(AF_INET, sock_type, proto, nfd))
+	if (op_inet_socketpair(AF_INET, sock_type, proto, nfd))
 #endif
 		return -1;
 
 	*F1 = op_open(nfd[0], OP_FD_SOCKET, note);
 	*F2 = op_open(nfd[1], OP_FD_SOCKET, note);
 
-	if(*F1 == NULL)
+	if (*F1 == NULL)
 	{
-		if(*F2 != NULL)
+		if (*F2 != NULL)
 			op_close(*F2);
 		return -1;
 	}
 
-	if(*F2 == NULL)
+	if (*F2 == NULL)
 	{
 		op_close(*F1);
 		return -1;
 	}
 
 	/* Set the socket non-blocking, and other wonderful bits */
-	if(op_unlikely(!op_set_nb(*F1)))
+	if (op_unlikely(!op_set_nb(*F1)))
 	{
 		op_lib_log("op_open: Couldn't set FD %d non blocking: %s", nfd[0], strerror(errno));
 		op_close(*F1);
@@ -942,7 +942,7 @@ op_socketpair(int family, int sock_type, int proto, op_fde_t **F1, op_fde_t **F2
 		return -1;
 	}
 
-	if(op_unlikely(!op_set_nb(*F2)))
+	if (op_unlikely(!op_set_nb(*F2)))
 	{
 		op_lib_log("op_open: Couldn't set FD %d non blocking: %s", nfd[1], strerror(errno));
 		op_close(*F1);
@@ -959,7 +959,7 @@ op_pipe(op_fde_t **F1, op_fde_t **F2, const char *desc)
 {
 #ifndef _WIN32
 	op_platform_fd_t fd[2];
-	if(number_fd >= op_maxconnections)
+	if (number_fd >= op_maxconnections)
 	{
 		errno = ENFILE;
 		return -1;
@@ -968,17 +968,17 @@ op_pipe(op_fde_t **F1, op_fde_t **F2, const char *desc)
 	/* O_NONBLOCK only — no O_CLOEXEC.  These pipe fds are passed via IFD/OFD
 	 * environment variables to helper processes (authd, bandb, ssld) that read
 	 * them after exec(); O_CLOEXEC would close them before the child starts. */
-	if(pipe2(fd, O_NONBLOCK) == -1)
+	if (pipe2(fd, O_NONBLOCK) == -1)
 		return -1;
 #else
-	if(pipe(fd) == -1)
+	if (pipe(fd) == -1)
 		return -1;
 #endif
 
 	*F1 = op_open(fd[0], OP_FD_PIPE, desc);
 	*F2 = op_open(fd[1], OP_FD_PIPE, desc);
 
-	if(op_unlikely(!op_set_nb(*F1)))
+	if (op_unlikely(!op_set_nb(*F1)))
 	{
 		op_lib_log("op_open: Couldn't set FD %d non blocking: %s", fd[0], strerror(errno));
 		op_close(*F1);
@@ -986,7 +986,7 @@ op_pipe(op_fde_t **F1, op_fde_t **F2, const char *desc)
 		return -1;
 	}
 
-	if(op_unlikely(!op_set_nb(*F2)))
+	if (op_unlikely(!op_set_nb(*F2)))
 	{
 		op_lib_log("op_open: Couldn't set FD %d non blocking: %s", fd[1], strerror(errno));
 		op_close(*F1);
@@ -1017,7 +1017,7 @@ op_socket(int family, int sock_type, int proto, const char *note)
 	op_fde_t *F;
 	op_platform_fd_t fd;
 	/* First, make sure we aren't going to run out of file descriptors */
-	if(op_unlikely(number_fd >= op_maxconnections))
+	if (op_unlikely(number_fd >= op_maxconnections))
 	{
 		errno = ENFILE;
 		return NULL;
@@ -1040,21 +1040,21 @@ op_socket(int family, int sock_type, int proto, const char *note)
 #else
 	fd = socket(family, sock_type, proto);
 #endif
-	if(op_unlikely(fd < 0))
+	if (op_unlikely(fd < 0))
 		return NULL;	/* errno will be passed through, yay.. */
 
 	/*
 	 * Make sure we can take both IPv4 and IPv6 connections
 	 * on an AF_INET6 SCTP socket, otherwise keep them separate
 	 */
-	if(family == AF_INET6)
+	if (family == AF_INET6)
 	{
 #ifdef HAVE_LIBSCTP
 		int v6only = (proto == IPPROTO_SCTP) ? 0 : 1;
 #else
 		int v6only = 1;
 #endif
-		if(setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, (void *) &v6only, sizeof(v6only)) == -1)
+		if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, (void *) &v6only, sizeof(v6only)) == -1)
 		{
 			op_lib_log("op_socket: Could not set IPV6_V6ONLY option to %d on FD %d: %s",
 				   v6only, fd, strerror(errno));
@@ -1064,7 +1064,7 @@ op_socket(int family, int sock_type, int proto, const char *note)
 	}
 
 	F = op_open(fd, OP_FD_SOCKET, note);
-	if(F == NULL)
+	if (F == NULL)
 	{
 		op_lib_log("op_socket: op_open returns NULL on FD %d: %s, closing fd", fd,
 			   strerror(errno));
@@ -1086,7 +1086,7 @@ op_socket(int family, int sock_type, int proto, const char *note)
 #endif
 
 	/* Set the socket non-blocking, and other wonderful bits */
-	if(op_unlikely(!op_set_nb(F)))
+	if (op_unlikely(!op_set_nb(F)))
 	{
 		op_lib_log("op_open: Couldn't set FD %d non blocking: %s", fd, strerror(errno));
 		op_close(F);
@@ -1105,7 +1105,7 @@ mangle_mapped_sockaddr(struct sockaddr *in)
 {
 	struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)in;
 
-	if(in->sa_family == AF_INET6 && IN6_IS_ADDR_V4MAPPED(&in6->sin6_addr))
+	if (in->sa_family == AF_INET6 && IN6_IS_ADDR_V4MAPPED(&in6->sin6_addr))
 	{
 		struct sockaddr_in in4;
 		memset(&in4, 0, sizeof(struct sockaddr_in));
@@ -1191,16 +1191,16 @@ op_fdlist_init(int closeall, int maxfds, size_t heapsize)
 	int vers = MAKEWORD(2, 0);
 
 	err = WSAStartup(vers, &wsaData);
-	if(err != 0)
+	if (err != 0)
 	{
 		op_lib_die("WSAStartup failed");
 	}
 
 #endif
-	if(!initialized)
+	if (!initialized)
 	{
 		op_maxconnections = maxfds;
-		if(closeall)
+		if (closeall)
 			op_close_all();
 		/* Since we're doing this once .. */
 		initialized = 1;
@@ -1228,10 +1228,10 @@ op_open(op_platform_fd_t fd, uint8_t type, const char *desc)
 	F = add_fd(fd);
 
 	lop_assert(!IsFDOpen(F));
-	if(op_unlikely(IsFDOpen(F)))
+	if (op_unlikely(IsFDOpen(F)))
 	{
 		const char *fdesc;
-		if(F != NULL && F->desc != NULL)
+		if (F != NULL && F->desc != NULL)
 			fdesc = F->desc;
 		else
 			fdesc = "NULL";
@@ -1245,14 +1245,14 @@ op_open(op_platform_fd_t fd, uint8_t type, const char *desc)
 #ifdef HAVE_SO_NOSIGPIPE
 	/* BSD: suppress SIGPIPE at the socket level so MSG_NOSIGNAL=0 is safe.
 	 * On Linux, MSG_NOSIGNAL on send() handles this; on BSD it doesn't exist. */
-	if(type & OP_FD_SOCKET)
+	if (type & OP_FD_SOCKET)
 	{
 		int on = 1;
 		(void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
 	}
 #endif
 
-	if(desc != NULL)
+	if (desc != NULL)
 		F->desc = op_strndup(desc, FD_DESC_SZ);
 	number_fd++;
 	return F;
@@ -1265,7 +1265,7 @@ op_close(op_fde_t *F)
 {
 	int type, fd;
 
-	if(F == NULL)
+	if (F == NULL)
 		return;
 
 	fd = F->fd;
@@ -1273,7 +1273,7 @@ op_close(op_fde_t *F)
 	lop_assert(IsFDOpen(F));
 
 	lop_assert(!(type & OP_FD_FILE));
-	if(op_unlikely(type & OP_FD_FILE))
+	if (op_unlikely(type & OP_FD_FILE))
 	{
 		lop_assert(F->read_handler == NULL);
 		lop_assert(F->write_handler == NULL);
@@ -1285,22 +1285,22 @@ op_close(op_fde_t *F)
 
 	op_setselect(F, OP_SELECT_WRITE | OP_SELECT_READ, NULL, NULL);
 	op_settimeout(F, 0, NULL, NULL);
-	if(F->accept)  { op_bh_free(accept_heap, F->accept);  F->accept  = NULL; }
-	if(F->connect) { op_bh_free(conn_heap,   F->connect); F->connect = NULL; }
+	if (F->accept)  { op_bh_free(accept_heap, F->accept);  F->accept  = NULL; }
+	if (F->connect) { op_bh_free(conn_heap,   F->connect); F->connect = NULL; }
 	op_free(F->desc);
 #ifdef HAVE_SSL
-	if(type & OP_FD_SSL)
+	if (type & OP_FD_SSL)
 	{
 		op_ssl_shutdown(F);
 	}
 #endif /* HAVE_SSL */
-	if(IsFDOpen(F))
+	if (IsFDOpen(F))
 	{
 		remove_fd(F);
 		ClearFDOpen(F);
 	}
 
-	if(type & OP_FD_LISTEN)
+	if (type & OP_FD_LISTEN)
 		shutdown(fd, SHUT_RDWR);
 }
 
@@ -1317,17 +1317,17 @@ op_dump_fd(DUMPCB * cb, void *data)
 	op_fde_t *F;
 	unsigned int i;
 
-	for(i = 0; i < OP_FD_HASH_SIZE; i++)
+	for (i = 0; i < OP_FD_HASH_SIZE; i++)
 	{
 		bucket = &op_fd_table[i];
 
-		if(op_dlink_list_length(bucket) <= 0)
+		if (op_dlink_list_length(bucket) <= 0)
 			continue;
 
 		OP_DLINK_FOREACH(ptr, bucket->head)
 		{
 			F = ptr->data;
-			if(F == NULL || !IsFDOpen(F))
+			if (F == NULL || !IsFDOpen(F))
 				continue;
 
 			cb(F->fd, F->desc ? F->desc : empty, data);
@@ -1344,7 +1344,7 @@ op_dump_fd(DUMPCB * cb, void *data)
 void
 op_note(op_fde_t *F, const char *string)
 {
-	if(F == NULL)
+	if (F == NULL)
 		return;
 
 	op_free(F->desc);
@@ -1367,9 +1367,9 @@ op_get_type(const op_fde_t *F)
 int
 op_fd_ssl(const op_fde_t *F)
 {
-	if(F == NULL)
+	if (F == NULL)
 		return 0;
-	if(F->type & OP_FD_SSL)
+	if (F->type & OP_FD_SSL)
 		return 1;
 	return 0;
 }
@@ -1377,7 +1377,7 @@ op_fd_ssl(const op_fde_t *F)
 op_platform_fd_t
 op_get_fd(const op_fde_t *F)
 {
-	if(F == NULL)
+	if (F == NULL)
 		return -1;
 	return (F->fd);
 }
@@ -1392,22 +1392,22 @@ ssize_t
 op_read(op_fde_t *F, void *buf, int count)
 {
 	ssize_t ret;
-	if(F == NULL)
+	if (F == NULL)
 		return 0;
 
 	/* This needs to be *before* OP_FD_SOCKET otherwise you'll process
 	 * an SSL socket as a regular socket
 	 */
 #ifdef HAVE_SSL
-	if(F->type & OP_FD_SSL)
+	if (F->type & OP_FD_SSL)
 	{
 		return op_ssl_read(F, buf, count);
 	}
 #endif
-	if(F->type & OP_FD_SOCKET)
+	if (F->type & OP_FD_SOCKET)
 	{
 		ret = recv(F->fd, buf, count, 0);
-		if(ret < 0)
+		if (ret < 0)
 		{
 			op_get_errno();
 		}
@@ -1424,19 +1424,19 @@ ssize_t
 op_write(op_fde_t *F, const void *buf, int count)
 {
 	ssize_t ret;
-	if(F == NULL)
+	if (F == NULL)
 		return 0;
 
 #ifdef HAVE_SSL
-	if(F->type & OP_FD_SSL)
+	if (F->type & OP_FD_SSL)
 	{
 		return op_ssl_write(F, buf, count);
 	}
 #endif
-	if(F->type & OP_FD_SOCKET)
+	if (F->type & OP_FD_SOCKET)
 	{
 		ret = send(F->fd, buf, count, MSG_NOSIGNAL);
-		if(ret < 0)
+		if (ret < 0)
 		{
 			op_get_errno();
 		}
@@ -1452,13 +1452,13 @@ op_fake_writev(op_fde_t *F, const struct op_iovec *vp, size_t vpcount)
 {
 	ssize_t count = 0;
 
-	while(vpcount-- > 0)
+	while (vpcount-- > 0)
 	{
 		ssize_t written = op_write(F, vp->iov_base, (int)vp->iov_len);
 
-		if(written <= 0)
+		if (written <= 0)
 		{
-			if(count > 0)
+			if (count > 0)
 				return count;
 			else
 				return written;
@@ -1481,19 +1481,19 @@ op_writev(op_fde_t *F, struct op_iovec * vecount, int count)
 ssize_t
 op_writev(op_fde_t *F, struct op_iovec * vector, int count)
 {
-	if(F == NULL)
+	if (F == NULL)
 	{
 		errno = EBADF;
 		return -1;
 	}
 #ifdef HAVE_SSL
-	if(F->type & OP_FD_SSL)
+	if (F->type & OP_FD_SSL)
 	{
 		return op_fake_writev(F, vector, count);
 	}
 #endif /* HAVE_SSL */
 #ifdef HAVE_SENDMSG
-	if(F->type & OP_FD_SOCKET)
+	if (F->type & OP_FD_SOCKET)
 	{
 		struct msghdr msg;
 		memset(&msg, 0, sizeof(msg));
@@ -1560,19 +1560,19 @@ inetntoa(const char *in)
 	const char *n;
 
 	n = IpQuadTab[*a++];
-	while(*n)
+	while (*n)
 		*bufptr++ = *n++;
 	*bufptr++ = '.';
 	n = IpQuadTab[*a++];
-	while(*n)
+	while (*n)
 		*bufptr++ = *n++;
 	*bufptr++ = '.';
 	n = IpQuadTab[*a++];
-	while(*n)
+	while (*n)
 		*bufptr++ = *n++;
 	*bufptr++ = '.';
 	n = IpQuadTab[*a];
-	while(*n)
+	while (*n)
 		*bufptr++ = *n++;
 	*bufptr = '\0';
 	return buf;
@@ -1600,7 +1600,7 @@ static const char *inet_ntop6(const unsigned char *src, char *dst, size_t size);
 static const char *
 inet_ntop4(const unsigned char *src, char *dst, size_t size)
 {
-	if(size < 16)
+	if (size < 16)
 		return NULL;
 	op_strlcpy(dst, inetntoa((const char *)src), size);
 	return dst;
@@ -1637,64 +1637,64 @@ inet_ntop6(const unsigned char *src, char *dst, size_t size)
 	 *      Find the longest run of 0x00's in src[] for :: shorthanding.
 	 */
 	memset(words, '\0', sizeof words);
-	for(i = 0; i < IN6ADDRSZ; i += 2)
+	for (i = 0; i < IN6ADDRSZ; i += 2)
 		words[i / 2] = (src[i] << 8) | src[i + 1];
 	best.base = -1;
 	best.len = 0;
 	cur.base = -1;
 	cur.len = 0;
-	for(i = 0; i < (IN6ADDRSZ / INT16SZ); i++)
+	for (i = 0; i < (IN6ADDRSZ / INT16SZ); i++)
 	{
-		if(words[i] == 0)
+		if (words[i] == 0)
 		{
-			if(cur.base == -1)
+			if (cur.base == -1)
 				cur.base = i, cur.len = 1;
 			else
 				cur.len++;
 		}
 		else
 		{
-			if(cur.base != -1)
+			if (cur.base != -1)
 			{
-				if(best.base == -1 || cur.len > best.len)
+				if (best.base == -1 || cur.len > best.len)
 					best = cur;
 				cur.base = -1;
 			}
 		}
 	}
-	if(cur.base != -1)
+	if (cur.base != -1)
 	{
-		if(best.base == -1 || cur.len > best.len)
+		if (best.base == -1 || cur.len > best.len)
 			best = cur;
 	}
-	if(best.base != -1 && best.len < 2)
+	if (best.base != -1 && best.len < 2)
 		best.base = -1;
 
 	/*
 	 * Format the result.
 	 */
 	tp = tmp;
-	for(i = 0; i < (IN6ADDRSZ / INT16SZ); i++)
+	for (i = 0; i < (IN6ADDRSZ / INT16SZ); i++)
 	{
 		/* Are we inside the best run of 0x00's? */
-		if(best.base != -1 && i >= best.base && i < (best.base + best.len))
+		if (best.base != -1 && i >= best.base && i < (best.base + best.len))
 		{
-			if(i == best.base)
+			if (i == best.base)
 			{
-				if(i == 0)
+				if (i == 0)
 					*tp++ = '0';
 				*tp++ = ':';
 			}
 			continue;
 		}
 		/* Are we following an initial run of 0x00s or any real hex? */
-		if(i != 0)
+		if (i != 0)
 			*tp++ = ':';
 		/* Is this address an encapsulated IPv4? */
-		if(i == 6 && best.base == 0 &&
+		if (i == 6 && best.base == 0 &&
 		   (best.len == 6 || (best.len == 5 && words[5] == 0xffff)))
 		{
-			if(!inet_ntop4(src + 12, tp, sizeof tmp - (tp - tmp)))
+			if (!inet_ntop4(src + 12, tp, sizeof tmp - (tp - tmp)))
 				return (NULL);
 			tp += strlen(tp);
 			break;
@@ -1702,7 +1702,7 @@ inet_ntop6(const unsigned char *src, char *dst, size_t size)
 		tp += snprintf(tp, sizeof(tmp) - (size_t)(tp - tmp), "%x", words[i]);
 	}
 	/* Was it a trailing run of 0x00's? */
-	if(best.base != -1 && (best.base + best.len) == (IN6ADDRSZ / INT16SZ))
+	if (best.base != -1 && (best.base + best.len) == (IN6ADDRSZ / INT16SZ))
 		*tp++ = ':';
 	*tp++ = '\0';
 
@@ -1710,7 +1710,7 @@ inet_ntop6(const unsigned char *src, char *dst, size_t size)
 	 * Check for overflow, copy, and we're done.
 	 */
 
-	if((size_t)(tp - tmp) > size)
+	if ((size_t)(tp - tmp) > size)
 	{
 		return (NULL);
 	}
@@ -1721,14 +1721,14 @@ int
 op_inet_pton_sock(const char *src, struct sockaddr_storage *dst)
 {
 	memset(dst, 0, sizeof(*dst));
-	if(op_inet_pton(AF_INET, src, &((struct sockaddr_in *)dst)->sin_addr))
+	if (op_inet_pton(AF_INET, src, &((struct sockaddr_in *)dst)->sin_addr))
 	{
 		SET_SS_FAMILY(dst, AF_INET);
 		SET_SS_PORT(dst, 0);
 		SET_SS_LEN(dst, sizeof(struct sockaddr_in));
 		return 1;
 	}
-	else if(op_inet_pton(AF_INET6, src, &((struct sockaddr_in6 *)dst)->sin6_addr))
+	else if (op_inet_pton(AF_INET6, src, &((struct sockaddr_in6 *)dst)->sin6_addr))
 	{
 		SET_SS_FAMILY(dst, AF_INET6);
 		SET_SS_PORT(dst, 0);
@@ -1769,7 +1769,7 @@ op_inet_ntop(int af, const void *src, char *dst, size_t size)
 	case AF_INET:
 		return (inet_ntop4(src, dst, size));
 	case AF_INET6:
-		if(IN6_IS_ADDR_V4MAPPED((const struct in6_addr *)src) ||
+		if (IN6_IS_ADDR_V4MAPPED((const struct in6_addr *)src) ||
 		   IN6_IS_ADDR_V4COMPAT((const struct in6_addr *)src))
 			return (inet_ntop4
 				((const unsigned char *)&((const struct in6_addr *)src)->
@@ -1817,26 +1817,26 @@ inet_pton4(const char *src, unsigned char *dst)
 	saw_digit = 0;
 	octets = 0;
 	*(tp = tmp) = 0;
-	while((ch = *src++) != '\0')
+	while ((ch = *src++) != '\0')
 	{
 
-		if(ch >= '0' && ch <= '9')
+		if (ch >= '0' && ch <= '9')
 		{
 			unsigned int new = *tp * 10 + (ch - '0');
 
-			if(new > 255)
+			if (new > 255)
 				return (0);
 			*tp = new;
-			if(!saw_digit)
+			if (!saw_digit)
 			{
-				if(++octets > 4)
+				if (++octets > 4)
 					return (0);
 				saw_digit = 1;
 			}
 		}
-		else if(ch == '.' && saw_digit)
+		else if (ch == '.' && saw_digit)
 		{
-			if(octets == 4)
+			if (octets == 4)
 				return (0);
 			*++tp = 0;
 			saw_digit = 0;
@@ -1844,7 +1844,7 @@ inet_pton4(const char *src, unsigned char *dst)
 		else
 			return (0);
 	}
-	if(octets < 4)
+	if (octets < 4)
 		return (0);
 	memcpy(dst, tmp, INADDRSZ);
 	return (1);
@@ -1877,41 +1877,41 @@ inet_pton6(const char *src, unsigned char *dst)
 	endp = tp + IN6ADDRSZ;
 	colonp = NULL;
 	/* Leading :: requires some special handling. */
-	if(*src == ':')
-		if(*++src != ':')
+	if (*src == ':')
+		if (*++src != ':')
 			return (0);
 	curtok = src;
 	saw_xdigit = 0;
 	val = 0;
-	while((ch = tolower((unsigned char)*src++)) != '\0')
+	while ((ch = tolower((unsigned char)*src++)) != '\0')
 	{
 		const char *pch;
 
 		pch = strchr(xdigits, ch);
-		if(pch != NULL)
+		if (pch != NULL)
 		{
 			val <<= 4;
 			val |= (pch - xdigits);
-			if(val > 0xffff)
+			if (val > 0xffff)
 				return (0);
 			saw_xdigit = 1;
 			continue;
 		}
-		if(ch == ':')
+		if (ch == ':')
 		{
 			curtok = src;
-			if(!saw_xdigit)
+			if (!saw_xdigit)
 			{
-				if(colonp)
+				if (colonp)
 					return (0);
 				colonp = tp;
 				continue;
 			}
-			else if(*src == '\0')
+			else if (*src == '\0')
 			{
 				return (0);
 			}
-			if(tp + INT16SZ > endp)
+			if (tp + INT16SZ > endp)
 				return (0);
 			*tp++ = (unsigned char)(val >> 8) & 0xff;
 			*tp++ = (unsigned char)val & 0xff;
@@ -1919,9 +1919,9 @@ inet_pton6(const char *src, unsigned char *dst)
 			val = 0;
 			continue;
 		}
-		if(*src != '\0' && ch == '.')
+		if (*src != '\0' && ch == '.')
 		{
-			if(((tp + INADDRSZ) <= endp) && inet_pton4(curtok, tp) > 0)
+			if (((tp + INADDRSZ) <= endp) && inet_pton4(curtok, tp) > 0)
 			{
 				tp += INADDRSZ;
 				saw_xdigit = 0;
@@ -1932,14 +1932,14 @@ inet_pton6(const char *src, unsigned char *dst)
 			continue;
 		return (0);
 	}
-	if(saw_xdigit)
+	if (saw_xdigit)
 	{
-		if(tp + INT16SZ > endp)
+		if (tp + INT16SZ > endp)
 			return (0);
 		*tp++ = (unsigned char)(val >> 8) & 0xff;
 		*tp++ = (unsigned char)val & 0xff;
 	}
-	if(colonp != NULL)
+	if (colonp != NULL)
 	{
 		/*
 		 * Since some memmove()'s erroneously fail to handle
@@ -1948,16 +1948,16 @@ inet_pton6(const char *src, unsigned char *dst)
 		const int n = tp - colonp;
 		int i;
 
-		if(tp == endp)
+		if (tp == endp)
 			return (0);
-		for(i = 1; i <= n; i++)
+		for (i = 1; i <= n; i++)
 		{
 			endp[-i] = colonp[n - i];
 			colonp[n - i] = 0;
 		}
 		tp = endp;
 	}
-	if(tp != endp)
+	if (tp != endp)
 		return (0);
 	memcpy(dst, tmp, IN6ADDRSZ);
 	return (1);
@@ -1972,7 +1972,7 @@ op_inet_pton(int af, const char *src, void *dst)
 		return (inet_pton4(src, dst));
 	case AF_INET6:
 		/* Somebody might have passed as an IPv4 address this is sick but it works */
-		if(inet_pton4(src, dst))
+		if (inet_pton4(src, dst))
 		{
 			char tmp[HOSTIPLEN];
 			snprintf(tmp, sizeof(tmp), "::ffff:%s", src);
@@ -2007,36 +2007,36 @@ op_inet_socketpair_udp(op_fde_t **newF1, op_fde_t **newF2)
 
 	memset(&addr, 0, sizeof(addr));
 
-	for(i = 0; i < 2; i++)
+	for (i = 0; i < 2; i++)
 	{
 		F[i] = op_socket(AF_INET, SOCK_DGRAM, 0, "udp socketpair");
-		if(F[i] == NULL)
+		if (F[i] == NULL)
 			goto failed;
 		addr[i].sin_family = AF_INET;
 		addr[i].sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 		addr[i].sin_port = 0;
-		if(bind(op_get_fd(F[i]), (struct sockaddr *)&addr[i], sizeof(struct sockaddr_in)))
+		if (bind(op_get_fd(F[i]), (struct sockaddr *)&addr[i], sizeof(struct sockaddr_in)))
 			goto failed;
 		fd[i] = op_get_fd(F[i]);
 	}
 
-	for(i = 0; i < 2; i++)
+	for (i = 0; i < 2; i++)
 	{
-		if(getsockname(fd[i], (struct sockaddr *)&addr[i], &size))
+		if (getsockname(fd[i], (struct sockaddr *)&addr[i], &size))
 			goto failed;
-		if(size != sizeof(struct sockaddr_in))
+		if (size != sizeof(struct sockaddr_in))
 			goto failed;
-		if(connect(fd[!i], (struct sockaddr *)&addr[i], sizeof(struct sockaddr_in)) == -1)
+		if (connect(fd[!i], (struct sockaddr *)&addr[i], sizeof(struct sockaddr_in)) == -1)
 			goto failed;
 	}
 
-	for(i = 0; i < 2; i++)
+	for (i = 0; i < 2; i++)
 	{
 		port = addr[i].sin_port;
 		got = op_write(F[i], &port, sizeof(port));
-		if(got != sizeof(port))
+		if (got != sizeof(port))
 		{
-			if(got == -1)
+			if (got == -1)
 				goto failed;
 			goto abort_failed;
 		}
@@ -2047,14 +2047,14 @@ op_inet_socketpair_udp(op_fde_t **newF1, op_fde_t **newF2)
 	FD_SET(fd[0], &rset);
 	FD_SET(fd[1], &rset);
 	got = select(max + 1, &rset, NULL, NULL, &wait);
-	if(got != 2 || !FD_ISSET(fd[0], &rset) || !FD_ISSET(fd[1], &rset))
+	if (got != 2 || !FD_ISSET(fd[0], &rset) || !FD_ISSET(fd[1], &rset))
 	{
-		if(got == -1)
+		if (got == -1)
 			goto failed;
 		goto abort_failed;
 	}
 
-	for(i = 0; i < 2; i++)
+	for (i = 0; i < 2; i++)
 	{
 #ifdef MSG_DONTWAIT
 		int flag = MSG_DONTWAIT;
@@ -2063,9 +2063,9 @@ op_inet_socketpair_udp(op_fde_t **newF1, op_fde_t **newF2)
 #endif
 		got = recvfrom(op_get_fd(F[i]), (char *)&buf, sizeof(buf), flag,
 			       (struct sockaddr *)&readfrom, &size);
-		if(got == -1)
+		if (got == -1)
 			goto failed;
-		if(got != sizeof(port)
+		if (got != sizeof(port)
 		   || size != sizeof(struct sockaddr_in)
 		   || buf[0] != (unsigned short)addr[!i].sin_port
 		   || readfrom.sin_family != addr[!i].sin_family
@@ -2088,12 +2088,12 @@ op_inet_socketpair_udp(op_fde_t **newF1, op_fde_t **newF2)
 	op_get_errno();
 	errno = ECONNABORTED;
       failed:
-	if(errno != ECONNABORTED)
+	if (errno != ECONNABORTED)
 		op_get_errno();
 	o_errno = errno;
-	if(F[0] != NULL)
+	if (F[0] != NULL)
 		op_close(F[0]);
-	if(F[1] != NULL)
+	if (F[1] != NULL)
 		op_close(F[1]);
 	errno = o_errno;
 	return -1;
@@ -2110,53 +2110,53 @@ op_inet_socketpair(int family, int type, int protocol, op_platform_fd_t fd[2])
 	struct sockaddr_in connect_addr;
 	op_socklen_t size;
 
-	if(protocol || family != AF_INET)
+	if (protocol || family != AF_INET)
 	{
 		errno = EAFNOSUPPORT;
 		return -1;
 	}
-	if(!fd)
+	if (!fd)
 	{
 		errno = EINVAL;
 		return -1;
 	}
 
 	listener = socket(AF_INET, type, 0);
-	if(listener == -1)
+	if (listener == -1)
 		return -1;
 	memset(&listen_addr, 0, sizeof(listen_addr));
 	listen_addr.sin_family = AF_INET;
 	listen_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	listen_addr.sin_port = 0;	/* kernel choses port.  */
-	if(bind(listener, (struct sockaddr *)&listen_addr, sizeof(listen_addr)) == -1)
+	if (bind(listener, (struct sockaddr *)&listen_addr, sizeof(listen_addr)) == -1)
 		goto tidy_up_and_fail;
-	if(listen(listener, 1) == -1)
+	if (listen(listener, 1) == -1)
 		goto tidy_up_and_fail;
 
 	connector = socket(AF_INET, type, 0);
-	if(connector == -1)
+	if (connector == -1)
 		goto tidy_up_and_fail;
 	/* We want to find out the port number to connect to.  */
 	size = sizeof(connect_addr);
-	if(getsockname(listener, (struct sockaddr *)&connect_addr, &size) == -1)
+	if (getsockname(listener, (struct sockaddr *)&connect_addr, &size) == -1)
 		goto tidy_up_and_fail;
-	if(size != sizeof(connect_addr))
+	if (size != sizeof(connect_addr))
 		goto abort_tidy_up_and_fail;
-	if(connect(connector, (struct sockaddr *)&connect_addr, sizeof(connect_addr)) == -1)
+	if (connect(connector, (struct sockaddr *)&connect_addr, sizeof(connect_addr)) == -1)
 		goto tidy_up_and_fail;
 
 	size = sizeof(listen_addr);
 	acceptor = accept(listener, (struct sockaddr *)&listen_addr, &size);
-	if(acceptor == -1)
+	if (acceptor == -1)
 		goto tidy_up_and_fail;
-	if(size != sizeof(listen_addr))
+	if (size != sizeof(listen_addr))
 		goto abort_tidy_up_and_fail;
 	close(listener);
 	/* Now check we are talking to ourself by matching port and host on the
 	   two sockets.  */
-	if(getsockname(connector, (struct sockaddr *)&connect_addr, &size) == -1)
+	if (getsockname(connector, (struct sockaddr *)&connect_addr, &size) == -1)
 		goto tidy_up_and_fail;
-	if(size != sizeof(connect_addr)
+	if (size != sizeof(connect_addr)
 	   || listen_addr.sin_family != connect_addr.sin_family
 	   || listen_addr.sin_addr.s_addr != connect_addr.sin_addr.s_addr
 	   || listen_addr.sin_port != connect_addr.sin_port)
@@ -2173,11 +2173,11 @@ op_inet_socketpair(int family, int type, int protocol, op_platform_fd_t fd[2])
       tidy_up_and_fail:
 	{
 		int save_errno = errno;
-		if(listener != -1)
+		if (listener != -1)
 			close(listener);
-		if(connector != -1)
+		if (connector != -1)
 			close(connector);
-		if(acceptor != -1)
+		if (acceptor != -1)
 			close(acceptor);
 		errno = save_errno;
 		return -1;
@@ -2211,7 +2211,7 @@ op_unsupported_event(void)
 static int
 try_kqueue(void)
 {
-	if(!op_init_netio_kqueue())
+	if (!op_init_netio_kqueue())
 	{
 		setselect_handler = op_setselect_kqueue;
 		select_handler = op_select_kqueue;
@@ -2229,7 +2229,7 @@ try_kqueue(void)
 static int
 try_uring(void)
 {
-	if(!op_init_netio_uring())
+	if (!op_init_netio_uring())
 	{
 		setselect_handler = op_setselect_uring;
 		select_handler = op_select_uring;
@@ -2247,7 +2247,7 @@ try_uring(void)
 static int
 try_epoll(void)
 {
-	if(!op_init_netio_epoll())
+	if (!op_init_netio_epoll())
 	{
 		setselect_handler = op_setselect_epoll;
 		select_handler = op_select_epoll;
@@ -2265,7 +2265,7 @@ try_epoll(void)
 static int
 try_ports(void)
 {
-	if(!op_init_netio_ports())
+	if (!op_init_netio_ports())
 	{
 		setselect_handler = op_setselect_ports;
 		select_handler = op_select_ports;
@@ -2283,7 +2283,7 @@ try_ports(void)
 static int
 try_devpoll(void)
 {
-	if(!op_init_netio_devpoll())
+	if (!op_init_netio_devpoll())
 	{
 		setselect_handler = op_setselect_devpoll;
 		select_handler = op_select_devpoll;
@@ -2301,7 +2301,7 @@ try_devpoll(void)
 static int
 try_sigio(void)
 {
-	if(!op_init_netio_sigio())
+	if (!op_init_netio_sigio())
 	{
 		setselect_handler = op_setselect_sigio;
 		select_handler = op_select_sigio;
@@ -2320,7 +2320,7 @@ try_sigio(void)
 static int
 try_poll(void)
 {
-	if(!op_init_netio_poll())
+	if (!op_init_netio_poll())
 	{
 		setselect_handler = op_setselect_poll;
 		select_handler = op_select_poll;
@@ -2338,7 +2338,7 @@ try_poll(void)
 static int
 try_iocp(void)
 {
-	if(!op_init_netio_iocp())
+	if (!op_init_netio_iocp())
 	{
 		setselect_handler = op_setselect_iocp;
 		select_handler    = op_select_iocp;
@@ -2356,7 +2356,7 @@ try_iocp(void)
 static int
 try_win32(void)
 {
-	if(!op_init_netio_win32())
+	if (!op_init_netio_win32())
 	{
 		setselect_handler = op_setselect_win32;
 		select_handler = op_select_win32;
@@ -2374,7 +2374,7 @@ try_win32(void)
 static int
 try_select(void)
 {
-	if(!op_init_netio_select())
+	if (!op_init_netio_select())
 	{
 		setselect_handler = op_setselect_select;
 		select_handler = op_select_select;
@@ -2393,7 +2393,7 @@ try_select(void)
 int
 op_io_sched_event(struct ev_entry *ev, int when)
 {
-	if(ev == NULL || io_supports_event == NULL || io_sched_event == NULL
+	if (ev == NULL || io_supports_event == NULL || io_sched_event == NULL
 	   || !io_supports_event())
 		return 0;
 	return io_sched_event(ev, when);
@@ -2402,7 +2402,7 @@ op_io_sched_event(struct ev_entry *ev, int when)
 void
 op_io_unsched_event(struct ev_entry *ev)
 {
-	if(ev == NULL || io_supports_event == NULL || io_unsched_event == NULL
+	if (ev == NULL || io_supports_event == NULL || io_unsched_event == NULL
 	   || !io_supports_event())
 		return;
 	io_unsched_event(ev);
@@ -2411,7 +2411,7 @@ op_io_unsched_event(struct ev_entry *ev)
 int
 op_io_supports_event(void)
 {
-	if(io_supports_event == NULL)
+	if (io_supports_event == NULL)
 		return 0;
 	return io_supports_event();
 }
@@ -2430,80 +2430,80 @@ op_init_netio(void)
 	op_fd_table = op_malloc(OP_FD_HASH_SIZE * sizeof(op_dlink_list));
 	op_init_ssl();
 
-	if(ioenv != NULL)
+	if (ioenv != NULL)
 	{
-		if(!strcmp("uring", ioenv))
+		if (!strcmp("uring", ioenv))
 		{
-			if(!try_uring())
+			if (!try_uring())
 				return;
 		}
-		else if(!strcmp("epoll", ioenv))
+		else if (!strcmp("epoll", ioenv))
 		{
-			if(!try_epoll())
+			if (!try_epoll())
 				return;
 		}
-		else if(!strcmp("kqueue", ioenv))
+		else if (!strcmp("kqueue", ioenv))
 		{
-			if(!try_kqueue())
+			if (!try_kqueue())
 				return;
 		}
-		else if(!strcmp("ports", ioenv))
+		else if (!strcmp("ports", ioenv))
 		{
-			if(!try_ports())
+			if (!try_ports())
 				return;
 		}
-		else if(!strcmp("poll", ioenv))
+		else if (!strcmp("poll", ioenv))
 		{
-			if(!try_poll())
+			if (!try_poll())
 				return;
 		}
-		else if(!strcmp("devpoll", ioenv))
+		else if (!strcmp("devpoll", ioenv))
 		{
-			if(!try_devpoll())
+			if (!try_devpoll())
 				return;
 		}
-		else if(!strcmp("sigio", ioenv))
+		else if (!strcmp("sigio", ioenv))
 		{
-			if(!try_sigio())
+			if (!try_sigio())
 				return;
 		}
-		else if(!strcmp("select", ioenv))
+		else if (!strcmp("select", ioenv))
 		{
-			if(!try_select())
+			if (!try_select())
 				return;
 		}
-		else if(!strcmp("iocp", ioenv))
+		else if (!strcmp("iocp", ioenv))
 		{
-			if(!try_iocp())
+			if (!try_iocp())
 				return;
 		}
-		else if(!strcmp("win32", ioenv))
+		else if (!strcmp("win32", ioenv))
 		{
-			if(!try_win32())
+			if (!try_win32())
 				return;
 		}
 
 	}
 
-	if(!try_kqueue())
+	if (!try_kqueue())
 		return;
-	if(!try_uring())
+	if (!try_uring())
 		return;
-	if(!try_epoll())
+	if (!try_epoll())
 		return;
-	if(!try_ports())
+	if (!try_ports())
 		return;
-	if(!try_devpoll())
+	if (!try_devpoll())
 		return;
-	if(!try_sigio())
+	if (!try_sigio())
 		return;
-	if(!try_poll())
+	if (!try_poll())
 		return;
-	if(!try_iocp())
+	if (!try_iocp())
 		return;
-	if(!try_win32())
+	if (!try_win32())
 		return;
-	if(!try_select())
+	if (!try_select())
 		return;
 
 	op_lib_log("op_init_netio: Could not find any io handlers...giving up");
@@ -2589,32 +2589,32 @@ op_recv_fd_buf(op_fde_t *F, void *data, size_t datasize, op_fde_t **xF, int nfds
 	msg.msg_control = cmsg;
 	msg.msg_controllen = control_len;
 
-	if((len = recvmsg(op_get_fd(F), &msg, 0)) <= 0)
+	if ((len = recvmsg(op_get_fd(F), &msg, 0)) <= 0)
 		return len;
 
-	if(msg.msg_controllen > 0 && msg.msg_control != NULL
+	if (msg.msg_controllen > 0 && msg.msg_control != NULL
 	   && (cmsg = CMSG_FIRSTHDR(&msg)) != NULL)
 	{
 		rfds = ((unsigned char *)cmsg + cmsg->cmsg_len - CMSG_DATA(cmsg)) / sizeof(int);
 
-		for(x = 0; x < nfds && x < rfds; x++)
+		for (x = 0; x < nfds && x < rfds; x++)
 		{
 			fd = ((int *)CMSG_DATA(cmsg))[x];
 			stype = OP_FD_UNKNOWN;
 			desc = "remote unknown";
-			if(!fstat(fd, &st))
+			if (!fstat(fd, &st))
 			{
-				if(S_ISSOCK(st.st_mode))
+				if (S_ISSOCK(st.st_mode))
 				{
 					stype = OP_FD_SOCKET;
 					desc = "remote socket";
 				}
-				else if(S_ISFIFO(st.st_mode))
+				else if (S_ISFIFO(st.st_mode))
 				{
 					stype = OP_FD_PIPE;
 					desc = "remote pipe";
 				}
-				else if(S_ISREG(st.st_mode))
+				else if (S_ISREG(st.st_mode))
 				{
 					stype = OP_FD_FILE;
 					desc = "remote file";
@@ -2638,7 +2638,7 @@ op_send_fd_buf(op_fde_t *xF, op_fde_t **F, int count, void *data, size_t datasiz
 	char empty = '0';
 
 	memset(&msg, 0, sizeof(msg));
-	if(datasize == 0)
+	if (datasize == 0)
 	{
 		iov[0].iov_base = &empty;
 		iov[0].iov_len = 1;
@@ -2656,23 +2656,23 @@ op_send_fd_buf(op_fde_t *xF, op_fde_t **F, int count, void *data, size_t datasiz
 	msg.msg_control = NULL;
 	msg.msg_controllen = 0;
 
-	if(count > 0)
+	if (count > 0)
 	{
 		size_t ucount = (size_t)count;
 		int len = CMSG_SPACE(sizeof(int) * count);
 		/* Fixed-size buffer large enough for any realistic FD count. */
 		char buf[CMSG_SPACE(sizeof(int) * 16)];
-		if(len > (int)sizeof(buf)) { errno = EINVAL; return -1; }
+		if (len > (int)sizeof(buf)) { errno = EINVAL; return -1; }
 
 		msg.msg_control = buf;
 		msg.msg_controllen = len;
 		cmsg = CMSG_FIRSTHDR(&msg);
-		if(cmsg == NULL) { errno = EINVAL; return -1; }
+		if (cmsg == NULL) { errno = EINVAL; return -1; }
 		cmsg->cmsg_level = SOL_SOCKET;
 		cmsg->cmsg_type = SCM_RIGHTS;
 		cmsg->cmsg_len = CMSG_LEN(sizeof(int) * count);
 
-		for(size_t i = 0; i < ucount; i++)
+		for (size_t i = 0; i < ucount; i++)
 		{
 			((int *)CMSG_DATA(cmsg))[i] = op_get_fd(F[i]);
 		}

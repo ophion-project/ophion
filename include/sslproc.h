@@ -1,5 +1,6 @@
 /*
- *  sslproc.h: An interface to the ratbox ssld helper daemon
+ *  Ophion IRC Daemon
+ *  sslproc.h: Public interface to the ssld TLS helper daemon.
  *  Copyright (C) 2007 Aaron Sethman <androsyn@ratbox.org>
  *  Copyright (C) 2007 ircd-ratbox development team
  *
@@ -36,11 +37,13 @@ void restart_ssld(void);
 int start_ssldaemon(int count);
 ssl_ctl_t *start_ssld_accept(op_fde_t *sslF, op_fde_t *plainF, uint32_t id);
 ssl_ctl_t *start_ssld_connect(op_fde_t *sslF, op_fde_t *plainF, uint32_t id);
-void start_zlib_session(void *data);
 void ssld_update_config(void);
 void ssld_decrement_clicount(ssl_ctl_t *ctl);
 int get_ssld_count(void);
-void ssld_foreach_info(void (*func)(void *data, pid_t pid, int cli_count, enum ssld_status status, const char *version), void *data);
+void ssld_foreach_info(void (*func)(void *data, pid_t pid, int cli_count,
+                                    enum ssld_status status,
+                                    const char *version),
+                       void *data);
 
-#endif
+#endif /* INCLUDED_sslproc_h */
 

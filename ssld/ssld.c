@@ -713,11 +713,17 @@ ssl_process_connect_cb(op_fde_t *F, int status, void *data)
 		conn_plain_read_cb(conn->plain_fd, conn);
 	}
 	else if(status == OP_ERR_TIMEOUT)
-		close_conn(conn, true, "SSL handshake timed out");
+	{
+		close_conn(conn, true, "TLS handshake timed out");
+	}
 	else if(status == OP_ERROR_SSL)
+	{
 		close_conn(conn, true, "%s", op_get_ssl_strerror(conn->mod_fd));
+	}
 	else
-		close_conn(conn, true, "SSL handshake failed");
+	{
+		close_conn(conn, true, "TLS handshake failed");
+	}
 }
 
 /* -------------------------------------------------------------------------
@@ -819,7 +825,11 @@ ssl_new_keys(mod_ctl_t *ctl, mod_ctl_buf_t *ctl_buf)
 	NEXT_FIELD(cipher_list);
 #undef NEXT_FIELD
 
-	if(buf >= buf_end) { fprintf(stderr, "ssld: ssl_new_keys: K message missing verify byte\n"); return; }
+	if(buf >= buf_end)
+	{
+		fprintf(stderr, "ssld: ssl_new_keys: K message missing verify byte\n");
+		return;
+	}
 	bool  verify     = (*buf == '1');
 	buf++;
 
@@ -857,7 +867,7 @@ send_nossl_support(mod_ctl_t *ctl, mod_ctl_buf_t *ctlb)
 }
 
 static void
-send_i_am_useless(mod_ctl_t *ctl)
+send_no_support(mod_ctl_t *ctl)
 {
 	static const char useless = 'U';
 	mod_cmd_write_queue(ctl, &useless, 1);
@@ -965,11 +975,23 @@ main(int argc, char **argv)
 
 	char *end;
 	int ctlfd  = (int)strtol(s_ctlfd, &end, 10);
-	if(*end) { fprintf(stderr, "ssld: bad CTL_FD\n");   exit(1); }
+	if(*end)
+	{
+		fprintf(stderr, "ssld: bad CTL_FD\n");
+		exit(1);
+	}
 	int pipefd = (int)strtol(s_pipe,  &end, 10);
-	if(*end) { fprintf(stderr, "ssld: bad CTL_PIPE\n"); exit(1); }
-	ppid       = (pid_t)strtol(s_pid, &end, 10);
-	if(*end) { fprintf(stderr, "ssld: bad CTL_PPID\n"); exit(1); }
+	if(*end)
+	{
+		fprintf(stderr, "ssld: bad CTL_PIPE\n");
+		exit(1);
+	}
+	ppid = (pid_t)strtol(s_pid, &end, 10);
+	if(*end)
+	{
+		fprintf(stderr, "ssld: bad CTL_PPID\n");
+		exit(1);
+	}
 
 	int maxfd = maxconn();
 
@@ -1014,9 +1036,10 @@ main(int argc, char **argv)
 
 	if(!ssld_ssl_ok)
 	{
-		/* Without TLS there is nothing useful to do */
-		send_i_am_useless(mod_ctl);
-		op_sleep(1 << 30, 0);
+		/* No TLS support — tell ircd and let the event loop drain the
+		 * write queue before we exit so the 'U' message is delivered. */
+		send_no_support(mod_ctl);
+		op_lib_loop(0);
 		exit(1);
 	}
 

@@ -115,19 +115,19 @@ op_dlinkMoveNode(op_dlink_node *m, op_dlink_list *oldlist, op_dlink_list *newlis
 	assert(oldlist != NULL);
 	assert(newlist != NULL);
 
-	if(m->next)
+	if (m->next)
 		m->next->prev = m->prev;
 	else
 		oldlist->tail = m->prev;
 
-	if(m->prev)
+	if (m->prev)
 		m->prev->next = m->next;
 	else
 		oldlist->head = m->next;
 
 	m->prev = NULL;
 	m->next = newlist->head;
-	if(newlist->head != NULL)
+	if (newlist->head != NULL)
 		newlist->head->prev = m;
 	else if(newlist->tail == NULL)
 		newlist->tail = m;
@@ -149,7 +149,7 @@ op_dlinkAdd(void *data, op_dlink_node *m, op_dlink_list *list)
 	m->next = list->head;
 
 	/* Assumption: If list->tail != NULL, list->head != NULL */
-	if(list->head != NULL)
+	if (list->head != NULL)
 		list->head->prev = m;
 	else if(list->tail == NULL)
 		list->tail = m;
@@ -167,7 +167,7 @@ op_dlinkAddBefore(op_dlink_node *b, void *data, op_dlink_node *m, op_dlink_list 
 	assert(list != NULL);
 
 	/* Shortcut - if its the first one, call op_dlinkAdd only */
-	if(b == list->head)
+	if (b == list->head)
 	{
 		op_dlinkAdd(data, m, list);
 	}
@@ -185,7 +185,7 @@ op_dlinkAddBefore(op_dlink_node *b, void *data, op_dlink_node *m, op_dlink_list 
 static inline void
 op_dlinkMoveTail(op_dlink_node *m, op_dlink_list *list)
 {
-	if(list->tail == m)
+	if (list->tail == m)
 		return;
 
 	/* From here assume that m->next != NULL as that can only
@@ -194,7 +194,7 @@ op_dlinkMoveTail(op_dlink_node *m, op_dlink_list *list)
 
 	m->next->prev = m->prev;
 
-	if(m->prev != NULL)
+	if (m->prev != NULL)
 		m->prev->next = m->next;
 	else
 		list->head = m->next;
@@ -217,7 +217,7 @@ op_dlinkAddTail(void *data, op_dlink_node *m, op_dlink_list *list)
 	m->prev = list->tail;
 
 	/* Assumption: If list->tail != NULL, list->head != NULL */
-	if(list->tail != NULL)
+	if (list->tail != NULL)
 		list->tail->next = m;
 	else if(list->head == NULL)
 		list->head = m;
@@ -237,12 +237,12 @@ op_dlinkDelete(op_dlink_node *m, op_dlink_list *list)
 	/* Assumption: If m->next == NULL, then list->tail == m
 	 *      and:   If m->prev == NULL, then list->head == m
 	 */
-	if(m->next)
+	if (m->next)
 		m->next->prev = m->prev;
 	else
 		list->tail = m->prev;
 
-	if(m->prev)
+	if (m->prev)
 		m->prev->next = m->next;
 	else
 		list->head = m->next;
@@ -259,15 +259,15 @@ op_dlinkFindDelete(void *data, op_dlink_list *list)
 	assert(data != NULL);
 	OP_DLINK_FOREACH(m, list->head)
 	{
-		if(m->data != data)
+		if (m->data != data)
 			continue;
 
-		if(m->next)
+		if (m->next)
 			m->next->prev = m->prev;
 		else
 			list->tail = m->prev;
 
-		if(m->prev)
+		if (m->prev)
 			m->prev->next = m->next;
 		else
 			list->head = m->next;
@@ -288,7 +288,7 @@ op_dlinkFindDestroy(void *data, op_dlink_list *list)
 	assert(data != NULL);
 	ptr = op_dlinkFindDelete(data, list);
 
-	if(ptr != NULL)
+	if (ptr != NULL)
 	{
 		op_free_dlink_node(ptr);
 		return 1;
@@ -312,7 +312,7 @@ op_dlinkFind(void *data, op_dlink_list *list)
 
 	OP_DLINK_FOREACH(ptr, list->head)
 	{
-		if(ptr->data == data)
+		if (ptr->data == data)
 			return (ptr);
 	}
 	return (NULL);
@@ -326,11 +326,11 @@ op_dlinkMoveList(op_dlink_list *from, op_dlink_list *to)
 
 	/* There are three cases */
 	/* case one, nothing in from list */
-	if(from->head == NULL)
+	if (from->head == NULL)
 		return;
 
 	/* case two, nothing in to list */
-	if(to->head == NULL)
+	if (to->head == NULL)
 	{
 		to->head = from->head;
 		to->tail = from->tail;

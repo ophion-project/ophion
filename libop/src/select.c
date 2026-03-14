@@ -52,11 +52,7 @@
 static fd_set select_readfds;
 static fd_set select_writefds;
 
-/*
- * You know, I'd rather have these local to op_select but for some
- * reason my gcc decides that I can't modify them at all..
- *   -- adrian
- */
+/* Scratch copies populated each iteration from the master fd sets. */
 static fd_set tmpreadfds;
 static fd_set tmpwritefds;
 
@@ -73,9 +69,9 @@ static void
 select_update_selectfds(op_fde_t *F, short event, PF * handler)
 {
 	/* Update the read / write set */
-	if(event & OP_SELECT_READ)
+	if (event & OP_SELECT_READ)
 	{
-		if(handler)
+		if (handler)
 		{
 			MY_FD_SET(F->fd, &select_readfds);
 			F->pflags |= OP_SELECT_READ;
@@ -87,9 +83,9 @@ select_update_selectfds(op_fde_t *F, short event, PF * handler)
 		}
 	}
 
-	if(event & OP_SELECT_WRITE)
+	if (event & OP_SELECT_WRITE)
 	{
-		if(handler)
+		if (handler)
 		{
 			MY_FD_SET(F->fd, &select_writefds);
 			F->pflags |= OP_SELECT_WRITE;
@@ -101,16 +97,16 @@ select_update_selectfds(op_fde_t *F, short event, PF * handler)
 		}
 	}
 
-	if(F->pflags & (OP_SELECT_READ | OP_SELECT_WRITE))
+	if (F->pflags & (OP_SELECT_READ | OP_SELECT_WRITE))
 	{
-		if(F->fd > op_maxfd)
+		if (F->fd > op_maxfd)
 		{
 			op_maxfd = F->fd;
 		}
 	}
-	else if(F->fd <= op_maxfd)
+	else if (F->fd <= op_maxfd)
 	{
-		while(op_maxfd >= 0 && !FD_ISSET(op_maxfd, &select_readfds)
+		while (op_maxfd >= 0 && !FD_ISSET(op_maxfd, &select_readfds)
 		      && !FD_ISSET(op_maxfd, &select_writefds))
 			op_maxfd--;
 	}
@@ -137,7 +133,7 @@ extern int op_maxconnections;
 int
 op_init_netio_select(void)
 {
-	if(op_maxconnections > FD_SETSIZE)
+	if (op_maxconnections > FD_SETSIZE)
 		op_maxconnections = FD_SETSIZE;	/* override this */
 	FD_ZERO(&select_readfds);
 	FD_ZERO(&select_writefds);
@@ -155,13 +151,13 @@ op_setselect_select(op_fde_t *F, unsigned int type, PF * handler, void *client_d
 {
 	lop_assert(IsFDOpen(F));
 
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
 		F->read_handler = handler;
 		F->read_data = client_data;
 		select_update_selectfds(F, OP_SELECT_READ, handler);
 	}
-	if(type & OP_SELECT_WRITE)
+	if (type & OP_SELECT_WRITE)
 	{
 		F->write_handler = handler;
 		F->write_data = client_data;
@@ -194,14 +190,14 @@ op_select_select(long delay)
 	memcpy(&tmpreadfds, &select_readfds, sizeof(fd_set));
 	memcpy(&tmpwritefds, &select_writefds, sizeof(fd_set));
 
-	for(;;)
+	for (;;)
 	{
 		to.tv_sec = delay / 1000;
 		to.tv_usec = (delay % 1000) * 1000;
 		num = select(op_maxfd + 1, &tmpreadfds, &tmpwritefds, NULL, &to);
-		if(num >= 0)
+		if (num >= 0)
 			break;
-		if(op_ignore_errno(errno))
+		if (op_ignore_errno(errno))
 			continue;
 		op_set_time();
 		/* error! */
@@ -209,37 +205,37 @@ op_select_select(long delay)
 	}
 	op_set_time();
 
-	if(num == 0)
+	if (num == 0)
 		return 0;
 
 	/* XXX we *could* optimise by falling out after doing num fds ... */
-	for(fd = 0; fd < op_maxfd + 1; fd++)
+	for (fd = 0; fd < op_maxfd + 1; fd++)
 	{
 		F = op_find_fd(fd);
-		if(F == NULL)
+		if (F == NULL)
 			continue;
-		if(FD_ISSET(fd, &tmpreadfds))
+		if (FD_ISSET(fd, &tmpreadfds))
 		{
 			hdl = F->read_handler;
 			F->read_handler = NULL;
-			if(hdl)
+			if (hdl)
 				hdl(F, F->read_data);
 		}
 
-		if(!IsFDOpen(F))
+		if (!IsFDOpen(F))
 			continue;	/* Read handler closed us..go on */
 
-		if(FD_ISSET(fd, &tmpwritefds))
+		if (FD_ISSET(fd, &tmpwritefds))
 		{
 			hdl = F->write_handler;
 			F->write_handler = NULL;
-			if(hdl)
+			if (hdl)
 				hdl(F, F->write_data);
 		}
 
-		if(F->read_handler == NULL)
+		if (F->read_handler == NULL)
 			select_update_selectfds(F, OP_SELECT_READ, NULL);
-		if(F->write_handler == NULL)
+		if (F->write_handler == NULL)
 			select_update_selectfds(F, OP_SELECT_WRITE, NULL);
 	}
 	return 0;

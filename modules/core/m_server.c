@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  Ophion IRC Daemon
  *  m_server.c: Introduces a server.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -21,7 +21,6 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307
  *  USA
  *
- *  $Id: m_server.c 2733 2006-11-10 00:04:08Z jilles $
  */
 
 #include "stdinc.h"
@@ -158,9 +157,9 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 	case -1:
 		if (ConfigFileEntry.warn_no_nline)
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-			    "Unauthorised server connection attempt from %s: "
+			    "Unauthorised server connection attempt from [%s]: "
 			    "No entry for servername %s",
-			    "[@255.255.255.255]", name);
+			    client_p->sockhost, name);
 		ilog(L_SERVER,
 		     "Access denied, no connect block for server %s%s",
 		     EmptyString(client_p->name) ? name : "",
@@ -172,9 +171,9 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 	case -2:
 		sendto_realops_snomask(SNO_GENERAL,
 		    is_remote_connect(client_p) ? L_NETWIDE : L_ALL,
-		    "Unauthorised server connection attempt from %s: "
+		    "Unauthorised server connection attempt from [%s]: "
 		    "Bad credentials for server %s",
-		    "[@255.255.255.255]", name);
+		    client_p->sockhost, name);
 		ilog(L_SERVER,
 		     "Access denied, invalid credentials for server %s%s",
 		     EmptyString(client_p->name) ? name : "",
@@ -185,9 +184,9 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 
 	case -3:
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-		    "Unauthorised server connection attempt from %s: "
+		    "Unauthorised server connection attempt from [%s]: "
 		    "Invalid host for server %s",
-		    "[@255.255.255.255]", name);
+		    client_p->sockhost, name);
 		ilog(L_SERVER,
 		     "Access denied, invalid host for server %s%s",
 		     EmptyString(client_p->name) ? name : "",
@@ -197,8 +196,8 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 
 	case -4:
 		sendto_realops_snomask(SNO_GENERAL, L_ALL,
-		    "Invalid servername %s from %s",
-		    name, "[@255.255.255.255]");
+		    "Invalid servername %s from [%s]",
+		    name, client_p->sockhost);
 		ilog(L_SERVER,
 		     "Access denied, invalid servername from %s",
 		     log_client_name(client_p, SHOW_IP));
@@ -305,8 +304,8 @@ mr_server(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 			sendto_one(client_p, "ERROR :Server juped.");
 		else {
 			sendto_realops_snomask(SNO_GENERAL, L_ALL,
-			    "Attempt to re-introduce server %s from %s",
-			    name, "[@255.255.255.255]");
+			    "Attempt to re-introduce server %s from [%s]",
+			    name, client_p->sockhost);
 			ilog(L_SERVER,
 			     "Attempt to re-introduce server %s from %s",
 			     name, log_client_name(client_p, SHOW_IP));

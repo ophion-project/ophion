@@ -63,13 +63,11 @@
 #endif
 struct conndata
 {
-	/* We don't need the host here ? */
 	struct op_sockaddr_storage S;
 	struct op_sockaddr_storage hostaddr;
 	time_t t;
 	CNCB *callback;
 	void *data;
-	/* We'd also add the retry count here when we get to that -- adrian */
 };
 
 struct acceptdata
@@ -93,10 +91,8 @@ struct acceptdata
 
 struct _fde
 {
-	/* New-school stuff, again pretty much ripped from squid */
 	/*
-	 * Yes, this gives us only one pending read and one pending write per
-	 * filedescriptor. Think though: when do you think we'll need more?
+	 * One pending read and one pending write per file descriptor.
 	 */
 	op_dlink_node node;
 	op_platform_fd_t fd;			/* So we can use the op_fde_t as a callback ptr */
@@ -139,18 +135,18 @@ op_find_fd(op_platform_fd_t fd)
 	op_dlink_list *hlist;
 	op_dlink_node *ptr;
 
-	if(op_unlikely(fd < 0))
+	if (op_unlikely(fd < 0))
 		return NULL;
 
 	hlist = &op_fd_table[op_hash_fd(fd)];
 
-	if(hlist->head == NULL)
+	if (hlist->head == NULL)
 		return NULL;
 
 	OP_DLINK_FOREACH(ptr, hlist->head)
 	{
 		op_fde_t *F = ptr->data;
-		if(F->fd == fd)
+		if (F->fd == fd)
 			return F;
 	}
 	return NULL;

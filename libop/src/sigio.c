@@ -80,7 +80,7 @@ op_init_netio_sigio(void)
 	int fd;
 	pollfd_list.pollfds = op_malloc(op_getmaxconnect() * (sizeof(struct pollfd)));
 	pollfd_list.allocated = op_getmaxconnect();
-	for(fd = 0; fd < op_getmaxconnect(); fd++)
+	for (fd = 0; fd < op_getmaxconnect(); fd++)
 	{
 		pollfd_list.pollfds[fd].fd = -1;
 	}
@@ -102,7 +102,7 @@ op_init_netio_sigio(void)
 static inline void
 resize_pollarray(int fd)
 {
-	if(op_unlikely(fd >= pollfd_list.allocated))
+	if (op_unlikely(fd >= pollfd_list.allocated))
 	{
 		int x, old_value = pollfd_list.allocated;
 		pollfd_list.allocated += 1024;
@@ -110,7 +110,7 @@ resize_pollarray(int fd)
 			op_realloc(pollfd_list.pollfds,
 				   pollfd_list.allocated * (sizeof(struct pollfd)));
 		memset(&pollfd_list.pollfds[old_value + 1], 0, sizeof(struct pollfd) * 1024);
-		for(x = old_value + 1; x < pollfd_list.allocated; x++)
+		for (x = old_value + 1; x < pollfd_list.allocated; x++)
 		{
 			pollfd_list.pollfds[x].fd = -1;
 		}
@@ -133,11 +133,11 @@ op_setup_fd_sigio(op_fde_t *F)
 	int fd = F->fd;
 
 	flags = fcntl(fd, F_GETFL, 0);
-	if(flags == -1)
+	if (flags == -1)
 		return 0;
 
 	/* if set async, clear it so we can reset it in the kernel :/ */
-	if(flags & O_ASYNC)
+	if (flags & O_ASYNC)
 	{
 		flags &= ~O_ASYNC;
 		fcntl(fd, F_SETFL, flags);
@@ -145,11 +145,11 @@ op_setup_fd_sigio(op_fde_t *F)
 
 	flags |= O_ASYNC | O_NONBLOCK;
 
-	if(fcntl(fd, F_SETFL, flags) == -1)
+	if (fcntl(fd, F_SETFL, flags) == -1)
 		return 0;
-	if(fcntl(fd, F_SETSIG, RTSIGIO) == -1)
+	if (fcntl(fd, F_SETSIG, RTSIGIO) == -1)
 		return 0;
-	if(fcntl(fd, F_SETOWN, getpid()) == -1)
+	if (fcntl(fd, F_SETOWN, getpid()) == -1)
 		return 0;
 
 	return 1;
@@ -164,23 +164,23 @@ op_setup_fd_sigio(op_fde_t *F)
 void
 op_setselect_sigio(op_fde_t *F, unsigned int type, PF *handler, void *client_data)
 {
-	if(F == NULL)
+	if (F == NULL)
 		return;
 
-	if(type & OP_SELECT_READ)
+	if (type & OP_SELECT_READ)
 	{
 		F->read_handler = handler;
 		F->read_data = client_data;
-		if(handler != NULL)
+		if (handler != NULL)
 			F->pflags |= POLLRDNORM;
 		else
 			F->pflags &= ~POLLRDNORM;
 	}
-	if(type & OP_SELECT_WRITE)
+	if (type & OP_SELECT_WRITE)
 	{
 		F->write_handler = handler;
 		F->write_data = client_data;
-		if(handler != NULL)
+		if (handler != NULL)
 			F->pflags |= POLLWRNORM;
 		else
 			F->pflags &= ~POLLWRNORM;
@@ -188,13 +188,13 @@ op_setselect_sigio(op_fde_t *F, unsigned int type, PF *handler, void *client_dat
 
 	resize_pollarray(F->fd);
 
-	if(F->pflags <= 0)
+	if (F->pflags <= 0)
 	{
 		pollfd_list.pollfds[F->fd].events = 0;
 		pollfd_list.pollfds[F->fd].fd = -1;
-		if(F->fd == pollfd_list.maxindex)
+		if (F->fd == pollfd_list.maxindex)
 		{
-			while(pollfd_list.maxindex >= 0
+			while (pollfd_list.maxindex >= 0
 			      && pollfd_list.pollfds[pollfd_list.maxindex].fd == -1)
 				pollfd_list.maxindex--;
 		}
@@ -203,7 +203,7 @@ op_setselect_sigio(op_fde_t *F, unsigned int type, PF *handler, void *client_dat
 	{
 		pollfd_list.pollfds[F->fd].events = F->pflags;
 		pollfd_list.pollfds[F->fd].fd = F->fd;
-		if(F->fd > pollfd_list.maxindex)
+		if (F->fd > pollfd_list.maxindex)
 			pollfd_list.maxindex = F->fd;
 	}
 }
@@ -237,23 +237,23 @@ op_select_sigio(long delay)
 	siginfo_t si;
 	struct timespec timeout;
 
-	if(op_sigio_supports_event() || delay >= 0)
+	if (op_sigio_supports_event() || delay >= 0)
 	{
 		timeout.tv_sec = (delay / 1000);
 		timeout.tv_nsec = (delay % 1000) * 1000000;
 	}
 
-	while(!sigio_is_screwed)
+	while (!sigio_is_screwed)
 	{
-		if(can_do_event || delay < 0)
+		if (can_do_event || delay < 0)
 			sig = sigwaitinfo(&our_sigset, &si);
 		else
 			sig = sigtimedwait(&our_sigset, &si, &timeout);
 
-		if(sig <= 0)
+		if (sig <= 0)
 			break;
 
-		if(sig == SIGIO)
+		if (sig == SIGIO)
 		{
 			op_lib_log
 				("Kernel RT Signal queue overflowed.  Is ulimit -i too small(or perhaps /proc/sys/kernel/rtsig-max on old kernels)");
@@ -261,10 +261,10 @@ op_select_sigio(long delay)
 			break;
 		}
 #ifdef SIGIO_SCHED_EVENT
-		if(sig == RTSIGTIM && can_do_event)
+		if (sig == RTSIGTIM && can_do_event)
 		{
 			struct ev_entry *ev = (struct ev_entry *)si.si_ptr;
-			if(ev == NULL)
+			if (ev == NULL)
 				continue;
 			op_run_one_event(ev);
 			continue;
@@ -275,31 +275,31 @@ op_select_sigio(long delay)
 		revents = pollfd_list.pollfds[fd].revents;
 		num++;
 		F = op_find_fd(fd);
-		if(F == NULL)
+		if (F == NULL)
 			continue;
 
-		if(revents & (POLLRDNORM | POLLIN | POLLHUP | POLLERR))
+		if (revents & (POLLRDNORM | POLLIN | POLLHUP | POLLERR))
 		{
 			hdl = F->read_handler;
 			data = F->read_data;
 			F->read_handler = NULL;
 			F->read_data = NULL;
-			if(hdl)
+			if (hdl)
 				hdl(F, data);
 		}
 
-		if(revents & (POLLWRNORM | POLLOUT | POLLHUP | POLLERR))
+		if (revents & (POLLWRNORM | POLLOUT | POLLHUP | POLLERR))
 		{
 			hdl = F->write_handler;
 			data = F->write_data;
 			F->write_handler = NULL;
 			F->write_data = NULL;
-			if(hdl)
+			if (hdl)
 				hdl(F, data);
 		}
 	}
 
-	if(!sigio_is_screwed)	/* We don't need to proceed */
+	if (!sigio_is_screwed)	/* We don't need to proceed */
 	{
 		op_set_time();
 		return 0;
@@ -311,48 +311,48 @@ op_select_sigio(long delay)
 
 	num = poll(pollfd_list.pollfds, pollfd_list.maxindex + 1, delay);
 	op_set_time();
-	if(num < 0)
+	if (num < 0)
 	{
-		if(!op_ignore_errno(errno))
+		if (!op_ignore_errno(errno))
 			return OP_OK;
 		else
 			return OP_ERROR;
 	}
-	if(num == 0)
+	if (num == 0)
 		return OP_OK;
 
 	/* XXX we *could* optimise by falling out after doing num fds ... */
-	for(ci = 0; ci < pollfd_list.maxindex + 1; ci++)
+	for (ci = 0; ci < pollfd_list.maxindex + 1; ci++)
 	{
-		if(((revents = pollfd_list.pollfds[ci].revents) == 0)
+		if (((revents = pollfd_list.pollfds[ci].revents) == 0)
 		   || (pollfd_list.pollfds[ci].fd) == -1)
 			continue;
 		fd = pollfd_list.pollfds[ci].fd;
 		F = op_find_fd(fd);
-		if(F == NULL)
+		if (F == NULL)
 			continue;
-		if(revents & (POLLRDNORM | POLLIN | POLLHUP | POLLERR))
+		if (revents & (POLLRDNORM | POLLIN | POLLHUP | POLLERR))
 		{
 			hdl = F->read_handler;
 			data = F->read_data;
 			F->read_handler = NULL;
 			F->read_data = NULL;
-			if(hdl)
+			if (hdl)
 				hdl(F, data);
 		}
 
-		if(IsFDOpen(F) && (revents & (POLLWRNORM | POLLOUT | POLLHUP | POLLERR)))
+		if (IsFDOpen(F) && (revents & (POLLWRNORM | POLLOUT | POLLHUP | POLLERR)))
 		{
 			hdl = F->write_handler;
 			data = F->write_data;
 			F->write_handler = NULL;
 			F->write_data = NULL;
-			if(hdl)
+			if (hdl)
 				hdl(F, data);
 		}
-		if(F->read_handler == NULL)
+		if (F->read_handler == NULL)
 			op_setselect_sigio(F, OP_SELECT_READ, NULL, NULL);
-		if(F->write_handler == NULL)
+		if (F->write_handler == NULL)
 			op_setselect_sigio(F, OP_SELECT_WRITE, NULL, NULL);
 	}
 
@@ -373,14 +373,14 @@ op_sigio_supports_event(void)
 	timer_t timer;
 	struct sigevent ev;
 
-	if(can_do_event == 1)
+	if (can_do_event == 1)
 		return 1;
-	if(can_do_event == -1)
+	if (can_do_event == -1)
 		return 0;
 
 	ev.sigev_signo = SIGVTALRM;
 	ev.sigev_notify = SIGEV_SIGNAL;
-	if(timer_create(CLOCK_REALTIME, &ev, &timer) != 0)
+	if (timer_create(CLOCK_REALTIME, &ev, &timer) != 0)
 	{
 		can_do_event = -1;
 		return 0;
@@ -397,7 +397,7 @@ op_sigio_sched_event(struct ev_entry *event, int when)
 	struct sigevent ev;
 	struct itimerspec ts;
 
-	if(can_do_event <= 0)
+	if (can_do_event <= 0)
 		return 0;
 
 	memset(&ev, 0, sizeof(ev));
@@ -407,7 +407,7 @@ op_sigio_sched_event(struct ev_entry *event, int when)
 	ev.sigev_signo = RTSIGTIM;
 	ev.sigev_value.sival_ptr = event;
 
-	if(timer_create(CLOCK_REALTIME, &ev, id) < 0)
+	if (timer_create(CLOCK_REALTIME, &ev, id) < 0)
 	{
 		op_lib_log("timer_create: %s\n", strerror(errno));
 		return 0;
@@ -415,10 +415,10 @@ op_sigio_sched_event(struct ev_entry *event, int when)
 	memset(&ts, 0, sizeof(ts));
 	ts.it_value.tv_sec = when;
 	ts.it_value.tv_nsec = 0;
-	if(event->frequency != 0)
+	if (event->frequency != 0)
 		ts.it_interval = ts.it_value;
 
-	if(timer_settime(*id, 0, &ts, NULL) < 0)
+	if (timer_settime(*id, 0, &ts, NULL) < 0)
 	{
 		op_lib_log("timer_settime: %s\n", strerror(errno));
 		return 0;
@@ -429,7 +429,7 @@ op_sigio_sched_event(struct ev_entry *event, int when)
 void
 op_sigio_unsched_event(struct ev_entry *event)
 {
-	if(can_do_event <= 0)
+	if (can_do_event <= 0)
 		return;
 	timer_delete(*((timer_t *) event->comm_ptr));
 	op_free(event->comm_ptr);

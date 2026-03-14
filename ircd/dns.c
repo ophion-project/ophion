@@ -1,12 +1,8 @@
 /*
  * ircd/dns.c — in-process DNS resolver
  *
- * Replaces the IPC-based relay to the authd helper subprocess.
  * Forward and reverse DNS queries are handled directly by the ircd
- * process using the resolver stack from res.c / reslib.c.
- *
- * Public API is unchanged from the old IPC version so callers
- * (s_newconf.c, authproc.c, etc.) need no modifications.
+ * process using the resolver in res.c.
  *
  * Copyright (C) 2005 Aaron Sethman <androsyn@ratbox.org>
  * Copyright (C) 2005-2012 ircd-ratbox development team
@@ -51,7 +47,7 @@ static void handle_reverse_reply(void *data, struct DNSReply *reply);
 static inline uint32_t
 assign_id(void)
 {
-	if(++next_query_id == 0)
+	if (++next_query_id == 0)
 		next_query_id = 1;
 	return next_query_id;
 }
@@ -86,7 +82,7 @@ lookup_ip(const char *addr, int aftype, DNSCB callback, void *data)
 	struct ircd_dnsreq *req = op_malloc(sizeof(*req));
 	uint32_t id;
 
-	if(!op_inet_pton_sock(addr, &req->addr))
+	if (!op_inet_pton_sock(addr, &req->addr))
 	{
 		op_free(req);
 		return 0;
@@ -126,22 +122,22 @@ handle_forward_reply(void *data, struct DNSReply *reply)
 	char ip[HOSTIPLEN + 2] = "FAILED"; /* +2: null terminator + potential '0' prefix */
 	int status = 0;
 
-	if(reply != NULL)
+	if (reply != NULL)
 	{
 		int family = GET_SS_FAMILY(&reply->addr);
 
-		if(family == AF_INET && req->aftype == AF_INET)
+		if (family == AF_INET && req->aftype == AF_INET)
 		{
 			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, HOSTIPLEN + 1);
 			status = 1;
 		}
-		else if(family == AF_INET6 && req->aftype == AF_INET6)
+		else if (family == AF_INET6 && req->aftype == AF_INET6)
 		{
 			op_inet_ntop_sock((struct sockaddr *)&reply->addr, ip, HOSTIPLEN + 1);
 			/* Ensure no leading colon (some impls produce "::1" as ":1").
 			 * ip[] has HOSTIPLEN+2 bytes, so shifting a HOSTIPLEN-char string
 			 * right by one is always safe. */
-			if(ip[0] == ':')
+			if (ip[0] == ':')
 			{
 				memmove(&ip[1], ip, strlen(ip) + 1);
 				ip[0] = '0';
@@ -150,7 +146,7 @@ handle_forward_reply(void *data, struct DNSReply *reply)
 		}
 	}
 
-	if(req->callback)
+	if (req->callback)
 		req->callback(ip, status, req->aftype, req->data);
 
 	op_dictionary_delete(query_dict, OP_UINT_TO_POINTER(req->id));
@@ -164,7 +160,7 @@ handle_reverse_reply(void *data, struct DNSReply *reply)
 	const char *hostname = "FAILED";
 	int status = 0;
 
-	if(reply != NULL && reply->h_name != NULL && reply->h_name[0] != '\0')
+	if (reply != NULL && reply->h_name != NULL && reply->h_name[0] != '\0')
 	{
 		/*
 		 * Forward-confirmed reverse DNS: verify the resolved hostname
@@ -173,13 +169,13 @@ handle_reverse_reply(void *data, struct DNSReply *reply)
 		int orig_af = GET_SS_FAMILY(&req->addr);
 		bool match = false;
 
-		if(orig_af == AF_INET)
+		if (orig_af == AF_INET)
 		{
 			struct sockaddr_in *orig = (struct sockaddr_in *)&req->addr;
 			struct sockaddr_in *fwd  = (struct sockaddr_in *)&reply->addr;
 			match = (orig->sin_addr.s_addr == fwd->sin_addr.s_addr);
 		}
-		else if(orig_af == AF_INET6)
+		else if (orig_af == AF_INET6)
 		{
 			struct sockaddr_in6 *orig = (struct sockaddr_in6 *)&req->addr;
 			struct sockaddr_in6 *fwd  = (struct sockaddr_in6 *)&reply->addr;
@@ -187,14 +183,14 @@ handle_reverse_reply(void *data, struct DNSReply *reply)
 			                sizeof(struct in6_addr)) == 0);
 		}
 
-		if(match)
+		if (match)
 		{
 			hostname = reply->h_name;
 			status   = 1;
 		}
 	}
 
-	if(req->callback)
+	if (req->callback)
 		req->callback(hostname, status, req->aftype, req->data);
 
 	op_dictionary_delete(query_dict, OP_UINT_TO_POINTER(req->id));
@@ -214,11 +210,11 @@ rebuild_nameservers(void)
 		op_dlinkDestroy(n, &nameservers);
 	}
 
-	for(int i = 0; i < irc_nscount; i++)
+	for (int i = 0; i < irc_nscount; i++)
 	{
 		char addr[HOSTIPLEN + 1];
 		op_inet_ntop_sock((struct sockaddr *)&irc_nsaddr_list[i], addr, sizeof(addr));
-		if(addr[0])
+		if (addr[0])
 			op_dlinkAddAlloc(op_strdup(addr), &nameservers);
 	}
 }
@@ -275,20 +271,20 @@ dns_check_servercount(void)
 void
 configure_dot(bool enabled, const char *server, uint16_t port)
 {
-	if(!enabled)
+	if (!enabled)
 	{
 		res_disable_dot();
 		return;
 	}
 
 	const char *addr = (server && *server) ? server : "1.1.1.1";
-	if(port == 0)
+	if (port == 0)
 		port = 853;
 
 	struct op_sockaddr_storage sa;
 	memset(&sa, 0, sizeof sa);
 
-	if(!op_inet_pton_sock(addr, &sa))
+	if (!op_inet_pton_sock(addr, &sa))
 	{
 		iwarn("DoT: cannot parse dns_server address '%s' — DoT disabled", addr);
 		res_disable_dot();

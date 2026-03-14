@@ -1,5 +1,5 @@
 /*
- *  ircd-ratbox: A slightly useful ircd.
+ *  Ophion IRC Daemon
  *  m_connect.c: Connects to a remote IRC server.
  *
  *  Copyright (C) 1990 Jarkko Oikarinen and University of Oulu, Co Center
@@ -54,24 +54,19 @@ mapi_clist_av1 connect_clist[] = { &connect_msgtab, NULL };
 DECLARE_MODULE_AV2(connect, NULL, NULL, connect_clist, NULL, NULL, NULL, NULL, connect_desc);
 
 /*
- * mo_connect - CONNECT command handler
- *
- * Added by Jto 11 Feb 1989
- *
- * m_connect
+ * mo_connect - CONNECT command handler (IRC operator)
  *      parv[1] = servername
  *      parv[2] = port number
- *      parv[3] = remote server
+ *      parv[3] = remote server (optional; requires oper_remote priv)
  */
 static void
-mo_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+mo_connect(struct MsgBuf *msgbuf_p, struct Client *client_p,
+           struct Client *source_p, int parc, const char *parv[])
 {
 	int port;
 	int tmpport;
 	struct server_conf *server_p;
 	struct Client *target_p;
-
-	/* always privileged with handlers */
 
 	if(MyConnect(source_p) && !IsOperRemote(source_p) && parc > 3)
 	{
@@ -90,9 +85,6 @@ mo_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 	}
 
-	/*
-	 * try to find the name, then host, if both fail notify ops and bail
-	 */
 	if((server_p = find_server_conf(parv[1])) == NULL)
 	{
 		sendto_one_notice(source_p, ":Connect: Host %s not listed in ircd.conf", parv[1]);
@@ -107,11 +99,8 @@ mo_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 	}
 
-	/*
-	 * Get port number from user, if given. If not specified,
-	 * use the default form configuration structure. If missing
-	 * from there, then use the precompiled default.
-	 */
+	/* Use the port from the command line if given; fall back to the
+	 * connect{} block, then reject if still unresolved. */
 	port = 0;
 	if(parc > 2 && !EmptyString(parv[2]))
 		port = (int)strtol(parv[2], NULL, 10);
@@ -123,49 +112,38 @@ mo_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 	}
 
-	/*
-	 * Notify all operators about remote connect requests
-	 */
+	sendto_wallops_flags(UMODE_WALLOP, &me,
+			     "CONNECT %s %d from %s",
+			     parv[1], port, source_p->name);
+	sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
+		      ":%s WALLOPS :CONNECT %s %d from %s",
+		      me.id, parv[1], port, source_p->name);
 
-	ilog(L_SERVER, "CONNECT From %s : %s %s", source_p->name, parv[1], parc > 2 ? parv[2] : "");
+	ilog(L_SERVER, "CONNECT From %s : %s %d", source_p->name, parv[1], port);
 
 	tmpport = server_p->port;
 	server_p->port = port;
 
-	/*
-	 * at this point we should be calling connect_server with a valid
-	 * C:line and a valid port in the C:line
-	 */
 	if(serv_connect(server_p, source_p))
-	{
-			sendto_one_notice(source_p, ":*** Connecting to %s.%d",
-				server_p->name, server_p->port);
-	}
+		sendto_one_notice(source_p, ":*** Connecting to %s.%d",
+			server_p->name, server_p->port);
 	else
-	{
 		sendto_one_notice(source_p, ":*** Couldn't connect to %s.%d",
 			server_p->name, server_p->port);
-	}
 
-	/*
-	 * client is either connecting with all the data it needs or has been
-	 * destroyed, so reset it back to the configured settings
-	 */
+	/* Restore the configured port whether or not the connect succeeded. */
 	server_p->port = tmpport;
 }
 
 /*
- * ms_connect - CONNECT command handler
- *
- * Added by Jto 11 Feb 1989
- *
- * m_connect
+ * ms_connect - CONNECT command handler (server-relayed)
  *      parv[1] = servername
  *      parv[2] = port number
- *      parv[3] = remote server
+ *      parv[3] = target server (already routed to us by hunt_server)
  */
 static void
-ms_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p, int parc, const char *parv[])
+ms_connect(struct MsgBuf *msgbuf_p, struct Client *client_p,
+           struct Client *source_p, int parc, const char *parv[])
 {
 	int port;
 	int tmpport;
@@ -182,9 +160,6 @@ ms_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 	}
 
-	/*
-	 * try to find the name, then host, if both fail notify ops and bail
-	 */
 	if((server_p = find_server_conf(parv[1])) == NULL)
 	{
 		sendto_one_notice(source_p, ":Connect: Host %s not listed in ircd.conf",
@@ -200,16 +175,10 @@ ms_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 	}
 
-	/*
-	 * Get port number from user, if given. If not specified,
-	 * use the default form configuration structure. If missing
-	 * from there, then use the precompiled default.
-	 */
 	tmpport = server_p->port;
 
+	/* Use the port from the command; fall back to the connect{} block. */
 	port = (int)strtol(parv[2], NULL, 10);
-
-	/* if someone sends port 0, and we have a config port.. use it */
 	if(port == 0 && server_p->port)
 		port = server_p->port;
 	else if(port <= 0)
@@ -218,9 +187,6 @@ ms_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		return;
 	}
 
-	/*
-	 * Notify all operators about remote connect requests
-	 */
 	sendto_wallops_flags(UMODE_WALLOP, &me,
 			     "Remote CONNECT %s %d from %s",
 			     parv[1], port, source_p->name);
@@ -231,19 +197,14 @@ ms_connect(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 	ilog(L_SERVER, "CONNECT From %s : %s %d", source_p->name, parv[1], port);
 
 	server_p->port = port;
-	/*
-	 * at this point we should be calling connect_server with a valid
-	 * C:line and a valid port in the C:line
-	 */
+
 	if(serv_connect(server_p, source_p))
 		sendto_one_notice(source_p, ":*** Connecting to %s.%d",
 				  server_p->name, server_p->port);
 	else
 		sendto_one_notice(source_p, ":*** Couldn't connect to %s.%d",
 				  server_p->name, server_p->port);
-	/*
-	 * client is either connecting with all the data it needs or has been
-	 * destroyed
-	 */
+
+	/* Restore the configured port whether or not the connect succeeded. */
 	server_p->port = tmpport;
 }

@@ -40,7 +40,7 @@
 #include "s_user.h"
 #include "scache.h"
 #include "send.h"
-#include "channel.h"		/* chcap_usage_counts stuff... */
+#include "channel.h"
 #include "hook.h"
 #include "msg.h"
 #include "reject.h"
@@ -57,9 +57,9 @@ int refresh_user_links = 0;
 static char buf[BUFSIZE];
 
 /*
- * list of recognized server capabilities.  "TS" is not on the list
- * because all servers that we talk to already do TS, and the kludged
- * extra argument to "PASS" takes care of checking that.  -orabidoo
+ * Server and client capability index globals.
+ * CAP_CAP and CAP_TS6 are not exchanged via CAPAB keywords; they are set
+ * internally when the peer signals CAP support or TS6 respectively.
  */
 struct CapabilityIndex *serv_capindex = NULL;
 struct CapabilityIndex *cli_capindex = NULL;
@@ -107,7 +107,7 @@ unsigned int CLICAP_STANDARD_REPLIES;
 unsigned int CLICAP_SERVER_TIME;
 
 /*
- * initialize our builtin capability table. --nenolod
+ * init_builtin_capabs - register all known server and client capabilities.
  */
 void
 init_builtin_capabs(void)
@@ -178,23 +178,14 @@ static CNCB serv_connect_ssl_callback;
 static SSL_OPEN_CB serv_connect_ssl_open_callback;
 
 /*
- * hunt_server - Do the basic thing in delivering the message (command)
- *      across the relays to the specific server (server) for
- *      actions.
+ * hunt_server - route a command to the server named in parv[server].
  *
- *      Note:   The command is a format string and *MUST* be
- *              of prefixed style (e.g. ":%s COMMAND %s ...").
- *              Command can have only max 8 parameters.
+ * Returns HUNTED_ISME if the target is this server, HUNTED_PASS if the
+ * message was forwarded, or HUNTED_NOSUCH if no match was found.
  *
- *      server  parv[server] is the parameter identifying the
- *              target server.
- *
- *      *WARNING*
- *              parv[server] is replaced with the pointer to the
- *              real servername from the matched client (I'm lazy
- *              now --msa).
- *
- *      returns: (see #defines)
+ * parv[server] is temporarily replaced with the peer's UID/name before
+ * forwarding, then restored.  command must be a ":%s COMMAND ..." format
+ * string; up to eight additional parameters (parv[1..8]) are substituted.
  */
 int
 hunt_server(struct Client *client_p, struct Client *source_p,
@@ -317,6 +308,36 @@ try_connections(void *unused)
 	serv_connect(server_p, 0);
 }
 
+/*
+ * check_certfp_match - compare a configured fingerprint string against a
+ * client's available certificate fingerprints.
+ *
+ * For directly-connected peers, all five hash methods are stored in
+ * localClient->certfps[].  We parse the method prefix of configured_fp
+ * and compare against the matching slot, so the connect{} block can use
+ * any fingerprint method regardless of the server-wide certfp_method.
+ * Falls back to client->certfp (the primary auth-method hash) when the
+ * prefix is unrecognised or localClient is not available.
+ */
+static bool
+check_certfp_match(struct Client *client_p, const char *configured_fp)
+{
+	if(client_p->localClient != NULL)
+	{
+		int idx = certfp_prefix_to_idx(configured_fp);
+		if(idx >= 0)
+		{
+			const char *stored = client_p->localClient->certfps[idx];
+			return stored != NULL &&
+			       op_strcasecmp(configured_fp, stored) == 0;
+		}
+	}
+
+	/* Fallback: primary certfp (remote peer, or unrecognised prefix). */
+	return client_p->certfp != NULL &&
+	       op_strcasecmp(configured_fp, client_p->certfp) == 0;
+}
+
 int
 check_server(const char *name, struct Client *client_p)
 {
@@ -324,13 +345,15 @@ check_server(const char *name, struct Client *client_p)
 	struct server_conf *tmp_p;
 	op_dlink_node *ptr;
 	int error = -1;
-	const char *encr;
 	bool name_matched = false;
 	bool host_matched = false;
 	bool certfp_failed = false;
 
 	s_assert(client_p != NULL);
 
+	/* A peer that skips PASS entirely carries no TS version or SID;
+	 * reject immediately.  For certfp-only links the peer still sends
+	 * "PASS * TS 6 :<sid>", so passwd is "*" (not NULL) here. */
 	if(client_p->localClient->passwd == NULL)
 		return -2;
 
@@ -365,18 +388,19 @@ check_server(const char *name, struct Client *client_p)
 		{
 			host_matched = true;
 
+			/*
+			 * Verify the password if one is required.  Both plaintext
+			 * and encrypted cases fall through on success so that the
+			 * certfp check below is also enforced when configured.
+			 */
 			if(tmp_p->passwd)
 			{
 				if(ServerConfEncrypted(tmp_p))
 				{
-					encr = op_crypt(client_p->localClient->passwd,
-									tmp_p->passwd);
-					if(encr != NULL && !strcmp(tmp_p->passwd, encr))
-					{
-						server_p = tmp_p;
-						break;
-					}
-					else
+					const char *encr = op_crypt(
+						client_p->localClient->passwd,
+						tmp_p->passwd);
+					if(encr == NULL || strcmp(tmp_p->passwd, encr))
 						continue;
 				}
 				else if(strcmp(tmp_p->passwd, client_p->localClient->passwd))
@@ -385,7 +409,8 @@ check_server(const char *name, struct Client *client_p)
 
 			if(tmp_p->certfp)
 			{
-				if(!client_p->certfp || op_strcasecmp(tmp_p->certfp, client_p->certfp) != 0) {
+				if(!check_certfp_match(client_p, tmp_p->certfp))
+				{
 					certfp_failed = true;
 					continue;
 				}
@@ -398,7 +423,7 @@ check_server(const char *name, struct Client *client_p)
 
 	if(server_p == NULL)
 	{
-		/* return the most specific error */
+		/* Return the most specific error code. */
 		if(certfp_failed)
 			error = -6;
 		else if(host_matched)
@@ -422,7 +447,7 @@ check_server(const char *name, struct Client *client_p)
 	}
 	attach_server_conf(client_p, server_p);
 
-	/* clear TB if they support but we dont want it */
+	/* Drop TB cap if this connect{} block has it disabled. */
 	if(!ServerConfTb(server_p))
 		ClearCap(client_p, CAP_TB);
 
@@ -430,12 +455,7 @@ check_server(const char *name, struct Client *client_p)
 }
 
 /*
- * send_capabilities
- *
- * inputs	- Client pointer to send to
- *		- int flag of capabilities that this server has
- * output	- NONE
- * side effects	- send the CAPAB line to a server  -orabidoo
+ * send_capabilities - send CAPAB line to a server during handshake.
  */
 void
 send_capabilities(struct Client *client_p, unsigned int cap_can_send)
@@ -502,11 +522,9 @@ burst_ban(struct Client *client_p)
 	}
 }
 
-/* burst_modes_TS6()
- *
- * input	- client to burst to, channel name, list to burst, mode flag
- * output	-
- * side effects - client is sent a list of +b, +e, or +I modes
+/*
+ * burst_modes_TS6 - send a ban/except/invex list to a newly linked server
+ * via BMASK, splitting across multiple messages when the list is large.
  */
 static void
 burst_modes_TS6(struct Client *client_p, struct Channel *chptr,
@@ -529,17 +547,16 @@ burst_modes_TS6(struct Client *client_p, struct Channel *chptr,
 
 		tlen = strlen(banptr->banstr) + (banptr->forward ? strlen(banptr->forward) + 1 : 0) + 1;
 
-		/* uh oh */
 		if(cur_len + tlen > BUFSIZE - 3)
 		{
-			/* the one we're trying to send doesnt fit at all! */
 			if(cur_len == mlen)
 			{
+				/* A single entry exceeds BUFSIZE; should never happen. */
 				s_assert(0);
 				continue;
 			}
 
-			/* chop off trailing space and send.. */
+			/* Flush the current buffer and start a new BMASK line. */
 			*(t-1) = '\0';
 			sendto_one(client_p, "%s", buf);
 			cur_len = mlen;
@@ -554,9 +571,7 @@ burst_modes_TS6(struct Client *client_p, struct Channel *chptr,
 		cur_len += tlen;
 	}
 
-	/* cant ever exit the loop above without having modified buf,
-	 * chop off trailing space and send.
-	 */
+	/* Flush the final (or only) BMASK line. */
 	*(t-1) = '\0';
 	sendto_one(client_p, "%s", buf);
 }
@@ -814,11 +829,11 @@ burst_TS6(struct Client *client_p)
 }
 
 /*
- * show_capabilities - show current server capabilities
+ * show_capabilities - return a human-readable capability string for target_p.
  *
- * inputs       - pointer to an struct Client
- * output       - pointer to static string
- * side effects - build up string representing capabilities of server listed
+ * Always includes "TS6" for TS6 peers and "SSL" for TLS-connected peers.
+ * Additional CAPAB keywords are appended from the capability index.
+ * Returns a pointer into a static buffer; caller must not free it.
  */
 const char *
 show_capabilities(const struct Client *target_p)
@@ -833,7 +848,7 @@ show_capabilities(const struct Client *target_p)
 	if(IsSSL(target_p))
 		op_strlcat(msgbuf, " SSL", sizeof(msgbuf));
 
-	if(!IsServer(target_p) || !target_p->serv->caps)	/* short circuit if no caps */
+	if(!IsServer(target_p) || !target_p->serv->caps)
 		return msgbuf + 1;
 
 	op_strlcat(msgbuf, " ", sizeof(msgbuf));
@@ -884,7 +899,9 @@ server_estab(struct Client *client_p)
 
 	if(IsUnknown(client_p))
 	{
-		/* the server may be linking based on certificate fingerprint now. --nenolod */
+		/* Initiate outgoing handshake.  Send "*" when no send_password is
+		 * configured (fingerprint-only auth); the remote still needs the
+		 * TS version and our SID that follow. */
 		sendto_one(client_p, "PASS %s TS %d :%s",
 			   EmptyString(server_p->spasswd) ? "*" : server_p->spasswd, TS_CURRENT, me.id);
 
@@ -916,7 +933,7 @@ server_estab(struct Client *client_p)
 		add_to_id_hash(client_p->id, client_p);
 
 	add_to_client_hash(client_p->name, client_p);
-	/* doesnt duplicate client_p->serv if allocated this struct already */
+	/* make_server() is idempotent; safe to call even if already allocated. */
 	make_server(client_p);
 	SetServer(client_p);
 
@@ -931,7 +948,6 @@ server_estab(struct Client *client_p)
 
 	client_p->serv->nameinfo = scache_connect(client_p->name, client_p->info, IsHidden(client_p));
 	client_p->localClient->firsttime = op_current_time();
-	/* fixing eob timings.. -gnp */
 
 	if((op_dlink_list_length(&lclient_list) + op_dlink_list_length(&serv_list)) >
 	   (unsigned long)MaxConnectionCount)
@@ -962,7 +978,8 @@ server_estab(struct Client *client_p)
 		if(target_p == client_p)
 			continue;
 
-		if(target_p->localClient->att_sconf != NULL && ServerConfNoExport(target_p->localClient->att_sconf))
+		if(target_p->localClient->att_sconf != NULL &&
+		   ServerConfNoExport(target_p->localClient->att_sconf))
 			continue;
 
 		if(has_id(target_p) && has_id(client_p))
@@ -996,11 +1013,13 @@ server_estab(struct Client *client_p)
 		if(IsMe(target_p) || target_p->from == client_p)
 			continue;
 
-		/* don't distribute downstream leaves of servers that are no-export */
-		if(MyClient(target_p->from) && target_p->from->localClient->att_sconf != NULL && ServerConfNoExport(target_p->from->localClient->att_sconf))
+		/* Don't expose leaves of no-export servers to the new link. */
+		if(MyClient(target_p->from) &&
+		   target_p->from->localClient->att_sconf != NULL &&
+		   ServerConfNoExport(target_p->from->localClient->att_sconf))
 			continue;
 
-		/* presumption, if target has an id, so does its uplink */
+		/* If target has an id, its uplink does too (TS6 is network-wide). */
 		if(has_id(client_p) && has_id(target_p))
 			sendto_one(client_p, ":%s SID %s %d %s :%s%s",
 				   target_p->servptr->id, target_p->name,
@@ -1372,16 +1391,16 @@ serv_connect_callback(op_fde_t *F, int status, void *data)
 		return;
 	}
 
-	if(server_p->certfp != NULL &&
-	   (client_p->certfp == NULL ||
-	    op_strcasecmp(server_p->certfp, client_p->certfp) != 0))
+	if(server_p->certfp != NULL && !check_certfp_match(client_p, server_p->certfp))
 	{
 		sendto_realops_snomask(SNO_GENERAL, snomask_scope,
 			"Connection to %s has invalid certificate fingerprint %s",
-			client_p->name, client_p->certfp);
+			client_p->name,
+			client_p->certfp ? client_p->certfp : "(none)");
 		ilog(L_SERVER,
 			"Access denied, invalid certificate fingerprint %s from %s",
-			client_p->certfp, log_client_name(client_p, SHOW_IP));
+			client_p->certfp ? client_p->certfp : "(none)",
+			log_client_name(client_p, SHOW_IP));
 		exit_client(client_p, client_p, &me, "Invalid fingerprint.");
 		return;
 	}

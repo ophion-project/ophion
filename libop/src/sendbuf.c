@@ -36,7 +36,7 @@ static inline void
 sendbuf_enqueue(op_sendbuf_t *sb, op_sendbuf_chunk_t *chunk)
 {
 	chunk->next = NULL;
-	if(sb->tail)
+	if (sb->tail)
 		sb->tail->next = chunk;
 	else
 		sb->head = chunk;
@@ -50,10 +50,10 @@ sendbuf_free_head(op_sendbuf_t *sb)
 	op_sendbuf_chunk_t *chunk = sb->head;
 
 	sb->head = chunk->next;
-	if(sb->head == NULL)
+	if (sb->head == NULL)
 		sb->tail = NULL;
 
-	if(chunk->type == SENDBUF_CHUNK_LINE)
+	if (chunk->type == SENDBUF_CHUNK_LINE)
 		op_linebuf_unref(chunk->line);
 	else
 		op_bh_free(op_sendbuf_block_heap, chunk->block);
@@ -68,7 +68,7 @@ sendbuf_free_head(op_sendbuf_t *sb)
 void
 op_sendbuf_donebuf(op_sendbuf_t *sb)
 {
-	while(sb->head != NULL)
+	while (sb->head != NULL)
 		sendbuf_free_head(sb);
 	sb->len = 0;
 }
@@ -82,28 +82,28 @@ op_sendbuf_write(op_sendbuf_t *sb, const void *data, size_t len)
 	const char *ptr = data;
 	size_t remaining = len;
 
-	while(remaining > 0)
+	while (remaining > 0)
 	{
 		op_sendbuf_chunk_t *chunk = NULL;
 		op_sendbuf_block_t *blk = NULL;
 
 		/* Pack into the tail block if it has space and is a BLOCK chunk. */
-		if(sb->tail != NULL && sb->tail->type == SENDBUF_CHUNK_BLOCK &&
+		if (sb->tail != NULL && sb->tail->type == SENDBUF_CHUNK_BLOCK &&
 		   sb->tail->block->wpos < OP_SENDBUF_BLOCK_SIZE)
 		{
 			chunk = sb->tail;
 			blk   = chunk->block;
 		}
 
-		if(blk == NULL)
+		if (blk == NULL)
 		{
 			blk = op_bh_alloc(op_sendbuf_block_heap);
-			if(op_unlikely(blk == NULL))
+			if (op_unlikely(blk == NULL))
 				return -1;
 			blk->wpos = 0;
 
 			chunk = op_bh_alloc(op_sendbuf_chunk_heap);
-			if(op_unlikely(chunk == NULL))
+			if (op_unlikely(chunk == NULL))
 			{
 				op_bh_free(op_sendbuf_block_heap, blk);
 				return -1;
@@ -138,11 +138,11 @@ op_sendbuf_write_linebuf(op_sendbuf_t *sb, buf_head_t *linebuf)
 	{
 		buf_line_t *line = ptr->data;
 
-		if(line->len <= 0 || !line->terminated)
+		if (line->len <= 0 || !line->terminated)
 			continue;
 
 		op_sendbuf_chunk_t *chunk = op_bh_alloc(op_sendbuf_chunk_heap);
-		if(op_unlikely(chunk == NULL))
+		if (op_unlikely(chunk == NULL))
 			return -1;
 
 		op_linebuf_ref(line);      /* keep alive past buf_head_t destruction */
@@ -164,17 +164,17 @@ sendbuf_advance(op_sendbuf_t *sb, ssize_t consumed)
 {
 	sb->len -= (size_t)consumed;
 
-	while(consumed > 0 && sb->head != NULL)
+	while (consumed > 0 && sb->head != NULL)
 	{
 		op_sendbuf_chunk_t *chunk = sb->head;
 		size_t avail;
 
-		if(chunk->type == SENDBUF_CHUNK_LINE)
+		if (chunk->type == SENDBUF_CHUNK_LINE)
 			avail = (size_t)chunk->line->len - chunk->rpos;
 		else
 			avail = (size_t)chunk->block->wpos - chunk->rpos;
 
-		if((size_t)consumed < avail)
+		if ((size_t)consumed < avail)
 		{
 			chunk->rpos += (uint16_t)consumed;
 			break;
@@ -196,13 +196,13 @@ op_sendbuf_drain_to_buf(op_sendbuf_t *sb, void *buf, size_t limit)
 	char  *out  = buf;
 	size_t done = 0;
 
-	while(done < limit && sb->head != NULL)
+	while (done < limit && sb->head != NULL)
 	{
 		op_sendbuf_chunk_t *chunk = sb->head;
 		const char *base;
 		size_t avail;
 
-		if(chunk->type == SENDBUF_CHUNK_LINE)
+		if (chunk->type == SENDBUF_CHUNK_LINE)
 		{
 			base  = chunk->line->buf + chunk->rpos;
 			avail = (size_t)chunk->line->len - chunk->rpos;
@@ -217,7 +217,7 @@ op_sendbuf_drain_to_buf(op_sendbuf_t *sb, void *buf, size_t limit)
 		memcpy(out + done, base, copy);
 		done += copy;
 
-		if(copy < avail)
+		if (copy < avail)
 		{
 			chunk->rpos += (uint16_t)copy;
 			continue;
@@ -235,25 +235,25 @@ op_sendbuf_drain_to_buf(op_sendbuf_t *sb, void *buf, size_t limit)
 ssize_t
 op_sendbuf_flush(op_sendbuf_t *sb, op_fde_t *F)
 {
-	if(sb->len == 0)
+	if (sb->len == 0)
 	{
 		errno = EWOULDBLOCK;
 		return -1;
 	}
 
 #ifdef HAVE_WRITEV
-	if(!op_fd_ssl(F))
+	if (!op_fd_ssl(F))
 	{
 		struct op_iovec vec[OP_UIO_MAXIOV];
 		int nvec = 0;
 		ssize_t total;
 
-		for(op_sendbuf_chunk_t *chunk = sb->head; chunk != NULL; chunk = chunk->next)
+		for (op_sendbuf_chunk_t *chunk = sb->head; chunk != NULL; chunk = chunk->next)
 		{
 			size_t avail;
 			const char *base;
 
-			if(chunk->type == SENDBUF_CHUNK_LINE)
+			if (chunk->type == SENDBUF_CHUNK_LINE)
 			{
 				avail = (size_t)chunk->line->len - chunk->rpos;
 				base  = chunk->line->buf + chunk->rpos;
@@ -264,23 +264,23 @@ op_sendbuf_flush(op_sendbuf_t *sb, op_fde_t *F)
 				base  = chunk->block->buf + chunk->rpos;
 			}
 
-			if(avail == 0)
+			if (avail == 0)
 				continue;
 
 			vec[nvec].iov_base = (void *)base;
 			vec[nvec].iov_len  = avail;
-			if(++nvec == OP_UIO_MAXIOV)
+			if (++nvec == OP_UIO_MAXIOV)
 				break;
 		}
 
-		if(nvec == 0)
+		if (nvec == 0)
 		{
 			errno = EWOULDBLOCK;
 			return -1;
 		}
 
 		total = op_writev(F, vec, nvec);
-		if(total <= 0)
+		if (total <= 0)
 			return total;
 
 		sendbuf_advance(sb, total);
@@ -295,13 +295,13 @@ op_sendbuf_flush(op_sendbuf_t *sb, op_fde_t *F)
 		size_t avail;
 		ssize_t written;
 
-		if(chunk == NULL)
+		if (chunk == NULL)
 		{
 			errno = EWOULDBLOCK;
 			return -1;
 		}
 
-		if(chunk->type == SENDBUF_CHUNK_LINE)
+		if (chunk->type == SENDBUF_CHUNK_LINE)
 		{
 			base  = chunk->line->buf + chunk->rpos;
 			avail = (size_t)chunk->line->len - chunk->rpos;
@@ -313,7 +313,7 @@ op_sendbuf_flush(op_sendbuf_t *sb, op_fde_t *F)
 		}
 
 		written = op_write(F, base, avail);
-		if(written <= 0)
+		if (written <= 0)
 			return written;
 
 		sendbuf_advance(sb, written);

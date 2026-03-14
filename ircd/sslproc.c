@@ -1,5 +1,6 @@
 /*
- *  sslproc.c: An interface to ssld
+ *  Ophion IRC Daemon
+ *  sslproc.c: Interface to the ssld TLS helper daemon.
  *  Copyright (C) 2007 Aaron Sethman <androsyn@ratbox.org>
  *  Copyright (C) 2007 ircd-ratbox development team
  *
@@ -21,7 +22,6 @@
 
 #include <op_lib.h>
 #include "stdinc.h"
-
 
 #include "s_conf.h"
 #include "logger.h"
@@ -85,7 +85,6 @@ static inline void
 uint32_to_buf(char *buf, uint32_t x)
 {
 	memcpy(buf, &x, sizeof(x));
-	return;
 }
 
 static ssl_ctl_t *
@@ -202,7 +201,7 @@ ssl_dead(ssl_ctl_t * ctl)
 		return;
 
 	ctl->dead = 1;
-	op_kill(ctl->pid, SIGKILL);	/* make sure the process is really gone */
+	op_kill(ctl->pid, SIGKILL);
 
 	if(!ctl->shutdown)
 	{
@@ -213,6 +212,13 @@ ssl_dead(ssl_ctl_t * ctl)
 	}
 }
 
+/*
+ * ssl_do_pipe - keepalive write to the parent-pipe end.
+ *
+ * Sends a dummy byte to the pipe so the ssld helper can detect when the
+ * ircd process exits (EOF on the read side).  Called on both the initial
+ * registration and on every subsequent read-ready event.
+ */
 static void
 ssl_do_pipe(op_fde_t * F, void *data)
 {
@@ -237,7 +243,7 @@ restart_ssld_event(void *unused)
 	{
 		int start = ServerInfo.ssld_count - get_ssld_count();
 		ilog(L_MAIN, "Attempting to restart ssld processes");
-		sendto_realops_snomask(SNO_GENERAL, L_ALL, "Attempt to restart ssld processes");
+		sendto_realops_snomask(SNO_GENERAL, L_ALL, "Attempting to restart ssld processes");
 		start_ssldaemon(start);
 	}
 }
@@ -407,12 +413,16 @@ ssl_process_dead_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 
 	if(IsAnyServer(client_p))
 	{
-		sendto_realops_snomask(SNO_GENERAL, is_remote_connect(client_p) && !IsServer(client_p) ? L_NETWIDE : L_ALL, "ssld error for %s: %s", client_p->name, reason);
-		ilog(L_SERVER, "ssld error for %s: %s", log_client_name(client_p, SHOW_IP), reason);
+		int scope = (is_remote_connect(client_p) && !IsServer(client_p))
+			? L_NETWIDE : L_ALL;
+		sendto_realops_snomask(SNO_GENERAL, scope,
+			"ssld error for %s: %s", client_p->name, reason);
+		ilog(L_SERVER, "ssld error for %s: %s",
+			log_client_name(client_p, SHOW_IP), reason);
 	}
 	ilog(L_SSL, "TLS error for %s: %s", log_client_name(client_p, SHOW_IP), reason);
 
-	/* if there is still a pending callback, call it now */
+	/* If a TLS open callback is still pending, deliver the error now. */
 	if(client_p->localClient->ssl_callback)
 	{
 		SSL_OPEN_CB *hdl = client_p->localClient->ssl_callback;
@@ -428,7 +438,7 @@ ssl_process_dead_fd(ssl_ctl_t * ctl, ssl_ctl_buf_t * ctl_buf)
 
 	if(IsAnyServer(client_p) || IsRegistered(client_p))
 	{
-		/* read any last moment ERROR, QUIT or the like -- jilles */
+		/* Drain any final ERROR/QUIT the peer may have sent. */
 		if (!strcmp(reason, "Remote host closed the connection"))
 			read_packet(client_p->localClient->F, client_p);
 		if (IsAnyDead(client_p))
@@ -698,7 +708,7 @@ which_ssld(void)
 		if(ctl->cli_count < lowest->cli_count)
 			lowest = ctl;
 	}
-	return (lowest);
+	return lowest;
 }
 
 static void
@@ -715,7 +725,6 @@ ssl_write_ctl(op_fde_t * F, void *data)
 	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->writeq.head)
 	{
 		ctl_buf = ptr->data;
-		/* in theory unix sock_dgram shouldn't ever short write this.. */
 		retlen = op_send_fd_buf(ctl->F, ctl_buf->F, ctl_buf->nfds, ctl_buf->buf, ctl_buf->buflen, ctl->pid);
 		if(retlen > 0)
 		{
@@ -744,7 +753,6 @@ ssl_cmd_write_queue(ssl_ctl_t * ctl, op_fde_t ** F, int count, const void *buf, 
 	ssl_ctl_buf_t *ctl_buf;
 	int x;
 
-	/* don't bother */
 	if(ctl->dead)
 		return;
 
@@ -976,7 +984,9 @@ get_ssld_count(void)
 }
 
 void
-ssld_foreach_info(void (*func)(void *data, pid_t pid, int cli_count, enum ssld_status status, const char *version), void *data)
+ssld_foreach_info(void (*func)(void *data, pid_t pid, int cli_count,
+                               enum ssld_status status, const char *version),
+                  void *data)
 {
 	op_dlink_node *ptr, *next;
 	ssl_ctl_t *ctl;
