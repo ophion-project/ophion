@@ -2913,11 +2913,11 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 		 */
 		PyObject *nm = PyUnicode_FromString(safe_name);
 		if (nm != NULL) {
-			PyObject *entry = PyTuple_Pack(2, nm, slot->callable);
+			PyObject *reg_entry = PyTuple_Pack(2, nm, slot->callable);
 			Py_DECREF(nm);
-			if (entry != NULL) {
-				PyList_Append(state->registered_timers, entry);
-				Py_DECREF(entry);
+			if (reg_entry != NULL) {
+				PyList_Append(state->registered_timers, reg_entry);
+				Py_DECREF(reg_entry);
 			}
 		}
 	}
