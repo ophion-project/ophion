@@ -89,16 +89,19 @@ mapi_clist_av1 ircx_base_clist[] = { &ircx_msgtab, &isircx_msgtab, NULL };
 DECLARE_MODULE_AV2(ircx_base, ircx_base_init, ircx_base_deinit, ircx_base_clist, NULL, ircx_base_hfnlist, ircx_base_cap_list, NULL, ircx_base_desc);
 
 /*
- * hook_oper_up — auto-activate IRCX mode when a local client gains oper status.
+ * hook_oper_up — ensure IRCX caps stay in sync when a client that has already
+ * opted into IRCX (by sending the IRCX command) subsequently gains oper status.
  *
- * A client that authenticates as an IRC oper via SASL during connection
- * registration has its handler promoted to OPER_HANDLER before it finishes
- * receiving the connection burst.  The client (e.g. mIRC) will send the
- * IRCX command after seeing IRCX in 005, but the ircx_msgtab fix above now
- * handles that path.  This hook covers the complementary case: opers who
- * were already in IRCX mode (SetIRCX was set from a prior IRCX command)
- * before opping up, or who op up mid-session.  Sending RPL_IRCX again is
- * harmless and signals to mIRC that it should enter/stay in IRCX mode.
+ * IRCX is strictly opt-in: a client enters IRCX mode only by sending the IRCX
+ * command, which causes m_ircx() to call SetIRCX() and send RPL_IRCX.  Clients
+ * that never send IRCX (e.g. WeeChat, irssi, Iridium) must NOT receive RPL_IRCX
+ * or have IRCX caps force-enabled on oper-up.
+ *
+ * The ircx_msgtab already allows OPER_HANDLER clients to send IRCX, which covers
+ * the SASL-oper-during-registration path (client opers up, then sees IRCX in 005,
+ * sends the IRCX command, and m_ircx() handles it normally).  This hook only needs
+ * to re-apply ircx_client_caps in case new bits were registered after the initial
+ * IRCX command was processed.  It must never push RPL_IRCX to non-IRCX clients.
  */
 static void
 hook_oper_up(void *vdata)
@@ -115,22 +118,17 @@ hook_oper_up(void *vdata)
 		return; /* already was oper — not a new oper-up */
 
 	/*
-	 * Activate IRCX mode flags and capabilities.  Save the pre-SetIRCX
-	 * state so we can tell whether the client was already in IRCX mode
-	 * (e.g. it sent the IRCX command before opping up, or this hook was
-	 * called a second time due to introduce_client()'s synthetic
-	 * umode_changed).  Only send RPL_IRCX if we are the first to activate
-	 * IRCX mode; if the client already received RPL_IRCX (from a prior
-	 * IRCX command or from an earlier hook invocation) there is no need
-	 * to send it again — mIRC is already in IRCX mode.
+	 * Only touch clients that explicitly opted into IRCX by sending the
+	 * IRCX command.  Do not force IRCX mode on non-IRCX clients (WeeChat,
+	 * irssi, etc.) just because they oper up.
 	 */
-	bool already_ircx = IsIRCX(source_p);
-	SetIRCX(source_p);
-	SetNAMESX(source_p);
+	if (!IsIRCX(source_p))
+		return;
+
+	/* Re-apply any ircx_client_caps bits that were registered after the
+	 * client's initial IRCX command was processed. */
 	if (ircx_client_caps)
 		source_p->localClient->caps |= ircx_client_caps;
-	if (!already_ircx)
-		sendto_one_numeric(source_p, RPL_IRCX, form_str(RPL_IRCX));
 }
 
 static int
