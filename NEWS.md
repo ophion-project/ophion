@@ -7,6 +7,60 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### CPython bridge heavy polish (2026)
+
+**`ircd/pymod.c` — `_ircd_sendto_channel_cap` capability-filter bug**:
+`_ircd_sendto_channel_cap()` is documented as sending only to local channel
+members that have negotiated the named IRCv3 capability.  When the capability
+name was unknown to the server (`capability_get()` returning 0), the guard
+`if (cap_bit && !IsCapable(mc, cap_bit))` evaluated to `if (0 && ...)` which is
+always false — causing the message to be delivered to **every** local member
+regardless of capability.  The function now returns immediately with no sends
+when `cap_bit == 0`, matching the stated contract.
+
+**`ircd/pymod.c` — dead variable in `_ircd_channel_remove_op`**:
+A `char params[...]` variable was initialised to an empty string and then
+immediately silenced with `(void)params;` — leftover from an earlier revision.
+The variable served no purpose and has been removed.
+
+**`ircd/pymod.c` — struct comment fix**:
+The `registered_hooks` field of `struct pymod_state` was documented as "list of
+int slot indices" when in fact it stores `(slot_index, callable)` tuples (needed
+so that `pymod_unload()` can remove a specific module's callable without
+disturbing other modules sharing the same hook slot).
+
+**`python/ophion/__init__.py` — `server_time_now()` fallback bug**:
+The `_ircd is None` fallback (used in unit-test contexts) called
+`datetime.datetime.now()` **twice**: once to format the date/time string and a
+second time (without `timezone.utc`) to obtain the milliseconds.  The two calls
+could return different timestamps, and the second used local time rather than
+UTC.  Both calls are now replaced by a single `datetime.now(timezone.utc)`.
+
+**`python/ophion/__init__.py` — `Client.__eq__` / `Channel.__eq__`**:
+Each call to a C bridge function that returns a client or channel wraps the
+pointer in a **new** `PyCapsule` object.  Two `Client` proxies for the same
+underlying `struct Client*` therefore had different capsule identities, causing
+`client_a == client_b` to be `False` even though both represented the same
+connected user.  Equality and hashing are now based on the UID (for `Client`)
+and channel name (for `Channel`), so proxy objects compare correctly when
+collected in sets or used as dict keys.
+
+**`doc/technical/pymod.txt` — documentation corrections and additions**:
+- `pymod_unload` description: clarified that hook *trampolines* stay registered
+  in the C hook chain; only the Python callables for the unloading module are
+  removed.
+- `ophion._ircd` method table: added missing `sendto_channel_cap`,
+  `all_channels`, `client_away`, `client_has_cap`, `client_cap_list`,
+  `make_msgid`, `server_time_now`.
+- `PseudoClient` API table: corrected method names (`say` → `privmsg`,
+  `send_to` → `privmsg`/`notice`, `quit` → `exit`, `ident` → `username`);
+  added missing `is_in_channel()`, `channels()`, `as_client()`.
+- `Client` proxy properties: added `away`, `is_away`, `caps`, `has_cap()`.
+- `Server / utility` section: added `make_msgid()`, `server_time_now()`,
+  `sendto_channel_cap()`.
+- Added dedicated `ophion_ircv3` companion package section documenting the
+  IRCv3 helpers (tags, BATCH, LabeledResponse, MessageBuilder, etc.).
+
 #### Discord bridge polish (2026)
 
 **REHASH enable/disable transitions fixed** (`ircd/discordproc.c`):

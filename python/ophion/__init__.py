@@ -733,11 +733,20 @@ class Client:
 
     def __eq__(self, other):
         if isinstance(other, Client):
-            return self._cap is other._cap
+            # Two proxy objects may wrap different PyCapsule instances while
+            # pointing at the same struct Client*.  Compare by UID which is
+            # the server-unique identifier for the lifetime of the client.
+            try:
+                return _ircd.client_id(self._cap) == _ircd.client_id(other._cap)
+            except Exception:
+                return self._cap is other._cap
         return NotImplemented
 
     def __hash__(self):
-        return id(self._cap)
+        try:
+            return hash(_ircd.client_id(self._cap))
+        except Exception:
+            return id(self._cap)
 
 
 # ---------------------------------------------------------------------------
@@ -904,11 +913,20 @@ class Channel:
 
     def __eq__(self, other):
         if isinstance(other, Channel):
-            return self._cap is other._cap
+            # Two proxy objects may wrap different PyCapsule instances while
+            # pointing at the same struct Channel*.  Compare by channel name
+            # which is the server-unique identifier for a channel.
+            try:
+                return _ircd.channel_name(self._cap) == _ircd.channel_name(other._cap)
+            except Exception:
+                return self._cap is other._cap
         return NotImplemented
 
     def __hash__(self):
-        return id(self._cap)
+        try:
+            return hash(_ircd.channel_name(self._cap))
+        except Exception:
+            return id(self._cap)
 
 
 # ---------------------------------------------------------------------------
@@ -1195,8 +1213,8 @@ def server_time_now() -> str:
     """
     if _ircd is None:
         import datetime
-        return datetime.datetime.now(datetime.timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%S.") + f"{datetime.datetime.now().microsecond // 1000:03d}Z"
+        _now = datetime.datetime.now(datetime.timezone.utc)
+        return _now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{_now.microsecond // 1000:03d}Z"
     ts = _ircd.server_time_now()
     return ts if ts is not None else ""
 
