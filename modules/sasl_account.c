@@ -137,8 +137,10 @@ sasl_acct_plain_step(struct sasl_session *sess,
 			op_strlcpy(sess->authzid, acct->name,
 			           sizeof(sess->authzid));
 
-			if(oper_p != NULL)
-				sess->client->localClient->pending_oper = oper_p;
+			if(oper_p != NULL) {
+				sess->client->localClient->pending_oper        = oper_p;
+				sess->client->localClient->pending_oper_method = "SASL PLAIN";
+			}
 
 			return SASL_MRESULT_SUCCESS;
 		}
@@ -167,7 +169,8 @@ sasl_acct_plain_step(struct sasl_session *sess,
 	}
 
 	op_strlcpy(sess->authzid, authcid, sizeof(sess->authzid));
-	sess->client->localClient->pending_oper = oper_p;
+	sess->client->localClient->pending_oper        = oper_p;
+	sess->client->localClient->pending_oper_method = "SASL PLAIN";
 
 	return SASL_MRESULT_SUCCESS;
 }
@@ -255,8 +258,10 @@ sasl_acct_external_step(struct sasl_session *sess,
 				           sizeof(sess->authzid));
 			}
 
-			if(oper_p != NULL)
-				sess->client->localClient->pending_oper = oper_p;
+			if(oper_p != NULL) {
+				sess->client->localClient->pending_oper        = oper_p;
+				sess->client->localClient->pending_oper_method = "SASL EXTERNAL";
+			}
 
 			return SASL_MRESULT_SUCCESS;
 		}
@@ -291,7 +296,8 @@ sasl_acct_external_step(struct sasl_session *sess,
 	}
 
 	op_strlcpy(sess->authzid, oper_p->name, sizeof(sess->authzid));
-	sess->client->localClient->pending_oper = oper_p;
+	sess->client->localClient->pending_oper        = oper_p;
+	sess->client->localClient->pending_oper_method = "SASL EXTERNAL";
 
 	return SASL_MRESULT_SUCCESS;
 }

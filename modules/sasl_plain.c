@@ -137,7 +137,8 @@ sasl_plain_step(struct sasl_session *sess,
 
 	/* success: record authzid and stash the oper block for post-registration */
 	op_strlcpy(sess->authzid, authcid, sizeof(sess->authzid));
-	sess->client->localClient->pending_oper = oper_p;
+	sess->client->localClient->pending_oper        = oper_p;
+	sess->client->localClient->pending_oper_method = "SASL PLAIN";
 
 	return SASL_MRESULT_SUCCESS;
 }

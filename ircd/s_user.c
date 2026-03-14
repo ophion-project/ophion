@@ -672,10 +672,14 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 	/* Grant pre-authenticated oper status from SASL. */
 	if (source_p->localClient->pending_oper != NULL)
 	{
-		struct oper_conf *oper_p = source_p->localClient->pending_oper;
-		source_p->localClient->pending_oper = NULL;
+		struct oper_conf *oper_p  = source_p->localClient->pending_oper;
+		const char       *method  = source_p->localClient->pending_oper_method
+		                            ? source_p->localClient->pending_oper_method
+		                            : "SASL";
+		source_p->localClient->pending_oper        = NULL;
+		source_p->localClient->pending_oper_method = NULL;
 		oper_up(source_p, oper_p);
-		oper_log_success(source_p, oper_p, "SASL");
+		oper_log_success(source_p, oper_p, method);
 	}
 
 	free_pre_client(source_p);
