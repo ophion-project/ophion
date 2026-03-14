@@ -701,7 +701,16 @@ introduce_client(struct Client *client_p, struct Client *source_p,
 	hook_data_umode_changed hdata;
 	hook_data_client hdata2;
 
-	if (MyClient(source_p))
+	/*
+	 * Build the complete umode string (old=0 → all current modes) for the
+	 * UID/EUID server burst.  For non-oper local clients this is also the
+	 * initial MODE notification they receive.
+	 *
+	 * SASL opers already received their complete initial MODE from oper_up()
+	 * (which used local_old=0 for the registration path).  Passing NULL here
+	 * for those clients builds ubuf without sending a duplicate MODE line.
+	 */
+	if (MyClient(source_p) && !IsOper(source_p))
 		send_umode(source_p, source_p, 0, ubuf);
 	else
 		send_umode(NULL, source_p, 0, ubuf);
@@ -1468,7 +1477,28 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 	if ((old & UMODE_INVISIBLE) && !IsInvisible(source_p))
 		Count.invisi--;
 
-	send_umode_out(source_p, source_p, old);
+	send_umode_out(source_p, NULL, old);
+
+	/*
+	 * Send the initial MODE string to the local client.
+	 *
+	 * When oper_up() is called during connection registration (the SASL
+	 * pre-auth path in register_local_user), preClient is still non-NULL.
+	 * In that case we use old=0 so the client receives its COMPLETE mode
+	 * set in one line — including any umodes that were set before oper_up
+	 * ran (e.g. UMODE_SSLCLIENT for TLS connections).  introduce_client()
+	 * will then skip its own local MODE send to avoid the duplicate.
+	 *
+	 * When called mid-session (OPER command, CHALLENGE, IDENTIFY), preClient
+	 * is NULL and we use the real delta so the client only sees newly-added
+	 * modes.
+	 */
+	if (MyConnect(source_p))
+	{
+		char local_buf[BUFSIZE];
+		int  local_old = (source_p->localClient->preClient != NULL) ? 0 : old;
+		send_umode(source_p, source_p, local_old, local_buf);
+	}
 	sendto_one_numeric(source_p, RPL_SNOMASK, form_str(RPL_SNOMASK),
 	                   construct_snobuf(source_p->snomask));
 	sendto_one(source_p, form_str(RPL_YOUREOPER), me.name, source_p->name);
