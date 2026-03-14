@@ -796,11 +796,11 @@ introduce_client(struct Client *client_p, struct Client *source_p,
 	 * For local clients that already went through oper_up() (SASL
 	 * pre-authentication), we must NOT use old=0: oper_up() already fired
 	 * umode_changed with the correct before/after snapshot.  Firing again
-	 * with old=0 re-triggers every "mode just set" hook — hook_oper_up
-	 * sends a duplicate RPL_IRCX, h_oper_vhost_umode_changed applies the
-	 * vhost a second time, h_event_oper dispatches a duplicate OPER event,
-	 * etc.  Pass the current umodes as oldumodes so all transition-detection
-	 * guards (oldumodes & UMODE_OPER) correctly see "no change here".
+	 * with old=0 re-triggers every "mode just set" hook — h_oper_vhost_umode_changed
+	 * would apply the vhost a second time, h_event_oper would dispatch a
+	 * duplicate OPER event, etc.  Pass the current umodes as oldumodes so
+	 * all transition-detection guards (oldumodes & UMODE_OPER) correctly
+	 * see "no change here".
 	 */
 	if (MyConnect(source_p) && IsOper(source_p))
 	{
