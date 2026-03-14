@@ -970,6 +970,21 @@ report_and_set_user_flags(struct Client *source_p, const struct ConfItem *aconf)
 }
 
 /*
+ * build_umode_str — write the current mode string "+xyz" for a umodes bitmask
+ * into buf.  buf must be at least 130 bytes ('+' + 128 possible flags + NUL).
+ */
+static void
+build_umode_str(int umodes, char *buf)
+{
+	char *m = buf;
+	*m++ = '+';
+	for (int i = 0; i < 128; i++)
+		if (umodes & user_modes[i])
+			*m++ = (char)i;
+	*m = '\0';
+}
+
+/*
  * show_other_user_mode — send the mode string of another user to an oper.
  *
  * Only reachable when the requesting client holds "auspex" privilege.
@@ -978,13 +993,7 @@ static void __attribute__((cold))
 show_other_user_mode(struct Client *source_p, const struct Client *target_p)
 {
 	char buf[BUFSIZE];
-	char *m = buf;
-	*m++ = '+';
-
-	for (int i = 0; i < 128; i++)
-		if (target_p->umodes & user_modes[i])
-			*m++ = (char)i;
-	*m = '\0';
+	build_umode_str(target_p->umodes, buf);
 
 	if (MyConnect(target_p) && target_p->snomask != 0)
 		sendto_one_notice(source_p, ":Modes for %s are %s %s",
@@ -1045,13 +1054,7 @@ user_mode(struct Client *client_p, struct Client *source_p,
 	if (parc < 3)
 	{
 		char buf[BUFSIZE];
-		char *m = buf;
-		*m++ = '+';
-
-		for (int i = 0; i < 128; i++)
-			if (source_p->umodes & user_modes[i])
-				*m++ = (char)i;
-		*m = '\0';
+		build_umode_str(source_p->umodes, buf);
 
 		sendto_one_numeric(source_p, RPL_UMODEIS, form_str(RPL_UMODEIS), buf);
 
