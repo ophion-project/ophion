@@ -7,6 +7,47 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### Event system polish (2026)
+
+**`libop/src/event.c` — `op_event_io_register_all` re-registers events with stale delay**:
+When the I/O backend is reinitialized (e.g. after a signalfd re-setup),
+`op_event_io_register_all` re-registers every pending event by calling
+`op_io_sched_event(ev, ev->next)`.  `ev->next` was set to the original
+`when` at creation time and never updated — so after events had already
+fired and been rescheduled, the backend would re-register them with the
+original creation-time delay rather than the actual remaining time.
+The function now computes `ev->when - op_current_time()` to get the true
+remaining time before passing it to the backend.
+
+**`libop/src/event.c` — `op_event_frequency` jitter range comment wrong**:
+The function comment claimed the jitter range was "[2/3 * |f|, |f|]" but
+the actual formula produces "[2/3 * |f|, 4/3 * |f|]".  Corrected to match
+the code.
+
+**`modules/m_ircx_event.c` — duplicate file-header comment**:
+The module-level block comment appeared twice (lines 1–26 and 28–53), with
+the first copy being an older, incomplete version (missing OPERWALL and
+sno_routing entries).  The first copy has been removed.
+
+**`doc/technical/event.txt` — four documentation errors**:
+- `op_event_add` was described as "fires once and is automatically removed"
+  — it is a recurring event (fired every `when` seconds).  It is
+  `op_event_addonce` that fires once.
+- `op_event_addonce` was described as "Identical to op_event_add()" — it
+  is distinct: frequency=0 makes it a one-shot event.
+- `op_event_update` was described as unconditionally rescheduling to now+freq;
+  it only pulls the deadline forward if the new time is earlier.
+- `op_event_run` lacked the critical note that it is a no-op when the I/O
+  backend supports native timer delivery.
+- `op_event_next` was described as returning "number of seconds until" the
+  next event; it returns an absolute Unix timestamp (or -1 for no events).
+- Notes section claimed the `name` parameter "is referenced, not copied"
+  when it is in fact duplicated via `op_strndup`.
+
+**`help/opers/event` — wrong default mask**:
+The help text described the default subscription mask as "*!*@*$*"; the
+actual default set by `get_or_create_event_sub()` is "*".
+
 #### PROP and ACCESS polish (2026)
 
 **`modules/m_ircx_prop.c` — `ms_btprop` aborts burst on first unknown target**:

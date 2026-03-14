@@ -24,7 +24,7 @@ SUBCOMMANDS:
   EVENT ADD <type> [mask]  - Subscribe to events of the given type.
                              The optional mask filters which events are
                              received (e.g. a channel glob for CHANNEL events).
-                             Default mask if omitted: *!*@*$*
+                             Default mask if omitted: *
   EVENT DELETE <type>      - Unsubscribe from events of the given type.
   EVENT LIST [type]        - List current subscriptions.  If <type> is given,
                              show only that subscription.
