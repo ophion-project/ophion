@@ -678,11 +678,16 @@ _ircd_hook_data_client(PyObject *self, PyObject *args)
 	PyObject *t = client_to_capsule(d->target);
 	PyObject *ch = channel_to_capsule(d->chptr);
 	PyObject *approved = PyLong_FromLong(d->approved);
+	if (!c || !t || !ch || !approved) {
+		Py_DECREF(dict);
+		Py_XDECREF(c); Py_XDECREF(t); Py_XDECREF(ch); Py_XDECREF(approved);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "client",   c);
 	PyDict_SetItemString(dict, "target",   t);
 	PyDict_SetItemString(dict, "chptr",    ch);
 	PyDict_SetItemString(dict, "approved", approved);
-	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch); Py_XDECREF(approved);
+	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch); Py_DECREF(approved);
 	return dict;
 }
 
@@ -702,10 +707,15 @@ _ircd_hook_data_channel_activity(PyObject *self, PyObject *args)
 	PyObject *c  = client_to_capsule(d->client);
 	PyObject *ch = channel_to_capsule(d->chptr);
 	PyObject *k  = d->key ? PyUnicode_FromString(d->key) : (Py_INCREF(Py_None), Py_None);
+	if (!c || !ch || !k) {
+		Py_DECREF(dict);
+		Py_XDECREF(c); Py_XDECREF(ch); Py_XDECREF(k);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "client", c);
 	PyDict_SetItemString(dict, "chptr",  ch);
 	PyDict_SetItemString(dict, "key",    k);
-	Py_DECREF(c); Py_DECREF(ch); Py_XDECREF(k);
+	Py_DECREF(c); Py_DECREF(ch); Py_DECREF(k);
 	return dict;
 }
 
@@ -725,6 +735,10 @@ _ircd_hook_data_generic(PyObject *self, PyObject *args)
 	PyObject *dict = PyDict_New();
 	if (!dict) return NULL;
 	PyObject *c = client_to_capsule(*cp);
+	if (!c) {
+		Py_DECREF(dict);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "client", c);
 	Py_DECREF(c);
 	return dict;
@@ -748,12 +762,18 @@ _ircd_hook_data_privmsg_channel(PyObject *self, PyObject *args)
 	PyObject *text     = d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None);
 	PyObject *msgtype  = PyLong_FromLong(d->msgtype);
 	PyObject *approved = PyLong_FromLong(d->approved);
+	if (!src || !ch || !text || !msgtype || !approved) {
+		Py_DECREF(dict);
+		Py_XDECREF(src); Py_XDECREF(ch); Py_XDECREF(text);
+		Py_XDECREF(msgtype); Py_XDECREF(approved);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "source_p", src);
 	PyDict_SetItemString(dict, "chptr",    ch);
 	PyDict_SetItemString(dict, "text",     text);
 	PyDict_SetItemString(dict, "msgtype",  msgtype);
 	PyDict_SetItemString(dict, "approved", approved);
-	Py_DECREF(src); Py_DECREF(ch); Py_XDECREF(text); Py_XDECREF(msgtype); Py_XDECREF(approved);
+	Py_DECREF(src); Py_DECREF(ch); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
 	return dict;
 }
 
@@ -775,12 +795,18 @@ _ircd_hook_data_privmsg_user(PyObject *self, PyObject *args)
 	PyObject *text     = d->text ? PyUnicode_FromString(d->text) : (Py_INCREF(Py_None), Py_None);
 	PyObject *msgtype  = PyLong_FromLong(d->msgtype);
 	PyObject *approved = PyLong_FromLong(d->approved);
+	if (!src || !tgt || !text || !msgtype || !approved) {
+		Py_DECREF(dict);
+		Py_XDECREF(src); Py_XDECREF(tgt); Py_XDECREF(text);
+		Py_XDECREF(msgtype); Py_XDECREF(approved);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "source_p", src);
 	PyDict_SetItemString(dict, "target_p", tgt);
 	PyDict_SetItemString(dict, "text",     text);
 	PyDict_SetItemString(dict, "msgtype",  msgtype);
 	PyDict_SetItemString(dict, "approved", approved);
-	Py_DECREF(src); Py_DECREF(tgt); Py_XDECREF(text); Py_XDECREF(msgtype); Py_XDECREF(approved);
+	Py_DECREF(src); Py_DECREF(tgt); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
 	return dict;
 }
 
@@ -799,9 +825,14 @@ _ircd_hook_data_account_login(PyObject *self, PyObject *args)
 	if (!dict) return NULL;
 	PyObject *src = client_to_capsule(d->source_p);
 	PyObject *acc = d->account_name ? PyUnicode_FromString(d->account_name) : (Py_INCREF(Py_None), Py_None);
+	if (!src || !acc) {
+		Py_DECREF(dict);
+		Py_XDECREF(src); Py_XDECREF(acc);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "source_p",     src);
 	PyDict_SetItemString(dict, "account_name", acc);
-	Py_DECREF(src); Py_XDECREF(acc);
+	Py_DECREF(src); Py_DECREF(acc);
 	return dict;
 }
 
@@ -822,11 +853,16 @@ _ircd_hook_data_client_exit(PyObject *self, PyObject *args)
 	PyObject *tgt = client_to_capsule(d->target);
 	PyObject *frm = client_to_capsule(d->from);
 	PyObject *cmt = d->comment ? PyUnicode_FromString(d->comment) : (Py_INCREF(Py_None), Py_None);
+	if (!ll || !tgt || !frm || !cmt) {
+		Py_DECREF(dict);
+		Py_XDECREF(ll); Py_XDECREF(tgt); Py_XDECREF(frm); Py_XDECREF(cmt);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "local_link", ll);
 	PyDict_SetItemString(dict, "target",     tgt);
 	PyDict_SetItemString(dict, "from",       frm);
 	PyDict_SetItemString(dict, "comment",    cmt);
-	Py_DECREF(ll); Py_DECREF(tgt); Py_DECREF(frm); Py_XDECREF(cmt);
+	Py_DECREF(ll); Py_DECREF(tgt); Py_DECREF(frm); Py_DECREF(cmt);
 	return dict;
 }
 
@@ -847,10 +883,15 @@ _ircd_hook_data_umode_changed(PyObject *self, PyObject *args)
 	PyObject *c   = client_to_capsule(d->client);
 	PyObject *old = PyLong_FromUnsignedLong((unsigned long)d->oldumodes);
 	PyObject *osn = PyLong_FromUnsignedLong((unsigned long)d->oldsnomask);
+	if (!c || !old || !osn) {
+		Py_DECREF(dict);
+		Py_XDECREF(c); Py_XDECREF(old); Py_XDECREF(osn);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "client",      c);
 	PyDict_SetItemString(dict, "oldumodes",   old);
 	PyDict_SetItemString(dict, "oldsnomask",  osn);
-	Py_DECREF(c); Py_XDECREF(old); Py_XDECREF(osn);
+	Py_DECREF(c); Py_DECREF(old); Py_DECREF(osn);
 	return dict;
 }
 
@@ -878,6 +919,12 @@ _ircd_hook_data_channel_approval(PyObject *self, PyObject *args)
 	                            : (Py_INCREF(Py_None), Py_None);
 	PyObject *err = d->error   ? PyUnicode_FromString(d->error)
 	                            : (Py_INCREF(Py_None), Py_None);
+	if (!cl || !ch || !tgt || !app || !dir || !ms || !err) {
+		Py_DECREF(dict);
+		Py_XDECREF(cl); Py_XDECREF(ch); Py_XDECREF(tgt);
+		Py_XDECREF(app); Py_XDECREF(dir); Py_XDECREF(ms); Py_XDECREF(err);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "client",   cl);
 	PyDict_SetItemString(dict, "chptr",    ch);
 	PyDict_SetItemString(dict, "target",   tgt);
@@ -886,7 +933,7 @@ _ircd_hook_data_channel_approval(PyObject *self, PyObject *args)
 	PyDict_SetItemString(dict, "modestr",  ms);
 	PyDict_SetItemString(dict, "error",    err);
 	Py_DECREF(cl); Py_DECREF(ch); Py_DECREF(tgt);
-	Py_XDECREF(app); Py_XDECREF(dir); Py_XDECREF(ms); Py_XDECREF(err);
+	Py_DECREF(app); Py_DECREF(dir); Py_DECREF(ms); Py_DECREF(err);
 	return dict;
 }
 
@@ -909,10 +956,15 @@ _ircd_hook_data_client_quit(PyObject *self, PyObject *args)
 	                               : (Py_INCREF(Py_None), Py_None);
 	PyObject *or_ = d->orig_reason ? PyUnicode_FromString(d->orig_reason)
 	                               : (Py_INCREF(Py_None), Py_None);
+	if (!c || !r || !or_) {
+		Py_DECREF(dict);
+		Py_XDECREF(c); Py_XDECREF(r); Py_XDECREF(or_);
+		return NULL;
+	}
 	PyDict_SetItemString(dict, "client",      c);
 	PyDict_SetItemString(dict, "reason",      r);
 	PyDict_SetItemString(dict, "orig_reason", or_);
-	Py_DECREF(c); Py_XDECREF(r); Py_XDECREF(or_);
+	Py_DECREF(c); Py_DECREF(r); Py_DECREF(or_);
 	return dict;
 }
 
