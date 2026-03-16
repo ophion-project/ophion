@@ -19,6 +19,11 @@ struct module; /* forward declaration */
  * init_modules() when HAVE_PYTHON3 is defined. */
 void pymod_init(void);
 
+/* Shut down the embedded Python interpreter.  Releases internal PyObject
+ * references and calls Py_Finalize().  Must be called during server shutdown
+ * after all Python modules have been unloaded. */
+void pymod_shutdown(void);
+
 /* Load a Python module from an absolute filesystem path.
  * Fills in mod->mapi_version (MAPI_V3), mod->address, mod->version,
  * and mod->description.  Returns true on success. */
@@ -30,6 +35,7 @@ void pymod_unload(struct module *mod);
 #else /* !HAVE_PYTHON3 */
 
 static inline void pymod_init(void) {}
+static inline void pymod_shutdown(void) {}
 static inline bool pymod_load(const char *path, struct module *mod)
 {
 	(void)path; (void)mod;

@@ -3449,4 +3449,31 @@ pymod_init(void)
 	ilog(L_MAIN, "pymod: Python %s embedded interpreter ready", Py_GetVersion());
 }
 
+/*
+ * pymod_shutdown — tear down the embedded Python interpreter.
+ *
+ * Releases the global PyObject references held by pymod (py_cmd_table,
+ * py_make_hookdata_fn) and then calls Py_Finalize() to free all CPython
+ * internal allocations: unicode intern table, type objects, dict keys,
+ * tracemalloc hash tables, and similar interpreter-lifetime state.
+ *
+ * Must be called during server shutdown after all Python modules have been
+ * unloaded via pymod_unload(), so that no live PyObject references remain
+ * on the call stack when Py_Finalize() tears down the interpreter.
+ */
+void
+pymod_shutdown(void)
+{
+	if (!Py_IsInitialized())
+		return;
+
+	Py_XDECREF(py_cmd_table);
+	py_cmd_table = NULL;
+
+	Py_XDECREF(py_make_hookdata_fn);
+	py_make_hookdata_fn = NULL;
+
+	Py_Finalize();
+}
+
 #endif /* HAVE_PYTHON3 */
