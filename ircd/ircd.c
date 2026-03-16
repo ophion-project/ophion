@@ -49,6 +49,7 @@
 #include "supported.h"
 #include "whowas.h"
 #include "modules.h"
+#include "pymod.h"
 #include "hook.h"
 #include "ircd_getopt.h"
 #include "newconf.h"
@@ -288,6 +289,50 @@ ircd_shutdown(const char *reason)
 	close_logfiles();
 
 	cleanup_pidfile();
+
+	/* Unload all modules to invoke moddeinit() on each, then shut down
+	 * the embedded Python interpreter so CPython releases its internal
+	 * allocations (unicode intern table, type objects, dict keys, etc.). */
+	{
+		op_dlink_node *mptr, *mnext;
+		OP_DLINK_FOREACH_SAFE(mptr, mnext, module_list.head)
+		{
+			struct module *mod = mptr->data;
+			unload_one_module(mod->name, false);
+		}
+	}
+	pymod_shutdown();
+	mod_clear_paths();
+
+	/* Free cache allocations: motd files, help dictionaries, emptyline. */
+	free_cachefile(user_motd);
+	user_motd = NULL;
+	free_cachefile(oper_motd);
+	oper_motd = NULL;
+	if (help_dict_oper != NULL)
+	{
+		struct cachefile *hcf;
+		op_dictionary_iter hiter;
+		OP_DICTIONARY_FOREACH(hcf, &hiter, help_dict_oper)
+			free_cachefile(hcf);
+		op_dictionary_destroy(help_dict_oper, NULL, NULL);
+		help_dict_oper = NULL;
+	}
+	if (help_dict_user != NULL)
+	{
+		struct cachefile *hcf;
+		op_dictionary_iter hiter;
+		OP_DICTIONARY_FOREACH(hcf, &hiter, help_dict_user)
+			free_cachefile(hcf);
+		op_dictionary_destroy(help_dict_user, NULL, NULL);
+		help_dict_user = NULL;
+	}
+	if (emptyline != NULL)
+	{
+		op_free(emptyline->data);
+		op_free(emptyline);
+		emptyline = NULL;
+	}
 
 	exit(0);
 }
