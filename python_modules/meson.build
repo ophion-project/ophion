@@ -6,6 +6,5 @@
 # files there at any time; they are loaded on the next /rehash or restart.
 
 install_data(
-  'm_example.py',
   'm_news.py',
   install_dir: module_dir / 'python')

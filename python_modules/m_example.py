@@ -13,9 +13,9 @@ Shows how to:
 Load with:   /modload m_example.py
 Unload with: /modunload m_example.py
 
-Once loaded, any connected client can try:
-  /PYPING                → replies with a PONG
-  /PYINFO                → server, runtime and Python module overview
+Once loaded:
+  /PYPING                → replies with a PONG (any user)
+  /PYINFO                → server, runtime and Python module overview (opers only)
   /PYINFO MODULES        → list loaded Ophion Python modules with commands/hooks/timers
   /PYINFO CHANNELS       → list all channels with member counts and modes
   /PYINFO USERS          → list all users currently on the network
@@ -98,7 +98,7 @@ def cmd_pyping(client, source, parc, parv):
 # with the IRC commands, hook names, and timers it has registered.
 # ---------------------------------------------------------------------------
 
-@ophion.command("PYINFO", handlers=["user", "oper"], min_params=0)
+@ophion.command("PYINFO", handlers=["oper"], min_params=0)
 def cmd_pyinfo(client, source, parc, parv):
     """Send server / Python runtime info; PYINFO MODULES lists loaded py-mods."""
     import sys
