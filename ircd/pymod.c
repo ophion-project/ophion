@@ -3346,6 +3346,48 @@ pymod_unload(struct module *mod)
 		Py_DECREF(state->registered_timers);
 	}
 
+	/*
+	 * Cancel any timers dynamically registered after module load via
+	 * ophion.schedule() / ophion.schedule_once().  Those calls append to
+	 * the Python module's _ophion_timers list at runtime, but
+	 * state->registered_timers was populated only once (at load time) so
+	 * they are not in that list.  Re-read _ophion_timers here to catch
+	 * the late-registered entries; already-cancelled slots are skipped by
+	 * the t->active guard.
+	 *
+	 * Each entry is a (name, callable, interval, once) tuple; callable is
+	 * at index 1, the same layout used by register_timers_from_module.
+	 */
+	{
+		PyObject *ophion_timers = PyObject_GetAttrString(state->module_obj,
+		                                                 "_ophion_timers");
+		if (ophion_timers != NULL && PyList_Check(ophion_timers)) {
+			Py_ssize_t nt = PyList_GET_SIZE(ophion_timers);
+			for (Py_ssize_t i = 0; i < nt; i++) {
+				PyObject *entry = PyList_GET_ITEM(ophion_timers, i);
+				if (!PyTuple_Check(entry) || PyTuple_GET_SIZE(entry) < 2)
+					continue;
+				PyObject *expected_callable = PyTuple_GET_ITEM(entry, 1);
+				for (int j = 0; j < py_timer_count; j++) {
+					struct py_timer_slot *t = &py_timer_slots[j];
+					if (!t->active || t->callable != expected_callable)
+						continue;
+					if (t->ev != NULL) {
+						op_event_delete(t->ev);
+						t->ev = NULL;
+					}
+					Py_XDECREF(t->callable);
+					t->callable = NULL;
+					t->active   = false;
+					break;
+				}
+			}
+		} else {
+			PyErr_Clear();
+		}
+		Py_XDECREF(ophion_timers);
+	}
+
 	/* Remove hook handlers — only the callables that belong to this module. */
 	if (state->registered_hooks) {
 		Py_ssize_t n = PyList_GET_SIZE(state->registered_hooks);

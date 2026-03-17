@@ -117,10 +117,10 @@ op_string_to_array(char *restrict string, char **restrict parv, int maxpara)
 	}
 	while (x < maxpara - 1);
 
-	if (*p == ':')
-		p++;
+	if (*xbuf == ':')
+		xbuf++;
 
-	parv[x++] = p;
+	parv[x++] = xbuf;
 	return x;
 }
 
