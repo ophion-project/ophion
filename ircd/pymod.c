@@ -2432,6 +2432,15 @@ py_cmd_dispatch(int handler_type,
 		Py_LeaveRecursiveCall();
 		return; /* No Python handler registered — shouldn't happen */
 	}
+	/*
+	 * PyDict_GetItem() returns a borrowed reference.  A Python handler
+	 * that calls _ircd.unload_module() for its own module will cause
+	 * pymod_unload() to call PyDict_DelItem(py_cmd_table, ...) during
+	 * this very dispatch, dropping the callable's refcount to zero and
+	 * freeing it while it is still on the C call stack.  Taking a strong
+	 * reference here prevents the use-after-free.
+	 */
+	Py_INCREF(handler);
 
 	/* Build parv list.
 	 *
@@ -2469,7 +2478,22 @@ py_cmd_dispatch(int handler_type,
 	}
 
 	PyObject *py_client = client_to_capsule(client_p);
+	if (py_client == NULL) {
+		py_log_exception("py_cmd_dispatch client capsule");
+		Py_DECREF(handler);
+		Py_DECREF(py_parv);
+		Py_LeaveRecursiveCall();
+		return;
+	}
 	PyObject *py_source = client_to_capsule(source_p);
+	if (py_source == NULL) {
+		py_log_exception("py_cmd_dispatch source capsule");
+		Py_DECREF(handler);
+		Py_DECREF(py_client);
+		Py_DECREF(py_parv);
+		Py_LeaveRecursiveCall();
+		return;
+	}
 
 	py_dispatch_depth++;
 	PyObject *result = PyObject_CallFunction(handler, "OOiO",
@@ -2480,6 +2504,7 @@ py_cmd_dispatch(int handler_type,
 		py_log_exception("IRC command handler");
 
 	Py_XDECREF(result);
+	Py_DECREF(handler);
 	Py_DECREF(py_client);
 	Py_DECREF(py_source);
 	Py_DECREF(py_parv);
@@ -2795,7 +2820,8 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			Py_XDECREF(py_cname);
 			Py_XDECREF(py_htype);
 			if (key) {
-				PyDict_SetItem(py_cmd_table, key, callable);
+				if (PyDict_SetItem(py_cmd_table, key, callable) < 0)
+					py_log_exception("register_commands_from_module dict insert");
 				Py_DECREF(key);
 			}
 
@@ -3466,6 +3492,21 @@ pymod_shutdown(void)
 {
 	if (!Py_IsInitialized())
 		return;
+
+	/*
+	 * Safety check: Py_Finalize() must not be called while any Python
+	 * dispatch is active.  If c_recursion_remaining is already depleted
+	 * by live Python frames, flush_std_files() inside Py_Finalize() will
+	 * hit the C-recursion fatal threshold and abort().  Under normal
+	 * operation (SIGTERM deferred to the event loop) this counter is zero;
+	 * log a warning if something unexpected has left it non-zero.
+	 */
+	if (py_dispatch_depth != 0) {
+		ilog(L_MAIN, "pymod: WARNING pymod_shutdown called with "
+		     "dispatch depth %d — forcing to 0 before Py_Finalize()",
+		     py_dispatch_depth);
+		py_dispatch_depth = 0;
+	}
 
 	Py_XDECREF(py_cmd_table);
 	py_cmd_table = NULL;

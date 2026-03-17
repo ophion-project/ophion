@@ -50,12 +50,10 @@ sigchld_handler(int sig)
 }
 
 static void
-sigterm_handler(int sig) __attribute__((noreturn));
-
-static void
 sigterm_handler(int sig)
 {
-	ircd_shutdown("Received SIGTERM");
+	(void)sig;
+	do_shutdown = true;
 }
 
 static void

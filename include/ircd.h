@@ -67,6 +67,7 @@ extern const char *pidFileName;
 extern volatile sig_atomic_t dorehash;
 extern volatile sig_atomic_t dorehashbans;
 extern volatile sig_atomic_t doremotd;
+extern volatile sig_atomic_t do_shutdown;
 extern bool kline_queued;
 extern bool server_state_foreground;
 extern bool opers_see_all_users; /* sno_farconnect.so loaded, operspy without
