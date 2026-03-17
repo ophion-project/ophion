@@ -174,6 +174,10 @@ _IRC_STRIP = re.compile(
 # not bytes, this is conservative).
 _IRC_MAX_TEXT = 400
 
+# Characters that must never appear anywhere inside a raw IRC line.
+# CR and LF terminate the line; NUL terminates C strings in many servers.
+_IRC_LINE_UNSAFE = re.compile(r'[\x00\r\n]')
+
 
 def _irc_safe(text: str, max_len: int = _IRC_MAX_TEXT) -> str:
     """Strip dangerous control characters and truncate to a safe length.
@@ -447,15 +451,27 @@ def _send_to(target_name: str, text: str) -> None:
     if _bot is not None:
         _bot.privmsg(target_name, text)
         return
-    # Fallback: spoof the prefix (if pseudo-client creation failed)
-    prefix = f"{CONF['service_nick']}!{CONF['service_user']}@{ophion.me.name}"
-    ch = ophion.find_channel(target_name)
+    # Fallback: spoof the prefix (if pseudo-client creation failed).
+    #
+    # We build a raw IRC line here, so both the target and the prefix
+    # components must not contain CR, LF, or NUL — any of those would
+    # terminate the line early and inject arbitrary protocol bytes.
+    # Strip them defensively; a legitimate channel name or nick never
+    # contains these characters anyway.
+    safe_target = _IRC_LINE_UNSAFE.sub('', target_name)
+    safe_nick   = _IRC_LINE_UNSAFE.sub('', CONF['service_nick'])
+    safe_user   = _IRC_LINE_UNSAFE.sub('', CONF['service_user'])
+    safe_host   = _IRC_LINE_UNSAFE.sub('', ophion.me.name)
+    if not safe_target:
+        return
+    prefix = f"{safe_nick}!{safe_user}@{safe_host}"
+    ch = ophion.find_channel(safe_target)
     if ch:
-        ch.send(f":{prefix} PRIVMSG {target_name} :{text}")
+        ch.send(f":{prefix} PRIVMSG {safe_target} :{text}")
     else:
-        client = ophion.find_named_client(target_name)
+        client = ophion.find_named_client(safe_target)
         if client:
-            client.send(f":{prefix} PRIVMSG {target_name} :{text}")
+            client.send(f":{prefix} PRIVMSG {safe_target} :{text}")
 
 
 # ---------------------------------------------------------------------------

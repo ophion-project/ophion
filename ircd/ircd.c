@@ -287,13 +287,18 @@ ircd_shutdown(const char *reason)
 	services_shutdown();
 	geoip_destroy();
 	ilog(L_MAIN, "Server Terminating. %s", reason);
-	close_logfiles();
 
 	cleanup_pidfile();
 
 	/* Unload all modules to invoke moddeinit() on each, then shut down
 	 * the embedded Python interpreter so CPython releases its internal
-	 * allocations (unicode intern table, type objects, dict keys, etc.). */
+	 * allocations (unicode intern table, type objects, dict keys, etc.).
+	 *
+	 * close_logfiles() is intentionally deferred until after this block so
+	 * that ilog() calls from Python moddeinit() hooks and pymod_shutdown()
+	 * warnings (e.g. "dispatch depth != 0 at shutdown") land in the log
+	 * file rather than being silently dropped on a closed FILE*.
+	 */
 	{
 		op_dlink_node *mptr, *mnext;
 		OP_DLINK_FOREACH_SAFE(mptr, mnext, module_list.head)
@@ -334,6 +339,10 @@ ircd_shutdown(const char *reason)
 		op_free(emptyline);
 		emptyline = NULL;
 	}
+
+	/* Close log files last so every ilog() call above (including those from
+	 * Python moddeinit() and pymod_shutdown()) is flushed and visible. */
+	close_logfiles();
 
 	exit(0);
 }
