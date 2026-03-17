@@ -134,6 +134,48 @@ static int py_hook_count = 0;
 static int py_dispatch_depth = 0;
 #define PY_MAX_DISPATCH_DEPTH 20
 
+/*
+ * py_dispatch_enter — unified pre-dispatch safety gate.
+ *
+ * Checks, in order:
+ *   1. Shutdown flag (do_shutdown): drop silently; Py_Finalize() is imminent.
+ *   2. Logical depth limit (PY_MAX_DISPATCH_DEPTH): drop with warning.
+ *   3. CPython C-recursion budget (Py_EnterRecursiveCall): drop with warning.
+ *
+ * Returns true if the dispatch may proceed.  On true return
+ * Py_EnterRecursiveCall() has been called successfully and MUST be matched
+ * by exactly one Py_LeaveRecursiveCall() on every subsequent exit path.
+ * py_dispatch_depth is NOT incremented here; callers do that around the
+ * actual Python call so that nested depth is tracked correctly.
+ */
+static bool
+py_dispatch_enter(const char *kind, const char *name)
+{
+	/* Silent drop during shutdown: Py_Finalize() is about to run and
+	 * starting new Python calls would deplete c_recursion_remaining. */
+	if (do_shutdown)
+		return false;
+
+	if (py_dispatch_depth >= PY_MAX_DISPATCH_DEPTH) {
+		ilog(L_MAIN, "pymod: dropping %s '%s' — dispatch depth limit "
+		     "(%d) reached", kind, name, PY_MAX_DISPATCH_DEPTH);
+		return false;
+	}
+
+	/* Ask CPython's own recursion tracker if budget remains.
+	 * This is the last line of defence against the double-fatal SIGABRT:
+	 * if c_recursion_remaining is near zero, Py_Finalize()'s
+	 * flush_std_files() would trigger _Py_FatalErrorFunc → abort(). */
+	if (Py_EnterRecursiveCall(" in Ophion dispatch")) {
+		PyErr_Clear();
+		ilog(L_MAIN, "pymod: dropping %s '%s' — Python recursion "
+		     "budget exhausted", kind, name);
+		return false;
+	}
+
+	return true;
+}
+
 /* Forward declaration */
 static void py_hook_dispatch(int slot, void *data);
 
@@ -204,40 +246,38 @@ py_timer_fire(void *arg)
 {
 	struct py_timer_slot *t = (struct py_timer_slot *)arg;
 	if (!t->active || t->callable == NULL)
-		return;
+		goto cleanup;
+
+	if (!py_dispatch_enter("timer", t->name))
+		goto cleanup;
 
 	/*
-	 * Same cross-hook depth guard used by py_hook_dispatch and
-	 * py_cmd_dispatch.  A timer callback that fires while the server is
-	 * already deep in a Python call chain (e.g. a hook handler that
-	 * triggered another hook that triggered a command) could push us past
-	 * CPython's C-recursion budget.  Drop and log instead of crashing.
+	 * Own the callable for the duration of the call.  If the timer fires
+	 * a hook that triggers pymod_unload() for the owning module, the slot
+	 * may be recycled and t->callable set to NULL while we are still
+	 * inside PyObject_CallNoArgs.  Holding our own reference keeps the
+	 * callable alive through that window.
 	 */
-	if (py_dispatch_depth >= PY_MAX_DISPATCH_DEPTH) {
-		ilog(L_MAIN, "pymod: dropping timer '%s' — dispatch depth limit "
-		     "(%d) reached", t->name, PY_MAX_DISPATCH_DEPTH);
-		return;
-	}
-
-	if (Py_EnterRecursiveCall(" in Ophion timer dispatch")) {
-		PyErr_Clear();
-		ilog(L_MAIN, "pymod: dropping timer '%s' — Python recursion budget exhausted",
-		     t->name);
-		return;
-	}
+	PyObject *callable = t->callable;
+	Py_INCREF(callable);
 
 	py_dispatch_depth++;
-	PyObject *result = PyObject_CallNoArgs(t->callable);
+	PyObject *result = PyObject_CallNoArgs(callable);
 	py_dispatch_depth--;
+
+	Py_DECREF(callable);
+
 	if (result == NULL)
 		py_log_exception("timer callback");
 	Py_XDECREF(result);
 	Py_LeaveRecursiveCall();
 
+cleanup:
 	/*
-	 * For one-shot timers the ircd event loop frees the ev_entry after
-	 * this callback returns.  Null it out and release the slot so it can
-	 * be reused.
+	 * Always clean up one-shot timer slots, even when the call was
+	 * dropped by py_dispatch_enter.  The ircd event loop frees the
+	 * ev_entry after this callback returns; failing to null it here
+	 * would leave the slot as a zombie that can never be reused.
 	 */
 	if (t->once) {
 		t->ev = NULL;
@@ -2394,30 +2434,22 @@ py_cmd_dispatch(int handler_type,
 	if (py_cmd_table == NULL || msgbuf_p == NULL || msgbuf_p->cmd == NULL)
 		return;
 
-	if (py_dispatch_depth >= PY_MAX_DISPATCH_DEPTH) {
-		ilog(L_MAIN, "pymod: dropping command '%s' — dispatch depth limit "
-		     "(%d) reached",
-		     msgbuf_p->cmd ? msgbuf_p->cmd : "?", PY_MAX_DISPATCH_DEPTH);
-		return;
-	}
+	const char *cmdname = msgbuf_p->cmd;
 
-	if (Py_EnterRecursiveCall(" in Ophion command dispatch")) {
-		PyErr_Clear();
-		ilog(L_MAIN, "pymod: dropping command '%s' — Python recursion budget exhausted",
-		     msgbuf_p->cmd ? msgbuf_p->cmd : "?");
+	if (!py_dispatch_enter("command", cmdname))
 		return;
-	}
 
-	/* Build uppercase command name (64 bytes — IRC commands are at most a
-	 * handful of characters but we leave ample room to be safe). */
+	/* Build uppercase command name for table lookup. */
 	char ucmd[64];
-	op_strlcpy(ucmd, msgbuf_p->cmd, sizeof ucmd);
+	op_strlcpy(ucmd, cmdname, sizeof ucmd);
 	for (char *p = ucmd; *p; p++)
 		*p = (char)toupper((unsigned char)*p);
 
+	/* Build the lookup key (ucmd_str, handler_type_int). */
 	PyObject *py_ucmd  = PyUnicode_FromString(ucmd);
 	PyObject *py_htype = PyLong_FromLong(handler_type);
-	PyObject *key      = PyTuple_Pack(2, py_ucmd, py_htype);
+	PyObject *key      = (py_ucmd && py_htype)
+	                     ? PyTuple_Pack(2, py_ucmd, py_htype) : NULL;
 	Py_XDECREF(py_ucmd);
 	Py_XDECREF(py_htype);
 	if (key == NULL) {
@@ -2426,36 +2458,39 @@ py_cmd_dispatch(int handler_type,
 		return;
 	}
 
-	PyObject *handler = PyDict_GetItem(py_cmd_table, key);
+	/*
+	 * PyDict_GetItemWithError distinguishes "key not found" (returns NULL,
+	 * no exception) from a real error (returns NULL, exception set), unlike
+	 * the deprecated PyDict_GetItem which swallows errors silently.
+	 * The returned reference is borrowed; we INCREF immediately below.
+	 */
+	PyObject *handler = PyDict_GetItemWithError(py_cmd_table, key);
 	Py_DECREF(key);
 	if (handler == NULL) {
+		if (PyErr_Occurred())
+			py_log_exception("py_cmd_dispatch table lookup");
 		Py_LeaveRecursiveCall();
-		return; /* No Python handler registered — shouldn't happen */
+		return;
 	}
+
 	/*
-	 * PyDict_GetItem() returns a borrowed reference.  A Python handler
-	 * that calls _ircd.unload_module() for its own module will cause
-	 * pymod_unload() to call PyDict_DelItem(py_cmd_table, ...) during
-	 * this very dispatch, dropping the callable's refcount to zero and
-	 * freeing it while it is still on the C call stack.  Taking a strong
-	 * reference here prevents the use-after-free.
+	 * Own the handler callable for the duration of the call.
+	 * A handler that calls _ircd.unload_module() for its own module causes
+	 * pymod_unload() → PyDict_DelItem(py_cmd_table, ...) mid-dispatch,
+	 * dropping the callable's only reference to zero and freeing it while
+	 * it is still on the C call stack.  This INCREF prevents that.
 	 */
 	Py_INCREF(handler);
 
-	/* Build parv list.
-	 *
-	 * IRC parameters are arbitrary 8-bit byte strings; a client or server
-	 * may send Latin-1 or other non-UTF-8 content.  PyUnicode_FromString
-	 * requires valid UTF-8 and returns NULL for invalid sequences, which
-	 * would leave a NULL item in py_parv.  When Python code later accesses
-	 * that item via list_item → Py_NewRef(NULL) it crashes inside CPython.
-	 *
-	 * Fall back to Latin-1 decoding (lossless for all byte values) so that
-	 * Python always receives a valid str object, even for legacy encodings.
+	/*
+	 * Build parv list.  IRC parameters are arbitrary 8-bit byte strings;
+	 * fall back to Latin-1 decoding (lossless for all byte values) when
+	 * UTF-8 decoding fails so Python always receives a valid str object.
 	 */
 	PyObject *py_parv = PyList_New(parc);
 	if (py_parv == NULL) {
-		py_log_exception("py_cmd_dispatch parv");
+		py_log_exception("py_cmd_dispatch parv alloc");
+		Py_DECREF(handler);
 		Py_LeaveRecursiveCall();
 		return;
 	}
@@ -2463,20 +2498,20 @@ py_cmd_dispatch(int handler_type,
 		const char *pv = parv[i] ? parv[i] : "";
 		PyObject *s = PyUnicode_FromString(pv);
 		if (s == NULL) {
-			/* Clear the UTF-8 decode error and retry as Latin-1 */
 			PyErr_Clear();
 			s = PyUnicode_DecodeLatin1(pv, (Py_ssize_t)strlen(pv), NULL);
 		}
 		if (s == NULL) {
-			/* OOM — abort this dispatch cleanly */
-			py_log_exception("py_cmd_dispatch parv unicode");
+			py_log_exception("py_cmd_dispatch parv item");
 			Py_DECREF(py_parv);
+			Py_DECREF(handler);
 			Py_LeaveRecursiveCall();
 			return;
 		}
 		PyList_SET_ITEM(py_parv, i, s);
 	}
 
+	/* Wrap client pointers as capsules (PyCapsule_New can return NULL on OOM). */
 	PyObject *py_client = client_to_capsule(client_p);
 	if (py_client == NULL) {
 		py_log_exception("py_cmd_dispatch client capsule");
@@ -2500,6 +2535,7 @@ py_cmd_dispatch(int handler_type,
 	                                         py_client, py_source,
 	                                         parc, py_parv);
 	py_dispatch_depth--;
+
 	if (result == NULL)
 		py_log_exception("IRC command handler");
 
@@ -2544,54 +2580,36 @@ py_hook_dispatch(int slot, void *data)
 	if (slot < 0 || slot >= py_hook_count)
 		return;
 
+	/* Alias for readability. */
+	struct {
+		char     name[64];
+		int      hook_id;
+		PyObject *handlers;
+		bool     active;
+		bool     dispatching;
+	} *reg = (void *)&py_hook_registry[slot];
+
 	/*
-	 * Reentrancy guard: if a Python hook handler calls back into an IRC
-	 * function that re-fires this same hook (e.g. a channel_join handler
-	 * that calls _bot.join(), or a set_suser handler that calls set_suser
-	 * again), we would recurse infinitely through py_hook_dispatch.
-	 * Drop the re-entrant call instead of crashing.
+	 * Per-hook reentrancy guard: a handler for hook A that calls an IRC
+	 * function re-firing hook A would recurse infinitely without this.
+	 * This is distinct from the global depth guard below, which catches
+	 * cross-hook chains (A→B→C→…).
 	 */
-	if (py_hook_registry[slot].dispatching) {
+	if (reg->dispatching) {
 		ilog(L_MAIN, "pymod: dropping re-entrant call to hook '%s'",
-		     py_hook_registry[slot].name);
+		     reg->name);
 		return;
 	}
 
-	/*
-	 * Global depth guard: detect cross-hook call chains that escape the
-	 * per-slot reentrancy check above.  A handler for hook A may call an
-	 * IRC function that fires hook B, whose handler fires hook C, and so
-	 * on.  Each level adds C stack frames; beyond PY_MAX_DISPATCH_DEPTH
-	 * nested levels we would exhaust CPython's C-recursion budget and
-	 * trigger a fatal abort.  Drop the call and log a warning instead.
-	 */
-	if (py_dispatch_depth >= PY_MAX_DISPATCH_DEPTH) {
-		ilog(L_MAIN, "pymod: dropping hook '%s' — dispatch depth limit "
-		     "(%d) reached", py_hook_registry[slot].name,
-		     PY_MAX_DISPATCH_DEPTH);
-		return;
-	}
-
-	PyObject *handlers = py_hook_registry[slot].handlers;
-	if (handlers == NULL)
+	/* Fast path: nothing registered or handler list is empty. */
+	if (reg->handlers == NULL || PyList_GET_SIZE(reg->handlers) == 0)
 		return;
 
-	/*
-	 * Ask Python's own recursion tracker whether it is safe to enter
-	 * another Python call frame.  Py_EnterRecursiveCall() decrements
-	 * c_recursion_remaining and returns -1 (setting RecursionError) if the
-	 * budget is exhausted.  Catching it here converts what would otherwise
-	 * become an unrecoverable Py_FatalError → SIGABRT into a logged drop.
-	 * Py_LeaveRecursiveCall() must be called on every subsequent exit path.
-	 */
-	if (Py_EnterRecursiveCall(" in Ophion hook dispatch")) {
-		PyErr_Clear();
-		ilog(L_MAIN, "pymod: dropping hook '%s' — Python recursion budget exhausted",
-		     py_hook_registry[slot].name);
+	/* Unified safety gate: shutdown check, depth limit, recursion budget. */
+	if (!py_dispatch_enter("hook", reg->name))
 		return;
-	}
 
-	/* Wrap raw data pointer as an opaque capsule */
+	/* Wrap raw data pointer as an opaque capsule. */
 	PyObject *data_cap = PyCapsule_New(data, "ophion.hookdata*", NULL);
 	if (data_cap == NULL) {
 		py_log_exception("py_hook_dispatch capsule");
@@ -2601,9 +2619,8 @@ py_hook_dispatch(int slot, void *data)
 
 	/*
 	 * Lazily resolve ophion._make_hookdata the first time a hook fires.
-	 * This wraps the raw capsule in a HookData proxy object so Python
-	 * handlers can access named fields (data.client, data.text, etc.)
-	 * instead of receiving a bare PyCapsule.
+	 * Wraps the raw capsule in a HookData proxy so Python handlers can
+	 * access named fields (data.client, data.text, etc.).
 	 */
 	if (py_make_hookdata_fn == NULL) {
 		PyObject *sys_modules = PyImport_GetModuleDict();
@@ -2617,22 +2634,33 @@ py_hook_dispatch(int slot, void *data)
 		}
 	}
 
-	/* Build the HookData object for the calling module's handlers. */
+	/* Build the HookData argument passed to each handler callable. */
 	PyObject *hookdata;
 	if (py_make_hookdata_fn != NULL) {
-		PyObject *hook_name_str =
-		    PyUnicode_FromString(py_hook_registry[slot].name);
-		hookdata = PyObject_CallFunction(py_make_hookdata_fn, "OO",
-		                                 data_cap, hook_name_str);
-		Py_XDECREF(hook_name_str);
-		if (hookdata == NULL) {
-			py_log_exception("py_hook_dispatch make_hookdata");
-			Py_DECREF(data_cap);
-			Py_LeaveRecursiveCall();
-			return;
+		PyObject *name_str = PyUnicode_FromString(reg->name);
+		if (name_str == NULL) {
+			/*
+			 * OOM building the hook name string.  Fall back to
+			 * passing the raw capsule rather than aborting — the
+			 * handlers will receive a PyCapsule instead of a
+			 * HookData but will not crash the server.
+			 */
+			PyErr_Clear();
+			hookdata = data_cap;
+			Py_INCREF(hookdata);
+		} else {
+			hookdata = PyObject_CallFunction(py_make_hookdata_fn,
+			                                 "OO", data_cap, name_str);
+			Py_DECREF(name_str);
+			if (hookdata == NULL) {
+				py_log_exception("py_hook_dispatch make_hookdata");
+				Py_DECREF(data_cap);
+				Py_LeaveRecursiveCall();
+				return;
+			}
 		}
 	} else {
-		/* ophion package not yet imported — pass raw capsule as fallback */
+		/* ophion package not yet imported — pass raw capsule as fallback. */
 		hookdata = data_cap;
 		Py_INCREF(hookdata);
 	}
@@ -2640,20 +2668,17 @@ py_hook_dispatch(int slot, void *data)
 	/*
 	 * Snapshot the handler list before iterating.
 	 *
-	 * A hook handler may call an IRC function that triggers pymod_unload()
-	 * on the module that owns some of the handlers in this slot's list.
-	 * pymod_unload() calls PyList_SetSlice() to remove those items, which
-	 * shrinks the list in place.  If we iterated the live list with a
-	 * pre-captured length, PyList_GET_ITEM() would read past the new end —
-	 * into freed memory — once the list has been shortened.
-	 *
-	 * Taking a shallow copy (PyList_GetSlice) gives us a stable, reference-
-	 * counted snapshot.  Each item in the snapshot is INCREF'd by the copy,
-	 * so an unload that DECREF's and removes the original callable does not
-	 * free the object while we still hold a reference to it.  We call
-	 * Py_DECREF on the snapshot when done to release all those references.
+	 * A handler may call an IRC function that triggers pymod_unload() on
+	 * the module owning some entries in this list.  pymod_unload() calls
+	 * PyList_SetSlice() to remove those items in place; iterating the live
+	 * list with a pre-captured length would then read past the new end into
+	 * freed memory.  A shallow copy (PyList_GetSlice) gives a stable,
+	 * refcounted snapshot: the slice INCREF's each callable, so an unload
+	 * that DECREF's and removes the original does not free it while we hold
+	 * our snapshot reference.
 	 */
-	PyObject *snapshot = PyList_GetSlice(handlers, 0, PyList_GET_SIZE(handlers));
+	PyObject *snapshot = PyList_GetSlice(reg->handlers, 0,
+	                                     PyList_GET_SIZE(reg->handlers));
 	if (snapshot == NULL) {
 		py_log_exception("py_hook_dispatch snapshot");
 		Py_DECREF(hookdata);
@@ -2662,21 +2687,22 @@ py_hook_dispatch(int slot, void *data)
 		return;
 	}
 
-	py_hook_registry[slot].dispatching = true;
+	reg->dispatching = true;
 	py_dispatch_depth++;
+
 	Py_ssize_t n = PyList_GET_SIZE(snapshot);
 	for (Py_ssize_t i = 0; i < n; i++) {
-		PyObject *fn = PyList_GET_ITEM(snapshot, i);
-		PyObject *result = PyObject_CallFunction(fn, "O", hookdata);
+		PyObject *fn     = PyList_GET_ITEM(snapshot, i); /* borrowed from snapshot */
+		PyObject *result = PyObject_CallOneArg(fn, hookdata);
 		if (result == NULL)
 			py_log_exception("IRC hook handler");
 		Py_XDECREF(result);
 	}
+
 	py_dispatch_depth--;
-	py_hook_registry[slot].dispatching = false;
+	reg->dispatching = false;
 
 	Py_DECREF(snapshot);
-
 	Py_DECREF(hookdata);
 	Py_DECREF(data_cap);
 	Py_LeaveRecursiveCall();

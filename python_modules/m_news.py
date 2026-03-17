@@ -43,6 +43,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import queue
 import re
 import subprocess
 import threading
@@ -76,7 +77,7 @@ _CONF_FILE: str = os.path.join(
 )
 
 description = "In-process news bot — delivers RSS/Atom headlines to channels"
-version     = "1.3"
+version     = "1.4"
 
 CONF: dict = {
     # --- pseudo-client identity -------------------------------------------
@@ -154,6 +155,65 @@ SOURCES: Dict[str, Tuple[str, str, str, List[str]]] = {
 _LEANINGS = {"left", "center-left", "center", "center-right", "right"}
 
 # ---------------------------------------------------------------------------
+# IRC output safety
+# ---------------------------------------------------------------------------
+
+# Control characters that must never appear in IRC PRIVMSG text.
+# We keep \x02 (bold), \x03 (colour), \x0f (reset), \x16 (reverse),
+# \x1d (italic), \x1e (strikethrough), \x1f (underline) — these are the
+# standard mIRC formatting codes intentionally used in HELP_LINES etc.
+# Everything else in the C0 range is stripped.
+_IRC_STRIP = re.compile(
+    r'[\x00-\x01\x04-\x08\x0b\x0c\x0e\x11-\x12\x14-\x15\x17-\x1c\x7f]'
+)
+
+# Safe maximum length for message text.  IRC line limit is 512 bytes
+# including the CRLF; a typical bot prefix + PRIVMSG target + " :" eats
+# ~60–80 bytes.  400 chars leaves comfortable headroom even for long
+# channel names and Unicode multi-byte sequences (since we count chars,
+# not bytes, this is conservative).
+_IRC_MAX_TEXT = 400
+
+
+def _irc_safe(text: str, max_len: int = _IRC_MAX_TEXT) -> str:
+    """Strip dangerous control characters and truncate to a safe length.
+
+    Preserves intentional IRC formatting codes (bold, colour, reset, etc.)
+    while removing NUL bytes, BEL, raw DEL, and other non-display C0
+    characters that could trigger unexpected client behaviour.
+    """
+    text = _IRC_STRIP.sub('', text)
+    if len(text) > max_len:
+        text = text[:max_len - 1] + '\u2026'   # … (ellipsis)
+    return text
+
+# ---------------------------------------------------------------------------
+# Thread-safe logging bridge
+#
+# ophion.log() calls into the C extension (ilog()), which accesses a FILE*
+# without a lock.  Calling it from background fetch threads would race with
+# the main thread.  Instead, background threads push messages onto
+# _log_queue (a lock-free SimpleQueue); the main thread drains the queue
+# at the start of _get_items() and in hook handlers — both of which run
+# exclusively on the main ircd event-loop thread.
+# ---------------------------------------------------------------------------
+
+_log_queue: queue.SimpleQueue = queue.SimpleQueue()
+
+
+def _flush_log() -> None:
+    """Drain _log_queue and emit each message via ophion.log().
+
+    Must only be called from the main (ircd event-loop) thread.
+    """
+    while True:
+        try:
+            msg = _log_queue.get_nowait()
+        except queue.Empty:
+            break
+        ophion.log(msg)
+
+# ---------------------------------------------------------------------------
 # Internal state
 # ---------------------------------------------------------------------------
 
@@ -208,29 +268,29 @@ def _fetch_source(key: str) -> List[Tuple[str, str]]:
 
     Uses curl via subprocess to avoid SSL library conflicts between the ircd
     binary (wolfSSL) and Python's ssl module (OpenSSL).
+
+    Raises RuntimeError on failure.  Does NOT call ophion.log() — this
+    function may run in a background thread.  The caller is responsible for
+    logging any exception.
     """
     _name, url, _leaning, _topics = SOURCES[key]
     timeout = CONF["fetch_timeout"]
-    try:
-        result = subprocess.run(
-            [
-                "curl", "-fsSL",
-                "--connect-timeout", "10",
-                "--max-time", str(timeout),
-                "-A", "Ophion-NewsBot/1.0",
-                "--max-filesize", "524288",   # 512 KB cap
-                url,
-            ],
-            capture_output=True,
-            timeout=timeout + 15,
-        )
-        if result.returncode != 0:
-            stderr = result.stderr.decode(errors="replace").strip()[:200]
-            raise RuntimeError(f"curl exit {result.returncode}: {stderr}")
-        return _parse_feed(result.stdout)
-    except Exception as exc:
-        ophion.log(f"m_news: fetch {key} ({url}): {exc}")
-        return []
+    result = subprocess.run(
+        [
+            "curl", "-fsSL",
+            "--connect-timeout", "10",
+            "--max-time", str(timeout),
+            "-A", "Ophion-NewsBot/1.0",
+            "--max-filesize", "524288",   # 512 KB cap
+            url,
+        ],
+        capture_output=True,
+        timeout=timeout + 15,
+    )
+    if result.returncode != 0:
+        stderr = result.stderr.decode(errors="replace").strip()[:200]
+        raise RuntimeError(f"curl exit {result.returncode}: {stderr}")
+    return _parse_feed(result.stdout)
 
 
 def _normalize_title(title: str) -> str:
@@ -253,6 +313,10 @@ def _get_items(keys: List[str], limit: int) -> List[Tuple[str, str, str]]:
     contains variety rather than N headlines from whichever source sorts first.
     Deduplication is case-insensitive and ignores trailing punctuation.
     """
+    # Drain any log messages queued by background fetch threads before we
+    # do anything else — we are guaranteed to be on the main thread here.
+    _flush_log()
+
     now = time.monotonic()
     ttl = CONF["cache_ttl"]
 
@@ -305,6 +369,10 @@ def _refresh_key(key: str) -> None:
         _in_flight.add(key)
 
     def _worker():
+        # NOTE: do NOT call ophion.log() here — this runs in a background
+        # thread and ophion.log() calls ilog() via the C extension, which
+        # accesses a FILE* without a lock.  Push messages to _log_queue
+        # instead; the main thread drains it in _get_items()/_flush_log().
         try:
             items = _fetch_source(key)
             with _cache_lock:
@@ -313,12 +381,20 @@ def _refresh_key(key: str) -> None:
                     if items:
                         _cache[key] = {"items": items, "fetched_at": time.monotonic()}
                     else:
-                        # Fetch failed — keep existing headlines, bump timestamp to
-                        # avoid a rapid retry storm while the feed is temporarily down.
+                        # Fetch returned empty (feed is up but has no items) —
+                        # keep existing headlines, bump timestamp to avoid a
+                        # rapid retry storm while the feed is temporarily empty.
                         _cache[key]["fetched_at"] = time.monotonic()
                 elif len(_cache) < _CACHE_MAX:
-                    # New key — only insert if below the size cap.
+                    # New key — only insert if below the hard size cap.
                     _cache[key] = {"items": items or [], "fetched_at": time.monotonic()}
+        except Exception as exc:
+            # Queue the error for the main thread to log via ophion.log().
+            _log_queue.put(f"m_news: fetch {key}: {exc}")
+            # Even on error, bump the timestamp so we don't hammer the feed.
+            with _cache_lock:
+                if key in _cache:
+                    _cache[key]["fetched_at"] = time.monotonic()
         finally:
             with _cache_lock:
                 _in_flight.discard(key)
@@ -363,7 +439,11 @@ def _resolve_keys(topic: Optional[str], leaning: Optional[str],
 
 
 def _send_to(target_name: str, text: str) -> None:
-    """Send a PRIVMSG from the NewsBot pseudo-client to a channel or user."""
+    """Send a PRIVMSG from the NewsBot pseudo-client to a channel or user.
+
+    Applies IRC safety filtering to *text* before sending.
+    """
+    text = _irc_safe(text)
     if _bot is not None:
         _bot.privmsg(target_name, text)
         return
@@ -413,7 +493,8 @@ def _handle_news_command(reply_to: str, args: List[str]) -> None:
             leaning = a_low
         elif a_low in SOURCES:
             source = a_low
-        else:
+        elif re.match(r'^[a-z]{2,20}$', a_low):
+            # Only accept plausible topic words; ignore garbage tokens silently.
             topic = a_low
 
     # Warn when the requested source doesn't cover the requested topic so the
@@ -446,6 +527,12 @@ def _handle_news_command(reply_to: str, args: List[str]) -> None:
 
 def _handle_sources_command(reply_to: str, args: List[str]) -> None:
     filt = args[0].lower() if args else None
+    # Validate filter: only accept known topics, leanings, or source keys.
+    if filt and not (filt in SOURCES or filt in _LEANINGS or
+                     any(filt in topics
+                         for _, _, _, topics in SOURCES.values())):
+        _send_to(reply_to, f"Unknown filter \x02{filt}\x02 — try a topic, leaning, or source key.")
+        return
     matching = [
         (k, name, lean, topics)
         for k, (name, _, lean, topics) in sorted(SOURCES.items())
@@ -475,6 +562,10 @@ def _handle_sources_command(reply_to: str, args: List[str]) -> None:
 def _dispatch_command(reply_to: str, source_p, cmd: str,
                       args: List[str], is_channel: bool) -> None:
     """Central command dispatcher shared by channel and PM handlers."""
+    # Drain any pending log messages from background threads before handling
+    # commands — we are guaranteed to be on the main ircd event-loop thread.
+    _flush_log()
+
     p = CONF["command_prefix"]
 
     if cmd in ("news", "headlines", "headline"):
@@ -642,6 +733,7 @@ def on_privmsg_user(data):
 # ---------------------------------------------------------------------------
 
 def _auto_post():
+    _flush_log()
     interval = CONF.get("auto_post_interval", 0)
     if not interval:
         return
@@ -740,4 +832,7 @@ def moddeinit():
     if _bot is not None:
         _bot.exit("News module unloaded")
         _bot = None
+    # Drain any remaining log messages queued by background threads so that
+    # they appear in the ircd log before the module is torn down.
+    _flush_log()
     ophion.log("m_news: unloaded")
