@@ -3007,7 +3007,10 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 
 		if (!name || !PyCallable_Check(callable) ||
 		    interval < 1 || interval > PY_TIMER_INTERVAL_MAX)
+		{
+			PyErr_Clear();
 			continue;
+		}
 
 		char safe_name[64];
 		op_strlcpy(safe_name, name, sizeof(safe_name));
@@ -3098,8 +3101,13 @@ pymod_load(const char *path, struct module *mod)
 
 	PyObject *sys_path = PySys_GetObject("path");
 	PyObject *dir_obj  = PyUnicode_FromString(dir_buf);
-	if (sys_path && dir_obj && PySequence_Contains(sys_path, dir_obj) == 0)
-		PyList_Insert(sys_path, 0, dir_obj);
+	if (sys_path && dir_obj) {
+		int contains = PySequence_Contains(sys_path, dir_obj);
+		if (contains == 0)
+			PyList_Insert(sys_path, 0, dir_obj);
+		else if (contains < 0)
+			PyErr_Clear();
+	}
 	Py_XDECREF(dir_obj);
 
 	/*
@@ -3161,9 +3169,14 @@ pymod_load(const char *path, struct module *mod)
 			Py_DECREF(py_module);
 			return false;
 		}
-		bool ok = PyObject_IsTrue(ret);
+		int ok_val = PyObject_IsTrue(ret);
 		Py_DECREF(ret);
-		if (!ok) {
+		if (ok_val < 0) {
+			py_log_exception("pymod modinit __bool__");
+			Py_DECREF(py_module);
+			return false;
+		}
+		if (!ok_val) {
 			ilog(L_MAIN, "pymod: module %s modinit() returned False", base);
 			Py_DECREF(py_module);
 			return false;
@@ -3396,7 +3409,11 @@ pymod_unload(struct module *mod)
 			int slot           = (int)PyLong_AsLong(PyTuple_GET_ITEM(entry, 0));
 			PyObject *callable = PyTuple_GET_ITEM(entry, 1);
 
-			if (slot < 0 || slot >= py_hook_count) continue;
+			if (slot < 0 || slot >= py_hook_count)
+			{
+				PyErr_Clear();
+				continue;
+			}
 			PyObject *handlers = py_hook_registry[slot].handlers;
 			if (handlers == NULL) continue;
 

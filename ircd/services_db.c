@@ -339,34 +339,38 @@ svc_db_account_load_all(void)
 	int loaded = 0;
 	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
+		/* sqlite3_column_text() can return NULL on SQLITE_NOMEM even for
+		 * NOT NULL columns.  Extract required fields before allocation
+		 * so we can skip the row cleanly without leaking memory. */
+		const char *col_name     = (const char *)sqlite3_column_text(stmt, 0);
+		const char *col_passhash = (const char *)sqlite3_column_text(stmt, 1);
+		const char *col_email    = (const char *)sqlite3_column_text(stmt, 2);
+		if (col_name == NULL || col_passhash == NULL || col_email == NULL)
+			continue;
+
+		const char *col_lsnick = (const char *)sqlite3_column_text(stmt, 5);
+		const char *col_lshost = (const char *)sqlite3_column_text(stmt, 6);
+		const char *col_oper   = (const char *)sqlite3_column_text(stmt, 8);
+		const char *col_vhost  = (const char *)sqlite3_column_text(stmt, 9);
+		const char *col_lang   = (const char *)sqlite3_column_text(stmt, 10);
+
 		struct svc_account *acct = op_malloc(sizeof *acct);
 
-		op_strlcpy(acct->name,
-		           (const char *)sqlite3_column_text(stmt, 0),
-		           sizeof acct->name);
-		op_strlcpy(acct->passhash,
-		           (const char *)sqlite3_column_text(stmt, 1),
-		           sizeof acct->passhash);
-		op_strlcpy(acct->email,
-		           (const char *)sqlite3_column_text(stmt, 2),
-		           sizeof acct->email);
+		op_strlcpy(acct->name,     col_name,     sizeof acct->name);
+		op_strlcpy(acct->passhash, col_passhash, sizeof acct->passhash);
+		op_strlcpy(acct->email,    col_email,    sizeof acct->email);
 		acct->registered_ts = (time_t)sqlite3_column_int64(stmt, 3);
 		acct->last_seen_ts  = (time_t)sqlite3_column_int64(stmt, 4);
-		op_strlcpy(acct->last_seen_nick,
-		           (const char *)sqlite3_column_text(stmt, 5),
+		op_strlcpy(acct->last_seen_nick, col_lsnick ? col_lsnick : "",
 		           sizeof acct->last_seen_nick);
-		op_strlcpy(acct->last_seen_host,
-		           (const char *)sqlite3_column_text(stmt, 6),
+		op_strlcpy(acct->last_seen_host, col_lshost ? col_lshost : "",
 		           sizeof acct->last_seen_host);
 		acct->flags = (uint32_t)sqlite3_column_int64(stmt, 7);
-		op_strlcpy(acct->oper_block,
-		           (const char *)sqlite3_column_text(stmt, 8),
+		op_strlcpy(acct->oper_block, col_oper  ? col_oper  : "",
 		           sizeof acct->oper_block);
-		op_strlcpy(acct->vhost,
-		           (const char *)sqlite3_column_text(stmt, 9),
+		op_strlcpy(acct->vhost,      col_vhost ? col_vhost : "",
 		           sizeof acct->vhost);
-		op_strlcpy(acct->language,
-		           (const char *)sqlite3_column_text(stmt, 10),
+		op_strlcpy(acct->language,   col_lang  ? col_lang  : "",
 		           sizeof acct->language);
 		acct->dirty = false;
 
@@ -389,6 +393,9 @@ svc_db_account_load_all(void)
 				const char *an =
 				    (const char *)sqlite3_column_text(ns, 1);
 				time_t rts = (time_t)sqlite3_column_int64(ns, 2);
+
+				if (nk == NULL || an == NULL)
+					continue;
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
@@ -421,6 +428,9 @@ svc_db_account_load_all(void)
 				const char *fp =
 				    (const char *)sqlite3_column_text(cs, 1);
 				time_t ats = (time_t)sqlite3_column_int64(cs, 2);
+
+				if (an == NULL || fp == NULL)
+					continue;
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
@@ -456,6 +466,9 @@ svc_db_account_load_all(void)
 				const char *mk =
 				    (const char *)sqlite3_column_text(as, 1);
 				time_t ats = (time_t)sqlite3_column_int64(as, 2);
+
+				if (an == NULL || mk == NULL)
+					continue;
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
