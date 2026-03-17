@@ -103,6 +103,7 @@ char * const *myargv;
 volatile sig_atomic_t dorehash     = false;
 volatile sig_atomic_t dorehashbans = false;
 volatile sig_atomic_t doremotd     = false;
+volatile sig_atomic_t do_shutdown  = false;
 
 bool kline_queued           = false;
 bool server_state_foreground = false;
@@ -713,6 +714,9 @@ check_rehash(void *unused)
 		cache_user_motd();
 		doremotd = false;
 	}
+
+	if(do_shutdown)
+		ircd_shutdown("Received SIGTERM");
 }
 
 /* -------------------------------------------------------------------------
