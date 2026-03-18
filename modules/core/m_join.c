@@ -1103,7 +1103,7 @@ set_final_mode(char *mbuf, char *parabuf, struct Mode *mode, struct Mode *oldmod
 	if(oldmode->forward[0] && !mode->forward[0])
 	{
 		SETDIR(MODE_DEL, '-');
-		*mbuf++ = 'f';
+		*mbuf++ = 'y';
 	}
 	if(mode->limit && oldmode->limit != mode->limit)
 	{
