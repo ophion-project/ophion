@@ -34,7 +34,7 @@ static void ms_startcompress(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 struct Message startcompress_msgtab = {
 	"STARTCOMPRESS", 0, 0, 0, 0,
-	{mg_ignore, mg_ignore, {ms_startcompress, 0}, mg_ignore, mg_ignore, mg_ignore}
+	{mg_ignore, mg_ignore, mg_ignore, {ms_startcompress, 0}, mg_ignore, mg_ignore}
 };
 
 mapi_clist_av1 startcompress_clist[] = { &startcompress_msgtab, NULL };
