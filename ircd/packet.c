@@ -46,6 +46,23 @@ static char zstdDecompBuf[ZSTD_LINK_INBUF_SIZE * 4];
 
 static void client_dopacket(struct Client *client_p, char *buffer, size_t length);
 
+/* find_transport_marker - locate a transport-switch command in a plain-text
+ * read buffer.  Returns a pointer to the start of the marker within buf, or
+ * NULL if not found.  marker_len is set to the length of the matched string.
+ *
+ * We avoid memmem() (a GNU extension) for portability. */
+static const char *
+find_transport_marker(const char *buf, int buf_len,
+                      const char *marker, int marker_len)
+{
+	for(int i = 0; i <= buf_len - marker_len; i++)
+	{
+		if(memcmp(buf + i, marker, (size_t)marker_len) == 0)
+			return buf + i;
+	}
+	return NULL;
+}
+
 /* ---------- flood-control helpers --------------------------------------- */
 
 /*
@@ -360,8 +377,107 @@ read_packet(op_fde_t *F, void *data)
 			}
 		}
 		else
-		op_linebuf_parse(&client_p->localClient->buf_recvq,
-				 readBuf, length, binary);
+		{
+			/* Plain-text path.  Before handing all bytes to the
+			 * linebuf, check whether this buffer contains a
+			 * STARTCOMPRESS or STARTMSGPACK marker.  If it does,
+			 * compressed / msgpack-framed data follows the marker
+			 * in the same read buffer.  Parse only the plain prefix
+			 * (up to and including the marker line), call
+			 * parse_client_queued so the marker is processed and the
+			 * transport mode is activated, then route the tail
+			 * through the newly-activated transport decoder.
+			 *
+			 * Without this split the tail bytes would be stored as
+			 * plain IRC "lines" (split at every 0x0a in the binary
+			 * stream), fed to the IRC parser as garbage, and silently
+			 * discarded — losing the entire burst. */
+			const char *marker     = NULL;
+			int         marker_len = 0;
+
+#ifdef HAVE_LIBZSTD
+			if(!marker)
+			{
+				const char *p = find_transport_marker(
+				    readBuf, length, "STARTCOMPRESS\r\n", 15);
+				if(p) { marker = p; marker_len = 15; }
+			}
+#endif
+			if(!marker)
+			{
+				const char *p = find_transport_marker(
+				    readBuf, length, "STARTMSGPACK\r\n", 14);
+				if(p) { marker = p; marker_len = 14; }
+			}
+
+			if(marker)
+			{
+				/* Feed the plain prefix (including the marker) to
+				 * the linebuf and parse it immediately so the
+				 * transport is activated before we handle the tail. */
+				int plain_len = (int)(marker - readBuf) + marker_len;
+				op_linebuf_parse(&client_p->localClient->buf_recvq,
+				                 readBuf, plain_len, binary);
+
+				if(IsAnyDead(client_p))
+					return;
+				parse_client_queued(client_p);
+				if(IsAnyDead(client_p))
+					return;
+
+				/* Route the tail through the now-active transport. */
+				int tail_off = plain_len;
+				int tail_len = length - plain_len;
+
+				if(tail_len > 0)
+				{
+#ifdef HAVE_LIBZSTD
+					if(client_p->localClient->zstd_recv_active)
+					{
+						int dlen = zstd_recv_decompress(
+						    client_p,
+						    readBuf + tail_off, tail_len,
+						    zstdDecompBuf,
+						    sizeof(zstdDecompBuf));
+						if(dlen < 0)
+						{
+							error_exit_client(client_p, -1);
+							return;
+						}
+						op_linebuf_parse(
+						    &client_p->localClient->buf_recvq,
+						    zstdDecompBuf, dlen, binary);
+					}
+					else
+#endif
+					if(client_p->localClient->msgpack_recv_active)
+					{
+						if(msgpack_recv_consume(client_p,
+						    readBuf + tail_off,
+						    tail_len) < 0)
+						{
+							error_exit_client(client_p, -1);
+							return;
+						}
+					}
+					else
+					{
+						/* Transport didn't activate (e.g.
+						 * STARTCOMPRESS on non-zstd build):
+						 * treat tail as plain too. */
+						op_linebuf_parse(
+						    &client_p->localClient->buf_recvq,
+						    readBuf + tail_off, tail_len,
+						    binary);
+					}
+				}
+			}
+			else
+			{
+				op_linebuf_parse(&client_p->localClient->buf_recvq,
+				                 readBuf, length, binary);
+			}
+		}
 
 		if(IsAnyDead(client_p))
 			return;
