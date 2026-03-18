@@ -2341,7 +2341,7 @@ def menu_general(conf, mode):
     info("registers.  This adds ~1-2 s to every connection.  Disable to connect faster.")
     conf.upsert_general_key(
         "rdns_lookups",
-        "no" if prompt_yn("Disable rDNS hostname lookups? (faster connections)", "yes") else "yes"
+        "no" if prompt_yn("Disable rDNS hostname lookups? (faster connections)", "no") else "yes"
     )
 
     subsection("DNS over TLS (DoT)")
