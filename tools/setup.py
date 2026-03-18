@@ -2103,7 +2103,7 @@ def menu_security(conf, mode):
         default="spki_sha512",
         choices=["spki_sha512", "spki_sha256", "cert_sha512", "cert_sha256", "cert_sha1"],
     )
-    conf.upsert_general_key("certfp_method", f'"{certfp_method}"')
+    conf.upsert_general_key("certfp_method", certfp_method)
 
     info("")
     info("certfp_in_whois — who may see a user's TLS certificate fingerprint in /WHOIS.")
@@ -2112,7 +2112,7 @@ def menu_security(conf, mode):
         default="self",
         choices=["all", "self", "opers", "none"],
     )
-    conf.upsert_general_key("certfp_in_whois", f'"{certfp_whois}"')
+    conf.upsert_general_key("certfp_in_whois", certfp_whois)
 
     subsection("WHOIS Privacy")
     conf.upsert_general_key(
