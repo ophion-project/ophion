@@ -284,6 +284,7 @@ msgpack_link_activate_send(struct Client *client_p)
 	}
 #endif
 
+	lc->msgpack_plain_drain = op_sendbuf_len(&lc->buf_sendq);
 	lc->msgpack_send_active = true;
 }
 
@@ -336,8 +337,9 @@ msgpack_link_free(struct Client *client_p)
 	lc->msgpack_recv_len = 0;
 	lc->msgpack_recv_cap = 0;
 
-	lc->msgpack_send_active = false;
-	lc->msgpack_recv_active = false;
+	lc->msgpack_send_active  = false;
+	lc->msgpack_recv_active  = false;
+	lc->msgpack_plain_drain  = 0;
 }
 
 /* ---- send path ----------------------------------------------------------- */
@@ -456,6 +458,73 @@ msgpack_send_queued(struct Client *client_p)
 				return -1;
 			}
 			return sent;  /* fatal error */
+		}
+	}
+
+	/* ---- (1b) Flush pre-activation plain bytes before encoding.
+	 *
+	 * STARTMSGPACK is queued in buf_sendq before msgpack_send_active is set.
+	 * If the socket was not immediately writable, it remains in the buffer
+	 * and would otherwise be msgpack-encoded, making it unparseable.
+	 * Drain those bytes as plain text first, reusing msgpack_send_pbuf for
+	 * EAGAIN recovery (phase 1 above handles it transparently). */
+	if(lc->msgpack_plain_drain > 0)
+	{
+		if(op_sendbuf_len(sb) == 0)
+		{
+			errno = EWOULDBLOCK;
+			return -1;
+		}
+
+		static char plain_buf[MSGPACK_DRAIN_SIZE];
+		size_t to_drain = lc->msgpack_plain_drain;
+		if(to_drain > sizeof(plain_buf))
+			to_drain = sizeof(plain_buf);
+
+		size_t drained = op_sendbuf_drain_to_buf(sb, plain_buf, to_drain);
+		if(drained == 0)
+		{
+			errno = EWOULDBLOCK;
+			return -1;
+		}
+
+		lc->msgpack_plain_drain -= drained;
+
+		ssize_t written = op_write(F, plain_buf, drained);
+		if(written > 0)
+		{
+			if((size_t)written < drained)
+			{
+				/* Partial write: stage remainder in msgpack_send_pbuf. */
+				size_t remaining = drained - (size_t)written;
+				uint8_t *pbuf = op_malloc(remaining);
+				memcpy(pbuf, plain_buf + written, remaining);
+				lc->msgpack_send_pbuf     = pbuf;
+				lc->msgpack_send_pbuf_len = remaining;
+				lc->msgpack_send_pbuf_off = 0;
+				errno = EAGAIN;
+				return -1;
+			}
+			return (ssize_t)drained;
+		}
+		else if(written == 0)
+		{
+			return 0;
+		}
+		else
+		{
+			if(op_ignore_errno(errno))
+			{
+				/* EAGAIN: stage all drained bytes in msgpack_send_pbuf. */
+				uint8_t *pbuf = op_malloc(drained);
+				memcpy(pbuf, plain_buf, drained);
+				lc->msgpack_send_pbuf     = pbuf;
+				lc->msgpack_send_pbuf_len = drained;
+				lc->msgpack_send_pbuf_off = 0;
+				errno = EAGAIN;
+				return -1;
+			}
+			return written;
 		}
 	}
 
