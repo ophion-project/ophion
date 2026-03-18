@@ -2513,17 +2513,6 @@ def menu_general(conf, mode):
     else:
         info("Skipped.  Add 'loadmodule \"extensions/ip_cloaking_unified\";' to enable later.")
 
-    # --- SASL service nick ---
-    if mode in ("intermediate", "advanced"):
-        subsection("SASL Authentication Service")
-        info("sasl_service — nick of the service bot handling SASL authentication.")
-        info("  Default is SaslServ.  Change only if your services use a different nick.")
-        _cur = re.search(r'sasl_service\s*=\s*"([^"]+)"', conf.text)
-        sasl_svc = prompt("sasl_service nick",
-                          default=_cur.group(1) if _cur else "SaslServ")
-        conf.upsert_general_key("sasl_service", f'"{sasl_svc}"')
-        ok(f"sasl_service = {sasl_svc}")
-
     ok("General settings saved")
 
 
