@@ -2571,8 +2571,8 @@ def menu_channel_prop(conf, mode):
         )
 
         subsection("Channel Modes & Defaults")
-        info("use_forward — enable channel forward mode (+f); redirects users to another channel.")
-        use_forward = prompt_yn("Enable use_forward (+f mode)?", default="no")
+        info("use_forward — enable channel forward mode (+y); redirects users to another channel.")
+        use_forward = prompt_yn("Enable use_forward (+y mode)?", default="no")
         conf.upsert_channel(use_forward=use_forward)
 
         info("")
