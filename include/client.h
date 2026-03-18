@@ -281,6 +281,9 @@ struct LocalUser
 	                                        * awaiting socket write after EAGAIN */
 	bool                   zstd_send_active; /* send compression on  */
 	bool                   zstd_recv_active; /* recv decompression on */
+	size_t                 zstd_plain_drain; /* bytes in buf_sendq at activation
+	                                          * time that must be flushed plain
+	                                          * before compression begins        */
 #endif
 
 	/* msgpack framing (server-to-server only).
@@ -288,6 +291,8 @@ struct LocalUser
 	 * length-prefixed MessagePack frames on the wire. */
 	bool     msgpack_send_active;     /* send side: emit msgpack frames    */
 	bool     msgpack_recv_active;     /* recv side: consume msgpack frames */
+	size_t   msgpack_plain_drain;     /* bytes in buf_sendq at activation
+	                                   * time to flush plain before encoding */
 	char    *msgpack_send_tail;       /* partial IRC line from last drain  */
 	size_t   msgpack_send_tail_len;   /* bytes in msgpack_send_tail        */
 	uint8_t *msgpack_send_pbuf;       /* encoded frames pending socket write

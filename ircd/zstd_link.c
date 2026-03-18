@@ -64,6 +64,7 @@ zstd_link_activate_send(struct Client *client_p)
 
 	lc->zstd_obuf = op_malloc(ZSTD_LINK_OUTBUF_SIZE);
 	lc->zstd_obuf_sz = ZSTD_LINK_OUTBUF_SIZE;
+	lc->zstd_plain_drain = op_sendbuf_len(&lc->buf_sendq);
 	lc->zstd_send_active = true;
 }
 
@@ -129,7 +130,8 @@ zstd_link_free(struct Client *client_p)
 	op_free(lc->zstd_obuf);
 	lc->zstd_obuf      = NULL;
 	lc->zstd_obuf_sz   = 0;
-	lc->zstd_pending   = 0;
+	lc->zstd_pending     = 0;
+	lc->zstd_plain_drain = 0;
 	lc->zstd_send_active = false;
 	lc->zstd_recv_active = false;
 }
@@ -199,6 +201,69 @@ zstd_send_queued(struct Client *client_p)
 				return -1;
 			}
 			return flushed;  /* fatal error */
+		}
+	}
+
+	/* ---- (1b) Flush pre-activation plain bytes before compressing.
+	 *
+	 * STARTCOMPRESS is queued in buf_sendq before zstd_send_active is set.
+	 * If the socket was not immediately writable when it was sent, it stays
+	 * in the buffer.  We must write those bytes as plain text (so the remote
+	 * can parse the STARTCOMPRESS command) before compressing anything.
+	 *
+	 * We reuse zstd_obuf + zstd_pending for EAGAIN recovery so the existing
+	 * flush path (phase 1 above) handles the retry automatically. */
+	if(lc->zstd_plain_drain > 0)
+	{
+		if(op_sendbuf_len(sb) == 0)
+		{
+			errno = EWOULDBLOCK;
+			return -1;
+		}
+
+		size_t to_drain = lc->zstd_plain_drain;
+		if(to_drain > lc->zstd_obuf_sz)
+			to_drain = lc->zstd_obuf_sz;
+
+		size_t drained = op_sendbuf_drain_to_buf(sb, lc->zstd_obuf, to_drain);
+		if(drained == 0)
+		{
+			errno = EWOULDBLOCK;
+			return -1;
+		}
+
+		lc->zstd_plain_drain -= drained;
+
+		ssize_t written = op_write(F, lc->zstd_obuf, drained);
+		if(written > 0)
+		{
+			if((size_t)written < drained)
+			{
+				/* Partial write: keep unsent tail in zstd_obuf. */
+				size_t remaining = drained - (size_t)written;
+				memmove(lc->zstd_obuf,
+				        (char *)lc->zstd_obuf + written,
+				        remaining);
+				lc->zstd_pending = remaining;
+				errno = EAGAIN;
+				return -1;
+			}
+			return (ssize_t)drained;
+		}
+		else if(written == 0)
+		{
+			return 0;
+		}
+		else
+		{
+			if(op_ignore_errno(errno))
+			{
+				/* EAGAIN: nothing written; stage bytes in zstd_obuf. */
+				lc->zstd_pending = drained;
+				errno = EAGAIN;
+				return -1;
+			}
+			return written;
 		}
 	}
 
