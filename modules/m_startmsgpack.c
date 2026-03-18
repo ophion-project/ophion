@@ -35,7 +35,7 @@ static void ms_startmsgpack(struct MsgBuf *msgbuf_p, struct Client *client_p,
 
 struct Message startmsgpack_msgtab = {
 	"STARTMSGPACK", 0, 0, 0, 0,
-	{mg_ignore, mg_ignore, {ms_startmsgpack, 0}, mg_ignore, mg_ignore, mg_ignore}
+	{mg_ignore, mg_ignore, mg_ignore, {ms_startmsgpack, 0}, mg_ignore, mg_ignore}
 };
 
 mapi_clist_av1 startmsgpack_clist[] = { &startmsgpack_msgtab, NULL };
