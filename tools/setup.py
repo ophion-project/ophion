@@ -3115,16 +3115,29 @@ def menu_servers(conf):
             info("Both servers must have matching connect{} blocks pointing at each other.")
             name = prompt("Remote server name (e.g. hub.example.net or ircxleaf01)")
             host = prompt("Remote host / IP")
-            port = prompt_int("Port", default=6667, min_val=1, max_val=65535)
+
+            # TLS before port so the default port can reflect the choice
+            use_ssl = prompt_yn("Use TLS for this link? (recommended)", default="yes")
+            port = prompt_int("Port", default=6697 if use_ssl else 6667,
+                              min_val=1, max_val=65535)
 
             # Authentication method
             print()
             print("  Authentication method:")
-            print("  1) Encrypted password (SHA-512 hash — recommended)")
-            print("  2) Plaintext password (use only on trusted LANs)")
-            print("  3) Certificate fingerprint (certfp) only")
-            print("  4) Certificate fingerprint + password")
-            auth_choice = prompt("Auth method", default="1", choices=["1","2","3","4"])
+            if use_ssl:
+                print("  1) Certificate fingerprint (certfp) — recommended with TLS")
+                print("  2) Certificate fingerprint + password")
+                print("  3) Encrypted password (SHA-512 hash)")
+                print("  4) Plaintext password (use only on trusted LANs)")
+                auth_choice = prompt("Auth method", default="1", choices=["1","2","3","4"])
+                # remap to shared labels below: certfp=3, certfp+pw=4, encpw=1, plain=2
+                auth_choice = {"1": "3", "2": "4", "3": "1", "4": "2"}[auth_choice]
+            else:
+                print("  1) Encrypted password (SHA-512 hash — recommended)")
+                print("  2) Plaintext password (use only on trusted LANs)")
+                print("  3) Certificate fingerprint (certfp) only")
+                print("  4) Certificate fingerprint + password")
+                auth_choice = prompt("Auth method", default="1", choices=["1","2","3","4"])
 
             certfp = None
             send_plain = accept_plain = False
@@ -3169,7 +3182,13 @@ def menu_servers(conf):
                     certfp = normalize_certfp(certfp_input)
 
             hub_mask = prompt("Hub mask", default="*")
-            flags    = prompt("Flags", default="encrypted, topicburst")
+            base_flags = []
+            if not accept_plain:
+                base_flags.append("encrypted")
+            base_flags.append("topicburst")
+            if use_ssl:
+                base_flags.append("ssl")
+            flags = prompt("Flags", default=", ".join(base_flags))
 
             conf.upsert_class("server", max_number=10, sendq="2 megabytes", number_per_ip=10)
             conf.add_server(
@@ -3181,10 +3200,13 @@ def menu_servers(conf):
                 send_is_plain=send_plain,
                 accept_is_plain=accept_plain,
             )
-            ok(f"Server link '{name}' added")
+            ok(f"Server link '{name}' added" + (" [TLS]" if use_ssl else ""))
             if certfp:
                 info(f"certfp: {certfp[:32]}...")
                 info("Make sure you have the correct certificate installed.")
+            if use_ssl and not certfp:
+                warn("TLS link without certfp — consider adding a fingerprint for")
+                warn("mutual certificate verification (auth method 1 or 2).")
 
         elif choice == "2":
             servers = conf.list_servers()
