@@ -113,5 +113,6 @@ m_userhost(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *sour
 		}
 	}
 
+	*t = '\0';
 	sendto_one(source_p, "%s", buf);
 }
