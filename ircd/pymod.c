@@ -2825,7 +2825,7 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			/* slot_tuple = (callable, min_params) */
 			PyObject *callable  = PyTuple_GetItem(slot_tuple, 0);
 			PyObject *py_minp   = PyTuple_GetItem(slot_tuple, 1);
-			if (!callable || !py_minp) continue;
+			if (!callable || !py_minp) { PyErr_Clear(); continue; }
 
 			long min_params = PyLong_AsLong(py_minp);
 			/* PyLong_AsLong() sets a TypeError and returns -1 when
@@ -2921,8 +2921,12 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 		PyObject *callable = PyTuple_GET_ITEM(entry, 1);
 
 		const char *hook_name = PyUnicode_AsUTF8(name_obj);
-		if (!hook_name || !PyCallable_Check(callable))
+		if (!hook_name || !PyCallable_Check(callable)) {
+			/* PyUnicode_AsUTF8 sets an exception on failure; clear
+			 * it so it does not leak into subsequent loop iterations. */
+			PyErr_Clear();
 			continue;
+		}
 
 		/* Optional third element is the priority string. */
 		enum hook_priority prio = HOOK_NORMAL;
@@ -2943,7 +2947,13 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 		int slot = get_or_create_hook_slot(hook_name, prio);
 		if (slot < 0) continue;
 
-		PyList_Append(py_hook_registry[slot].handlers, callable);
+		if (PyList_Append(py_hook_registry[slot].handlers, callable) < 0) {
+			/* OOM — skip tracking this handler; the exception must
+			 * be cleared so it does not leak into subsequent loop
+			 * iterations or back to the Python interpreter. */
+			PyErr_Clear();
+			continue;
+		}
 
 		/* Track (slot, callable) so unload can remove only this
 		 * module's handlers without disturbing other modules. */
@@ -3301,8 +3311,12 @@ pymod_unload(struct module *mod)
 			PyObject *cmd_obj  = PyTuple_GET_ITEM(entry, 0);
 			PyObject *type_obj = PyTuple_GET_ITEM(entry, 1);
 			PyObject *key = PyTuple_Pack(2, cmd_obj, type_obj);
-			PyDict_DelItem(py_cmd_table, key);
-			Py_DECREF(key);
+			if (key) {
+				PyDict_DelItem(py_cmd_table, key);
+				Py_DECREF(key);
+			} else {
+				PyErr_Clear();
+			}
 		}
 		Py_DECREF(state->registered_cmds);
 	}

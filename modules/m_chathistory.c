@@ -605,7 +605,7 @@ send_history_range(struct Client *target_p, const char *target_name,
 /* ------------------------------------------------------------------ */
 
 struct target_activity {
-	const char *display_name;  /* canonical target name (channel or nick) */
+	char display_name[LOC_CHANNELLEN + 1];  /* canonical target name (channel or nick) */
 	const char *last_nick;     /* nick of the last message author */
 	const char *last_user;
 	const char *last_host;
@@ -642,7 +642,7 @@ targets_try_add(struct target_activity *targets, int *ntargets,
 		return;
 
 	int n = *ntargets;
-	targets[n].display_name = display_name;
+	op_strlcpy(targets[n].display_name, display_name, sizeof(targets[n].display_name));
 	targets[n].last_nick    = latest->nick;
 	targets[n].last_user    = latest->user;
 	targets[n].last_host    = latest->host;
