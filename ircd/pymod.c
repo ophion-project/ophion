@@ -690,8 +690,9 @@ _ircd_all_channels(PyObject *self, PyObject *args)
 		struct Channel *ch = ptr->data;
 		PyObject *cap = channel_to_capsule(ch);
 		if (cap) {
-			PyList_Append(list, cap);
+			int rc = PyList_Append(list, cap);
 			Py_DECREF(cap);
+			if (rc < 0) { Py_DECREF(list); return NULL; }
 		}
 	}
 	return list;
@@ -1810,8 +1811,9 @@ _ircd_channel_local_members(PyObject *self, PyObject *args)
 		if (!ms || !ms->client_p) continue;
 		PyObject *ccap = client_to_capsule(ms->client_p);
 		if (ccap) {
-			PyList_Append(list, ccap);
+			int rc = PyList_Append(list, ccap);
 			Py_DECREF(ccap);
+			if (rc < 0) { Py_DECREF(list); return NULL; }
 		}
 	}
 	return list;
@@ -1962,8 +1964,9 @@ _ircd_all_clients(PyObject *self, PyObject *args)
 		if (!IsPerson(c)) continue;
 		PyObject *cap = client_to_capsule(c);
 		if (cap) {
-			PyList_Append(list, cap);
+			int rc = PyList_Append(list, cap);
 			Py_DECREF(cap);
+			if (rc < 0) { Py_DECREF(list); return NULL; }
 		}
 	}
 	return list;
@@ -1982,8 +1985,9 @@ _ircd_local_clients(PyObject *self, PyObject *args)
 		if (!IsPerson(c)) continue;
 		PyObject *cap = client_to_capsule(c);
 		if (cap) {
-			PyList_Append(list, cap);
+			int rc = PyList_Append(list, cap);
 			Py_DECREF(cap);
+			if (rc < 0) { Py_DECREF(list); return NULL; }
 		}
 	}
 	return list;
@@ -2006,8 +2010,9 @@ _ircd_channel_members(PyObject *self, PyObject *args)
 		if (!ms || !ms->client_p) continue;
 		PyObject *ccap = client_to_capsule(ms->client_p);
 		if (ccap) {
-			PyList_Append(list, ccap);
+			int rc = PyList_Append(list, ccap);
 			Py_DECREF(ccap);
+			if (rc < 0) { Py_DECREF(list); return NULL; }
 		}
 	}
 	return list;
@@ -2055,8 +2060,9 @@ _ircd_client_channels(PyObject *self, PyObject *args)
 		if (!ms || !ms->chptr) continue;
 		PyObject *chcap = channel_to_capsule(ms->chptr);
 		if (chcap) {
-			PyList_Append(list, chcap);
+			int rc = PyList_Append(list, chcap);
 			Py_DECREF(chcap);
+			if (rc < 0) { Py_DECREF(list); return NULL; }
 		}
 	}
 	return list;
@@ -2086,8 +2092,9 @@ _ircd_active_timers(PyObject *self, PyObject *args)
 		if (!py_timer_slots[i].active) continue;
 		PyObject *nm = PyUnicode_FromString(py_timer_slots[i].name);
 		if (nm) {
-			PyList_Append(list, nm);
+			int rc = PyList_Append(list, nm);
 			Py_DECREF(nm);
+			if (rc < 0) { Py_DECREF(list); return NULL; }
 		}
 	}
 	return list;
@@ -2790,8 +2797,10 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 
 	while (PyDict_Next(cmds, &pos, &cmd_name_obj, &handler_dict)) {
 		const char *cmd_name = PyUnicode_AsUTF8(cmd_name_obj);
-		if (!cmd_name || !PyDict_Check(handler_dict))
+		if (!cmd_name || !PyDict_Check(handler_dict)) {
+			PyErr_Clear();
 			continue;
+		}
 
 		struct Message *msg = op_malloc(sizeof(*msg));
 		/* cmd is a persistent uppercase string — copy from Python */
@@ -2861,7 +2870,8 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			Py_XDECREF(py_cname2);
 			Py_XDECREF(py_htype2);
 			if (reg_entry) {
-				PyList_Append(state->registered_cmds, reg_entry);
+				if (PyList_Append(state->registered_cmds, reg_entry) < 0)
+					PyErr_Clear();
 				Py_DECREF(reg_entry);
 			}
 		}
@@ -2961,7 +2971,8 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 		PyObject *hook_entry = py_slot ? PyTuple_Pack(2, py_slot, callable) : NULL;
 		Py_XDECREF(py_slot);
 		if (hook_entry) {
-			PyList_Append(state->registered_hooks, hook_entry);
+			if (PyList_Append(state->registered_hooks, hook_entry) < 0)
+				PyErr_Clear();
 			Py_DECREF(hook_entry);
 		}
 	}
@@ -3069,7 +3080,8 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 			PyObject *reg_entry = PyTuple_Pack(2, nm, slot->callable);
 			Py_DECREF(nm);
 			if (reg_entry != NULL) {
-				PyList_Append(state->registered_timers, reg_entry);
+				if (PyList_Append(state->registered_timers, reg_entry) < 0)
+					PyErr_Clear();
 				Py_DECREF(reg_entry);
 			}
 		}
