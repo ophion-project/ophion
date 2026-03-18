@@ -2825,7 +2825,7 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 			/* slot_tuple = (callable, min_params) */
 			PyObject *callable  = PyTuple_GetItem(slot_tuple, 0);
 			PyObject *py_minp   = PyTuple_GetItem(slot_tuple, 1);
-			if (!callable || !py_minp) continue;
+			if (!callable || !py_minp) { PyErr_Clear(); continue; }
 
 			long min_params = PyLong_AsLong(py_minp);
 			/* PyLong_AsLong() sets a TypeError and returns -1 when
@@ -2921,8 +2921,12 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 		PyObject *callable = PyTuple_GET_ITEM(entry, 1);
 
 		const char *hook_name = PyUnicode_AsUTF8(name_obj);
-		if (!hook_name || !PyCallable_Check(callable))
+		if (!hook_name || !PyCallable_Check(callable)) {
+			/* PyUnicode_AsUTF8 sets an exception on failure; clear
+			 * it so it does not leak into subsequent loop iterations. */
+			PyErr_Clear();
 			continue;
+		}
 
 		/* Optional third element is the priority string. */
 		enum hook_priority prio = HOOK_NORMAL;
@@ -2943,7 +2947,13 @@ register_hooks_from_module(PyObject *py_module, struct pymod_state *state)
 		int slot = get_or_create_hook_slot(hook_name, prio);
 		if (slot < 0) continue;
 
-		PyList_Append(py_hook_registry[slot].handlers, callable);
+		if (PyList_Append(py_hook_registry[slot].handlers, callable) < 0) {
+			/* OOM — skip tracking this handler; the exception must
+			 * be cleared so it does not leak into subsequent loop
+			 * iterations or back to the Python interpreter. */
+			PyErr_Clear();
+			continue;
+		}
 
 		/* Track (slot, callable) so unload can remove only this
 		 * module's handlers without disturbing other modules. */
@@ -3007,7 +3017,10 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 
 		if (!name || !PyCallable_Check(callable) ||
 		    interval < 1 || interval > PY_TIMER_INTERVAL_MAX)
+		{
+			PyErr_Clear();
 			continue;
+		}
 
 		char safe_name[64];
 		op_strlcpy(safe_name, name, sizeof(safe_name));
@@ -3098,8 +3111,13 @@ pymod_load(const char *path, struct module *mod)
 
 	PyObject *sys_path = PySys_GetObject("path");
 	PyObject *dir_obj  = PyUnicode_FromString(dir_buf);
-	if (sys_path && dir_obj && PySequence_Contains(sys_path, dir_obj) == 0)
-		PyList_Insert(sys_path, 0, dir_obj);
+	if (sys_path && dir_obj) {
+		int contains = PySequence_Contains(sys_path, dir_obj);
+		if (contains == 0)
+			PyList_Insert(sys_path, 0, dir_obj);
+		else if (contains < 0)
+			PyErr_Clear();
+	}
 	Py_XDECREF(dir_obj);
 
 	/*
@@ -3161,9 +3179,14 @@ pymod_load(const char *path, struct module *mod)
 			Py_DECREF(py_module);
 			return false;
 		}
-		bool ok = PyObject_IsTrue(ret);
+		int ok_val = PyObject_IsTrue(ret);
 		Py_DECREF(ret);
-		if (!ok) {
+		if (ok_val < 0) {
+			py_log_exception("pymod modinit __bool__");
+			Py_DECREF(py_module);
+			return false;
+		}
+		if (!ok_val) {
 			ilog(L_MAIN, "pymod: module %s modinit() returned False", base);
 			Py_DECREF(py_module);
 			return false;
@@ -3288,8 +3311,12 @@ pymod_unload(struct module *mod)
 			PyObject *cmd_obj  = PyTuple_GET_ITEM(entry, 0);
 			PyObject *type_obj = PyTuple_GET_ITEM(entry, 1);
 			PyObject *key = PyTuple_Pack(2, cmd_obj, type_obj);
-			PyDict_DelItem(py_cmd_table, key);
-			Py_DECREF(key);
+			if (key) {
+				PyDict_DelItem(py_cmd_table, key);
+				Py_DECREF(key);
+			} else {
+				PyErr_Clear();
+			}
 		}
 		Py_DECREF(state->registered_cmds);
 	}
@@ -3346,6 +3373,48 @@ pymod_unload(struct module *mod)
 		Py_DECREF(state->registered_timers);
 	}
 
+	/*
+	 * Cancel any timers dynamically registered after module load via
+	 * ophion.schedule() / ophion.schedule_once().  Those calls append to
+	 * the Python module's _ophion_timers list at runtime, but
+	 * state->registered_timers was populated only once (at load time) so
+	 * they are not in that list.  Re-read _ophion_timers here to catch
+	 * the late-registered entries; already-cancelled slots are skipped by
+	 * the t->active guard.
+	 *
+	 * Each entry is a (name, callable, interval, once) tuple; callable is
+	 * at index 1, the same layout used by register_timers_from_module.
+	 */
+	{
+		PyObject *ophion_timers = PyObject_GetAttrString(state->module_obj,
+		                                                 "_ophion_timers");
+		if (ophion_timers != NULL && PyList_Check(ophion_timers)) {
+			Py_ssize_t nt = PyList_GET_SIZE(ophion_timers);
+			for (Py_ssize_t i = 0; i < nt; i++) {
+				PyObject *entry = PyList_GET_ITEM(ophion_timers, i);
+				if (!PyTuple_Check(entry) || PyTuple_GET_SIZE(entry) < 2)
+					continue;
+				PyObject *expected_callable = PyTuple_GET_ITEM(entry, 1);
+				for (int j = 0; j < py_timer_count; j++) {
+					struct py_timer_slot *t = &py_timer_slots[j];
+					if (!t->active || t->callable != expected_callable)
+						continue;
+					if (t->ev != NULL) {
+						op_event_delete(t->ev);
+						t->ev = NULL;
+					}
+					Py_XDECREF(t->callable);
+					t->callable = NULL;
+					t->active   = false;
+					break;
+				}
+			}
+		} else {
+			PyErr_Clear();
+		}
+		Py_XDECREF(ophion_timers);
+	}
+
 	/* Remove hook handlers — only the callables that belong to this module. */
 	if (state->registered_hooks) {
 		Py_ssize_t n = PyList_GET_SIZE(state->registered_hooks);
@@ -3354,7 +3423,11 @@ pymod_unload(struct module *mod)
 			int slot           = (int)PyLong_AsLong(PyTuple_GET_ITEM(entry, 0));
 			PyObject *callable = PyTuple_GET_ITEM(entry, 1);
 
-			if (slot < 0 || slot >= py_hook_count) continue;
+			if (slot < 0 || slot >= py_hook_count)
+			{
+				PyErr_Clear();
+				continue;
+			}
 			PyObject *handlers = py_hook_registry[slot].handlers;
 			if (handlers == NULL) continue;
 

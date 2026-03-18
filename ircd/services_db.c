@@ -339,34 +339,38 @@ svc_db_account_load_all(void)
 	int loaded = 0;
 	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
+		/* sqlite3_column_text() can return NULL on SQLITE_NOMEM even for
+		 * NOT NULL columns.  Extract required fields before allocation
+		 * so we can skip the row cleanly without leaking memory. */
+		const char *col_name     = (const char *)sqlite3_column_text(stmt, 0);
+		const char *col_passhash = (const char *)sqlite3_column_text(stmt, 1);
+		const char *col_email    = (const char *)sqlite3_column_text(stmt, 2);
+		if (col_name == NULL || col_passhash == NULL || col_email == NULL)
+			continue;
+
+		const char *col_lsnick = (const char *)sqlite3_column_text(stmt, 5);
+		const char *col_lshost = (const char *)sqlite3_column_text(stmt, 6);
+		const char *col_oper   = (const char *)sqlite3_column_text(stmt, 8);
+		const char *col_vhost  = (const char *)sqlite3_column_text(stmt, 9);
+		const char *col_lang   = (const char *)sqlite3_column_text(stmt, 10);
+
 		struct svc_account *acct = op_malloc(sizeof *acct);
 
-		op_strlcpy(acct->name,
-		           (const char *)sqlite3_column_text(stmt, 0),
-		           sizeof acct->name);
-		op_strlcpy(acct->passhash,
-		           (const char *)sqlite3_column_text(stmt, 1),
-		           sizeof acct->passhash);
-		op_strlcpy(acct->email,
-		           (const char *)sqlite3_column_text(stmt, 2),
-		           sizeof acct->email);
+		op_strlcpy(acct->name,     col_name,     sizeof acct->name);
+		op_strlcpy(acct->passhash, col_passhash, sizeof acct->passhash);
+		op_strlcpy(acct->email,    col_email,    sizeof acct->email);
 		acct->registered_ts = (time_t)sqlite3_column_int64(stmt, 3);
 		acct->last_seen_ts  = (time_t)sqlite3_column_int64(stmt, 4);
-		op_strlcpy(acct->last_seen_nick,
-		           (const char *)sqlite3_column_text(stmt, 5),
+		op_strlcpy(acct->last_seen_nick, col_lsnick ? col_lsnick : "",
 		           sizeof acct->last_seen_nick);
-		op_strlcpy(acct->last_seen_host,
-		           (const char *)sqlite3_column_text(stmt, 6),
+		op_strlcpy(acct->last_seen_host, col_lshost ? col_lshost : "",
 		           sizeof acct->last_seen_host);
 		acct->flags = (uint32_t)sqlite3_column_int64(stmt, 7);
-		op_strlcpy(acct->oper_block,
-		           (const char *)sqlite3_column_text(stmt, 8),
+		op_strlcpy(acct->oper_block, col_oper  ? col_oper  : "",
 		           sizeof acct->oper_block);
-		op_strlcpy(acct->vhost,
-		           (const char *)sqlite3_column_text(stmt, 9),
+		op_strlcpy(acct->vhost,      col_vhost ? col_vhost : "",
 		           sizeof acct->vhost);
-		op_strlcpy(acct->language,
-		           (const char *)sqlite3_column_text(stmt, 10),
+		op_strlcpy(acct->language,   col_lang  ? col_lang  : "",
 		           sizeof acct->language);
 		acct->dirty = false;
 
@@ -389,6 +393,9 @@ svc_db_account_load_all(void)
 				const char *an =
 				    (const char *)sqlite3_column_text(ns, 1);
 				time_t rts = (time_t)sqlite3_column_int64(ns, 2);
+
+				if (nk == NULL || an == NULL)
+					continue;
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
@@ -421,6 +428,9 @@ svc_db_account_load_all(void)
 				const char *fp =
 				    (const char *)sqlite3_column_text(cs, 1);
 				time_t ats = (time_t)sqlite3_column_int64(cs, 2);
+
+				if (an == NULL || fp == NULL)
+					continue;
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
@@ -456,6 +466,9 @@ svc_db_account_load_all(void)
 				const char *mk =
 				    (const char *)sqlite3_column_text(as, 1);
 				time_t ats = (time_t)sqlite3_column_int64(as, 2);
+
+				if (an == NULL || mk == NULL)
+					continue;
 
 				struct svc_account *acct =
 				    op_radixtree_retrieve(svc_account_dict, an);
@@ -580,8 +593,15 @@ svc_db_account_save(struct svc_account *acct)
 		 if (sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
 		{
 			sqlite3_bind_text(ds, 1, acct->name, -1, SQLITE_STATIC);
-			sqlite3_step(ds);
+			int drc = sqlite3_step(ds);
 			sqlite3_finalize(ds);
+			 if (drc != SQLITE_DONE)
+			{
+				ilog(L_MAIN, "services_db: account_save nicks delete: %s",
+				     sqlite3_errmsg(svc_db));
+				db_exec("ROLLBACK;");
+				return false;
+			}
 		}
 
 		static const char ins_sql[] =
@@ -615,8 +635,15 @@ svc_db_account_save(struct svc_account *acct)
 		 if (sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
 		{
 			sqlite3_bind_text(ds, 1, acct->name, -1, SQLITE_STATIC);
-			sqlite3_step(ds);
+			int drc = sqlite3_step(ds);
 			sqlite3_finalize(ds);
+			 if (drc != SQLITE_DONE)
+			{
+				ilog(L_MAIN, "services_db: account_save certfps delete: %s",
+				     sqlite3_errmsg(svc_db));
+				db_exec("ROLLBACK;");
+				return false;
+			}
 		}
 
 		static const char ins_sql[] =
@@ -650,8 +677,15 @@ svc_db_account_save(struct svc_account *acct)
 		 if (sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
 		{
 			sqlite3_bind_text(ds, 1, acct->name, -1, SQLITE_STATIC);
-			sqlite3_step(ds);
+			int drc = sqlite3_step(ds);
 			sqlite3_finalize(ds);
+			 if (drc != SQLITE_DONE)
+			{
+				ilog(L_MAIN, "services_db: account_save access_masks delete: %s",
+				     sqlite3_errmsg(svc_db));
+				db_exec("ROLLBACK;");
+				return false;
+			}
 		}
 
 		static const char ins_sql[] =
@@ -938,37 +972,39 @@ svc_db_chanreg_load_all(void)
 	int loaded = 0;
 	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
+		const char *col_channel   = (const char *)sqlite3_column_text(stmt, 0);
+		const char *col_founder   = (const char *)sqlite3_column_text(stmt, 1);
+		if (col_channel == NULL || col_founder == NULL)
+			continue;
+
+		const char *col_successor    = (const char *)sqlite3_column_text(stmt, 2);
+		const char *col_topic        = (const char *)sqlite3_column_text(stmt, 4);
+		const char *col_topic_setter = (const char *)sqlite3_column_text(stmt, 5);
+		const char *col_url          = (const char *)sqlite3_column_text(stmt, 8);
+		const char *col_description  = (const char *)sqlite3_column_text(stmt, 9);
+		const char *col_mlock_key    = (const char *)sqlite3_column_text(stmt, 13);
+
 		struct svc_chanreg *reg = op_malloc(sizeof *reg);
 
-		op_strlcpy(reg->channel,
-		           (const char *)sqlite3_column_text(stmt, 0),
-		           sizeof reg->channel);
-		op_strlcpy(reg->founder,
-		           (const char *)sqlite3_column_text(stmt, 1),
-		           sizeof reg->founder);
-		op_strlcpy(reg->successor,
-		           (const char *)sqlite3_column_text(stmt, 2),
+		op_strlcpy(reg->channel,   col_channel,            sizeof reg->channel);
+		op_strlcpy(reg->founder,   col_founder,            sizeof reg->founder);
+		op_strlcpy(reg->successor, col_successor ? col_successor : "",
 		           sizeof reg->successor);
 		reg->registered_ts = (time_t)sqlite3_column_int64(stmt, 3);
-		op_strlcpy(reg->topic,
-		           (const char *)sqlite3_column_text(stmt, 4),
+		op_strlcpy(reg->topic,        col_topic        ? col_topic        : "",
 		           sizeof reg->topic);
-		op_strlcpy(reg->topic_setter,
-		           (const char *)sqlite3_column_text(stmt, 5),
+		op_strlcpy(reg->topic_setter, col_topic_setter ? col_topic_setter : "",
 		           sizeof reg->topic_setter);
 		reg->topic_ts   = (time_t)sqlite3_column_int64(stmt, 6);
 		reg->flags      = (uint32_t)sqlite3_column_int64(stmt, 7);
-		op_strlcpy(reg->url,
-		           (const char *)sqlite3_column_text(stmt, 8),
+		op_strlcpy(reg->url,         col_url         ? col_url         : "",
 		           sizeof reg->url);
-		op_strlcpy(reg->description,
-		           (const char *)sqlite3_column_text(stmt, 9),
+		op_strlcpy(reg->description, col_description ? col_description : "",
 		           sizeof reg->description);
 		reg->mlock_on    = (uint32_t)sqlite3_column_int64(stmt, 10);
 		reg->mlock_off   = (uint32_t)sqlite3_column_int64(stmt, 11);
 		reg->mlock_limit = (int)sqlite3_column_int(stmt, 12);
-		op_strlcpy(reg->mlock_key,
-		           (const char *)sqlite3_column_text(stmt, 13),
+		op_strlcpy(reg->mlock_key, col_mlock_key ? col_mlock_key : "",
 		           sizeof reg->mlock_key);
 		reg->dirty = false;
 
@@ -989,6 +1025,14 @@ svc_db_chanreg_load_all(void)
 			{
 				const char *ch =
 				    (const char *)sqlite3_column_text(cas, 0);
+				const char *entity =
+				    (const char *)sqlite3_column_text(cas, 1);
+				const char *setter =
+				    (const char *)sqlite3_column_text(cas, 3);
+
+				if (ch == NULL || entity == NULL)
+					continue;
+
 				struct svc_chanreg *reg =
 				    op_radixtree_retrieve(svc_chanreg_dict, ch);
 				 if (reg == NULL)
@@ -997,13 +1041,10 @@ svc_db_chanreg_load_all(void)
 				struct svc_chanaccess *ca =
 				    op_malloc(sizeof *ca);
 
-				op_strlcpy(ca->entity,
-				    (const char *)sqlite3_column_text(cas, 1),
-				    sizeof ca->entity);
+				op_strlcpy(ca->entity, entity, sizeof ca->entity);
 				ca->flags  = (uint32_t)sqlite3_column_int64(cas, 2);
-				op_strlcpy(ca->setter,
-				    (const char *)sqlite3_column_text(cas, 3),
-				    sizeof ca->setter);
+				op_strlcpy(ca->setter, setter ? setter : "",
+				           sizeof ca->setter);
 				ca->set_ts = (time_t)sqlite3_column_int64(cas, 4);
 
 				op_dlinkAdd(ca, &ca->node, &reg->access);
@@ -1071,8 +1112,15 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 		 if (sqlite3_prepare_v2(svc_db, del_sql, -1, &ds, NULL) == SQLITE_OK)
 		{
 			sqlite3_bind_text(ds, 1, reg->channel, -1, SQLITE_STATIC);
-			sqlite3_step(ds);
+			int drc = sqlite3_step(ds);
 			sqlite3_finalize(ds);
+			 if (drc != SQLITE_DONE)
+			{
+				ilog(L_MAIN, "services_db: chanreg_save access delete: %s",
+				     sqlite3_errmsg(svc_db));
+				db_exec("ROLLBACK;");
+				return false;
+			}
 		}
 
 		static const char ins_sql[] =
@@ -1097,8 +1145,16 @@ svc_db_chanreg_save(struct svc_chanreg *reg)
 				                   SQLITE_STATIC);
 				sqlite3_bind_int64(is, 5,
 				    (sqlite3_int64)ca->set_ts);
-				sqlite3_step(is);
+				int irc = sqlite3_step(is);
 				sqlite3_finalize(is);
+				 if (irc != SQLITE_DONE)
+				{
+					ilog(L_MAIN, "services_db: chanreg_save "
+					     "chanaccess insert: %s",
+					     sqlite3_errmsg(svc_db));
+					db_exec("ROLLBACK;");
+					return false;
+				}
 			}
 		}
 	}
@@ -1263,20 +1319,20 @@ svc_db_memo_load_for(const char *account, op_dlink_list *out)
 
 	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
+		const char *col_to   = (const char *)sqlite3_column_text(stmt, 1);
+		const char *col_from = (const char *)sqlite3_column_text(stmt, 2);
+		const char *col_text = (const char *)sqlite3_column_text(stmt, 5);
+		if (col_to == NULL || col_from == NULL || col_text == NULL)
+			continue;
+
 		struct svc_memo *m = op_malloc(sizeof *m);
 
 		m->id   = sqlite3_column_int(stmt, 0);
-		op_strlcpy(m->to_account,
-		           (const char *)sqlite3_column_text(stmt, 1),
-		           sizeof m->to_account);
-		op_strlcpy(m->from_account,
-		           (const char *)sqlite3_column_text(stmt, 2),
-		           sizeof m->from_account);
+		op_strlcpy(m->to_account,   col_to,   sizeof m->to_account);
+		op_strlcpy(m->from_account, col_from, sizeof m->from_account);
 		m->sent_ts = (time_t)sqlite3_column_int64(stmt, 3);
 		m->read    = (sqlite3_column_int(stmt, 4) != 0);
-		op_strlcpy(m->text,
-		           (const char *)sqlite3_column_text(stmt, 5),
-		           sizeof m->text);
+		op_strlcpy(m->text, col_text, sizeof m->text);
 
 		op_dlinkAddTail(m, &m->node, out);
 	}
@@ -1339,13 +1395,14 @@ svc_db_vhost_offers_load(op_dlink_list *out)
 
 	 while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
+		const char *col_vhost      = (const char *)sqlite3_column_text(stmt, 0);
+		const char *col_offered_by = (const char *)sqlite3_column_text(stmt, 1);
+		if (col_vhost == NULL || col_offered_by == NULL)
+			continue;
+
 		struct svc_vhost_offer *vo = op_malloc(sizeof *vo);
-		op_strlcpy(vo->vhost,
-		           (const char *)sqlite3_column_text(stmt, 0),
-		           sizeof vo->vhost);
-		op_strlcpy(vo->offered_by,
-		           (const char *)sqlite3_column_text(stmt, 1),
-		           sizeof vo->offered_by);
+		op_strlcpy(vo->vhost,      col_vhost,      sizeof vo->vhost);
+		op_strlcpy(vo->offered_by, col_offered_by, sizeof vo->offered_by);
 		vo->offered_ts = (time_t)sqlite3_column_int64(stmt, 2);
 		op_dlinkAddTail(vo, &vo->node, out);
 	}

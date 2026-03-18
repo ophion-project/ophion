@@ -109,7 +109,7 @@ propertyset_add_raw(op_dlink_list *prop_list, const char *name, const char *valu
 	struct Property *prop = op_malloc(sizeof(*prop));
 	prop->set_at     = set_at;
 	prop->name       = op_strdup(name);
-	prop->value      = op_strdup(value);
+	prop->value      = op_strdup(value ? value : "");
 	prop->setter     = op_strdup(setter_name ? setter_name : "");
 	prop->persistent = false;
 
