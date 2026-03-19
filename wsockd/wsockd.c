@@ -393,9 +393,21 @@ mod_write_ctl(op_fde_t *F, void *data)
 		op_setselect(ctl->F, OP_SELECT_WRITE, mod_write_ctl, ctl);
 }
 
+/* Maximum byte count accepted for any single outbound control message.
+ * All legitimate messages are well under this (the largest is a 'D' dead-fd
+ * notice: 5-byte header + up to 128-byte reason = 133 bytes).  Reject
+ * anything larger to prevent a logic bug in a caller from causing a huge
+ * allocation or a length/content mismatch in the receiver. */
+#define MOD_CTL_MSG_MAX 1024
+
 static void
 mod_cmd_write_queue(mod_ctl_t *ctl, const void *data, size_t len)
 {
+	if(len == 0 || len > MOD_CTL_MSG_MAX)
+	{
+		fprintf(stderr, "wsockd: mod_cmd_write_queue: rejecting control message with invalid length %zu\n", len);
+		return;
+	}
 	mod_ctl_buf_t *ctl_buf = op_malloc(sizeof(mod_ctl_buf_t));
 	ctl_buf->buf    = op_malloc(len);
 	ctl_buf->buflen = len;

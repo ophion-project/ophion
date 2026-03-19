@@ -510,9 +510,21 @@ conn_plain_read_shutdown_cb(op_fde_t *fd, void *data)
  * Control channel: ircd → ssld
  * ------------------------------------------------------------------------- */
 
+/* Maximum byte count accepted for any single outbound control message.
+ * The largest legitimate payload is a stats reply (~512 bytes) or a cipher
+ * string reply (~512 bytes).  Reject anything larger to prevent a logic bug
+ * in a caller from causing a huge allocation or a length/content mismatch
+ * on the receiving ircd side. */
+#define MOD_CTL_MSG_MAX 1024
+
 static void
 mod_cmd_write_queue(mod_ctl_t *ctl, const void *data, size_t len)
 {
+	if(len == 0 || len > MOD_CTL_MSG_MAX)
+	{
+		fprintf(stderr, "ssld: mod_cmd_write_queue: rejecting control message with invalid length %zu\n", len);
+		return;
+	}
 	mod_ctl_buf_t *ctl_buf = op_malloc(sizeof(mod_ctl_buf_t));
 	ctl_buf->buf    = op_malloc(len);
 	ctl_buf->buflen = len;

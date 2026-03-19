@@ -56,8 +56,12 @@ check_new_user(void *vdata)
 	memset(buf, 0, sizeof(buf));
 	char *dst = buf;
 
-	strncpy(buf, source_p->orighost, accountpart - source_p->orighost);
-	dst += accountpart - source_p->orighost;
+	size_t prefix_len = (size_t)(accountpart - source_p->orighost);
+	if(prefix_len >= sizeof(buf))
+		return;
+	memcpy(buf, source_p->orighost, prefix_len);
+	buf[prefix_len] = '\0';
+	dst += prefix_len;
 
 	int needhash = 0;
 
