@@ -751,7 +751,9 @@ parse_discordd_reply(op_helper *helper)
 	char buf[READBUF_SIZE];
 	int len;
 
-	while ((len = op_helper_read(helper, buf, sizeof(buf))) > 0)
+	/* Leave one byte spare for the NUL terminator so buf[len] is always
+	 * within bounds even when the helper fills the buffer completely. */
+	while ((len = op_helper_read(helper, buf, sizeof(buf) - 1)) > 0)
 	{
 		buf[len] = '\0';
 		char *argv[MAXPARA + 1];
