@@ -683,6 +683,13 @@ recv_buf_grow(struct LocalUser *lc, size_t needed)
 int
 msgpack_recv_consume(struct Client *client_p, const char *ibuf, int ilen)
 {
+	/* Guard against callers passing 0 or negative byte counts.
+	 * A negative ilen cast to size_t becomes SIZE_MAX, which would
+	 * trigger recv_buf_grow to allocate SIZE_MAX bytes (→ op_outofmemory)
+	 * and then memcpy SIZE_MAX bytes from ibuf, corrupting the heap. */
+	if (ilen <= 0)
+		return 0;
+
 	struct LocalUser *lc = client_p->localClient;
 
 	/* Append new bytes to the reassembly buffer. */

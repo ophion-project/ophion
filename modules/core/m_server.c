@@ -382,7 +382,11 @@ ms_server(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
           struct Client *restrict source_p, int parc, const char *parv[])
 {
 	const char *const name = parv[1];
-	const int hop = atoi(parv[2]);
+	/* Clamp hop count: negative values corrupt routing, values > 64
+	 * are implausible and would overflow when forwarded as hopcount+1. */
+	int hop = atoi(parv[2]);
+	if (hop < 1)   hop = 1;
+	if (hop > 64)  hop = 64;
 
 	char info[REALLEN + 1];
 	op_strlcpy(info, parv[3], sizeof(info));
@@ -635,7 +639,12 @@ ms_sid(struct MsgBuf *msgbuf_p, struct Client *restrict client_p,
 	make_server(target_p);
 
 	op_strlcpy(target_p->name, parv[1], sizeof(target_p->name));
-	target_p->hopcount = atoi(parv[2]);
+	{
+		int h = atoi(parv[2]);
+		if (h < 1)  h = 1;
+		if (h > 64) h = 64;
+		target_p->hopcount = h;
+	}
 	op_strlcpy(target_p->id, parv[3], sizeof(target_p->id));
 	set_server_gecos(target_p, parv[4]);
 	target_p->servptr = source_p;
