@@ -201,6 +201,31 @@ Connection / Account Hooks
                             hdata->account_name = account name string
 
 
+Server Notice Hook
+------------------
+
+"snotice"               - Called by sendto_realops_snomask() immediately after
+                          the notice text is formatted and before delivery to
+                          local opers.  Allows modules (notably m_ircx_event
+                          SNOMASK) to receive every server notice without
+                          per-call-site instrumentation.
+
+                          Passes hook_data_snotice:
+                            data->flags     = SNO_* bitmask (same arg passed
+                                              to sendto_realops_snomask)
+                            data->level     = L_ALL / L_OPER / L_ADMIN
+                                              (L_NETWIDE bit already stripped)
+                            data->snoletter = first snomask letter for this
+                                              flag set (e.g. 'g' for
+                                              SNO_GENERAL), or '\0' if the
+                                              flags map to no letter
+                            data->text      = fully-formatted notice text
+
+                          Also fired from sendto_realops_snomask_from().
+                          The hook fires once per call; delivery to individual
+                          opers still happens through the normal snomask path.
+
+
 The following are for debugging and take struct hook_io_data for arguments.
 These can be used for a variety of purposes, but are aimed at the developer
 community.

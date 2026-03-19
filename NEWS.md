@@ -7,6 +7,60 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
+#### EVENT system: SNOMASK type + snotice hook (2026-03-19)
+
+All server notices sent via `sendto_realops_snomask()` now fire the new
+`"snotice"` hook (`hook_data_snotice`: flags, level, snoletter, text) before
+delivery to local operators.  The IRCX EVENT module consumes this hook to
+expose a new **SNOMASK** event type:
+
+```
+EVENT ADD SNOMASK g     — subscribe to +g (general) server notices
+EVENT ADD SNOMASK *     — subscribe to all server notices
+EVENT DELETE SNOMASK    — unsubscribe
+```
+
+The subscription mask is matched against the snomask letter for the notice
+(e.g. "g", "c", "r").  This completes the EVENT system's goal of routing
+all oper-visible activity through a single subscription API:
+
+| Event type | Replaces / supplements |
+|------------|------------------------|
+| CHANNEL    | sno_channelcreate (+l) |
+| MEMBER     | join/part/kick monitoring |
+| USER       | sno_globalnickchange (+n), sno_farconnect, sno_globaloper, sno_globalkline |
+| SERVER     | sno_routing (netjoin/netsplit) |
+| OPERSPY    | spy_* extension modules, sno_whois |
+| OPERWALL   | operwall broadcasts |
+| **SNOMASK**| **All remaining sendto_realops_snomask() notices** |
+
+The `"snotice"` hook is also available to Python modules and C extensions:
+
+```python
+@ophion.hook("snotice")
+def on_snotice(data):
+    if data.snoletter == 'g':
+        log(f"General snotice: {data.text}")
+```
+
+#### S2S hardening round 18 (2026-03-19)
+
+Security improvements to the SVCS\* server-to-server protocol:
+
+- **ms_svcsid**: added missing `services.enabled` guard (all other handlers
+  had it; ms_svcsid silently lacked it, allowing suser writes when services
+  are disabled).
+- **ms_svcsmode HUB**: reject SVCSMODE HUB from a server other than the
+  established hub; log and return without relay to prevent a rogue leaf from
+  poisoning downstream hub-pointer state.
+- **ms_svcsmode SPLIT**: only honour SPLIT from the known hub; a rogue leaf
+  cannot drive the network into split mode.
+- **ms_svcsburst**: replace `atoi()` with `strtol()` + bounds check; reject
+  negative or overflow burst counts with a snomask notice.
+- **propagation helpers**: add `if (plen < 0)` guard after every `snprintf()`
+  before casting to `size_t` — a negative return cast to `size_t` wraps to
+  SIZE_MAX and would cause `strnlen()` to scan unbounded memory.
+
 #### setup.py revamp to v2.1 (2026)
 
 **`setup.py` + `tools/setup.py` — massive UX and feature refresh**:

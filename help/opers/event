@@ -19,6 +19,10 @@ EVENT TYPES:
   OPERSPY  - Logs when operators use operspy commands (! prefix on WHO/WHOIS/
              MODE etc).  Requires oper:spy privilege to subscribe.
   OPERWALL - Operator broadcast messages.  Requires oper:notice privilege.
+  SNOMASK  - All server notices (sendto_realops_snomask).  The subscription
+             mask matches against the snomask letter (e.g. "g" for +g
+             notices, "c" for connects, "*" for all notices).  Provides a
+             unified stream of every server notice through the EVENT system.
 
 SUBCOMMANDS:
   EVENT ADD <type> [mask]  - Subscribe to events of the given type.
@@ -38,6 +42,8 @@ EXAMPLES:
   EVENT ADD CHANNEL        subscribe to all channel events
   EVENT ADD USER *!*@*.example.com   user events for example.com only
   EVENT ADD OPERSPY        monitor all operspy usage on the network
+  EVENT ADD SNOMASK g      receive all +g server notices
+  EVENT ADD SNOMASK *      receive every server notice
   EVENT LIST               show all current subscriptions
   EVENT DELETE MEMBER      cancel membership event subscription
 

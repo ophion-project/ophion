@@ -1477,6 +1477,20 @@ sendto_realops_snomask(int flags, int level, const char *pattern, ...)
 	vsnprintf(buf, sizeof buf, pattern, args);
 	va_end(args);
 
+	/* Route through the snotice hook so EVENT SNOMASK subscribers
+	 * receive every server notice without per-call-site changes. */
+	{
+		const char *snobuf = construct_snobuf(flags);
+		hook_data_snotice hsndata = {
+			.flags     = flags,
+			.level     = level & ~L_NETWIDE,
+			.snoletter = (snobuf[0] == '+' && snobuf[1] != '\0')
+			             ? snobuf[1] : '\0',
+			.text      = buf
+		};
+		call_hook(h_snotice, &hsndata);
+	}
+
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, &me);
 
@@ -1521,6 +1535,25 @@ sendto_realops_snomask_from(int flags, int level, struct Client *source_p,
 	va_list args;
 	struct MsgBuf msgbuf;
 	build_msgbuf_tags(&msgbuf, &me);
+
+	/* Format the text once so we can fire the snotice hook. */
+	char snobuf_text[BUFSIZE];
+	{
+		va_list args_copy;
+		va_start(args_copy, pattern);
+		vsnprintf(snobuf_text, sizeof(snobuf_text), pattern, args_copy);
+		va_end(args_copy);
+
+		const char *snob = construct_snobuf(flags);
+		hook_data_snotice hsndata = {
+			.flags     = flags,
+			.level     = level & ~L_NETWIDE,
+			.snoletter = (snob[0] == '+' && snob[1] != '\0')
+			             ? snob[1] : '\0',
+			.text      = snobuf_text
+		};
+		call_hook(h_snotice, &hsndata);
+	}
 
 	op_strf_t strings = { .format = pattern, .format_args = &args, .next = NULL };
 	struct MsgBuf_cache msgbuf_cache;

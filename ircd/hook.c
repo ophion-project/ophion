@@ -77,6 +77,7 @@ int h_operwall;
 int h_tagmsg_channel;
 int h_account_login;
 int h_channel_modes_set;
+int h_snotice;
 
 void
 init_hook(void)
@@ -106,6 +107,7 @@ init_hook(void)
 	h_tagmsg_channel      = register_hook("tagmsg_channel");
 	h_account_login       = register_hook("account_login");
 	h_channel_modes_set   = register_hook("channel_modes_set");
+	h_snotice             = register_hook("snotice");
 }
 
 static void

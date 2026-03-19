@@ -39,7 +39,7 @@ Ophion is an IRC server for communities and teams, forked from charybdis.
 ## Feature Overview
 
 - **IRCv3** — broad capability set (see below)
-- **IRCX** — patent-unencumbered parts of draft-pfenning-irc-extensions-04
+- **IRCX** — patent-unencumbered parts of draft-pfenning-irc-extensions-04; EVENT system routes all server notices (CHANNEL/MEMBER/USER/SERVER/OPERSPY/OPERWALL/SNOMASK) through a unified subscription API
 - **Built-in services** — NickServ, ChanServ, MemoServ, HostServ, OperServ; no external daemon needed; SQLite-backed
 - **Built-in spam filter** (`m_spamfilter`) — scored multi-rule matching (glob + POSIX ERE), four action levels, live management via `SPAMFILTER` without REHASH
 - **Self-contained async DNS** — forward-confirmed reverse DNS, DNS over TLS (`secure_dns = yes`), DNSBL with per-zone actions, `iplist{}` CIDR blocklists
@@ -527,7 +527,7 @@ channels, and auto-joins with `+q`. All actions are logged to opers.
 | `PROP` | Key-value properties on channels, users, accounts |
 | `WHISPER` | Private message to a specific channel member |
 | `ACCESS` | Channel access list (OWNER/HOST/VOICE/DENY/GRANT); persists to services DB |
-| `EVENT` | Oper event subscriptions (CHANNEL/MEMBER/USER/SERVER/OPERSPY) |
+| `EVENT` | Oper event subscriptions (CHANNEL/MEMBER/USER/SERVER/OPERSPY/OPERWALL/SNOMASK) |
 | `GAG` | Toggle GAG on a user (oper-only) |
 | `OPFORCE` | Unified oper channel force: JOIN/OP/KICK/MODE |
 

@@ -51,7 +51,8 @@ static const char ircx_event_desc[] = "Provides IRCX EVENT command for oper even
 #define EVENT_SERVER	0x08
 #define EVENT_OPERSPY	0x10
 #define EVENT_OPERWALL	0x20
-#define EVENT_ALL	(EVENT_CHANNEL | EVENT_MEMBER | EVENT_USER | EVENT_SERVER | EVENT_OPERSPY | EVENT_OPERWALL)
+#define EVENT_SNOMASK	0x40   /* all server notices via the snotice hook */
+#define EVENT_ALL	(EVENT_CHANNEL | EVENT_MEMBER | EVENT_USER | EVENT_SERVER | EVENT_OPERSPY | EVENT_OPERWALL | EVENT_SNOMASK)
 
 struct event_type_name {
 	const char *name;
@@ -63,6 +64,7 @@ static const struct event_type_name event_types[] = {
 	{ "MEMBER",   EVENT_MEMBER },
 	{ "OPERSPY",  EVENT_OPERSPY },
 	{ "OPERWALL", EVENT_OPERWALL },
+	{ "SNOMASK",  EVENT_SNOMASK },
 	{ "USER",     EVENT_USER },
 	{ "SERVER",   EVENT_SERVER },
 	{ NULL, 0 }
@@ -661,6 +663,39 @@ h_event_spy_trace(void *vdata)
 	}
 }
 
+/*
+ * SNOMASK event: dispatched whenever sendto_realops_snomask() is called.
+ *
+ * The subject used for mask matching is the snomask letter (e.g. "g" for
+ * SNO_GENERAL).  Operators can filter with:
+ *   EVENT ADD SNOMASK g     — only +g server notices
+ *   EVENT ADD SNOMASK *     — all server notices
+ *
+ * Format: *** EVENT SNOMASK <letter> :<text>
+ */
+static void
+h_event_snotice(void *vdata)
+{
+	hook_data_snotice *data = vdata;
+
+	char subj[2] = { data->snoletter ? data->snoletter : '*', '\0' };
+
+	op_dlink_node *iter;
+	OP_DLINK_FOREACH(iter, event_subscribers.head)
+	{
+		struct event_sub *sub = iter->data;
+
+		if (!(sub->events & EVENT_SNOMASK))
+			continue;
+
+		if (!match(sub->mask, subj))
+			continue;
+
+		sendto_one_notice(sub->client, ":*** EVENT SNOMASK %s :%s",
+			subj, data->text ? data->text : "");
+	}
+}
+
 mapi_hfn_list_av1 ircx_event_hfnlist[] = {
 	{ "channel_join",       (hookfn) h_event_channel_join, HOOK_NORMAL },
 	{ "channel_part",       (hookfn) h_event_channel_part, HOOK_NORMAL },
@@ -688,6 +723,7 @@ mapi_hfn_list_av1 ircx_event_hfnlist[] = {
 	{ "doing_stats",        (hookfn) h_event_spy_stats, HOOK_NORMAL },
 	{ "doing_stats_p",      (hookfn) h_event_spy_stats_p, HOOK_NORMAL },
 	{ "doing_trace",        (hookfn) h_event_spy_trace, HOOK_NORMAL },
+	{ "snotice",            (hookfn) h_event_snotice,   HOOK_NORMAL },
 	{ NULL, NULL, HOOK_NORMAL }
 };
 

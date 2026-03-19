@@ -50,6 +50,7 @@ extern int h_operwall;
 extern int h_tagmsg_channel;
 extern int h_account_login;
 extern int h_channel_modes_set;
+extern int h_snotice;
 
 void init_hook(void);
 int register_hook(const char *name);
@@ -201,5 +202,25 @@ typedef struct
 	struct Client *source_p;
 	const char *account_name;
 } hook_data_account_login;
+
+/*
+ * hook_data_snotice — fired by sendto_realops_snomask() immediately after
+ * formatting the notice text and before delivering to local opers.
+ *
+ * Consumers (e.g. m_ircx_event SNOMASK) can subscribe to receive every
+ * server-notice without modifying individual call sites.
+ *
+ *   flags    : SNO_* bitmask (same argument passed to sendto_realops_snomask)
+ *   level    : L_ALL / L_OPER / L_ADMIN (L_NETWIDE bit stripped)
+ *   snoletter: first snomask letter for this flag set (e.g. 'g'), or '\0'
+ *   text     : fully-formatted notice text (NUL-terminated, ≤ BUFSIZE-1)
+ */
+typedef struct
+{
+	int flags;
+	int level;
+	char snoletter;
+	const char *text;
+} hook_data_snotice;
 
 #endif
