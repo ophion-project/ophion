@@ -684,6 +684,21 @@ register_local_user(struct Client *client_p, struct Client *source_p)
 
 	free_pre_client(source_p);
 	introduce_client(client_p, source_p, source_p->user, source_p->name, 1);
+
+	/*
+	 * If the client pre-authenticated as an oper via SASL, propagate the
+	 * oper state now that introduce_client() has sent EUID to all servers.
+	 * Remote servers need the OPER message to learn the privset name; the
+	 * oper umodes are already encoded in the EUID mode string.
+	 */
+	if (IsOper(source_p) && source_p->user->opername != NULL)
+	{
+		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
+		              ":%s OPER %s %s",
+		              use_id(source_p), source_p->user->opername,
+		              source_p->user->privset->name);
+	}
+
 	return 0;
 }
 
@@ -1468,16 +1483,35 @@ oper_up(struct Client *source_p, struct oper_conf *oper_p)
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
 	    "%s (%s!%s@%s) is now an operator",
 	    oper_p->name, source_p->name, source_p->username, source_p->host);
-	sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
-	              ":%s OPER %s %s",
-	              use_id(source_p), oper_p->name, oper_p->privset->name);
 
-	if (!(old & UMODE_INVISIBLE) && IsInvisible(source_p))
-		Count.invisi++;
-	if ((old & UMODE_INVISIBLE) && !IsInvisible(source_p))
-		Count.invisi--;
+	/*
+	 * During initial registration (preClient still set), EUID has not yet
+	 * been sent to the network.  Emitting OPER or MODE now would arrive at
+	 * remote servers before they know about this UID, triggering an
+	 * "Unknown Client" kill.  register_local_user() calls introduce_client()
+	 * immediately after oper_up() returns and will send OPER once EUID has
+	 * been announced.
+	 */
+	if (source_p->preClient == NULL)
+	{
+		sendto_server(NULL, NULL, CAP_TS6, NOCAPS,
+		              ":%s OPER %s %s",
+		              use_id(source_p), oper_p->name, oper_p->privset->name);
 
-	send_umode_out(NULL, source_p, old);
+		if (!(old & UMODE_INVISIBLE) && IsInvisible(source_p))
+			Count.invisi++;
+		if ((old & UMODE_INVISIBLE) && !IsInvisible(source_p))
+			Count.invisi--;
+
+		send_umode_out(NULL, source_p, old);
+	}
+	else
+	{
+		if (!(old & UMODE_INVISIBLE) && IsInvisible(source_p))
+			Count.invisi++;
+		if ((old & UMODE_INVISIBLE) && !IsInvisible(source_p))
+			Count.invisi--;
+	}
 
 	/*
 	 * Send the initial MODE string to the local client.
