@@ -347,15 +347,19 @@ py_log_exception(const char *context)
 			Py_DECREF(tp);
 			if (type_str == NULL) PyErr_Clear();
 		}
-		if (type_str)
-			type_name = PyUnicode_AsUTF8(type_str);
+		if (type_str) {
+			const char *t = PyUnicode_AsUTF8(type_str);
+			if (t) type_name = t; else PyErr_Clear();
+		}
 
 		/* Extract message from str(exc) */
 		val_str = PyObject_Str(exc);
 		if (val_str == NULL)
 			PyErr_Clear();
-		if (val_str)
-			msg = PyUnicode_AsUTF8(val_str);
+		if (val_str) {
+			const char *t = PyUnicode_AsUTF8(val_str);
+			if (t) msg = t; else PyErr_Clear();
+		}
 	} else {
 		type_name = "RecursionError";
 		msg       = "maximum recursion depth exceeded";
@@ -399,14 +403,18 @@ py_log_exception(const char *context)
 			type_name_str = PyObject_GetAttrString(type, "__name__");
 			if (type_name_str == NULL) PyErr_Clear();
 		}
-		if (type_name_str)
-			type_name = PyUnicode_AsUTF8(type_name_str);
+		if (type_name_str) {
+			const char *t = PyUnicode_AsUTF8(type_name_str);
+			if (t) type_name = t; else PyErr_Clear();
+		}
 
 		val_str = PyObject_Str(value);
 		if (val_str == NULL)
 			PyErr_Clear();
-		if (val_str)
-			msg = PyUnicode_AsUTF8(val_str);
+		if (val_str) {
+			const char *t = PyUnicode_AsUTF8(val_str);
+			if (t) msg = t; else PyErr_Clear();
+		}
 	} else {
 		type_name = "RecursionError";
 		msg       = "maximum recursion depth exceeded";
@@ -2787,7 +2795,7 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 
 	/* Allocate a single struct Message per command name */
 	Py_ssize_t num_cmds = PyDict_Size(cmds);
-	if (num_cmds == 0) { Py_DECREF(cmds); return true; }
+	if (num_cmds <= 0) { Py_DECREF(cmds); return true; } /* 0 = empty, -1 = error */
 
 	struct Message **msgs = op_malloc((num_cmds + 1) * sizeof(*msgs));
 	int msg_idx = 0;
@@ -3027,7 +3035,8 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 		int  once        = PyObject_IsTrue(once_obj);
 
 		if (!name || !PyCallable_Check(callable) ||
-		    interval < 1 || interval > PY_TIMER_INTERVAL_MAX)
+		    interval < 1 || interval > PY_TIMER_INTERVAL_MAX ||
+		    once < 0)
 		{
 			PyErr_Clear();
 			continue;
