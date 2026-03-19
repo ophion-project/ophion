@@ -1559,11 +1559,14 @@ _ircd_pseudo_client_part(PyObject *self, PyObject *args)
 	struct membership *msptr = find_channel_membership(chptr, c);
 	if (!msptr) Py_RETURN_TRUE;  /* not in channel */
 
+	char safe_reason[BUFSIZE];
+	op_strlcpy(safe_reason, reason, sizeof(safe_reason));
+
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
 	                     ":%s!%s@%s PART %s :%s",
-	                     c->name, c->username, c->host, chname, reason);
+	                     c->name, c->username, c->host, chname, safe_reason);
 	sendto_server(c, chptr, CAP_TS6, NOCAPS,
-	              ":%s PART %s :%s", c->id, chname, reason);
+	              ":%s PART %s :%s", c->id, chname, safe_reason);
 	remove_user_from_channel(msptr);
 	Py_RETURN_TRUE;
 }
@@ -1651,17 +1654,20 @@ _ircd_pseudo_client_privmsg(PyObject *self, PyObject *args)
 	struct Client *src = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
 	if (!src) { PyErr_Clear(); Py_RETURN_FALSE; }
 
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+
 	if (*target == '#' || *target == '&') {
 		struct Channel *chptr = find_channel(target);
 		if (!chptr) Py_RETURN_FALSE;
 		sendto_channel_local(src, ALL_MEMBERS, chptr,
 		                     ":%s!%s@%s PRIVMSG %s :%s",
-		                     src->name, src->username, src->host, target, text);
+		                     src->name, src->username, src->host, target, safe_text);
 	} else {
 		struct Client *dst = find_named_client(target);
 		if (!dst || !MyClient(dst)) Py_RETURN_FALSE;
 		sendto_one(dst, ":%s!%s@%s PRIVMSG %s :%s",
-		           src->name, src->username, src->host, target, text);
+		           src->name, src->username, src->host, target, safe_text);
 	}
 	Py_RETURN_TRUE;
 }
@@ -2376,13 +2382,16 @@ _ircd_sendto_channel_cap(PyObject *self, PyObject *args)
 	if (!cap_bit)
 		Py_RETURN_NONE;
 
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+
 	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, ch->members.head) {
 		struct membership *ms = ptr->data;
 		struct Client     *mc = ms->client_p;
 		if (!MyConnect(mc)) continue;
 		if (!IsCapable(mc, cap_bit)) continue;
-		sendto_one(mc, "%s", text);
+		sendto_one(mc, "%s", safe_text);
 	}
 	Py_RETURN_NONE;
 }
