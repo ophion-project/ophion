@@ -76,12 +76,17 @@ end_auth_session(struct Client *client_p)
 
 	if (client_p->localClient->sess != NULL)
 	{
-		if (client_p->localClient->sess->mech != NULL &&
-		    client_p->localClient->sess->mech->finish_fn != NULL)
-			client_p->localClient->sess->mech->finish_fn(client_p->localClient->sess);
+		struct sasl_session *sess = client_p->localClient->sess;
 
-		op_free(client_p->localClient->sess);
+		/* NULL the session pointer before calling finish_fn so that any
+		 * re-entrant call to end_auth_session (e.g. from inside finish_fn
+		 * via a hook) sees a NULL session and does not double-free. */
 		client_p->localClient->sess = NULL;
+
+		if (sess->mech != NULL && sess->mech->finish_fn != NULL)
+			sess->mech->finish_fn(sess);
+
+		op_free(sess);
 	}
 }
 

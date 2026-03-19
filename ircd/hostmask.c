@@ -43,7 +43,10 @@ match_ipv4_bits(const struct sockaddr_in *restrict a,
                 const struct sockaddr_in *restrict b,
                 int bits)
 {
-	if (__builtin_expect(bits == 0, 0))
+	/* Clamp: bits <= 0 is "match all"; bits >= 32 is "full address match".
+	 * Without the lower bound a negative bits value makes (32 - bits) >= 32
+	 * and 1u << (32 - bits) is undefined behaviour. */
+	if (__builtin_expect(bits <= 0, 0))
 		return true;
 
 	uint32_t mask = bits >= 32 ? 0xFFFFFFFFu : ~((1u << (32 - bits)) - 1u);
@@ -62,7 +65,9 @@ match_ipv6_bits(const struct sockaddr_in6 *restrict a,
                 const struct sockaddr_in6 *restrict b,
                 int bits)
 {
-	if (__builtin_expect(bits == 0, 0))
+	/* Same negative-bits guard as match_ipv4_bits: 1u << (32 - remaining)
+	 * is UB if remaining is negative.  Clamp to [0, 128]. */
+	if (__builtin_expect(bits <= 0, 0))
 		return true;
 
 	const uint32_t *aw = (const uint32_t *)(const void *)&a->sin6_addr;
