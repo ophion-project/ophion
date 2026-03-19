@@ -254,7 +254,7 @@ free_local_client(struct Client *client_p)
 
 	if (lc->passwd)
 	{
-		memset(lc->passwd, 0, strlen(lc->passwd));
+		memset(lc->passwd, 0, strlen(lc->passwd) + 1);
 		op_free(lc->passwd);
 	}
 
