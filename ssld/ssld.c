@@ -670,7 +670,15 @@ ssl_send_certfp(conn_t *conn)
 		if (!len)
 			continue;
 
-		lop_assert(len <= OP_SSL_CERTFP_LEN);
+		/* Guard against a buggy or unexpected certfp backend returning
+		 * more bytes than the buffer can hold.  Abort the per-method
+		 * send rather than crashing the helper with a fatal assert. */
+		if(len > OP_SSL_CERTFP_LEN)
+		{
+			fprintf(stderr, "ssld: ssl_send_certfp: certfp method %d returned oversized length %d (max %d), skipping\n",
+			        all_methods[i], len, OP_SSL_CERTFP_LEN);
+			continue;
+		}
 		buf[0] = 'F';
 		pack_uint32(&buf[1], conn->id);
 		pack_uint32(&buf[5], all_methods[i]);
@@ -914,6 +922,15 @@ mod_process_cmd_recv(mod_ctl_t *ctl)
 	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
 	{
 		mod_ctl_buf_t *ctl_buf = ptr->data;
+
+		if(ctl_buf->buflen < 1)
+		{
+			fprintf(stderr, "ssld: mod_process_cmd_recv: zero-length message, ignoring\n");
+			op_dlinkDelete(ptr, &ctl->readq);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
+			continue;
+		}
 
 		switch(*ctl_buf->buf)
 		{

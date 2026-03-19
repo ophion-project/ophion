@@ -1200,6 +1200,15 @@ mod_process_cmd_recv(mod_ctl_t *ctl)
 	{
 		mod_ctl_buf_t *ctl_buf = ptr->data;
 
+		if(ctl_buf->buflen < 1)
+		{
+			fprintf(stderr, "wsockd: mod_process_cmd_recv: zero-length message, ignoring\n");
+			op_dlinkDelete(ptr, &ctl->readq);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
+			continue;
+		}
+
 		switch(*ctl_buf->buf)
 		{
 		case 'A':

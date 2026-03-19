@@ -112,7 +112,9 @@ check_new_user(void *vdata)
 	 */
 	if (0 == irccmp(source_p->host, source_p->orighost))
 		change_nick_user_host(source_p, source_p->name, source_p->username, buf, 0, "Changing host");
-	strncpy(source_p->orighost, buf, HOSTLEN);
+	/* strlcpy always NUL-terminates, unlike strncpy which omits the NUL
+	 * when the source fills the destination exactly. */
+	op_strlcpy(source_p->orighost, buf, HOSTLEN);
 
 	{
 		struct ConfItem *aconf = find_kline(source_p);

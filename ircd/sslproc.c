@@ -601,6 +601,15 @@ ssl_process_cmd_recv(ssl_ctl_t * ctl)
 	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
 	{
 		ctl_buf = ptr->data;
+		if(ctl_buf->buflen < 1)
+		{
+			ilog(L_MAIN, "ssl_process_cmd_recv: zero-length message from ssld, ignoring");
+			op_dlinkDelete(ptr, &ctl->readq);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
+			continue;
+		}
+
 		switch (*ctl_buf->buf)
 		{
 		case 'N':
@@ -641,7 +650,10 @@ ssl_process_cmd_recv(ssl_ctl_t * ctl)
 			ircd_zlib_ok = 0;
 			break;
 		default:
-			ilog(L_MAIN, "Received invalid command from ssld: %s", ctl_buf->buf);
+			/* Log only the command byte, not the raw buffer, to avoid
+			 * treating an untrusted IPC payload as a C string. */
+			ilog(L_MAIN, "Received invalid command from ssld: 0x%02x",
+			     (unsigned char)*ctl_buf->buf);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL, "Received invalid command from ssld");
 			break;
 		}

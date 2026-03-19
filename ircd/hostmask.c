@@ -293,6 +293,11 @@ get_mask_hash(const char *restrict text)
 {
 	const char *hp = "";
 
+	/* Guard against empty string: text + strlen(text) - 1 underflows
+	 * the pointer when strlen == 0, which is undefined behaviour. */
+	if (*text == '\0')
+		return hash_text(text);
+
 	for (const char *p = text + strlen(text) - 1; p >= text; p--)
 	{
 		if (*p == '*' || *p == '?')
