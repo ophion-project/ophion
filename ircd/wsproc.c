@@ -369,13 +369,26 @@ ws_process_cmd_recv(ws_ctl_t * ctl)
 	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
 	{
 		ctl_buf = ptr->data;
+
+		if(ctl_buf->buflen < 1)
+		{
+			ilog(L_MAIN, "ws_process_cmd_recv: zero-length message from wsockd, ignoring");
+			op_dlinkDelete(ptr, &ctl->readq);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
+			continue;
+		}
+
 		switch (*ctl_buf->buf)
 		{
 		case 'D':
 			ws_process_dead_fd(ctl, ctl_buf);
 			break;
 		default:
-			ilog(L_MAIN, "Received invalid command from wsockd: %s", ctl_buf->buf);
+			/* Log only the command byte, not the raw buffer, to avoid
+			 * treating an untrusted IPC payload as a C string. */
+			ilog(L_MAIN, "Received invalid command from wsockd: 0x%02x",
+			     (unsigned char)*ctl_buf->buf);
 			sendto_realops_snomask(SNO_GENERAL, L_ALL, "Received invalid command from wsockd");
 			break;
 		}
@@ -489,6 +502,12 @@ ws_write_ctl(op_fde_t * F, void *data)
 	}
 }
 
+/* Maximum byte count accepted for any single outbound control message sent
+ * to wsockd.  The only current message type ('A' accept) is exactly 5 bytes.
+ * Reject zero or oversized lengths to catch any future caller bugs before
+ * they become a large allocation or a receiver parse error. */
+#define WS_CTL_MSG_MAX 1024
+
 static void
 ws_cmd_write_queue(ws_ctl_t * ctl, op_fde_t ** F, int count, const void *buf, size_t buflen)
 {
@@ -498,6 +517,12 @@ ws_cmd_write_queue(ws_ctl_t * ctl, op_fde_t ** F, int count, const void *buf, si
 	/* don't bother */
 	if(ctl->dead)
 		return;
+
+	if(buflen == 0 || buflen > WS_CTL_MSG_MAX)
+	{
+		ilog(L_MAIN, "ws_cmd_write_queue: rejecting control message with invalid length %zu", buflen);
+		return;
+	}
 
 	ctl_buf = op_malloc(sizeof(ws_ctl_buf_t));
 	ctl_buf->buf = op_malloc(buflen);

@@ -69,7 +69,10 @@ op_helper_child(op_helper_cb * read_cb, op_helper_cb * error_cb, log_cb * ilog,
 	}
 	x = open("/dev/null", O_RDWR);
 	if (x < 0)
+	{
+		op_free(helper);
 		return NULL;
+	}
 	if (ifd != 0 && ofd != 0)
 		dup2(x, 0);
 	if (ifd != 1 && ofd != 1)
@@ -129,6 +132,9 @@ op_helper_start(const char *name, const char *fullpath, op_helper_cb * read_cb,
 	snprintf(buf, sizeof(buf), "%s helper - write", name);
 	if (op_pipe(&out_f[0], &out_f[1], buf) < 0)
 	{
+		/* Close the first pipe pair before abandoning the helper. */
+		op_close(in_f[0]);
+		op_close(in_f[1]);
 		op_free(helper);
 		return NULL;
 	}

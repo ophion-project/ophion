@@ -889,7 +889,7 @@ server_estab(struct Client *client_p)
 	if(client_p->localClient->passwd != NULL)
 	{
 		memset(client_p->localClient->passwd, 0,
-		       strlen(client_p->localClient->passwd));
+		       strlen(client_p->localClient->passwd) + 1);
 		op_free(client_p->localClient->passwd);
 		client_p->localClient->passwd = NULL;
 	}

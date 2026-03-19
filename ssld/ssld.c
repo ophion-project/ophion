@@ -510,9 +510,21 @@ conn_plain_read_shutdown_cb(op_fde_t *fd, void *data)
  * Control channel: ircd → ssld
  * ------------------------------------------------------------------------- */
 
+/* Maximum byte count accepted for any single outbound control message.
+ * The largest legitimate payload is a stats reply (~512 bytes) or a cipher
+ * string reply (~512 bytes).  Reject anything larger to prevent a logic bug
+ * in a caller from causing a huge allocation or a length/content mismatch
+ * on the receiving ircd side. */
+#define MOD_CTL_MSG_MAX 1024
+
 static void
 mod_cmd_write_queue(mod_ctl_t *ctl, const void *data, size_t len)
 {
+	if(len == 0 || len > MOD_CTL_MSG_MAX)
+	{
+		fprintf(stderr, "ssld: mod_cmd_write_queue: rejecting control message with invalid length %zu\n", len);
+		return;
+	}
 	mod_ctl_buf_t *ctl_buf = op_malloc(sizeof(mod_ctl_buf_t));
 	ctl_buf->buf    = op_malloc(len);
 	ctl_buf->buflen = len;
@@ -658,7 +670,15 @@ ssl_send_certfp(conn_t *conn)
 		if (!len)
 			continue;
 
-		lop_assert(len <= OP_SSL_CERTFP_LEN);
+		/* Guard against a buggy or unexpected certfp backend returning
+		 * more bytes than the buffer can hold.  Abort the per-method
+		 * send rather than crashing the helper with a fatal assert. */
+		if(len > OP_SSL_CERTFP_LEN)
+		{
+			fprintf(stderr, "ssld: ssl_send_certfp: certfp method %d returned oversized length %d (max %d), skipping\n",
+			        all_methods[i], len, OP_SSL_CERTFP_LEN);
+			continue;
+		}
 		buf[0] = 'F';
 		pack_uint32(&buf[1], conn->id);
 		pack_uint32(&buf[5], all_methods[i]);
@@ -902,6 +922,15 @@ mod_process_cmd_recv(mod_ctl_t *ctl)
 	OP_DLINK_FOREACH_SAFE(ptr, next, ctl->readq.head)
 	{
 		mod_ctl_buf_t *ctl_buf = ptr->data;
+
+		if(ctl_buf->buflen < 1)
+		{
+			fprintf(stderr, "ssld: mod_process_cmd_recv: zero-length message, ignoring\n");
+			op_dlinkDelete(ptr, &ctl->readq);
+			op_free(ctl_buf->buf);
+			op_free(ctl_buf);
+			continue;
+		}
 
 		switch(*ctl_buf->buf)
 		{

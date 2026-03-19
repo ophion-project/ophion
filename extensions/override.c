@@ -95,12 +95,24 @@ expire_override_deadlines(void *unused)
 	{
 		struct OverrideSession *session_p = n->data;
 
+		/* Sessions are inserted at HEAD (newest/largest deadline first),
+		 * so expired ones may sit anywhere in the list.  Use continue,
+		 * not break, to ensure all entries are visited. */
 		if (session_p->deadline > op_current_time())
-			break;
-		else if (session_p->deadline < op_current_time())
+			continue;
+
+		/* Remove the session from the list before calling user_mode so
+		 * that check_umode_change doesn't also free it (double-free).
+		 * Handles deadline == current_time by using >=. */
+		op_dlinkDelete(n, &overriding_opers);
+
+		struct Client *client_p = session_p->client;
+		op_free(session_p);
+
+		if (MyConnect(client_p) && IsPerson(client_p))
 		{
-			const char *parv[4] = {session_p->client->name, session_p->client->name, "-p", NULL};
-			user_mode(session_p->client, session_p->client, 3, parv);
+			const char *parv[4] = {client_p->name, client_p->name, "-p", NULL};
+			user_mode(client_p, client_p, 3, parv);
 		}
 	}
 }
@@ -292,6 +304,7 @@ _moddeinit(void)
 	}
 
 	op_event_delete(expire_override_deadlines_ev);
+	expire_override_deadlines_ev = NULL;
 }
 
 DECLARE_MODULE_AV2(override, _modinit, _moddeinit, NULL, NULL,

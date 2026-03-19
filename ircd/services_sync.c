@@ -283,8 +283,14 @@ hmac_with_key(const uint8_t key[32], bool has_key,
 		return;
 	}
 
+	/* Guard against a caller passing the raw snprintf() return value when
+	 * the format string was truncated (snprintf returns the would-have-been
+	 * length, not the actual written length).  strnlen() stops at the NUL
+	 * that snprintf always writes, keeping us inside the buffer. */
+	size_t actual_len = strnlen(payload, payload_len);
+
 	uint8_t tag[32];
-	ophion_hmac_sha256(key, 32, (const uint8_t *)payload, payload_len, tag);
+	ophion_hmac_sha256(key, 32, (const uint8_t *)payload, actual_len, tag);
 
 	static const char hex[] = "0123456789abcdef";
 	size_t i, pos = 0;

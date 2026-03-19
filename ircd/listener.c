@@ -868,10 +868,20 @@ proxy_v2_read_cb(op_fde_t *F, void *data)
 		return;
 	}
 
-	/* Consume exactly `total` bytes from the socket.
-	 * MSG_PEEK above confirmed the data is present; the return value is
-	 * intentionally discarded (the stream position is what matters). */
-	(void)recv(op_get_fd(F), buf, total, 0);
+	/* Consume exactly `total` bytes from the socket.  The MSG_PEEK above
+	 * confirmed the bytes are present, but a short or failed read here
+	 * would leave the connection desynchronised.  Treat any result other
+	 * than `total` bytes consumed as a fatal protocol error. */
+	{
+		ssize_t consumed = recv(op_get_fd(F), buf, total, 0);
+		if(consumed != (ssize_t)total)
+		{
+			ilog(L_MAIN, "PROXY v2: consume read returned %zd (expected %zu) from %s — dropping",
+			     consumed, total, client_p->sockhost);
+			exit_client(client_p, client_p, &me, "PROXY protocol consume error");
+			return;
+		}
+	}
 
 	uint8_t cmd = hdr->ver_cmd & 0x0F;
 	uint8_t fam = hdr->fam;

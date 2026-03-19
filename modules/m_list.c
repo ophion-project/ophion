@@ -324,6 +324,11 @@ safelist_client_release(struct Client *client_p)
 
 	s_assert(MyClient(client_p));
 
+	/* Guard: all callers check safelist_data != NULL, but defend here too
+	 * in case a double-release path is ever introduced. */
+	if (client_p->localClient->safelist_data == NULL)
+		return;
+
 	op_dlinkFindDestroy(client_p, &safelisting_clients);
 	op_free(client_p->localClient->safelist_data->chname);
 	op_free(client_p->localClient->safelist_data);

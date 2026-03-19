@@ -1177,11 +1177,19 @@ chm_owner(struct Client *source_p, struct Channel *chptr,
 		 * IRCX: -q (remove owner) demotes to chanop level (+o).
 		 * Emit an explicit +o so the demotion is visible and the
 		 * target retains operator status.
+		 *
+		 * Only push the companion +o for locally-originated mode
+		 * changes.  When processing a received TMODE the originating
+		 * server has already included +o in the mode string; emitting
+		 * it again here causes the linked server to produce two +o
+		 * changes — one from this implicit push and one from processing
+		 * the explicit +o token — resulting in double +o on the wire.
 		 */
 		mstptr->flags |= CHFL_CHANOP;
 		channel_recompute_membership(mstptr);
 
-		mc_push('o', MODE_ADD, ALL_MEMBERS, targ_p->name, targ_p->id);
+		if(MyClient(source_p))
+			mc_push('o', MODE_ADD, ALL_MEMBERS, targ_p->name, targ_p->id);
 	}
 }
 

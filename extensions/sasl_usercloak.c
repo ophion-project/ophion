@@ -56,8 +56,12 @@ check_new_user(void *vdata)
 	memset(buf, 0, sizeof(buf));
 	char *dst = buf;
 
-	strncpy(buf, source_p->orighost, accountpart - source_p->orighost);
-	dst += accountpart - source_p->orighost;
+	size_t prefix_len = (size_t)(accountpart - source_p->orighost);
+	if(prefix_len >= sizeof(buf))
+		return;
+	memcpy(buf, source_p->orighost, prefix_len);
+	buf[prefix_len] = '\0';
+	dst += prefix_len;
 
 	int needhash = 0;
 
@@ -108,7 +112,9 @@ check_new_user(void *vdata)
 	 */
 	if (0 == irccmp(source_p->host, source_p->orighost))
 		change_nick_user_host(source_p, source_p->name, source_p->username, buf, 0, "Changing host");
-	strncpy(source_p->orighost, buf, HOSTLEN);
+	/* strlcpy always NUL-terminates, unlike strncpy which omits the NUL
+	 * when the source fills the destination exactly. */
+	op_strlcpy(source_p->orighost, buf, HOSTLEN);
 
 	{
 		struct ConfItem *aconf = find_kline(source_p);

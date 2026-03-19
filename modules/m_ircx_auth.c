@@ -76,12 +76,17 @@ end_auth_session(struct Client *client_p)
 
 	if (client_p->localClient->sess != NULL)
 	{
-		if (client_p->localClient->sess->mech != NULL &&
-		    client_p->localClient->sess->mech->finish_fn != NULL)
-			client_p->localClient->sess->mech->finish_fn(client_p->localClient->sess);
+		struct sasl_session *sess = client_p->localClient->sess;
 
-		op_free(client_p->localClient->sess);
+		/* NULL the session pointer before calling finish_fn so that any
+		 * re-entrant call to end_auth_session (e.g. from inside finish_fn
+		 * via a hook) sees a NULL session and does not double-free. */
 		client_p->localClient->sess = NULL;
+
+		if (sess->mech != NULL && sess->mech->finish_fn != NULL)
+			sess->mech->finish_fn(sess);
+
+		op_free(sess);
 	}
 }
 
@@ -173,6 +178,15 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			unsigned char *dec_buf = op_base64_decode(
 				(const unsigned char *)data, strlen(data), &dec_len);
 
+			/* op_base64_decode returns NULL on invalid input or OOM;
+			 * passing a NULL buf to step_fn would crash the mechanism. */
+			if (dec_buf == NULL)
+			{
+				end_auth_session(source_p);
+				sendto_one(source_p, form_str(ERR_SASLFAIL), me.name, nick);
+				return;
+			}
+
 			const struct sasl_input_buf step_in = {
 				.buf = dec_buf,
 				.len = dec_len,
@@ -237,6 +251,13 @@ m_auth(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	int step_dec_len;
 	unsigned char *step_dec_buf = op_base64_decode(
 		(const unsigned char *)data, strlen(data), &step_dec_len);
+
+	if (step_dec_buf == NULL)
+	{
+		end_auth_session(source_p);
+		sendto_one(source_p, form_str(ERR_SASLFAIL), me.name, nick);
+		return;
+	}
 
 	const struct sasl_input_buf cont_in = {
 		.buf = step_dec_buf,

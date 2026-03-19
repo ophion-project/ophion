@@ -123,7 +123,9 @@ static void
 modfini(void)
 {
 	op_event_delete(hurt_expire_ev);
+	hurt_expire_ev = NULL;
 	op_event_delete(hurt_check_ev);
+	hurt_check_ev = NULL;
 
 	op_dlink_node *ptr, *next_ptr;
 	OP_DLINK_FOREACH_SAFE(ptr, next_ptr, hurt_state.hurt_clients.head)
