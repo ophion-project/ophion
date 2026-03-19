@@ -952,11 +952,18 @@ load_discord_accounts(void)
 			continue;
 		*tab = '\0';
 
+		/* Bound the account name to NICKLEN to avoid storing oversized
+		 * strings from a corrupted or hand-edited db file.  Consumers
+		 * that copy the account name into user->suser (size NICKLEN+1)
+		 * would otherwise silently truncate; enforce the limit here. */
+		char safe_account[NICKLEN + 1];
+		op_strlcpy(safe_account, tab + 1, sizeof(safe_account));
+
 		/* Avoid duplicate entries. */
 		if (op_dictionary_retrieve(discord_account_cache, line) == NULL)
 			op_dictionary_add(discord_account_cache,
 					  op_strdup(line),
-					  op_strdup(tab + 1));
+					  op_strdup(safe_account));
 	}
 	fclose(fp);
 }

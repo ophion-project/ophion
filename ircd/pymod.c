@@ -2388,6 +2388,7 @@ _ircd_sendto_channel_cap(PyObject *self, PyObject *args)
 	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, ch->members.head) {
 		struct membership *ms = ptr->data;
+		if (!ms || !ms->client_p) continue;
 		struct Client     *mc = ms->client_p;
 		if (!MyConnect(mc)) continue;
 		if (!IsCapable(mc, cap_bit)) continue;
