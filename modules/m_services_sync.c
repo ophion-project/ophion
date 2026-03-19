@@ -368,6 +368,10 @@ ms_svcscert(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			if(!found) {
 				svc_db_certfp_add(name, certfp);
 				struct svc_certfp *cf = op_malloc(sizeof(*cf));
+				if(cf == NULL) {
+					ilog(L_MAIN, "ms_svcscert: op_malloc failed");
+					return;
+				}
 				op_strlcpy(cf->fingerprint, certfp,
 				           sizeof(cf->fingerprint));
 				cf->added_ts = ts;
@@ -539,6 +543,7 @@ ms_svcschan(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	uint32_t    mlock_on   = (uint32_t)strtoul(parv[5], NULL, 10);
 	uint32_t    mlock_off  = (uint32_t)strtoul(parv[6], NULL, 10);
 	int         mlock_lim  = atoi(parv[7]);
+	if(mlock_lim < 0) mlock_lim = 0;
 	const char *mlock_key  = parv[8];
 	const char *hmac_in    = parv[9];
 	const char *topic      = (parc > 10) ? parv[10] : "-";
@@ -702,6 +707,10 @@ ms_svcsaccess(struct MsgBuf *msgbuf_p, struct Client *client_p,
 			}
 			if(ca == NULL) {
 				ca = op_malloc(sizeof(*ca));
+				if(ca == NULL) {
+					ilog(L_MAIN, "ms_svcsaccess: op_malloc failed");
+					return;
+				}
 				memset(ca, 0, sizeof(*ca));
 				op_strlcpy(ca->entity, entity, sizeof(ca->entity));
 				op_dlinkAddAlloc(ca, &reg->access);

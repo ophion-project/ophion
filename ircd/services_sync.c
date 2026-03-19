@@ -294,7 +294,10 @@ hmac_with_key(const uint8_t key[32], bool has_key,
 
 	static const char hex[] = "0123456789abcdef";
 	size_t i, pos = 0;
-	 for (i = 0; i < 32 && pos + 2 < out_len - 1; i++) {
+	/* out_len must be >= 65 (64 hex chars + NUL).  The loop writes two
+	 * chars per iteration, so the correct guard is pos + 2 < out_len
+	 * (not out_len - 1, which would truncate the last HMAC byte). */
+	for (i = 0; i < 32 && pos + 2 < out_len; i++) {
 		out_hex[pos++] = hex[(tag[i] >> 4) & 0x0fu];
 		out_hex[pos++] = hex[tag[i] & 0x0fu];
 	}
@@ -355,10 +358,11 @@ svc_sync_hmac(const char *fp_local, const char *fp_remote,
 	uint8_t tag[32];
 	ophion_hmac_sha256(key, 32, (const uint8_t *)payload, payload_len, tag);
 
-	/* Hex-encode tag */
+	/* Hex-encode tag.  Guard is pos + 2 < out_len (not out_len - 1) so
+	 * all 32 HMAC bytes are encoded instead of stopping one short. */
 	static const char hex[] = "0123456789abcdef";
 	size_t i, out_pos = 0;
-	 for (i = 0; i < 32 && out_pos + 2 < out_len - 1; i++) {
+	for (i = 0; i < 32 && out_pos + 2 < out_len; i++) {
 		out_hex[out_pos++] = hex[(tag[i] >> 4) & 0x0fu];
 		out_hex[out_pos++] = hex[tag[i] & 0x0fu];
 	}
@@ -630,6 +634,7 @@ svc_sync_burst_to(struct Client *server_p)
 
 		/* ---- SVCSREG ---- */
 		plen = build_svcsreg_payload(acct, payload, sizeof(payload));
+		if (plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 		hmac_with_key(burst_key, has_key, payload, (size_t)plen,
 		              hmac, sizeof(hmac));
 
@@ -647,6 +652,7 @@ svc_sync_burst_to(struct Client *server_p)
 			struct svc_certfp *cf = ptr->data;
 			plen = snprintf(payload, sizeof(payload), "%s ADD %s %ld",
 			                acct->name, cf->fingerprint, (long)cf->added_ts);
+			if (plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 			hmac_with_key(burst_key, has_key, payload, (size_t)plen,
 			              hmac, sizeof(hmac));
 			sendto_one(server_p,
@@ -660,6 +666,7 @@ svc_sync_burst_to(struct Client *server_p)
 			struct svc_nick *sn = ptr->data;
 			plen = snprintf(payload, sizeof(payload), "ADD %s %s %ld",
 			                sn->nick, acct->name, (long)sn->registered_ts);
+			if (plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 			hmac_with_key(burst_key, has_key, payload, (size_t)plen,
 			              hmac, sizeof(hmac));
 			sendto_one(server_p,
@@ -682,6 +689,7 @@ svc_sync_burst_to(struct Client *server_p)
 
 		/* ---- SVCSCHAN ---- */
 		plen = build_svcschan_payload(reg, payload, sizeof(payload));
+		if (plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 		hmac_with_key(burst_key, has_key, payload, (size_t)plen,
 		              hmac, sizeof(hmac));
 
@@ -703,6 +711,7 @@ svc_sync_burst_to(struct Client *server_p)
 			                reg->channel, ca->entity, ca->flags,
 			                *ca->setter ? ca->setter : "-",
 			                (long)ca->set_ts);
+			if (plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 			hmac_with_key(burst_key, has_key, payload, (size_t)plen,
 			              hmac, sizeof(hmac));
 			sendto_one(server_p,
