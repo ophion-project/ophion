@@ -7,7 +7,12 @@ See LICENSE for licensing details (GPL-2.0-or-later).
 
 ### Ophion-specific additions (since charybdis fork)
 
-#### EVENT system: SNOMASK type + snotice hook (2026-03-19)
+#### EVENT system: per-type masks + SNOMASK + snotice hook (2026-03-19)
+
+Each event type now has its own independent subject-glob (`masks[EVENT_MAX_TYPES][256]`
+replaces the previous single shared `mask` field).  Setting a mask for SNOMASK no
+longer clobbers the mask for CHANNEL, USER, or any other type — every `EVENT ADD <type>
+[mask]` call updates only that type's slot.
 
 All server notices sent via `sendto_realops_snomask()` now fire the new
 `"snotice"` hook (`hook_data_snotice`: flags, level, snoletter, text) before

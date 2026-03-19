@@ -54,6 +54,23 @@ static const char ircx_event_desc[] = "Provides IRCX EVENT command for oper even
 #define EVENT_SNOMASK	0x40   /* all server notices via the snotice hook */
 #define EVENT_ALL	(EVENT_CHANNEL | EVENT_MEMBER | EVENT_USER | EVENT_SERVER | EVENT_OPERSPY | EVENT_OPERWALL | EVENT_SNOMASK)
 
+/*
+ * Number of distinct event types (= highest set bit + 1 = log2(EVENT_SNOMASK) + 1).
+ * Each slot corresponds to a single EVENT_* bit by bit-position:
+ *   0 = CHANNEL, 1 = MEMBER, 2 = USER, 3 = SERVER,
+ *   4 = OPERSPY, 5 = OPERWALL, 6 = SNOMASK
+ */
+#define EVENT_MAX_TYPES 7
+
+/* Map an EVENT_* flag to its array index (bit position). */
+static inline int
+event_flag_idx(unsigned int flag)
+{
+	int idx = 0;
+	while (flag > 1) { flag >>= 1; idx++; }
+	return idx;
+}
+
 struct event_type_name {
 	const char *name;
 	unsigned int flag;
@@ -94,14 +111,18 @@ event_name_from_flag(unsigned int flag)
 
 /*
  * Per-client event subscription tracking.
- * The mask is matched against the event subject (nick!user@host, channel
- * name, or server name) using glob patterns.
+ *
+ * Each event type has its own subject-glob mask stored in masks[idx], where
+ * idx = event_flag_idx(EVENT_*).  This allows, e.g.:
+ *   EVENT ADD CHANNEL #foo*      — channel mask = "#foo*"
+ *   EVENT ADD SNOMASK g          — snomask mask = "g"   (no clobbering)
+ *   EVENT ADD USER *!*@*.eu.org  — user mask = "*!*@*.eu.org"
  */
 struct event_sub {
 	op_dlink_node node;
 	struct Client *client;
-	unsigned int events;		/* bitmask of EVENT_* */
-	char mask[256];			/* subject glob, default * */
+	unsigned int events;		     /* bitmask of EVENT_* */
+	char masks[EVENT_MAX_TYPES][256]; /* per-type subject globs, default * */
 };
 
 static op_dlink_list event_subscribers = { NULL, NULL, 0 };
@@ -146,7 +167,8 @@ get_or_create_event_sub(struct Client *client_p)
 	sub = op_malloc(sizeof(*sub));
 	sub->client = client_p;
 	sub->events = 0;
-	op_strlcpy(sub->mask, "*", sizeof(sub->mask));
+	for (int _i = 0; _i < EVENT_MAX_TYPES; _i++)
+		op_strlcpy(sub->masks[_i], "*", sizeof(sub->masks[_i]));
 	op_dlinkAdd(sub, &sub->node, &event_subscribers);
 	return sub;
 }
@@ -185,7 +207,7 @@ dispatch_event_subj(unsigned int event_flag, const char *subject,
 		if (!(sub->events & event_flag))
 			continue;
 
-		if (!match(sub->mask, subject))
+		if (!match(sub->masks[event_flag_idx(event_flag)], subject))
 			continue;
 
 		sendto_one_notice(sub->client, ":*** EVENT %s %s",
@@ -666,34 +688,25 @@ h_event_spy_trace(void *vdata)
 /*
  * SNOMASK event: dispatched whenever sendto_realops_snomask() is called.
  *
- * The subject used for mask matching is the snomask letter (e.g. "g" for
- * SNO_GENERAL).  Operators can filter with:
- *   EVENT ADD SNOMASK g     — only +g server notices
- *   EVENT ADD SNOMASK *     — all server notices
+ * Subject for mask matching: single snomask letter (e.g. "g" for SNO_GENERAL).
  *
- * Format: *** EVENT SNOMASK <letter> :<text>
+ *   EVENT ADD SNOMASK g     — only +g server notices
+ *   EVENT ADD SNOMASK *     — all server notices (default)
+ *
+ * No manual user-mode snomask setup needed — subscribing to SNOMASK delivers
+ * the notices independently of the oper's +s / snomask bits.
+ *
+ * Wire format: *** EVENT SNOMASK <letter> :<text>
  */
 static void
 h_event_snotice(void *vdata)
 {
 	hook_data_snotice *data = vdata;
-
 	char subj[2] = { data->snoletter ? data->snoletter : '*', '\0' };
 
-	op_dlink_node *iter;
-	OP_DLINK_FOREACH(iter, event_subscribers.head)
-	{
-		struct event_sub *sub = iter->data;
-
-		if (!(sub->events & EVENT_SNOMASK))
-			continue;
-
-		if (!match(sub->mask, subj))
-			continue;
-
-		sendto_one_notice(sub->client, ":*** EVENT SNOMASK %s :%s",
-			subj, data->text ? data->text : "");
-	}
+	/* dispatch_event_subj handles per-type mask lookup via event_flag_idx */
+	dispatch_event_subj(EVENT_SNOMASK, subj, "%s :%s",
+		subj, data->text ? data->text : "");
 }
 
 mapi_hfn_list_av1 ircx_event_hfnlist[] = {
@@ -756,7 +769,8 @@ m_event(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 			{
 				sendto_one_numeric(source_p, RPL_EVENTLIST,
 					form_str(RPL_EVENTLIST),
-					event_name_from_flag(flag), sub->mask);
+					event_name_from_flag(flag),
+					sub->masks[event_flag_idx(flag)]);
 			}
 		}
 		else if (sub)
@@ -767,7 +781,8 @@ m_event(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 				{
 					sendto_one_numeric(source_p, RPL_EVENTLIST,
 						form_str(RPL_EVENTLIST),
-						event_types[i].name, sub->mask);
+						event_types[i].name,
+						sub->masks[event_flag_idx(event_types[i].flag)]);
 				}
 			}
 		}
@@ -821,11 +836,19 @@ m_event(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_
 
 		sub->events |= flag;
 
-		if (parc >= 4 && !EmptyString(parv[3]))
-			op_strlcpy(sub->mask, parv[3], sizeof(sub->mask));
+		/* Store the mask in this type's private slot; default to "*". */
+		{
+			int _idx = event_flag_idx(flag);
+			if (parc >= 4 && !EmptyString(parv[3]))
+				op_strlcpy(sub->masks[_idx], parv[3],
+				           sizeof(sub->masks[_idx]));
+			else
+				op_strlcpy(sub->masks[_idx], "*",
+				           sizeof(sub->masks[_idx]));
 
-		sendto_one_numeric(source_p, RPL_EVENTADD,
-			form_str(RPL_EVENTADD), parv[2], sub->mask);
+			sendto_one_numeric(source_p, RPL_EVENTADD,
+				form_str(RPL_EVENTADD), parv[2], sub->masks[_idx]);
+		}
 		return;
 	}
 

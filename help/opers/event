@@ -27,11 +27,16 @@ EVENT TYPES:
 SUBCOMMANDS:
   EVENT ADD <type> [mask]  - Subscribe to events of the given type.
                              The optional mask filters which events are
-                             received (e.g. a channel glob for CHANNEL events).
+                             received; it is matched against a per-type
+                             subject (channel name for CHANNEL/MEMBER, nick!
+                             user@host for USER/OPERSPY/OPERWALL, server name
+                             for SERVER, snomask letter for SNOMASK).
+                             Each type has its own independent mask — setting
+                             a mask for SNOMASK does not affect CHANNEL's mask.
                              Default mask if omitted: *
   EVENT DELETE <type>      - Unsubscribe from events of the given type.
-  EVENT LIST [type]        - List current subscriptions.  If <type> is given,
-                             show only that subscription.
+  EVENT LIST [type]        - List current subscriptions with per-type masks.
+                             If <type> is given, show only that subscription.
 
 REPLY NUMERICS:
   806 RPL_EVENTADD   - Subscription confirmed
