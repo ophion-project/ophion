@@ -495,6 +495,9 @@ static void
 ms_svcsid(struct MsgBuf *msgbuf_p, struct Client *client_p,
           struct Client *source_p, int parc, const char *parv[])
 {
+	if(!services.enabled)
+		return;
+
 	const char *uid          = parv[1];
 	const char *account_name = parv[2];
 
@@ -831,7 +834,15 @@ ms_svcsburst(struct MsgBuf *msgbuf_p, struct Client *client_p,
 	if(!services.enabled)
 		return;
 
-	int count = atoi(parv[1]);
+	char *endp;
+	long count_l = strtol(parv[1], &endp, 10);
+	if(endp == parv[1] || count_l < 0 || count_l > INT_MAX) {
+		sendto_realops_snomask(SNO_GENERAL, L_ALL,
+		    "SVCSBURST: invalid count '%s' from %s — ignored",
+		    parv[1], source_p->name);
+		return;
+	}
+	int count = (int)count_l;
 
 	if(count > 0) {
 		ilog(L_MAIN, "services_sync: burst from %s starting (%d accounts)",
@@ -909,12 +920,39 @@ ms_svcsmode(struct MsgBuf *msgbuf_p, struct Client *client_p,
 		/*
 		 * The server that sent this is the hub.  Adopt source_p as our
 		 * hub if we do not already have one.
+		 *
+		 * If we already have a hub from a *different* server, log and
+		 * drop the claim — do NOT relay, to prevent a rogue leaf from
+		 * poisoning downstream servers into accepting a false hub.
 		 */
-		if(!services.is_hub && services.hub_server == NULL)
-			services_enter_connected_mode(source_p);
+		if(!services.is_hub) {
+			if(services.hub_server != NULL &&
+			   services.hub_server != source_p)
+			{
+				sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				    "SVCSMODE HUB from %s rejected: already "
+				    "linked to hub %s",
+				    source_p->name,
+				    services.hub_server->name);
+				return;   /* do NOT relay */
+			}
+			if(services.hub_server == NULL)
+				services_enter_connected_mode(source_p);
+		}
 	} else if(strcasecmp(mode_str, "SPLIT") == 0) {
-		if(!services.is_hub)
+		/*
+		 * Only honour a SPLIT announcement from our established hub.
+		 * A rogue leaf cannot drive us into split mode.
+		 */
+		if(!services.is_hub) {
+			if(source_p != services.hub_server) {
+				sendto_realops_snomask(SNO_GENERAL, L_ALL,
+				    "SVCSMODE SPLIT from non-hub %s ignored",
+				    source_p->name);
+				return;   /* do NOT relay */
+			}
 			services_enter_split_mode();
+		}
 	} else if(strcasecmp(mode_str, "LEAF") == 0) {
 		/* Informational; leaves do not need to act on this. */
 	}

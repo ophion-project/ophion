@@ -793,6 +793,7 @@ svc_sync_account_reg(struct svc_account *acct)
 
 	char payload[BUFSIZE];
 	int plen = build_svcsreg_payload(acct, payload, sizeof(payload));
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
@@ -837,6 +838,7 @@ svc_sync_account_pwd(struct svc_account *acct)
 	char payload[BUFSIZE];
 	int plen = snprintf(payload, sizeof(payload), "%s %s %ld",
 	                    acct->name, acct->passhash, (long)now);
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
@@ -860,6 +862,7 @@ svc_sync_account_certfp(struct svc_account *acct,
 	char payload[BUFSIZE];
 	int plen = snprintf(payload, sizeof(payload), "%s %s %s %ld",
 	                    acct->name, adding ? "ADD" : "DEL", certfp, (long)now);
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
@@ -882,6 +885,7 @@ svc_sync_account_oper(struct svc_account *acct)
 	const char *ob = *acct->oper_block ? acct->oper_block : "-";
 	char payload[BUFSIZE];
 	int plen = snprintf(payload, sizeof(payload), "%s %s", acct->name, ob);
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
@@ -918,6 +922,7 @@ svc_sync_chanreg(struct svc_chanreg *reg)
 
 	char payload[BUFSIZE];
 	int plen = build_svcschan_payload(reg, payload, sizeof(payload));
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
@@ -973,6 +978,7 @@ svc_sync_chanaccess_set(struct svc_chanreg *reg, struct svc_chanaccess *ca)
 	                    reg->channel, ca->entity, ca->flags,
 	                    *ca->setter ? ca->setter : "-",
 	                    (long)ca->set_ts);
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
@@ -996,6 +1002,7 @@ svc_sync_chanaccess_del(const char *channel, const char *entity)
 
 	char payload[BUFSIZE];
 	int plen = snprintf(payload, sizeof(payload), "DEL %s %s", channel, entity);
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
@@ -1017,6 +1024,7 @@ svc_sync_nick_group(const char *nick, const char *account_name, time_t ts)
 	char payload[BUFSIZE];
 	int plen = snprintf(payload, sizeof(payload), "ADD %s %s %ld",
 	                    nick, account_name, (long)ts);
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
@@ -1037,6 +1045,7 @@ svc_sync_nick_ungroup(const char *nick)
 
 	char payload[BUFSIZE];
 	int plen = snprintf(payload, sizeof(payload), "DEL %s", nick);
+	if(plen < 0) plen = (int)strnlen(payload, sizeof(payload));
 
 	char hmac[65];
 	hmac_with_key(bcast_key, bcast_key_valid, payload, (size_t)plen,
