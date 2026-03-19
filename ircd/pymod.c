@@ -79,6 +79,8 @@ static void py_log_exception(const char *context);
 static PyObject *py_cmd_table        = NULL;   /* dict */
 /* Cached reference to ophion._make_hookdata(cap, hook_name) → HookData */
 static PyObject *py_make_hookdata_fn = NULL;
+/* Cached hook ID for "channel_join" — avoids a linear scan on every pseudo-join */
+static int py_channel_join_hook_id   = -1;
 
 /* Per-Python-module state stored in mod->address */
 struct pymod_state {
@@ -347,15 +349,19 @@ py_log_exception(const char *context)
 			Py_DECREF(tp);
 			if (type_str == NULL) PyErr_Clear();
 		}
-		if (type_str)
-			type_name = PyUnicode_AsUTF8(type_str);
+		if (type_str) {
+			const char *t = PyUnicode_AsUTF8(type_str);
+			if (t) type_name = t; else PyErr_Clear();
+		}
 
 		/* Extract message from str(exc) */
 		val_str = PyObject_Str(exc);
 		if (val_str == NULL)
 			PyErr_Clear();
-		if (val_str)
-			msg = PyUnicode_AsUTF8(val_str);
+		if (val_str) {
+			const char *t = PyUnicode_AsUTF8(val_str);
+			if (t) msg = t; else PyErr_Clear();
+		}
 	} else {
 		type_name = "RecursionError";
 		msg       = "maximum recursion depth exceeded";
@@ -399,14 +405,18 @@ py_log_exception(const char *context)
 			type_name_str = PyObject_GetAttrString(type, "__name__");
 			if (type_name_str == NULL) PyErr_Clear();
 		}
-		if (type_name_str)
-			type_name = PyUnicode_AsUTF8(type_name_str);
+		if (type_name_str) {
+			const char *t = PyUnicode_AsUTF8(type_name_str);
+			if (t) type_name = t; else PyErr_Clear();
+		}
 
 		val_str = PyObject_Str(value);
 		if (val_str == NULL)
 			PyErr_Clear();
-		if (val_str)
-			msg = PyUnicode_AsUTF8(val_str);
+		if (val_str) {
+			const char *t = PyUnicode_AsUTF8(val_str);
+			if (t) msg = t; else PyErr_Clear();
+		}
 	} else {
 		type_name = "RecursionError";
 		msg       = "maximum recursion depth exceeded";
@@ -489,7 +499,11 @@ _ircd_sendto_one(PyObject *self, PyObject *args)
 		return NULL;
 	}
 
-	sendto_one(client, "%s", text);
+	/* Bound to IRC line limit to prevent oversized strings reaching
+	 * the send-buffer path unchanged. */
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+	sendto_one(client, "%s", safe_text);
 	Py_RETURN_NONE;
 }
 
@@ -551,7 +565,15 @@ _ircd_ilog(PyObject *self, PyObject *args)
 	(void)self;
 	if (!PyArg_ParseTuple(args, "is", &level, &msg))
 		return NULL;
-	ilog(level, "pymod: %s", msg);
+	/* Reject invalid log levels — ilog() has no bounds checking. */
+	if (level != L_MAIN && level != L_SERVER) {
+		PyErr_Format(PyExc_ValueError,
+		             "invalid log level %d (use L_MAIN or L_SERVER)", level);
+		return NULL;
+	}
+	char safe_msg[BUFSIZE];
+	op_strlcpy(safe_msg, msg, sizeof(safe_msg));
+	ilog(level, "pymod: %s", safe_msg);
 	Py_RETURN_NONE;
 }
 
@@ -563,7 +585,9 @@ _ircd_snote(PyObject *self, PyObject *args)
 	(void)self;
 	if (!PyArg_ParseTuple(args, "s", &msg))
 		return NULL;
-	sendto_realops_snomask(SNO_GENERAL, L_ALL, "pymod: %s", msg);
+	char safe_msg[BUFSIZE];
+	op_strlcpy(safe_msg, msg, sizeof(safe_msg));
+	sendto_realops_snomask(SNO_GENERAL, L_ALL, "pymod: %s", safe_msg);
 	Py_RETURN_NONE;
 }
 
@@ -724,11 +748,13 @@ _ircd_hook_data_client(PyObject *self, PyObject *args)
 		Py_XDECREF(c); Py_XDECREF(t); Py_XDECREF(ch); Py_XDECREF(approved);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "client",   c);
-	PyDict_SetItemString(dict, "target",   t);
-	PyDict_SetItemString(dict, "chptr",    ch);
-	PyDict_SetItemString(dict, "approved", approved);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "client",   c)        == 0);
+	ok &= (PyDict_SetItemString(dict, "target",   t)        == 0);
+	ok &= (PyDict_SetItemString(dict, "chptr",    ch)       == 0);
+	ok &= (PyDict_SetItemString(dict, "approved", approved) == 0);
 	Py_DECREF(c); Py_DECREF(t); Py_DECREF(ch); Py_DECREF(approved);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -753,10 +779,12 @@ _ircd_hook_data_channel_activity(PyObject *self, PyObject *args)
 		Py_XDECREF(c); Py_XDECREF(ch); Py_XDECREF(k);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "client", c);
-	PyDict_SetItemString(dict, "chptr",  ch);
-	PyDict_SetItemString(dict, "key",    k);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "client", c)  == 0);
+	ok &= (PyDict_SetItemString(dict, "chptr",  ch) == 0);
+	ok &= (PyDict_SetItemString(dict, "key",    k)  == 0);
 	Py_DECREF(c); Py_DECREF(ch); Py_DECREF(k);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -780,7 +808,9 @@ _ircd_hook_data_generic(PyObject *self, PyObject *args)
 		Py_DECREF(dict);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "client", c);
+	if (PyDict_SetItemString(dict, "client", c) != 0) {
+		Py_DECREF(c); Py_DECREF(dict); return NULL;
+	}
 	Py_DECREF(c);
 	return dict;
 }
@@ -809,12 +839,14 @@ _ircd_hook_data_privmsg_channel(PyObject *self, PyObject *args)
 		Py_XDECREF(msgtype); Py_XDECREF(approved);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "source_p", src);
-	PyDict_SetItemString(dict, "chptr",    ch);
-	PyDict_SetItemString(dict, "text",     text);
-	PyDict_SetItemString(dict, "msgtype",  msgtype);
-	PyDict_SetItemString(dict, "approved", approved);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "source_p", src)      == 0);
+	ok &= (PyDict_SetItemString(dict, "chptr",    ch)       == 0);
+	ok &= (PyDict_SetItemString(dict, "text",     text)     == 0);
+	ok &= (PyDict_SetItemString(dict, "msgtype",  msgtype)  == 0);
+	ok &= (PyDict_SetItemString(dict, "approved", approved) == 0);
 	Py_DECREF(src); Py_DECREF(ch); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -842,12 +874,14 @@ _ircd_hook_data_privmsg_user(PyObject *self, PyObject *args)
 		Py_XDECREF(msgtype); Py_XDECREF(approved);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "source_p", src);
-	PyDict_SetItemString(dict, "target_p", tgt);
-	PyDict_SetItemString(dict, "text",     text);
-	PyDict_SetItemString(dict, "msgtype",  msgtype);
-	PyDict_SetItemString(dict, "approved", approved);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "source_p", src)      == 0);
+	ok &= (PyDict_SetItemString(dict, "target_p", tgt)      == 0);
+	ok &= (PyDict_SetItemString(dict, "text",     text)     == 0);
+	ok &= (PyDict_SetItemString(dict, "msgtype",  msgtype)  == 0);
+	ok &= (PyDict_SetItemString(dict, "approved", approved) == 0);
 	Py_DECREF(src); Py_DECREF(tgt); Py_DECREF(text); Py_DECREF(msgtype); Py_DECREF(approved);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -871,9 +905,11 @@ _ircd_hook_data_account_login(PyObject *self, PyObject *args)
 		Py_XDECREF(src); Py_XDECREF(acc);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "source_p",     src);
-	PyDict_SetItemString(dict, "account_name", acc);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "source_p",     src) == 0);
+	ok &= (PyDict_SetItemString(dict, "account_name", acc) == 0);
 	Py_DECREF(src); Py_DECREF(acc);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -899,11 +935,13 @@ _ircd_hook_data_client_exit(PyObject *self, PyObject *args)
 		Py_XDECREF(ll); Py_XDECREF(tgt); Py_XDECREF(frm); Py_XDECREF(cmt);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "local_link", ll);
-	PyDict_SetItemString(dict, "target",     tgt);
-	PyDict_SetItemString(dict, "from",       frm);
-	PyDict_SetItemString(dict, "comment",    cmt);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "local_link", ll)  == 0);
+	ok &= (PyDict_SetItemString(dict, "target",     tgt) == 0);
+	ok &= (PyDict_SetItemString(dict, "from",       frm) == 0);
+	ok &= (PyDict_SetItemString(dict, "comment",    cmt) == 0);
 	Py_DECREF(ll); Py_DECREF(tgt); Py_DECREF(frm); Py_DECREF(cmt);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -929,10 +967,12 @@ _ircd_hook_data_umode_changed(PyObject *self, PyObject *args)
 		Py_XDECREF(c); Py_XDECREF(old); Py_XDECREF(osn);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "client",      c);
-	PyDict_SetItemString(dict, "oldumodes",   old);
-	PyDict_SetItemString(dict, "oldsnomask",  osn);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "client",     c)   == 0);
+	ok &= (PyDict_SetItemString(dict, "oldumodes",  old) == 0);
+	ok &= (PyDict_SetItemString(dict, "oldsnomask", osn) == 0);
 	Py_DECREF(c); Py_DECREF(old); Py_DECREF(osn);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -966,15 +1006,17 @@ _ircd_hook_data_channel_approval(PyObject *self, PyObject *args)
 		Py_XDECREF(app); Py_XDECREF(dir); Py_XDECREF(ms); Py_XDECREF(err);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "client",   cl);
-	PyDict_SetItemString(dict, "chptr",    ch);
-	PyDict_SetItemString(dict, "target",   tgt);
-	PyDict_SetItemString(dict, "approved", app);
-	PyDict_SetItemString(dict, "dir",      dir);
-	PyDict_SetItemString(dict, "modestr",  ms);
-	PyDict_SetItemString(dict, "error",    err);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "client",   cl)  == 0);
+	ok &= (PyDict_SetItemString(dict, "chptr",    ch)  == 0);
+	ok &= (PyDict_SetItemString(dict, "target",   tgt) == 0);
+	ok &= (PyDict_SetItemString(dict, "approved", app) == 0);
+	ok &= (PyDict_SetItemString(dict, "dir",      dir) == 0);
+	ok &= (PyDict_SetItemString(dict, "modestr",  ms)  == 0);
+	ok &= (PyDict_SetItemString(dict, "error",    err) == 0);
 	Py_DECREF(cl); Py_DECREF(ch); Py_DECREF(tgt);
 	Py_DECREF(app); Py_DECREF(dir); Py_DECREF(ms); Py_DECREF(err);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -1002,10 +1044,12 @@ _ircd_hook_data_client_quit(PyObject *self, PyObject *args)
 		Py_XDECREF(c); Py_XDECREF(r); Py_XDECREF(or_);
 		return NULL;
 	}
-	PyDict_SetItemString(dict, "client",      c);
-	PyDict_SetItemString(dict, "reason",      r);
-	PyDict_SetItemString(dict, "orig_reason", or_);
+	int ok = 1;
+	ok &= (PyDict_SetItemString(dict, "client",      c)   == 0);
+	ok &= (PyDict_SetItemString(dict, "reason",      r)   == 0);
+	ok &= (PyDict_SetItemString(dict, "orig_reason", or_) == 0);
 	Py_DECREF(c); Py_DECREF(r); Py_DECREF(or_);
+	if (!ok) { Py_DECREF(dict); return NULL; }
 	return dict;
 }
 
@@ -1069,6 +1113,16 @@ py_do_schedule(PyObject *args, bool once)
 	else
 		slot->ev = op_event_add(safe_name, py_timer_fire,
 		                        slot, (time_t)interval);
+
+	if (slot->ev == NULL) {
+		/* Event allocation failed — clean up the slot so it doesn't
+		 * remain stuck as an active zombie with no backing event. */
+		Py_DECREF(slot->callable);
+		slot->callable = NULL;
+		slot->active   = false;
+		PyErr_NoMemory();
+		return NULL;
+	}
 
 	Py_RETURN_NONE;
 }
@@ -1303,7 +1357,9 @@ _ircd_sendto_channel_local(PyObject *self, PyObject *args)
 		return NULL;
 	}
 
-	sendto_channel_local(NULL, ALL_MEMBERS, ch, "%s", text);
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+	sendto_channel_local(NULL, ALL_MEMBERS, ch, "%s", safe_text);
 	Py_RETURN_NONE;
 }
 
@@ -1335,6 +1391,31 @@ _ircd_make_pseudo_client(PyObject *self, PyObject *args)
 	if (!PyArg_ParseTuple(args, "ssss", &nick, &user, &host, &realname))
 		return NULL;
 
+	/* Validate field lengths before touching any IRC data structures.
+	 * op_strlcpy truncates silently — if Python passes an oversized nick
+	 * the hash key would be added under the long name while client_p->name
+	 * stores the truncated version, corrupting the nick table. */
+	if (strlen(nick) > NICKLEN) {
+		PyErr_Format(PyExc_ValueError,
+		             "nick exceeds NICKLEN (%d)", NICKLEN);
+		return NULL;
+	}
+	if (strlen(user) > USERLEN) {
+		PyErr_Format(PyExc_ValueError,
+		             "user exceeds USERLEN (%d)", USERLEN);
+		return NULL;
+	}
+	if (strlen(host) > HOSTLEN) {
+		PyErr_Format(PyExc_ValueError,
+		             "host exceeds HOSTLEN (%d)", HOSTLEN);
+		return NULL;
+	}
+	if (strlen(realname) > REALLEN) {
+		PyErr_Format(PyExc_ValueError,
+		             "realname exceeds REALLEN (%d)", REALLEN);
+		return NULL;
+	}
+
 	/* Guard: me.serv is NULL until server identity setup completes.
 	 * load_all_modules() runs before make_server(&me) in ircd.c, so
 	 * modinit() calls that reach here during startup would dereference
@@ -1365,8 +1446,8 @@ _ircd_make_pseudo_client(PyObject *self, PyObject *args)
 	/* Assign a unique UID. */
 	op_strlcpy(client_p->id, generate_uid(), sizeof(client_p->id));
 	add_to_id_hash(client_p->id, client_p);
-	add_to_client_hash(nick, client_p);
-	add_to_hostname_hash(host, client_p);
+	add_to_client_hash(client_p->name, client_p);   /* use stored copy, not raw Python str */
+	add_to_hostname_hash(client_p->host, client_p); /* ditto */
 
 	/* Move from unknown_list → lclient_list and mark as full client. */
 	op_dlinkMoveNode(&client_p->localClient->tnode, &unknown_list, &lclient_list);
@@ -1386,7 +1467,7 @@ _ircd_make_pseudo_client(PyObject *self, PyObject *args)
 	client_p->umodes |= UMODE_SERVICE | UMODE_INVISIBLE;
 
 	/* Announce to the local network. */
-	introduce_client(&me, client_p, client_p->user, nick, 1);
+	introduce_client(&me, client_p, client_p->user, client_p->name, 1);
 
 	ilog(L_MAIN, "pymod: introduced pseudo-client %s (%s)", nick, client_p->id);
 	return client_to_capsule(client_p);
@@ -1445,7 +1526,9 @@ _ircd_pseudo_client_join(PyObject *self, PyObject *args)
 	hook_info.client = c;
 	hook_info.chptr  = chptr;
 	hook_info.key    = NULL;
-	call_hook(register_hook("channel_join"), &hook_info);
+	if (py_channel_join_hook_id < 0)
+		py_channel_join_hook_id = register_hook("channel_join");
+	call_hook(py_channel_join_hook_id, &hook_info);
 
 	/* Propagate JOIN to linked servers. */
 	sendto_server(c, chptr, CAP_TS6, NOCAPS,
@@ -1476,11 +1559,14 @@ _ircd_pseudo_client_part(PyObject *self, PyObject *args)
 	struct membership *msptr = find_channel_membership(chptr, c);
 	if (!msptr) Py_RETURN_TRUE;  /* not in channel */
 
+	char safe_reason[BUFSIZE];
+	op_strlcpy(safe_reason, reason, sizeof(safe_reason));
+
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
 	                     ":%s!%s@%s PART %s :%s",
-	                     c->name, c->username, c->host, chname, reason);
+	                     c->name, c->username, c->host, chname, safe_reason);
 	sendto_server(c, chptr, CAP_TS6, NOCAPS,
-	              ":%s PART %s :%s", c->id, chname, reason);
+	              ":%s PART %s :%s", c->id, chname, safe_reason);
 	remove_user_from_channel(msptr);
 	Py_RETURN_TRUE;
 }
@@ -1568,17 +1654,20 @@ _ircd_pseudo_client_privmsg(PyObject *self, PyObject *args)
 	struct Client *src = PyCapsule_GetPointer(cap, PY_CLIENT_CAPSULE);
 	if (!src) { PyErr_Clear(); Py_RETURN_FALSE; }
 
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+
 	if (*target == '#' || *target == '&') {
 		struct Channel *chptr = find_channel(target);
 		if (!chptr) Py_RETURN_FALSE;
 		sendto_channel_local(src, ALL_MEMBERS, chptr,
 		                     ":%s!%s@%s PRIVMSG %s :%s",
-		                     src->name, src->username, src->host, target, text);
+		                     src->name, src->username, src->host, target, safe_text);
 	} else {
 		struct Client *dst = find_named_client(target);
 		if (!dst || !MyClient(dst)) Py_RETURN_FALSE;
 		sendto_one(dst, ":%s!%s@%s PRIVMSG %s :%s",
-		           src->name, src->username, src->host, target, text);
+		           src->name, src->username, src->host, target, safe_text);
 	}
 	Py_RETURN_TRUE;
 }
@@ -1941,11 +2030,14 @@ _ircd_broadcast_local(PyObject *self, PyObject *args)
 	if (!PyArg_ParseTuple(args, "s", &text))
 		return NULL;
 
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+
 	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, lclient_list.head) {
 		struct Client *c = ptr->data;
-		if (IsPerson(c))
-			sendto_one(c, "%s", text);
+		if (c && IsPerson(c))
+			sendto_one(c, "%s", safe_text);
 	}
 	Py_RETURN_NONE;
 }
@@ -2290,13 +2382,17 @@ _ircd_sendto_channel_cap(PyObject *self, PyObject *args)
 	if (!cap_bit)
 		Py_RETURN_NONE;
 
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+
 	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, ch->members.head) {
 		struct membership *ms = ptr->data;
+		if (!ms || !ms->client_p) continue;
 		struct Client     *mc = ms->client_p;
 		if (!MyConnect(mc)) continue;
 		if (!IsCapable(mc, cap_bit)) continue;
-		sendto_one(mc, "%s", text);
+		sendto_one(mc, "%s", safe_text);
 	}
 	Py_RETURN_NONE;
 }
@@ -2787,7 +2883,7 @@ register_commands_from_module(PyObject *py_module, struct pymod_state *state)
 
 	/* Allocate a single struct Message per command name */
 	Py_ssize_t num_cmds = PyDict_Size(cmds);
-	if (num_cmds == 0) { Py_DECREF(cmds); return true; }
+	if (num_cmds <= 0) { Py_DECREF(cmds); return true; } /* 0 = empty, -1 = error */
 
 	struct Message **msgs = op_malloc((num_cmds + 1) * sizeof(*msgs));
 	int msg_idx = 0;
@@ -3027,7 +3123,8 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 		int  once        = PyObject_IsTrue(once_obj);
 
 		if (!name || !PyCallable_Check(callable) ||
-		    interval < 1 || interval > PY_TIMER_INTERVAL_MAX)
+		    interval < 1 || interval > PY_TIMER_INTERVAL_MAX ||
+		    once < 0)
 		{
 			PyErr_Clear();
 			continue;
@@ -3062,6 +3159,16 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 		else
 			slot->ev = op_event_add(safe_name, py_timer_fire,
 			                        slot, (time_t)interval);
+
+		if (slot->ev == NULL) {
+			/* Event allocation failed — clean up slot to avoid zombie. */
+			Py_DECREF(slot->callable);
+			slot->callable = NULL;
+			slot->active   = false;
+			ilog(L_MAIN, "pymod: failed to allocate event for timer '%s'",
+			     safe_name);
+			continue;
+		}
 
 		/*
 		 * Record (name, callable) for cleanup on unload.
@@ -3123,12 +3230,16 @@ pymod_load(const char *path, struct module *mod)
 
 	PyObject *sys_path = PySys_GetObject("path");
 	PyObject *dir_obj  = PyUnicode_FromString(dir_buf);
-	if (sys_path && dir_obj) {
+	if (sys_path && dir_obj && PyList_Check(sys_path)) {
 		int contains = PySequence_Contains(sys_path, dir_obj);
-		if (contains == 0)
-			PyList_Insert(sys_path, 0, dir_obj);
-		else if (contains < 0)
+		if (contains == 0) {
+			if (PyList_Insert(sys_path, 0, dir_obj) < 0)
+				PyErr_Clear(); /* non-fatal: module search will still work */
+		} else if (contains < 0) {
 			PyErr_Clear();
+		}
+	} else {
+		PyErr_Clear();
 	}
 	Py_XDECREF(dir_obj);
 
@@ -3469,12 +3580,13 @@ void
 pymod_init(void)
 {
 	/*
-	 * Reset the lazily-cached _make_hookdata function pointer.  If the
-	 * Python interpreter is ever torn down and reinitialised, the old
-	 * pointer would reference a freed object; nulling it here forces a
-	 * fresh resolution on the first hook dispatch after init.
+	 * Reset lazily-cached state.  If the Python interpreter is ever torn
+	 * down and reinitialised, the old pointers/IDs would reference freed
+	 * objects or stale hook tables; reset them here to force fresh
+	 * resolution after init.
 	 */
 	Py_CLEAR(py_make_hookdata_fn);
+	py_channel_join_hook_id = -1;
 
 	/* Register the built-in _ircd extension before any Python init step
 	 * so that "import _ophion_ircd" works from within the interpreter.
@@ -3579,8 +3691,12 @@ pymod_init(void)
 	 * "import ophion" finds our package. */
 	PyObject *sys_path = PySys_GetObject("path");
 	PyObject *pkg_dir  = PyUnicode_FromString(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
-	if (sys_path && pkg_dir)
-		PyList_Insert(sys_path, 0, pkg_dir);
+	if (sys_path && pkg_dir && PyList_Check(sys_path)) {
+		if (PyList_Insert(sys_path, 0, pkg_dir) < 0)
+			PyErr_Clear(); /* non-fatal: ophion package import will fail gracefully */
+	} else {
+		PyErr_Clear();
+	}
 	Py_XDECREF(pkg_dir);
 
 	ilog(L_MAIN, "pymod: Python %s embedded interpreter ready", Py_GetVersion());

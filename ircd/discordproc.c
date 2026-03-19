@@ -182,6 +182,24 @@ pct_decode(char *s)
 	*wr = '\0';
 }
 
+/*
+ * strip_control_chars - replace any character < 0x20 or == 0x7F in-place
+ * with a space.  Called after pct_decode() to prevent IRC protocol injection:
+ * pct_decode intentionally restores %0A→'\n', %0D→'\r', %00→'\0', etc.,
+ * which would break the line-oriented IRC protocol if fed into sendto_one /
+ * sendto_channel_local unfiltered.  NUL bytes are replaced with spaces rather
+ * than truncating, so the full (sanitised) message is delivered.
+ */
+static void
+strip_control_chars(char *s)
+{
+	for (; *s; s++) {
+		unsigned char c = (unsigned char)*s;
+		if (c < 0x20 || c == 0x7F)
+			*s = ' ';
+	}
+}
+
 /* -------------------------------------------------------------------------
  * Nick sanitisation
  * ---------------------------------------------------------------------- */
@@ -378,6 +396,11 @@ discord_find_or_create_phantom(const char *nick, const char *user_id)
 	char uid_buf[DISCORD_SNOWFLAKE_LEN + 1];
 	int suffix = 0;
 
+	/* Guard: me.serv is NULL until server identity is fully established.
+	 * Dereferencing it during early startup would crash the server. */
+	if (me.serv == NULL)
+		return NULL;
+
 	/* Have we seen this Discord user before? */
 	struct Client *client_p = op_dictionary_retrieve(phantom_by_uid, user_id);
 	if (client_p != NULL)
@@ -487,7 +510,9 @@ discord_phantom_join_channel(struct Client *phantom, const char *chname)
 {
 	bool isnew;
 
-	if (find_channel_membership(find_channel(chname), phantom) != NULL)
+	struct Channel *existing = find_channel(chname);
+	if (existing != NULL &&
+	    find_channel_membership(existing, phantom) != NULL)
 		return; /* already joined */
 
 	struct Channel *chptr = get_or_create_channel(phantom, chname, &isnew);
@@ -539,11 +564,14 @@ typedef void (*discord_handler_fn)(char **argv, int parc);
 static void
 handle_discordd_G(char **argv, int parc)
 {
+	char guild[BUFSIZE];
 	if (parc < 2) return;
-	pct_decode(argv[1]);
-	ilog(L_MAIN, "discord: gateway ready (guild: %s)", argv[1]);
+	op_strlcpy(guild, argv[1], sizeof(guild));
+	pct_decode(guild);
+	strip_control_chars(guild);
+	ilog(L_MAIN, "discord: gateway ready (guild: %s)", guild);
 	sendto_realops_snomask(SNO_GENERAL, L_ALL,
-		"Discord bridge: connected to guild \"%s\"", argv[1]);
+		"Discord bridge: connected to guild \"%s\"", guild);
 }
 
 /* P <channel_id> <user_id> <nick> <msgid> :<text_pct>
@@ -570,6 +598,7 @@ handle_discordd_P(char **argv, int parc)
 
 	op_strlcpy(decoded, text, sizeof(decoded));
 	pct_decode(decoded);
+	strip_control_chars(decoded);
 
 	struct Channel *chptr = find_channel(irc_channel);
 	if (chptr == NULL) return;
@@ -656,6 +685,7 @@ handle_discordd_E(char **argv, int parc)
 
 	op_strlcpy(decoded, new_text, sizeof(decoded));
 	pct_decode(decoded);
+	strip_control_chars(decoded);
 
 	sendto_channel_local(NULL, ALL_MEMBERS, chptr,
 		":%s!%s@%s NOTICE %s :[edit] %s",
@@ -697,6 +727,7 @@ handle_discordd_I(char **argv, int parc)
 
 	op_strlcpy(decoded_args, identify_args, sizeof(decoded_args));
 	pct_decode(decoded_args);
+	strip_control_chars(decoded_args);  /* prevent IRC command injection via %0A etc. */
 
 	sendto_one(ns_p->from, ":%s PRIVMSG %s :IDENTIFY %s",
 		   use_id(phantom), use_id(ns_p), decoded_args);
@@ -712,6 +743,7 @@ handle_discordd_W(char **argv, int parc)
 	if (parc < 3) return;
 	op_strlcpy(msg, argv[2], sizeof(msg));
 	pct_decode(msg);
+	strip_control_chars(msg);
 	switch (argv[1][0])
 	{
 	case 'C':
@@ -920,11 +952,18 @@ load_discord_accounts(void)
 			continue;
 		*tab = '\0';
 
+		/* Bound the account name to NICKLEN to avoid storing oversized
+		 * strings from a corrupted or hand-edited db file.  Consumers
+		 * that copy the account name into user->suser (size NICKLEN+1)
+		 * would otherwise silently truncate; enforce the limit here. */
+		char safe_account[NICKLEN + 1];
+		op_strlcpy(safe_account, tab + 1, sizeof(safe_account));
+
 		/* Avoid duplicate entries. */
 		if (op_dictionary_retrieve(discord_account_cache, line) == NULL)
 			op_dictionary_add(discord_account_cache,
 					  op_strdup(line),
-					  op_strdup(tab + 1));
+					  op_strdup(safe_account));
 	}
 	fclose(fp);
 }
@@ -992,8 +1031,15 @@ discord_send_message(const char *channel_id, const char *nick,
 {
 	if (discord_helper == NULL)
 		return;
+
+	/* Bound nick and text to prevent oversized helper writes.
+	 * channel_id is a Discord snowflake (18–20 digits) — safe as-is. */
+	char safe_nick[NICKLEN + 1];
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_nick, nick,  sizeof(safe_nick));
+	op_strlcpy(safe_text, text,  sizeof(safe_text));
 	op_helper_write(discord_helper, "M %s %s :%s",
-			channel_id, nick, text);
+			channel_id, safe_nick, safe_text);
 }
 
 void

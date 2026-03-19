@@ -151,9 +151,9 @@ free_conf(struct ConfItem *aconf)
 
 	/* zero password fields before freeing */
 	if(aconf->passwd)
-		memset(aconf->passwd, 0, strlen(aconf->passwd));
+		memset(aconf->passwd, 0, strlen(aconf->passwd) + 1);
 	if(aconf->spasswd)
-		memset(aconf->spasswd, 0, strlen(aconf->spasswd));
+		memset(aconf->spasswd, 0, strlen(aconf->spasswd) + 1);
 
 	op_free(aconf->passwd);
 	op_free(aconf->spasswd);

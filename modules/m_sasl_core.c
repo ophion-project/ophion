@@ -171,13 +171,27 @@ m_authenticate(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *
 	if (!sess->continuing) {
 		ret = sess->mech->start_fn(sess, &outbuf);
 	} else {
-		int declen;
+		int declen = 0;
 		unsigned char *decbuf = op_base64_decode(
 		        (const unsigned char *)parv[1], strlen(parv[1]), &declen);
 
+		/* Guard against a failed decode: declen may be -1 when the
+		 * base64 input is malformed.  Passing (size_t)(-1) = SIZE_MAX
+		 * as the buffer length to the mechanism's step_fn would cause
+		 * memchr() and memcpy() to read/write far beyond the heap
+		 * allocation, causing a heap overread or crash. */
+		if (decbuf == NULL || declen < 0) {
+			op_free(decbuf);
+			end_session(source_p);
+			sendto_one(source_p, form_str(ERR_SASLFAIL),
+			           me.name,
+			           EmptyString(source_p->name) ? "*" : source_p->name);
+			return;
+		}
+
 		const struct sasl_input_buf inbuf = {
 			.buf = decbuf,
-			.len = declen,
+			.len = (size_t)declen,
 		};
 
 		ret = sess->mech->step_fn(sess, &inbuf, &outbuf);

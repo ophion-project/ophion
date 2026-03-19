@@ -348,6 +348,12 @@ zstd_recv_decompress(struct Client *client_p,
                       const char *ibuf, int ilen,
                       char *obuf, int obuf_sz)
 {
+	/* Guard against negative byte counts: (size_t)(-1) = SIZE_MAX would
+	 * cause ZSTD to attempt reading SIZE_MAX bytes from ibuf, corrupting
+	 * memory far beyond the actual buffer. */
+	if (ilen <= 0 || obuf_sz <= 0)
+		return 0;
+
 	struct LocalUser *lc = client_p->localClient;
 	ZSTD_inBuffer     in = { ibuf, (size_t)ilen, 0 };
 	int total_out = 0;
