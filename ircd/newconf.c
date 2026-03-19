@@ -700,7 +700,7 @@ conf_set_oper_password(void *data)
 {
 	if(yy_oper->passwd)
 	{
-		memset(yy_oper->passwd, 0, strlen(yy_oper->passwd));
+		memset(yy_oper->passwd, 0, strlen(yy_oper->passwd) + 1);
 		op_free(yy_oper->passwd);
 	}
 
@@ -1152,7 +1152,7 @@ static void
 conf_set_auth_auth_user(void *data)
 {
 	if(yy_aconf->spasswd)
-		memset(yy_aconf->spasswd, 0, strlen(yy_aconf->spasswd));
+		memset(yy_aconf->spasswd, 0, strlen(yy_aconf->spasswd) + 1);
 	op_free(yy_aconf->spasswd);
 	yy_aconf->spasswd = op_strdup(data);
 }
@@ -1161,7 +1161,7 @@ static void
 conf_set_auth_passwd(void *data)
 {
 	if(yy_aconf->passwd)
-		memset(yy_aconf->passwd, 0, strlen(yy_aconf->passwd));
+		memset(yy_aconf->passwd, 0, strlen(yy_aconf->passwd) + 1);
 	op_free(yy_aconf->passwd);
 	yy_aconf->passwd = op_strdup(data);
 }
@@ -1476,7 +1476,7 @@ conf_set_connect_send_password(void *data)
 {
 	if(yy_server->spasswd)
 	{
-		memset(yy_server->spasswd, 0, strlen(yy_server->spasswd));
+		memset(yy_server->spasswd, 0, strlen(yy_server->spasswd) + 1);
 		op_free(yy_server->spasswd);
 	}
 
@@ -1488,7 +1488,7 @@ conf_set_connect_accept_password(void *data)
 {
 	if(yy_server->passwd)
 	{
-		memset(yy_server->passwd, 0, strlen(yy_server->passwd));
+		memset(yy_server->passwd, 0, strlen(yy_server->passwd) + 1);
 		op_free(yy_server->passwd);
 	}
 	yy_server->passwd = op_strdup(data);
