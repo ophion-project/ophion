@@ -499,7 +499,11 @@ _ircd_sendto_one(PyObject *self, PyObject *args)
 		return NULL;
 	}
 
-	sendto_one(client, "%s", text);
+	/* Bound to IRC line limit to prevent oversized strings reaching
+	 * the send-buffer path unchanged. */
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+	sendto_one(client, "%s", safe_text);
 	Py_RETURN_NONE;
 }
 
@@ -561,7 +565,15 @@ _ircd_ilog(PyObject *self, PyObject *args)
 	(void)self;
 	if (!PyArg_ParseTuple(args, "is", &level, &msg))
 		return NULL;
-	ilog(level, "pymod: %s", msg);
+	/* Reject invalid log levels — ilog() has no bounds checking. */
+	if (level != L_MAIN && level != L_SERVER) {
+		PyErr_Format(PyExc_ValueError,
+		             "invalid log level %d (use L_MAIN or L_SERVER)", level);
+		return NULL;
+	}
+	char safe_msg[BUFSIZE];
+	op_strlcpy(safe_msg, msg, sizeof(safe_msg));
+	ilog(level, "pymod: %s", safe_msg);
 	Py_RETURN_NONE;
 }
 
@@ -573,7 +585,9 @@ _ircd_snote(PyObject *self, PyObject *args)
 	(void)self;
 	if (!PyArg_ParseTuple(args, "s", &msg))
 		return NULL;
-	sendto_realops_snomask(SNO_GENERAL, L_ALL, "pymod: %s", msg);
+	char safe_msg[BUFSIZE];
+	op_strlcpy(safe_msg, msg, sizeof(safe_msg));
+	sendto_realops_snomask(SNO_GENERAL, L_ALL, "pymod: %s", safe_msg);
 	Py_RETURN_NONE;
 }
 
@@ -1343,7 +1357,9 @@ _ircd_sendto_channel_local(PyObject *self, PyObject *args)
 		return NULL;
 	}
 
-	sendto_channel_local(NULL, ALL_MEMBERS, ch, "%s", text);
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+	sendto_channel_local(NULL, ALL_MEMBERS, ch, "%s", safe_text);
 	Py_RETURN_NONE;
 }
 
@@ -1375,6 +1391,31 @@ _ircd_make_pseudo_client(PyObject *self, PyObject *args)
 	if (!PyArg_ParseTuple(args, "ssss", &nick, &user, &host, &realname))
 		return NULL;
 
+	/* Validate field lengths before touching any IRC data structures.
+	 * op_strlcpy truncates silently — if Python passes an oversized nick
+	 * the hash key would be added under the long name while client_p->name
+	 * stores the truncated version, corrupting the nick table. */
+	if (strlen(nick) > NICKLEN) {
+		PyErr_Format(PyExc_ValueError,
+		             "nick exceeds NICKLEN (%d)", NICKLEN);
+		return NULL;
+	}
+	if (strlen(user) > USERLEN) {
+		PyErr_Format(PyExc_ValueError,
+		             "user exceeds USERLEN (%d)", USERLEN);
+		return NULL;
+	}
+	if (strlen(host) > HOSTLEN) {
+		PyErr_Format(PyExc_ValueError,
+		             "host exceeds HOSTLEN (%d)", HOSTLEN);
+		return NULL;
+	}
+	if (strlen(realname) > REALLEN) {
+		PyErr_Format(PyExc_ValueError,
+		             "realname exceeds REALLEN (%d)", REALLEN);
+		return NULL;
+	}
+
 	/* Guard: me.serv is NULL until server identity setup completes.
 	 * load_all_modules() runs before make_server(&me) in ircd.c, so
 	 * modinit() calls that reach here during startup would dereference
@@ -1405,8 +1446,8 @@ _ircd_make_pseudo_client(PyObject *self, PyObject *args)
 	/* Assign a unique UID. */
 	op_strlcpy(client_p->id, generate_uid(), sizeof(client_p->id));
 	add_to_id_hash(client_p->id, client_p);
-	add_to_client_hash(nick, client_p);
-	add_to_hostname_hash(host, client_p);
+	add_to_client_hash(client_p->name, client_p);   /* use stored copy, not raw Python str */
+	add_to_hostname_hash(client_p->host, client_p); /* ditto */
 
 	/* Move from unknown_list → lclient_list and mark as full client. */
 	op_dlinkMoveNode(&client_p->localClient->tnode, &unknown_list, &lclient_list);
@@ -1426,7 +1467,7 @@ _ircd_make_pseudo_client(PyObject *self, PyObject *args)
 	client_p->umodes |= UMODE_SERVICE | UMODE_INVISIBLE;
 
 	/* Announce to the local network. */
-	introduce_client(&me, client_p, client_p->user, nick, 1);
+	introduce_client(&me, client_p, client_p->user, client_p->name, 1);
 
 	ilog(L_MAIN, "pymod: introduced pseudo-client %s (%s)", nick, client_p->id);
 	return client_to_capsule(client_p);
@@ -1983,11 +2024,14 @@ _ircd_broadcast_local(PyObject *self, PyObject *args)
 	if (!PyArg_ParseTuple(args, "s", &text))
 		return NULL;
 
+	char safe_text[BUFSIZE];
+	op_strlcpy(safe_text, text, sizeof(safe_text));
+
 	op_dlink_node *ptr;
 	OP_DLINK_FOREACH(ptr, lclient_list.head) {
 		struct Client *c = ptr->data;
-		if (IsPerson(c))
-			sendto_one(c, "%s", text);
+		if (c && IsPerson(c))
+			sendto_one(c, "%s", safe_text);
 	}
 	Py_RETURN_NONE;
 }
@@ -3106,6 +3150,16 @@ register_timers_from_module(PyObject *py_module, struct pymod_state *state)
 			slot->ev = op_event_add(safe_name, py_timer_fire,
 			                        slot, (time_t)interval);
 
+		if (slot->ev == NULL) {
+			/* Event allocation failed — clean up slot to avoid zombie. */
+			Py_DECREF(slot->callable);
+			slot->callable = NULL;
+			slot->active   = false;
+			ilog(L_MAIN, "pymod: failed to allocate event for timer '%s'",
+			     safe_name);
+			continue;
+		}
+
 		/*
 		 * Record (name, callable) for cleanup on unload.
 		 *
@@ -3166,12 +3220,16 @@ pymod_load(const char *path, struct module *mod)
 
 	PyObject *sys_path = PySys_GetObject("path");
 	PyObject *dir_obj  = PyUnicode_FromString(dir_buf);
-	if (sys_path && dir_obj) {
+	if (sys_path && dir_obj && PyList_Check(sys_path)) {
 		int contains = PySequence_Contains(sys_path, dir_obj);
-		if (contains == 0)
-			PyList_Insert(sys_path, 0, dir_obj);
-		else if (contains < 0)
+		if (contains == 0) {
+			if (PyList_Insert(sys_path, 0, dir_obj) < 0)
+				PyErr_Clear(); /* non-fatal: module search will still work */
+		} else if (contains < 0) {
 			PyErr_Clear();
+		}
+	} else {
+		PyErr_Clear();
 	}
 	Py_XDECREF(dir_obj);
 
@@ -3512,12 +3570,13 @@ void
 pymod_init(void)
 {
 	/*
-	 * Reset the lazily-cached _make_hookdata function pointer.  If the
-	 * Python interpreter is ever torn down and reinitialised, the old
-	 * pointer would reference a freed object; nulling it here forces a
-	 * fresh resolution on the first hook dispatch after init.
+	 * Reset lazily-cached state.  If the Python interpreter is ever torn
+	 * down and reinitialised, the old pointers/IDs would reference freed
+	 * objects or stale hook tables; reset them here to force fresh
+	 * resolution after init.
 	 */
 	Py_CLEAR(py_make_hookdata_fn);
+	py_channel_join_hook_id = -1;
 
 	/* Register the built-in _ircd extension before any Python init step
 	 * so that "import _ophion_ircd" works from within the interpreter.
@@ -3622,8 +3681,12 @@ pymod_init(void)
 	 * "import ophion" finds our package. */
 	PyObject *sys_path = PySys_GetObject("path");
 	PyObject *pkg_dir  = PyUnicode_FromString(ircd_paths[IRCD_PATH_PYTHON_MODULES]);
-	if (sys_path && pkg_dir)
-		PyList_Insert(sys_path, 0, pkg_dir);
+	if (sys_path && pkg_dir && PyList_Check(sys_path)) {
+		if (PyList_Insert(sys_path, 0, pkg_dir) < 0)
+			PyErr_Clear(); /* non-fatal: ophion package import will fail gracefully */
+	} else {
+		PyErr_Clear();
+	}
 	Py_XDECREF(pkg_dir);
 
 	ilog(L_MAIN, "pymod: Python %s embedded interpreter ready", Py_GetVersion());
